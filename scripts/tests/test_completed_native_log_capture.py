@@ -32,7 +32,9 @@ SUCCESSOR_BOUNDARY = "\n  retain-completed-native-log:\n"
 # Push trigger restricted to branches: ["**"] so release tags run release.yml only.
 # OptimizedTests.xcconfig (-O WMO for WasmKit/app, -Onone for test targets),
 # SwiftPM/DerivedData caching, and 8-shard UI test matrix via scripts/ui_test_shards.py.
-WORKFLOW_PREFIX_SHA256 = "04d5f50ae8616a474790c1ee2b99c4b5ebb3f8258722132de96e490e1424fce5"
+# Build-once iOS test products, parallel CI jobs (contracts/iOS/macOS/watchOS),
+# 16-shard xctestrun UI matrix, and nightly/manual iOS 18 SE coverage.
+WORKFLOW_PREFIX_SHA256 = "112a85214f38cbe65b05b97fbc9572c0b2c09dd536f52196322d5f6217771bcc"
 SUCCESSOR_SOURCE = '''    name: <name>
     if: <condition>
     needs: <needs>

@@ -12,7 +12,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 UI_TESTS_DIR = ROOT / "UITests"
 TARGET = "PomodoroughUITests"
-SPLIT_THRESHOLD = 10
+SPLIT_THRESHOLD = 2
 DEFAULT_TEST_WEIGHT = 30
 
 # Historical CI runtimes (seconds, release run 47636302488) used only to pack
@@ -80,9 +80,10 @@ def shard_units(classes: dict[str, list[str]]) -> list[tuple[str, int]]:
     units: list[tuple[str, int]] = []
     for cls, methods in sorted(classes.items()):
         if len(methods) > SPLIT_THRESHOLD:
+            fallback = max(DEFAULT_TEST_WEIGHT, CLASS_WEIGHTS.get(cls, 0) // len(methods))
             for method in methods:
                 key = f"{cls}/{method}"
-                units.append((f"{TARGET}/{key}", METHOD_WEIGHTS.get(key, DEFAULT_TEST_WEIGHT)))
+                units.append((f"{TARGET}/{key}", METHOD_WEIGHTS.get(key, fallback)))
         else:
             weight = CLASS_WEIGHTS.get(cls, len(methods) * DEFAULT_TEST_WEIGHT)
             units.append((f"{TARGET}/{cls}", weight))

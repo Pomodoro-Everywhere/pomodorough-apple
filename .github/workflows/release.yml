@@ -290,7 +290,7 @@ jobs:
           -derivedDataPath "$DERIVED_DATA_PATH"
           -resolvePackageDependencies
 
-      - name: Test iOS unit suite
+      - name: Build iOS for testing
         run: >-
           xcodebuild
           -project Pomodorough.xcodeproj
@@ -299,10 +299,36 @@ jobs:
           -derivedDataPath "$DERIVED_DATA_PATH"
           -xcconfig Supporting/OptimizedTests.xcconfig
           -disableAutomaticPackageResolution
+          CODE_SIGNING_ALLOWED=NO
+          SWIFT_SUPPRESS_WARNINGS=NO
+          build-for-testing
+
+      - name: Pack iOS test products for UI shards
+        shell: bash
+        run: |
+          set -euo pipefail
+          tar -czf "$RUNNER_TEMP/ios-test-products.tar.gz" -C "$DERIVED_DATA_PATH/Build/Products" .
+
+      - name: Upload iOS test products for UI shards
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ios-test-products
+          path: ${{ runner.temp }}/ios-test-products.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Test iOS unit suite
+        run: >-
+          xcodebuild
+          -project Pomodorough.xcodeproj
+          -scheme Pomodorough-iOS
+          -destination "$IOS_DESTINATION"
+          -derivedDataPath "$DERIVED_DATA_PATH"
+          -disableAutomaticPackageResolution
           -only-testing:PomodoroughTests
           CODE_SIGNING_ALLOWED=NO
           SWIFT_SUPPRESS_WARNINGS=NO
-          test
+          test-without-building
 
       - name: Export tested Core provenance
         run: >-
@@ -319,13 +345,13 @@ jobs:
           retention-days: 7
 
   test-ios-ui:
-    needs: preflight
+    needs: [preflight, test-ios]
     runs-on: macos-26
-    timeout-minutes: 30
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
     steps:
       - name: Check out repository
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -378,55 +404,34 @@ jobs:
       - name: Show Xcode version
         run: xcodebuild -version
 
-      - name: Cache SwiftPM checkouts
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      - name: Download iOS test products
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          path: ${{ env.DERIVED_DATA_PATH }}/SourcePackages/checkouts
-          key: release-spm-macos-26-xcode-26.6-rust-1.97.1-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
-          restore-keys: |
-            release-spm-macos-26-xcode-26.6-rust-1.97.1-
+          name: ios-test-products
+          path: ${{ runner.temp }}/ios-test-products
 
-      - name: Cache DerivedData build intermediates
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: |
-            ${{ env.DERIVED_DATA_PATH }}/ModuleCache.noindex
-            ${{ env.DERIVED_DATA_PATH }}/Build/Intermediates.noindex
-            ${{ env.DERIVED_DATA_PATH }}/SDKStatCaches.noindex
-          key: release-deriveddata-macos-26-xcode-26.6-rust-1.97.1-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
-          restore-keys: |
-            release-deriveddata-macos-26-xcode-26.6-rust-1.97.1-
-
-      - name: Resolve Swift packages without trusting a broken sandbox
-        run: >-
-          python3 scripts/resolve_swift_packages.py
-          --checkouts-dir "$DERIVED_DATA_PATH/SourcePackages/checkouts"
-          --
-          xcodebuild
-          -project Pomodorough.xcodeproj
-          -scheme Pomodorough-iOS
-          -derivedDataPath "$DERIVED_DATA_PATH"
-          -resolvePackageDependencies
+      - name: Extract iOS test products
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$DERIVED_DATA_PATH/Build/Products"
+          tar -xzf "$RUNNER_TEMP/ios-test-products/ios-test-products.tar.gz" -C "$DERIVED_DATA_PATH/Build/Products"
 
       - name: Test iOS UI suite
         shell: bash
         run: |
           set -euo pipefail
+          xctestrun="$(find "$DERIVED_DATA_PATH/Build/Products" -maxdepth 1 -name 'Pomodorough-iOS_*.xctestrun' | head -n 1)"
+          test -f "$xctestrun"
           ui_shard_args=()
           while IFS= read -r arg; do
             ui_shard_args+=("$arg")
-          done < <(python3 scripts/ui_test_shards.py --shard "${{ matrix.shard }}" --total 8)
+          done < <(python3 scripts/ui_test_shards.py --shard "${{ matrix.shard }}" --total 16)
           xcodebuild \
-            -project Pomodorough.xcodeproj \
-            -scheme Pomodorough-iOS \
+            -xctestrun "$xctestrun" \
             -destination "$IOS_DESTINATION" \
-            -derivedDataPath "$DERIVED_DATA_PATH" \
-            -xcconfig Supporting/OptimizedTests.xcconfig \
-            -disableAutomaticPackageResolution \
             "${ui_shard_args[@]}" \
-            CODE_SIGNING_ALLOWED=NO \
-            SWIFT_SUPPRESS_WARNINGS=NO \
-            test
+            test-without-building
 
   test-watchos:
     needs: preflight

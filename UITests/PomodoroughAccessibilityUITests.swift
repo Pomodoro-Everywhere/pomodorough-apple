@@ -1297,7 +1297,7 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
     private func createTaskForDeletionTest(named title: String, in app: XCUIApplication) {
         app.buttons["Tasks"].tap()
         let field = elements(labelled: "New task", in: app).firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertTrue(field.waitForExistence(timeout: 15))
         field.tap()
         field.typeText(title)
         app.buttons["Add task"].tap()

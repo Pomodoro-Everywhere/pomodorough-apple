@@ -100,13 +100,18 @@ def test_run(command: str, variables: dict[str, str], step: str = "", job_body: 
     if not any(re.search(rf"(?:^|\s){action}(?:\s|$)", command) for action in TEST_ACTIONS):
         return None
     scheme = re.search(r"(?:^|\s)-scheme\s+(\S+)", command)
+    scheme_name = scheme.group(1).strip('"') if scheme is not None else None
+    if scheme_name is None and re.search(r"(?:^|\s)-xctestrun\s+\S+", command):
+        xctestrun_scheme = re.search(r"-name\s+'([A-Za-z0-9_-]+)_\*\.xctestrun'", step)
+        if xctestrun_scheme is not None:
+            scheme_name = xctestrun_scheme.group(1)
     destination = re.search(r'(?:^|\s)-destination\s+("[^"]*"|\S+)', command)
-    if scheme is None or destination is None:
+    if scheme_name is None or destination is None:
         return None
     only = {value.split("/")[0] for value in re.findall(r"-only-testing:(\S+)", command)}
     only |= ui_shard_selection(command, step, job_body)
     return {
-        "scheme": scheme.group(1).strip('"'),
+        "scheme": scheme_name,
         "destination": expand(destination.group(1), variables),
         "only": only,
         "skip": {value for value in re.findall(r"-skip-testing:(\S+)", command) if "/" not in value},
