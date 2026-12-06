@@ -6,91 +6,91 @@ import Testing
 struct R48AP05TransportTests {
     @Test @MainActor
     func lostResponseReopenReplaysExactWireAndClearsClaimOnlyAfterCommit() async throws {
-        let fixture = try R48AP05TransportFixture()
-        defer { await fixture.cleanUp() }
-        var seed = R48AP05BatchPlanTests().mixedState(count: 3)
-        seed.pendingSelectedTaskOperations.removeLast()
-        seed.pruneNeverSentProofToPending()
-        seed.cachedUser = TestFixtures.user
-        try fixture.store.write(JSONEncoder.api.encode(seed))
-        let first = fixture.model()
-        await first.restore()
-        #expect(first.isOffline)
-        let saved = try fixture.readState()
-        let claim = try #require(saved.outgoingSyncClaim)
-        #expect(saved.syncBatchCursor != seed.syncBatchCursor)
-        #expect(saved.neverSentCommandIDs.isEmpty)
-        #expect(saved.neverSentTaskOperationIDs.isEmpty)
-        #expect(saved.neverSentDurationOperationIDs.isEmpty)
-        #expect(saved.neverSentAutoStartOperationIDs.isEmpty)
-        #expect(saved.neverSentSelectedTaskOperationIDs.isEmpty)
-        let reopened = fixture.model()
-        await reopened.restore()
-        #expect(!reopened.isOffline)
-        let bodies = R48AP05TransportProtocol.bodies.value[fixture.scenario] ?? []
-        try #require(bodies.count == 2)
-        #expect(bodies[0] == bodies[1])
-        let wire = try #require(JSONSerialization.jsonObject(with: bodies[1]) as? [String: Any])
-        #expect(wire["lastRevision"] as? Int64 == claim.lastRevision)
-        for domain in SyncBatchDomain.allCases {
-            #expect((wire[domain.rawValue] as? [[String: Any]])?.count == (domain == .selectedTaskOperations ? 2 : 3))
+        try await R48AP05TransportFixture().withCleanUp { fixture in
+            var seed = R48AP05BatchPlanTests().mixedState(count: 3)
+            seed.pendingSelectedTaskOperations.removeLast()
+            seed.pruneNeverSentProofToPending()
+            seed.cachedUser = TestFixtures.user
+            try fixture.store.write(JSONEncoder.api.encode(seed))
+            let first = fixture.model()
+            await first.restore()
+            #expect(first.isOffline)
+            let saved = try fixture.readState()
+            let claim = try #require(saved.outgoingSyncClaim)
+            #expect(saved.syncBatchCursor != seed.syncBatchCursor)
+            #expect(saved.neverSentCommandIDs.isEmpty)
+            #expect(saved.neverSentTaskOperationIDs.isEmpty)
+            #expect(saved.neverSentDurationOperationIDs.isEmpty)
+            #expect(saved.neverSentAutoStartOperationIDs.isEmpty)
+            #expect(saved.neverSentSelectedTaskOperationIDs.isEmpty)
+            let reopened = fixture.model()
+            await reopened.restore()
+            #expect(!reopened.isOffline)
+            let bodies = R48AP05TransportProtocol.bodies.value[fixture.scenario] ?? []
+            try #require(bodies.count == 2)
+            #expect(bodies[0] == bodies[1])
+            let wire = try #require(JSONSerialization.jsonObject(with: bodies[1]) as? [String: Any])
+            #expect(wire["lastRevision"] as? Int64 == claim.lastRevision)
+            for domain in SyncBatchDomain.allCases {
+                #expect((wire[domain.rawValue] as? [[String: Any]])?.count == (domain == .selectedTaskOperations ? 2 : 3))
+            }
+            let installed = try fixture.readState()
+            #expect(installed.outgoingSyncClaim == nil)
+            #expect(installed.syncBatchCursor == saved.syncBatchCursor)
+            #expect(installed.pendingCommands.isEmpty)
+            #expect(installed.pendingTaskOperations.isEmpty)
+            #expect(installed.pendingDurationOperations.isEmpty)
+            #expect(installed.pendingAutoStartOperations.isEmpty)
+            #expect(installed.pendingSelectedTaskOperations.isEmpty)
         }
-        let installed = try fixture.readState()
-        #expect(installed.outgoingSyncClaim == nil)
-        #expect(installed.syncBatchCursor == saved.syncBatchCursor)
-        #expect(installed.pendingCommands.isEmpty)
-        #expect(installed.pendingTaskOperations.isEmpty)
-        #expect(installed.pendingDurationOperations.isEmpty)
-        #expect(installed.pendingAutoStartOperations.isEmpty)
-        #expect(installed.pendingSelectedTaskOperations.isEmpty)
     }
 
     @Test @MainActor
     func oversizedRecoveryPersistsBeforeReplanningAndKeepsSentProof() async throws {
-        let fixture = try R48AP05TransportFixture()
-        defer { await fixture.cleanUp() }
-        var seed = R48AP05BatchPlanTests().mixedState(count: 0)
-        seed.cachedUser = TestFixtures.user
-        seed.pendingTaskOperations = R48AP05BatchPlanTests().makeTasks(
-            count: 257, baseWallMs: 1_710_000_100_000
-        )
-        seed.outgoingSyncClaim = R48AP05BatchPlanTests().requestForAll(seed)
-        try fixture.store.write(JSONEncoder.api.encode(seed))
-        let model = fixture.model()
-        await model.restore()
-        #expect(await model.sync(force: true) == false)
-        #expect(model.hasOversizedSavedSyncClaim)
-        #expect(R48AP05TransportProtocol.bodies.value[fixture.scenario] == nil)
-        #expect(!model.recoverOversizedSavedSyncClaim(confirmed: false))
-        #expect(try fixture.readState().outgoingSyncClaim == seed.outgoingSyncClaim)
-        #expect(model.recoverOversizedSavedSyncClaim(confirmed: true))
-        let reopened = try fixture.readState()
-        #expect(reopened.outgoingSyncClaim == nil)
-        #expect(reopened.pendingTaskOperations == seed.pendingTaskOperations)
-        #expect(reopened.neverSentTaskOperationIDs.isEmpty)
-        #expect(reopened.syncBatchCursor == seed.syncBatchCursor)
-        let prepared = try R48AP05BatchPlanTests().makeSync().prepareSyncPlan(state: reopened)
-        #expect(prepared.plan.batch.taskOperations.count == 256)
-        #expect(prepared.retired.neverSentTaskOperationIDs.isEmpty)
+        try await R48AP05TransportFixture().withCleanUp { fixture in
+            var seed = R48AP05BatchPlanTests().mixedState(count: 0)
+            seed.cachedUser = TestFixtures.user
+            seed.pendingTaskOperations = R48AP05BatchPlanTests().makeTasks(
+                count: 257, baseWallMs: 1_710_000_100_000
+            )
+            seed.outgoingSyncClaim = R48AP05BatchPlanTests().requestForAll(seed)
+            try fixture.store.write(JSONEncoder.api.encode(seed))
+            let model = fixture.model()
+            await model.restore()
+            #expect(await model.sync(force: true) == false)
+            #expect(model.hasOversizedSavedSyncClaim)
+            #expect(R48AP05TransportProtocol.bodies.value[fixture.scenario] == nil)
+            #expect(!model.recoverOversizedSavedSyncClaim(confirmed: false))
+            #expect(try fixture.readState().outgoingSyncClaim == seed.outgoingSyncClaim)
+            #expect(model.recoverOversizedSavedSyncClaim(confirmed: true))
+            let reopened = try fixture.readState()
+            #expect(reopened.outgoingSyncClaim == nil)
+            #expect(reopened.pendingTaskOperations == seed.pendingTaskOperations)
+            #expect(reopened.neverSentTaskOperationIDs.isEmpty)
+            #expect(reopened.syncBatchCursor == seed.syncBatchCursor)
+            let prepared = try R48AP05BatchPlanTests().makeSync().prepareSyncPlan(state: reopened)
+            #expect(prepared.plan.batch.taskOperations.count == 256)
+            #expect(prepared.retired.neverSentTaskOperationIDs.isEmpty)
+        }
     }
 
     @Test @MainActor
     func recoveryWriteFailurePreservesExactSavedClaim() async throws {
-        let fixture = try R48AP05TransportFixture()
-        defer { await fixture.cleanUp() }
-        var seed = R48AP05BatchPlanTests().mixedState(count: 0)
-        seed.pendingTaskOperations = R48AP05BatchPlanTests().makeTasks(
-            count: 257, baseWallMs: 1_710_000_100_000
-        )
-        seed.outgoingSyncClaim = R48AP05BatchPlanTests().requestForAll(seed)
-        try fixture.store.write(JSONEncoder.api.encode(seed))
-        let model = fixture.model()
-        let before = try fixture.store.read()
-        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: fixture.directory.path)
-        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: fixture.directory.path) }
-        #expect(!model.recoverOversizedSavedSyncClaim(confirmed: true))
-        #expect(try fixture.store.read() == before)
-        #expect(try fixture.readState().outgoingSyncClaim == seed.outgoingSyncClaim)
+        try await R48AP05TransportFixture().withCleanUp { fixture in
+            var seed = R48AP05BatchPlanTests().mixedState(count: 0)
+            seed.pendingTaskOperations = R48AP05BatchPlanTests().makeTasks(
+                count: 257, baseWallMs: 1_710_000_100_000
+            )
+            seed.outgoingSyncClaim = R48AP05BatchPlanTests().requestForAll(seed)
+            try fixture.store.write(JSONEncoder.api.encode(seed))
+            let model = fixture.model()
+            let before = try fixture.store.read()
+            try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: fixture.directory.path)
+            defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: fixture.directory.path) }
+            #expect(!model.recoverOversizedSavedSyncClaim(confirmed: true))
+            #expect(try fixture.store.read() == before)
+            #expect(try fixture.readState().outgoingSyncClaim == seed.outgoingSyncClaim)
+        }
     }
 }
 
@@ -121,6 +121,11 @@ private struct R48AP05TransportFixture {
 
     func readState() throws -> PersistedTimerState {
         try JSONDecoder.api.decode(PersistedTimerState.self, from: #require(try store.read()))
+    }
+
+    func withCleanUp(_ body: @MainActor (R48AP05TransportFixture) async throws -> Void) async throws {
+        do { try await body(self) } catch { await cleanUp(); throw error }
+        await cleanUp()
     }
 
     func cleanUp() async {
@@ -223,186 +228,186 @@ struct R49AP01SyncFailureTests {
     func concurrentDurableEditsSurvivePossibleDelivery(
         edit: R49AP01Edit, failure: R49AP01Failure
     ) async throws {
-        let fixture = try R49AP01Fixture()
-        defer { await fixture.cleanUp() }
-        let model = fixture.model()
-        let restoration = Task { await model.restore() }
-        defer { restoration.cancel() }
-        try await fixture.waitForDelivery()
-        let retired = try fixture.readState()
-        let claim = try #require(retired.outgoingSyncClaim)
-        let wire = try #require(R49AP01Protocol.deliveries.value[fixture.scenario]?.requestBody())
-        #expect(try JSONDecoder.api.decode(SyncRequest.self, from: wire) == claim)
-        #expect(claim.durationOperations == fixture.seed.pendingDurationOperations)
-        #expect(retired.neverSentDurationOperationIDs.isEmpty)
-        try await fixture.apply(edit, to: model)
-        let during = try fixture.readState()
-        let bytes = try #require(try fixture.store.read())
-        let watch = model.makeWatchSnapshot()
-        #expect(during != retired)
-        #expect(during.outgoingSyncClaim == claim)
-        #expect(during.syncBatchCursor == retired.syncBatchCursor)
-        #expect(during.pendingDurationOperations.first == fixture.seed.pendingDurationOperations.first)
-        #expect(!during.neverSentDurationOperationIDs.contains(claim.durationOperations[0].id))
-        fixture.finish(failure)
-        await restoration.value
-        #expect(try fixture.store.read() == bytes)
-        #expect(try fixture.readState() == during)
-        #expect(model.pendingChangeCount == fixture.pendingCount(during))
-        #expect(model.makeWatchSnapshot() == watch)
-        let reopened = fixture.model()
-        #expect(reopened.pendingChangeCount == model.pendingChangeCount)
-        #expect(reopened.durationMinutes(for: .focus) == model.durationMinutes(for: .focus))
-        #expect(try fixture.readState() == during)
-        let replay = try R48AP05BatchPlanTests().makeSync().prepareSyncPlan(state: during)
-        #expect(replay.plan.isSavedReplay)
-        #expect(replay.plan.request == claim)
-        #expect(replay.retired == during)
+        try await R49AP01Fixture().withCleanUp { fixture in
+            let model = fixture.model()
+            let restoration = Task { await model.restore() }
+            defer { restoration.cancel() }
+            try await fixture.waitForDelivery()
+            let retired = try fixture.readState()
+            let claim = try #require(retired.outgoingSyncClaim)
+            let wire = try #require(R49AP01Protocol.deliveries.value[fixture.scenario]?.requestBody())
+            #expect(try JSONDecoder.api.decode(SyncRequest.self, from: wire) == claim)
+            #expect(claim.durationOperations == fixture.seed.pendingDurationOperations)
+            #expect(retired.neverSentDurationOperationIDs.isEmpty)
+            try await fixture.apply(edit, to: model)
+            let during = try fixture.readState()
+            let bytes = try #require(try fixture.store.read())
+            let watch = model.makeWatchSnapshot()
+            #expect(during != retired)
+            #expect(during.outgoingSyncClaim == claim)
+            #expect(during.syncBatchCursor == retired.syncBatchCursor)
+            #expect(during.pendingDurationOperations.first == fixture.seed.pendingDurationOperations.first)
+            #expect(!during.neverSentDurationOperationIDs.contains(claim.durationOperations[0].id))
+            fixture.finish(failure)
+            await restoration.value
+            #expect(try fixture.store.read() == bytes)
+            #expect(try fixture.readState() == during)
+            #expect(model.pendingChangeCount == fixture.pendingCount(during))
+            #expect(model.makeWatchSnapshot() == watch)
+            let reopened = fixture.model()
+            #expect(reopened.pendingChangeCount == model.pendingChangeCount)
+            #expect(reopened.durationMinutes(for: .focus) == model.durationMinutes(for: .focus))
+            #expect(try fixture.readState() == during)
+            let replay = try R48AP05BatchPlanTests().makeSync().prepareSyncPlan(state: during)
+            #expect(replay.plan.isSavedReplay)
+            #expect(replay.plan.request == claim)
+            #expect(replay.retired == during)
+        }
     }
 
     @Test @MainActor
     func invalidResponseWithoutConcurrentEditCannotResurrectNeverSentProof() async throws {
-        let fixture = try R49AP01Fixture()
-        defer { await fixture.cleanUp() }
-        let model = fixture.model()
-        let restoration = Task { await model.restore() }
-        defer { restoration.cancel() }
-        try await fixture.waitForDelivery()
-        let retired = try fixture.readState()
-        let bytes = try fixture.store.read()
-        fixture.finish(.invalidRevision)
-        await restoration.value
-        #expect(try fixture.store.read() == bytes)
-        #expect(try fixture.readState() == retired)
-        #expect(retired.neverSentDurationOperationIDs.isEmpty)
-        #expect(retired.outgoingSyncClaim != nil)
+        try await R49AP01Fixture().withCleanUp { fixture in
+            let model = fixture.model()
+            let restoration = Task { await model.restore() }
+            defer { restoration.cancel() }
+            try await fixture.waitForDelivery()
+            let retired = try fixture.readState()
+            let bytes = try fixture.store.read()
+            fixture.finish(.invalidRevision)
+            await restoration.value
+            #expect(try fixture.store.read() == bytes)
+            #expect(try fixture.readState() == retired)
+            #expect(retired.neverSentDurationOperationIDs.isEmpty)
+            #expect(retired.outgoingSyncClaim != nil)
+        }
     }
 
     @Test @MainActor
     func cancellationOfOutstandingSyncPreservesConcurrentMixedGroup() async throws {
-        let fixture = try R49AP01Fixture()
-        defer { await fixture.cleanUp() }
-        let model = fixture.model()
-        let restoration = Task { await model.restore() }
-        defer { restoration.cancel() }
-        try await fixture.waitForDelivery()
-        try await fixture.apply(.mixed, to: model)
-        let during = try fixture.readState()
-        let bytes = try fixture.store.read()
-        restoration.cancel()
-        await restoration.value
-        #expect(try fixture.store.read() == bytes)
-        #expect(try fixture.readState() == during)
-        #expect(model.pendingChangeCount == fixture.pendingCount(during))
+        try await R49AP01Fixture().withCleanUp { fixture in
+            let model = fixture.model()
+            let restoration = Task { await model.restore() }
+            defer { restoration.cancel() }
+            try await fixture.waitForDelivery()
+            try await fixture.apply(.mixed, to: model)
+            let during = try fixture.readState()
+            let bytes = try fixture.store.read()
+            restoration.cancel()
+            await restoration.value
+            #expect(try fixture.store.read() == bytes)
+            #expect(try fixture.readState() == during)
+            #expect(model.pendingChangeCount == fixture.pendingCount(during))
+        }
     }
 
     @Test @MainActor
     func reopenedModelResendsExactClaimWithoutSendingConcurrentGroup() async throws {
-        let fixture = try R49AP01Fixture()
-        defer { await fixture.cleanUp() }
-        let first = fixture.model()
-        let initialRestore = Task { await first.restore() }
-        defer { initialRestore.cancel() }
-        try await fixture.waitForDelivery()
-        let firstBody = try #require(R49AP01Protocol.deliveries.value[fixture.scenario]?.requestBody())
-        try await fixture.apply(.mixed, to: first)
-        let during = try fixture.readState()
-        fixture.finish(.invalidRevision)
-        await initialRestore.value
-        R49AP01Protocol.remove(fixture.scenario)
-        let reopened = fixture.model()
-        let retry = Task { await reopened.restore() }
-        defer { retry.cancel() }
-        try await fixture.waitForDelivery()
-        #expect(R49AP01Protocol.deliveries.value[fixture.scenario]?.requestBody() == firstBody)
-        #expect(try fixture.readState() == during)
-        fixture.finish(.invalidDecode)
-        await retry.value
-        #expect(try fixture.readState() == during)
-        #expect(reopened.pendingChangeCount == fixture.pendingCount(during))
+        try await R49AP01Fixture().withCleanUp { fixture in
+            let first = fixture.model()
+            let initialRestore = Task { await first.restore() }
+            defer { initialRestore.cancel() }
+            try await fixture.waitForDelivery()
+            let firstBody = try #require(R49AP01Protocol.deliveries.value[fixture.scenario]?.requestBody())
+            try await fixture.apply(.mixed, to: first)
+            let during = try fixture.readState()
+            fixture.finish(.invalidRevision)
+            await initialRestore.value
+            R49AP01Protocol.remove(fixture.scenario)
+            let reopened = fixture.model()
+            let retry = Task { await reopened.restore() }
+            defer { retry.cancel() }
+            try await fixture.waitForDelivery()
+            #expect(R49AP01Protocol.deliveries.value[fixture.scenario]?.requestBody() == firstBody)
+            #expect(try fixture.readState() == during)
+            fixture.finish(.invalidDecode)
+            await retry.value
+            #expect(try fixture.readState() == during)
+            #expect(reopened.pendingChangeCount == fixture.pendingCount(during))
+        }
     }
 
     @Test @MainActor
     func commitWriteFailureKeepsCurrentClaimAndConcurrentEdits() async throws {
-        let fixture = try R49AP01Fixture()
-        defer { await fixture.cleanUp() }
-        let model = fixture.model()
-        let restoration = Task { await model.restore() }
-        defer { restoration.cancel() }
-        try await fixture.waitForDelivery()
-        try await fixture.apply(.mixed, to: model)
-        let during = try fixture.readState()
-        let bytes = try fixture.store.read()
-        try fixture.permissions(0o555)
-        defer { try? fixture.permissions(0o700) }
-        fixture.finish(.valid)
-        await restoration.value
-        #expect(try fixture.store.read() == bytes)
-        #expect(try fixture.readState() == during)
-        #expect(model.pendingChangeCount == fixture.pendingCount(during))
-        #expect(model.conflictMessage != nil)
+        try await R49AP01Fixture().withCleanUp { fixture in
+            let model = fixture.model()
+            let restoration = Task { await model.restore() }
+            defer { restoration.cancel() }
+            try await fixture.waitForDelivery()
+            try await fixture.apply(.mixed, to: model)
+            let during = try fixture.readState()
+            let bytes = try fixture.store.read()
+            try fixture.permissions(0o555)
+            defer { try? fixture.permissions(0o700) }
+            fixture.finish(.valid)
+            await restoration.value
+            #expect(try fixture.store.read() == bytes)
+            #expect(try fixture.readState() == during)
+            #expect(model.pendingChangeCount == fixture.pendingCount(during))
+            #expect(model.conflictMessage != nil)
+        }
     }
 
     @Test @MainActor
     func successfulCommitClearsClaimAndInstallsCanonicalDuration() async throws {
-        let fixture = try R49AP01Fixture()
-        defer { await fixture.cleanUp() }
-        let model = fixture.model()
-        let restoration = Task { await model.restore() }
-        defer { restoration.cancel() }
-        try await fixture.waitForDelivery()
-        fixture.finish(.valid)
-        await restoration.value
-        let installed = try fixture.readState()
-        #expect(installed.revision == 1)
-        #expect(installed.outgoingSyncClaim == nil)
-        #expect(installed.pendingDurationOperations.isEmpty)
-        #expect(installed.neverSentDurationOperationIDs.isEmpty)
-        #expect(model.durationMinutes(for: .focus) == 30)
-        #expect(model.errorMessage == nil)
+        try await R49AP01Fixture().withCleanUp { fixture in
+            let model = fixture.model()
+            let restoration = Task { await model.restore() }
+            defer { restoration.cancel() }
+            try await fixture.waitForDelivery()
+            fixture.finish(.valid)
+            await restoration.value
+            let installed = try fixture.readState()
+            #expect(installed.revision == 1)
+            #expect(installed.outgoingSyncClaim == nil)
+            #expect(installed.pendingDurationOperations.isEmpty)
+            #expect(installed.neverSentDurationOperationIDs.isEmpty)
+            #expect(model.durationMinutes(for: .focus) == 30)
+            #expect(model.errorMessage == nil)
+        }
     }
 
     @Test(arguments: R49AP01PreSendFault.allCases) @MainActor
     func preSendRollbackRequiresExactSnapshotAndSuccessfulPersistence(fault: R49AP01PreSendFault) async throws {
-        let fixture = try R49AP01Fixture()
-        defer { await fixture.cleanUp() }
-        let validation = R49AP01ValidationFault()
-        let model = fixture.model(validation: validation)
-        var retired: PersistedTimerState?
-        var concurrent: PersistedTimerState?
-        validation.action = {
-            retired = try fixture.readState()
-            switch fault {
-            case .unchanged: break
-            case .concurrent:
-                model.setDurationMinutes(35, for: .focus)
-                concurrent = try fixture.readState()
-                fixture.coreFailure.value = true
-            case .writeDenied: try fixture.permissions(0o555)
-            case .replacementUncertain: fixture.replacementFailure.value = true
+        try await R49AP01Fixture().withCleanUp { fixture in
+            let validation = R49AP01ValidationFault()
+            let model = fixture.model(validation: validation)
+            var retired: PersistedTimerState?
+            var concurrent: PersistedTimerState?
+            validation.action = {
+                retired = try fixture.readState()
+                switch fault {
+                case .unchanged: break
+                case .concurrent:
+                    model.setDurationMinutes(35, for: .focus)
+                    concurrent = try fixture.readState()
+                    fixture.coreFailure.value = true
+                case .writeDenied: try fixture.permissions(0o555)
+                case .replacementUncertain: fixture.replacementFailure.value = true
+                }
             }
+            defer { try? fixture.permissions(0o700) }
+            await model.restore()
+            #expect(R49AP01Protocol.deliveries.value[fixture.scenario] == nil)
+            let retiredState = try #require(retired)
+            #expect(retiredState.outgoingSyncClaim != nil)
+            #expect(retiredState.neverSentDurationOperationIDs.isEmpty)
+            switch fault {
+            case .unchanged:
+                #expect(try fixture.readState() == fixture.seed)
+                #expect(model.snapshotLoadFailure == nil)
+            case .concurrent:
+                #expect(try fixture.readState() == concurrent)
+                #expect(model.durationMinutes(for: .focus) == 35)
+            case .writeDenied:
+                #expect(try fixture.readState() == retiredState)
+                #expect(model.snapshotLoadFailure == nil)
+            case .replacementUncertain:
+                #expect(try fixture.readState() == fixture.seed)
+                #expect(model.snapshotLoadFailure != nil)
+            }
+            await Task.yield()
         }
-        defer { try? fixture.permissions(0o700) }
-        await model.restore()
-        #expect(R49AP01Protocol.deliveries.value[fixture.scenario] == nil)
-        let retiredState = try #require(retired)
-        #expect(retiredState.outgoingSyncClaim != nil)
-        #expect(retiredState.neverSentDurationOperationIDs.isEmpty)
-        switch fault {
-        case .unchanged:
-            #expect(try fixture.readState() == fixture.seed)
-            #expect(model.snapshotLoadFailure == nil)
-        case .concurrent:
-            #expect(try fixture.readState() == concurrent)
-            #expect(model.durationMinutes(for: .focus) == 35)
-        case .writeDenied:
-            #expect(try fixture.readState() == retiredState)
-            #expect(model.snapshotLoadFailure == nil)
-        case .replacementUncertain:
-            #expect(try fixture.readState() == fixture.seed)
-            #expect(model.snapshotLoadFailure != nil)
-        }
-        await Task.yield()
     }
 
     @Test
@@ -589,6 +594,11 @@ private struct R49AP01Fixture {
 
     func permissions(_ mode: Int) throws {
         try FileManager.default.setAttributes([.posixPermissions: mode], ofItemAtPath: directory.path)
+    }
+
+    func withCleanUp(_ body: @MainActor (R49AP01Fixture) async throws -> Void) async throws {
+        do { try await body(self) } catch { await cleanUp(); throw error }
+        await cleanUp()
     }
 
     func cleanUp() async {
