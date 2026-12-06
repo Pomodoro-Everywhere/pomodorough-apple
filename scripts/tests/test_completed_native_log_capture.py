@@ -29,7 +29,8 @@ SUCCESSOR_BOUNDARY = "\n  retain-completed-native-log:\n"
 # R55-AP05/AP06: build-and-test runs the unit bundle (3600 s wall) plus the
 # macOS command and watchOS schemes, and the new test-ios-ui job (needs
 # candidate-source only) runs the UI bundle with the 5400 s wall.
-WORKFLOW_PREFIX_SHA256 = "ddf206797314049fb3809c320c0fb4b21d63ccf5855a6f3bb7f36db801931259"
+# Push trigger restricted to branches: ["**"] so release tags run release.yml only.
+WORKFLOW_PREFIX_SHA256 = "405bb9d63162bfee2d0be26955967f7d03f3c334721c2a4e4a695f72848b7201"
 SUCCESSOR_SOURCE = '''    name: <name>
     if: <condition>
     needs: <needs>

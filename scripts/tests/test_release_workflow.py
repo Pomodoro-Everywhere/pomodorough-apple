@@ -37,6 +37,8 @@ class ReleaseWorkflowTests(unittest.TestCase):
             "  preflight:",
             "  selftest:",
             "  test-ios:",
+            "  test-ios-ui:",
+            "  test-watchos:",
             "  test-ios-18-se:",
             "  test-macos:",
             "  build-ios-simulator:",
@@ -51,6 +53,8 @@ class ReleaseWorkflowTests(unittest.TestCase):
             "preflight",
             "selftest",
             "test-ios",
+            "test-ios-ui",
+            "test-watchos",
             "test-macos",
             "build-ios-simulator",
             "build-ios-device",
@@ -68,6 +72,8 @@ class ReleaseWorkflowTests(unittest.TestCase):
         for needed in ("build-ios-simulator", "build-ios-device", "build-macos", "package-sbom"):
             self.assertIn(f"- {needed}\n", packageneeds)
         self.assertNotIn("- test-ios\n", packageneeds)
+        self.assertNotIn("- test-ios-ui\n", packageneeds)
+        self.assertNotIn("- test-watchos\n", packageneeds)
         self.assertNotIn("- test-macos\n", packageneeds)
 
     def test_release_caches_are_keyed_exactly_and_selftest_is_separate(self) -> None:

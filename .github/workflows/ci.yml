@@ -3,6 +3,9 @@ run-name: candidate-${{ inputs.candidate-request || github.run_id }}
 
 on:
   push:
+    # Release tags run the full Apple matrix through release.yml.
+    branches:
+      - "**"
   pull_request:
   workflow_dispatch:
     inputs:

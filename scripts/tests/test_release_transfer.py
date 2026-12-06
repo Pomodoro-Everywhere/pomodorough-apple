@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = ROOT / ".github/workflows/release.yml"
 # test-ios-18-se runs non-gating (0.40.0 SE failures, see suite backlog ../backlog.md):
 # the job must exist, but the publish gate must not need it.
-GATES = {"preflight", "selftest", "test-ios", "test-macos",
+GATES = {"preflight", "selftest", "test-ios", "test-ios-ui", "test-watchos", "test-macos",
          "build-ios-simulator", "build-ios-device", "build-macos", "package"}
 # Package starts as soon as the three builds plus the parallel SBOM finish;
 # tests run alongside package and gate only the publish.
@@ -43,6 +43,8 @@ class ReleaseTransferTests(unittest.TestCase):
             self.assertNotRegex(body, r"(?m)^\s+(?:if|continue-on-error):")
         # Package must not wait for the long test shards; publish must.
         self.assertNotIn("- test-ios\n", package.split("    runs-on:", 1)[0])
+        self.assertNotIn("- test-ios-ui\n", package.split("    runs-on:", 1)[0])
+        self.assertNotIn("- test-watchos\n", package.split("    runs-on:", 1)[0])
         self.assertNotIn("- test-macos\n", package.split("    runs-on:", 1)[0])
         self.assertIn("- package-sbom\n", package)
         self.assertIn("contents: read", package)

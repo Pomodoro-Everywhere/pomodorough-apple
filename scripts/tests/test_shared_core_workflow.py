@@ -75,12 +75,12 @@ class SharedCoreWorkflowTests(unittest.TestCase):
         release = RELEASE_WORKFLOW.read_text(encoding="utf-8")
         self.assertEqual(release.count("bash scripts/fetch_shared_core.sh"), 1)
         self.assertIn("name: shared-core-bundle\n", release)
-        self.assertEqual(release.count("Download shared core bundle"), 7)
-        self.assertEqual(release.count("Install shared core bundle"), 7)
+        self.assertEqual(release.count("Download shared core bundle"), 9)
+        self.assertEqual(release.count("Install shared core bundle"), 9)
         import re as _re
         jobs = dict(_re.findall(r"^  ([\w-]+):\n(.*?)(?=^  [\w-]+:|\Z)",
                                 release, _re.MULTILINE | _re.DOTALL))
-        for job in ("test-ios", "test-macos", "test-ios-18-se",
+        for job in ("test-ios", "test-ios-ui", "test-watchos", "test-macos", "test-ios-18-se",
                     "build-ios-simulator", "build-ios-device", "build-macos",
                     "package-sbom"):
             body = jobs[job]
@@ -148,7 +148,7 @@ class SharedCoreWorkflowTests(unittest.TestCase):
         import re as _re
         jobs = dict(_re.findall(r"^  ([\w-]+):\n(.*?)(?=^  [\w-]+:|\Z)",
                                 workflow, _re.MULTILINE | _re.DOTALL))
-        for job in ("test-ios", "test-macos", "test-ios-18-se",
+        for job in ("test-ios", "test-ios-ui", "test-watchos", "test-macos", "test-ios-18-se",
                     "build-ios-simulator", "build-ios-device", "build-macos",
                     "package-sbom"):
             with self.subTest(job=job):
