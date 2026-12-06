@@ -299,8 +299,6 @@ jobs:
           -derivedDataPath "$DERIVED_DATA_PATH"
           -disableAutomaticPackageResolution
           -only-testing:PomodoroughTests
-          -parallel-testing-enabled YES
-          -parallel-testing-worker-count 2
           CODE_SIGNING_ALLOWED=NO
           SWIFT_SUPPRESS_WARNINGS=NO
           test
@@ -414,8 +412,6 @@ jobs:
           -derivedDataPath "$DERIVED_DATA_PATH"
           -disableAutomaticPackageResolution
           -only-testing:PomodoroughUITests
-          -parallel-testing-enabled YES
-          -parallel-testing-worker-count 2
           CODE_SIGNING_ALLOWED=NO
           SWIFT_SUPPRESS_WARNINGS=NO
           test
