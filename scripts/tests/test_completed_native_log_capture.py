@@ -37,7 +37,7 @@ SUCCESSOR_BOUNDARY = "\n  retain-completed-native-log:\n"
 # parallel (1 macOS wave), per-platform DerivedData/Products/explicit-module
 # caches on a shared DERIVED_DATA_PATH, fast minimal ios-test-products archive,
 # OptimizedTests on Build macOS, parallel contracts runner, nightly iOS 18 SE.
-WORKFLOW_PREFIX_SHA256 = "df00e507cbc0f3f9e9868a8e1ba3d596e7db1174affba7aae9993cbfee0dfa9f"
+WORKFLOW_PREFIX_SHA256 = "070fbfb5782d2aa0f64129e3007200bca7ece96a0453fdae87a2c46413f20743"
 SUCCESSOR_SOURCE = '''    name: <name>
     if: <condition>
     needs: <needs>

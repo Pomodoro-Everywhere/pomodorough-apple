@@ -233,9 +233,9 @@ jobs:
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ${{ env.DERIVED_DATA_PATH }}/SourcePackages/checkouts
-          key: ci-spm-macos-26-xcode-26.6-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          key: ci-spm-v2-macos-26-xcode-26.6-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
           restore-keys: |
-            ci-spm-macos-26-xcode-26.6-
+            ci-spm-v2-macos-26-xcode-26.6-
 
       - name: Cache DerivedData build intermediates
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
@@ -369,19 +369,14 @@ jobs:
       # R55-AP06: the UI bundle runs in test-ios-ui shards in parallel using
       # the same prebuilt products, so this step runs only PomodoroughTests.
       - name: Test iOS with bounded finalization
+        timeout-minutes: 10
         shell: bash
         run: |
           set -euo pipefail
+          mkdir -p /tmp/PomodoroughTestResults
           xctestrun="$(find "$DERIVED_DATA_PATH/Build/Products" -maxdepth 1 -name 'Pomodorough-iOS_*.xctestrun' | head -n 1)"
           test -f "$xctestrun"
-          python3 scripts/run_xcode_tests.py \
-            --idle-timeout 300 \
-            --wall-timeout 1200 \
-            --log-path "$IOS_TEST_LOG" \
-            --diagnostics-dir "$IOS_TEST_DIAGNOSTICS" \
-            --completion-marker "suites passed after" \
-            -- \
-            xcodebuild \
+          xcodebuild \
             -xctestrun "$xctestrun" \
             -destination "$IOS_DESTINATION" \
             -resultBundlePath "$IOS_RESULT_BUNDLE" \
@@ -448,9 +443,9 @@ jobs:
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ${{ env.DERIVED_DATA_PATH }}/SourcePackages/checkouts
-          key: ci-spm-macos-26-xcode-26.6-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          key: ci-spm-v2-macos-26-xcode-26.6-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
           restore-keys: |
-            ci-spm-macos-26-xcode-26.6-
+            ci-spm-v2-macos-26-xcode-26.6-
 
       - name: Cache DerivedData build intermediates
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
@@ -594,9 +589,9 @@ jobs:
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ${{ env.DERIVED_DATA_PATH }}/SourcePackages/checkouts
-          key: ci-spm-macos-26-xcode-26.6-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          key: ci-spm-v2-macos-26-xcode-26.6-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
           restore-keys: |
-            ci-spm-macos-26-xcode-26.6-
+            ci-spm-v2-macos-26-xcode-26.6-
 
       - name: Cache DerivedData build intermediates
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
@@ -768,26 +763,23 @@ jobs:
           tar -xzf "$RUNNER_TEMP/ios-test-products/ios-test-products.tar.gz" -C "$DERIVED_DATA_PATH/Build/Products"
 
       - name: Test iOS UI bundle with bounded finalization
+        timeout-minutes: 10
         shell: bash
         run: |
           set -euo pipefail
+          mkdir -p /tmp/PomodoroughTestResultsUI
           xctestrun="$(find "$DERIVED_DATA_PATH/Build/Products" -maxdepth 1 -name 'Pomodorough-iOS_*.xctestrun' | head -n 1)"
           test -f "$xctestrun"
           ui_shard_args=()
           while IFS= read -r arg; do
             ui_shard_args+=("$arg")
           done < <(python3 scripts/ui_test_shards.py --shard "${{ matrix.shard }}" --total 4)
-          python3 scripts/run_xcode_tests.py \
-            --idle-timeout 300 \
-            --wall-timeout 900 \
-            --log-path "$UI_TEST_LOG" \
-            --diagnostics-dir "$UI_TEST_DIAGNOSTICS" \
-            --completion-marker "Test Suite 'PomodoroughUITests.xctest' passed" \
-            -- \
-            xcodebuild \
+          xcodebuild \
             -xctestrun "$xctestrun" \
             -destination "$IOS_DESTINATION" \
             -resultBundlePath "$UI_RESULT_BUNDLE" \
+            -parallel-testing-enabled YES \
+            -parallel-testing-worker-count 2 \
             "${ui_shard_args[@]}" \
             test-without-building
 
