@@ -297,6 +297,7 @@ jobs:
           -scheme Pomodorough-iOS
           -destination "$IOS_DESTINATION"
           -derivedDataPath "$DERIVED_DATA_PATH"
+          -xcconfig Supporting/OptimizedTests.xcconfig
           -disableAutomaticPackageResolution
           -only-testing:PomodoroughTests
           CODE_SIGNING_ALLOWED=NO
@@ -320,7 +321,11 @@ jobs:
   test-ios-ui:
     needs: preflight
     runs-on: macos-26
-    timeout-minutes: 100
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - name: Check out repository
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -404,17 +409,24 @@ jobs:
           -resolvePackageDependencies
 
       - name: Test iOS UI suite
-        run: >-
-          xcodebuild
-          -project Pomodorough.xcodeproj
-          -scheme Pomodorough-iOS
-          -destination "$IOS_DESTINATION"
-          -derivedDataPath "$DERIVED_DATA_PATH"
-          -disableAutomaticPackageResolution
-          -only-testing:PomodoroughUITests
-          CODE_SIGNING_ALLOWED=NO
-          SWIFT_SUPPRESS_WARNINGS=NO
-          test
+        shell: bash
+        run: |
+          set -euo pipefail
+          ui_shard_args=()
+          while IFS= read -r arg; do
+            ui_shard_args+=("$arg")
+          done < <(python3 scripts/ui_test_shards.py --shard "${{ matrix.shard }}" --total 8)
+          xcodebuild \
+            -project Pomodorough.xcodeproj \
+            -scheme Pomodorough-iOS \
+            -destination "$IOS_DESTINATION" \
+            -derivedDataPath "$DERIVED_DATA_PATH" \
+            -xcconfig Supporting/OptimizedTests.xcconfig \
+            -disableAutomaticPackageResolution \
+            "${ui_shard_args[@]}" \
+            CODE_SIGNING_ALLOWED=NO \
+            SWIFT_SUPPRESS_WARNINGS=NO \
+            test
 
   test-watchos:
     needs: preflight
@@ -558,6 +570,7 @@ jobs:
           -scheme Pomodorough-watchOS
           -destination "platform=watchOS Simulator,id=${{ steps.watch-sim.outputs.udid }}"
           -derivedDataPath "$DERIVED_DATA_PATH"
+          -xcconfig Supporting/OptimizedTests.xcconfig
           -disableAutomaticPackageResolution
           CODE_SIGNING_ALLOWED=NO
           SWIFT_SUPPRESS_WARNINGS=NO
@@ -666,6 +679,7 @@ jobs:
           -scheme Pomodorough-macOS
           -destination "platform=macOS"
           -derivedDataPath "$DERIVED_DATA_PATH"
+          -xcconfig Supporting/OptimizedTests.xcconfig
           -disableAutomaticPackageResolution
           CODE_SIGNING_ALLOWED=NO
           SWIFT_SUPPRESS_WARNINGS=NO
@@ -680,6 +694,7 @@ jobs:
           -scheme Pomodorough-macOS-Commands
           -destination "platform=macOS"
           -derivedDataPath "$DERIVED_DATA_PATH"
+          -xcconfig Supporting/OptimizedTests.xcconfig
           -disableAutomaticPackageResolution
           CODE_SIGNING_ALLOWED=NO
           SWIFT_SUPPRESS_WARNINGS=NO
@@ -705,7 +720,10 @@ jobs:
   # Runs the UI bundle on an iPhone SE (2nd generation) iOS 18 simulator in
   # dark appearance (doubling as the AP116 dark-mode evidence).
   test-ios-18-se:
-    needs: preflight
+    needs:
+      - preflight
+      - test-ios
+      - test-macos
     runs-on: macos-26
     timeout-minutes: 90
     env:
@@ -846,6 +864,7 @@ jobs:
           -scheme Pomodorough-iOS
           -destination "platform=iOS Simulator,id=${{ steps.se-sim.outputs.udid }}"
           -derivedDataPath "$DERIVED_DATA_PATH"
+          -xcconfig Supporting/OptimizedTests.xcconfig
           -disableAutomaticPackageResolution
           CODE_SIGNING_ALLOWED=NO
           SWIFT_SUPPRESS_WARNINGS=NO

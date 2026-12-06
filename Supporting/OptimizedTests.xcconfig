@@ -1,0 +1,24 @@
+// Optimize app and SwiftPM dependencies (especially WasmKit) with -O WMO
+// during test runs while keeping test bundles at -Onone singlefile so compile
+// stays fast and @testable import stays enabled.
+SWIFT_OPT_PomodoroughTests = -Onone
+SWIFT_OPT_PomodoroughMacTests = -Onone
+SWIFT_OPT_PomodoroughUITests = -Onone
+SWIFT_OPT_PersistedStateCompatibilityTests = -Onone
+SWIFT_OPT_PersistedStateCompatibilityMacTests = -Onone
+SWIFT_OPT_PomodoroughMacCommandTests = -Onone
+SWIFT_OPT_PomodoroughWatchTests = -Onone
+SWIFT_OPT_PomodoroughWatchUITests = -Onone
+SWIFT_OPTIMIZATION_LEVEL = $(SWIFT_OPT_$(TARGET_NAME):default=-O)
+
+SWIFT_MODE_PomodoroughTests = singlefile
+SWIFT_MODE_PomodoroughMacTests = singlefile
+SWIFT_MODE_PomodoroughUITests = singlefile
+SWIFT_MODE_PersistedStateCompatibilityTests = singlefile
+SWIFT_MODE_PersistedStateCompatibilityMacTests = singlefile
+SWIFT_MODE_PomodoroughMacCommandTests = singlefile
+SWIFT_MODE_PomodoroughWatchTests = singlefile
+SWIFT_MODE_PomodoroughWatchUITests = singlefile
+SWIFT_COMPILATION_MODE = $(SWIFT_MODE_$(TARGET_NAME):default=wholemodule)
+
+ENABLE_TESTABILITY = YES

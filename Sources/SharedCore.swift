@@ -9,6 +9,24 @@ final class SharedCore: @unchecked Sendable {
     // scripts/fetch_shared_core.sh).
     private static let maxTransferBytes = 16 * 1024 * 1024
     private static let moduleCache = ParsedModuleCache()
+    private static let bundledCache = BundledCoreCache()
+
+    private final class BundledCoreCache: @unchecked Sendable {
+        private let lock = NSLock()
+        private var entries: [URL: SharedCore] = [:]
+
+        func core(for moduleURL: URL) -> SharedCore {
+            let key = moduleURL.standardizedFileURL
+            lock.lock()
+            defer { lock.unlock() }
+            if let cached = entries[key] {
+                return cached
+            }
+            let created = SharedCore(moduleURL: moduleURL)
+            entries[key] = created
+            return created
+        }
+    }
 
     private final class ParsedModuleCache: @unchecked Sendable {
         private let lock = NSLock()
@@ -45,9 +63,25 @@ final class SharedCore: @unchecked Sendable {
         let dispatch: Function
     }
 
-    private struct EnvelopeHeader: Decodable {
+    private struct ResponseEnvelope<Output: Decodable>: Decodable {
+        private enum CodingKeys: String, CodingKey { case ok, error, value }
         let ok: Bool
         let error: String?
+        let hasValue: Bool
+        let value: Output?
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            ok = try container.decode(Bool.self, forKey: .ok)
+            error = try container.decodeIfPresent(String.self, forKey: .error)
+            if ok {
+                hasValue = container.contains(.value)
+                value = hasValue ? try container.decode(Output.self, forKey: .value) : nil
+            } else {
+                hasValue = false
+                value = nil
+            }
+        }
     }
 
     private struct InvocationBuffers {
@@ -73,7 +107,7 @@ final class SharedCore: @unchecked Sendable {
     }
 
     static func bundled(in bundle: Bundle = .main) throws -> SharedCore {
-        SharedCore(moduleURL: try bundledModuleURL(in: bundle))
+        bundledCache.core(for: try bundledModuleURL(in: bundle))
     }
 
     static func bundledModuleURL(in bundle: Bundle = .main) throws -> URL {
@@ -116,31 +150,19 @@ final class SharedCore: @unchecked Sendable {
         let response = try invoke(operation: operation, inputJSON: inputJSON)
         let decoder = JSONDecoder.api
 
-        let header: EnvelopeHeader
+        let envelope: ResponseEnvelope<Output>
         do {
-            header = try decoder.decode(EnvelopeHeader.self, from: response)
+            envelope = try decoder.decode(ResponseEnvelope<Output>.self, from: response)
         } catch {
             throw SharedCoreError.invalidResponse(String(describing: error))
         }
-        guard header.ok else {
-            throw SharedCoreError.core(header.error ?? "missing error message")
+        guard envelope.ok else {
+            throw SharedCoreError.core(envelope.error ?? "missing error message")
         }
-
-        do {
-            let object = try JSONSerialization.jsonObject(with: response, options: [.fragmentsAllowed])
-            guard
-                let envelope = object as? [String: Any],
-                let value = envelope["value"]
-            else {
-                throw SharedCoreError.invalidResponse("successful envelope is missing value")
-            }
-            let valueJSON = try JSONSerialization.data(withJSONObject: value, options: [.fragmentsAllowed])
-            return try decoder.decode(outputType, from: valueJSON)
-        } catch let error as SharedCoreError {
-            throw error
-        } catch {
-            throw SharedCoreError.invalidResponse(String(describing: error))
+        guard envelope.hasValue, let value = envelope.value else {
+            throw SharedCoreError.invalidResponse("successful envelope is missing value")
         }
+        return value
     }
 
     func dispatch<Input: Encodable & Sendable, Output: Decodable & Sendable>(

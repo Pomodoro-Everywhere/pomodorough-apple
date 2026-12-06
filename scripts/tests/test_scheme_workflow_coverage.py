@@ -79,17 +79,36 @@ def xcodebuild_commands(step: str) -> list[str]:
     return [part for part in re.split(r"(?<![\w/-])(?=xcodebuild\s)", flat) if part.startswith("xcodebuild ")]
 
 
-def test_run(command: str, variables: dict[str, str]) -> dict | None:
+def ui_shard_selection(command: str, step: str, job_body: str) -> set[str]:
+    if '"${ui_shard_args[@]}"' not in command:
+        return set()
+    shard_call = re.search(
+        r'scripts/ui_test_shards\.py\s+--shard\s+"\$\{\{\s*matrix\.shard\s*\}\}"\s+--total\s+(\d+)',
+        step,
+    )
+    matrix = re.search(r"^\s+shard:\s*\[([0-9,\s]+)\]\s*$", job_body, re.MULTILINE)
+    if shard_call is None or matrix is None:
+        return set()
+    total = int(shard_call.group(1))
+    declared = [int(item.strip()) for item in matrix.group(1).split(",") if item.strip()]
+    if declared != list(range(1, total + 1)):
+        return set()
+    return {"PomodoroughUITests"}
+
+
+def test_run(command: str, variables: dict[str, str], step: str = "", job_body: str = "") -> dict | None:
     if not any(re.search(rf"(?:^|\s){action}(?:\s|$)", command) for action in TEST_ACTIONS):
         return None
     scheme = re.search(r"(?:^|\s)-scheme\s+(\S+)", command)
     destination = re.search(r'(?:^|\s)-destination\s+("[^"]*"|\S+)', command)
     if scheme is None or destination is None:
         return None
+    only = {value.split("/")[0] for value in re.findall(r"-only-testing:(\S+)", command)}
+    only |= ui_shard_selection(command, step, job_body)
     return {
         "scheme": scheme.group(1).strip('"'),
         "destination": expand(destination.group(1), variables),
-        "only": {value.split("/")[0] for value in re.findall(r"-only-testing:(\S+)", command)},
+        "only": only,
         "skip": {value for value in re.findall(r"-skip-testing:(\S+)", command) if "/" not in value},
     }
 
@@ -102,7 +121,7 @@ def workflow_test_runs(workflow: str) -> list[dict]:
         variables = {**top, **environment(body, 4)}
         for step in re.split(r"^      - ", body, flags=re.MULTILINE)[1:]:
             for command in xcodebuild_commands(step):
-                run = test_run(command, variables)
+                run = test_run(command, variables, step=step, job_body=body)
                 if run is not None:
                     runs.append({"job": job, **run})
     return runs
@@ -241,9 +260,9 @@ class SchemeWorkflowCoverageMutationTests(unittest.TestCase):
         mutated = self.mutate(self.ci, "          -skip-testing:PomodoroughUITests\n", "")
         self.assertEqual(coverage_problems(self.project, mutated),
                          ["PomodoroughUITests runs 2 times on platform=iOS Simulator,name=iPhone 17"])
-        mutated = self.mutate(self.ci, "          -only-testing:PomodoroughUITests\n          test-without-building\n"
+        mutated = self.mutate(self.ci, '            "${ui_shard_args[@]}" \\\n            test-without-building\n'
                               "\n      - name: Verify UI result bundle presence",
-                              "          test-without-building\n\n      - name: Verify UI result bundle presence")
+                              "            test-without-building\n\n      - name: Verify UI result bundle presence")
         self.assertEqual(coverage_problems(self.project, mutated),
                          ["PomodoroughTests runs 2 times on platform=iOS Simulator,name=iPhone 17"])
 

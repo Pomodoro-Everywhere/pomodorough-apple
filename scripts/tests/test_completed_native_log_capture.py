@@ -30,7 +30,9 @@ SUCCESSOR_BOUNDARY = "\n  retain-completed-native-log:\n"
 # macOS command and watchOS schemes, and the new test-ios-ui job (needs
 # candidate-source only) runs the UI bundle with the 5400 s wall.
 # Push trigger restricted to branches: ["**"] so release tags run release.yml only.
-WORKFLOW_PREFIX_SHA256 = "405bb9d63162bfee2d0be26955967f7d03f3c334721c2a4e4a695f72848b7201"
+# OptimizedTests.xcconfig (-O WMO for WasmKit/app, -Onone for test targets),
+# SwiftPM/DerivedData caching, and 8-shard UI test matrix via scripts/ui_test_shards.py.
+WORKFLOW_PREFIX_SHA256 = "04d5f50ae8616a474790c1ee2b99c4b5ebb3f8258722132de96e490e1424fce5"
 SUCCESSOR_SOURCE = '''    name: <name>
     if: <condition>
     needs: <needs>

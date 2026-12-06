@@ -358,10 +358,13 @@ final class PomodoroughRoomJoinSafetyUITests: XCTestCase {
         let window = app.windows.firstMatch.frame
         let top = app.navigationBars["Join room"].frame.maxY
         let keyboard = app.keyboards.firstMatch
-        var bottom = keyboard.exists ? keyboard.frame.minY : window.maxY
-        let assistant = app.otherElements["SystemInputAssistantView"]
-        if keyboard.exists, assistant.exists {
-            bottom = min(bottom, assistant.frame.minY)
+        let hasKeyboard = keyboard.exists
+        var bottom = hasKeyboard ? keyboard.frame.minY : window.maxY
+        if hasKeyboard {
+            let assistant = app.otherElements["SystemInputAssistantView"]
+            if assistant.exists {
+                bottom = min(bottom, assistant.frame.minY)
+            }
         }
         return CGRect(x: window.minX, y: top, width: window.width, height: max(0, bottom - top))
     }
@@ -439,14 +442,14 @@ final class PomodoroughRoomJoinSafetyUITests: XCTestCase {
         )
     }
 
-    /// Returns once the frame has held still for a second, or after ten
+    /// Returns once the frame has held still for 0.3 seconds, or after ten
     /// seconds.
     private func waitUntilFrameSettles(_ element: XCUIElement) {
         let deadline = Date().addingTimeInterval(10)
         var last = element.frame
         var stillSamples = 0
-        while stillSamples < 4, Date() < deadline {
-            RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+        while stillSamples < 2, Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.15))
             let frame = element.frame
             stillSamples = frame == last ? stillSamples + 1 : 0
             last = frame
