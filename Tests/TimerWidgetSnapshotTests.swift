@@ -3,6 +3,7 @@ import Foundation
 import Testing
 @testable import Pomodorough
 
+@Suite(.sentryCaptureScope)
 struct TimerWidgetSnapshotTests {
     @Test func snapshotRoundTripsAndCompletesAtDeadline() throws {
         let start = Date(timeIntervalSince1970: 1_000)

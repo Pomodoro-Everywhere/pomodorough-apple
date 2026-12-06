@@ -8,7 +8,7 @@ import Testing
 /// rejected with a fixed bounded reason and a corrective snapshot instead
 /// of mutating the new workspace. Legacy commands (no epoch) stay accepted
 /// live but are rejected deferred.
-@Suite("R52-AP03 deferred Watch settings workspace epoch", .serialized, .timeLimit(.minutes(1)))
+@Suite("R52-AP03 deferred Watch settings workspace epoch", .serialized, .timeLimit(.minutes(1)), .sentryCaptureScope)
 struct R52AP03WatchWorkspaceGenerationTests {
     @Test @MainActor
     func deferredSettingsAcrossSignOutRejected() async throws {
@@ -47,7 +47,7 @@ struct R52AP03WatchWorkspaceGenerationTests {
     // stub holds the first revoke, so the store must be empty at reopen only
     // because reopened() drained it. The check runs before any restore, so a
     // red run never starts the second controller.
-    @Test @MainActor
+    @Test(.mainActorTimeBounded) @MainActor
     func reopenWaitsForHeldSignOutRevocation() async throws {
         try await R52AP03Fixture.run(revocation: .heldUntilDrained) { fixture in
             _ = try fixture.seedAccount()
@@ -141,9 +141,11 @@ struct R52AP03WatchWorkspaceGenerationTests {
 
     @Test @MainActor
     func accountSwitchConfirmRotatesEpoch() async throws {
-        let scenario = "apple-api-coverage-model-sign-in"
+        // A scenario of its own, not a lease on the shared one: time spent
+        // waiting for a lease counts against the suite time limit (R55-AP12).
+        let scenario = "apple-api-coverage-model-sign-in-\(UUID().uuidString)"
         let session = TestFixtures.session(for: scenario)
-        defer { session.invalidateAndCancel() }
+        defer { session.cancelRequestsKeepingSessionValid() }
         let suiteName = "PomodoroughTests.R52AP03.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suiteName))
         defer { defaults.removePersistentDomain(forName: suiteName) }

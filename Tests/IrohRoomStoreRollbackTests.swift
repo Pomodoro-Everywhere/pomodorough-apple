@@ -3,7 +3,7 @@ import Testing
 @testable import Pomodorough
 
 // AP54: a failed createRoom must not orphan its keychain secret silently.
-@Suite("Room store create rollback")
+@Suite("Room store create rollback", .sentryCaptureScope)
 struct IrohRoomStoreRollbackTests {
     @Test
     func rollbackDeleteFailureCapturesAndLeavesOrphanVisible() throws {

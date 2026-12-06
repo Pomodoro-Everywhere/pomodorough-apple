@@ -42,7 +42,7 @@ struct R50AP02BootstrapCommitOrderTests {
         )
     }
 
-    @Test @MainActor
+    @Test(.exclusiveScenarios("bootstrap-legacy-ownership-remote")) @MainActor
     func firstWriteDenialKeepsIdleAndRetainsRequest() async throws {
         let scenario = "bootstrap-legacy-ownership-remote"
         let suite = "PomodoroughTests.R50AP02FirstWrite.\(UUID().uuidString)"
@@ -83,7 +83,7 @@ struct R50AP02BootstrapCommitOrderTests {
         #expect(fileState.bootstrapUser != nil)
     }
 
-    @Test @MainActor
+    @Test(.exclusiveScenarios("bootstrap-legacy-ownership-remote")) @MainActor
     func uncertainReplacementQuarantinesWithoutEarlyPublish() async throws {
         let scenario = "bootstrap-legacy-ownership-remote"
         let suite = "PomodoroughTests.R50AP02Uncertain.\(UUID().uuidString)"
@@ -117,7 +117,7 @@ struct R50AP02BootstrapCommitOrderTests {
         #expect(durable != bytes)
     }
 
-    @Test @MainActor
+    @Test(.exclusiveScenarios("bootstrap-legacy-ownership-remote")) @MainActor
     func writableCommitsRunningAndClearsRequest() async throws {
         let scenario = "bootstrap-legacy-ownership-remote"
         let suite = "PomodoroughTests.R50AP02Writable.\(UUID().uuidString)"

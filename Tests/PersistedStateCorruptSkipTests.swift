@@ -4,7 +4,7 @@ import Testing
 
 // AP51: a single unknown/corrupt op must skip lossily, flag the state,
 // and report once — never wipe the whole persisted state silently.
-@Suite("Persisted corrupt-operation skip")
+@Suite("Persisted corrupt-operation skip", .sentryCaptureScope)
 struct PersistedStateCorruptSkipTests {
     @Test
     func unknownCommandTypeSkipsElementAndFlagsCorruption() throws {

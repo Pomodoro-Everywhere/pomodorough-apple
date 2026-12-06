@@ -101,7 +101,7 @@ struct ImmutableRetargetTests {
         )
         defaults.set(try JSONEncoder.api.encode(state), forKey: "timer-state-v2")
         let model = AppModel(defaults: defaults, alarmScheduler: RecordingAlarmScheduler())
-        model.selectedTaskID = newTask.id
+        model.selectFocusTask(newTask.id, from: .tasksScreen)
         let persisted = try persistedState(defaults)
         #expect(persisted.pendingCommands.contains { $0.type == .retarget && $0.taskId == newTask.id.uuidString.lowercased() })
         #expect(!persisted.pendingCommands.contains { $0.type == .start && $0.taskId == newTask.id.uuidString.lowercased() })
@@ -135,7 +135,7 @@ struct ImmutableRetargetTests {
         state.neverSentCommandIDs = []
         defaults.set(try JSONEncoder.api.encode(state), forKey: "timer-state-v2")
         let model = AppModel(defaults: defaults, alarmScheduler: RecordingAlarmScheduler())
-        model.selectedTaskID = newTask.id
+        model.selectFocusTask(newTask.id, from: .tasksScreen)
         let persisted = try persistedState(defaults)
         #expect(persisted.pendingCommands.filter { $0.type == .start }.isEmpty)
         let retarget = try #require(persisted.pendingCommands.first { $0.type == .retarget })

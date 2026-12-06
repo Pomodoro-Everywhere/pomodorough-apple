@@ -116,6 +116,82 @@ struct TimerCardLayoutPinningTests {
         #expect(TimerScreen.portraitMinimumHeight(availableHeight: 900, topGap: 16) == 861)
         #expect(TimerScreen.portraitMinimumHeight(availableHeight: 1366, topGap: 16) == 1327)
     }
+
+    // R55-AU01 column form. Control heights follow the rendered rows: large
+    // rows 74 pt, compact rows 46 pt, 14 pt between rows. Three rows stack
+    // when Finish and Cancel cannot share a row at the column width.
+    private static let threeRowHeights: [TimerControlColumnForm: CGFloat] = [
+        .regular: 250, .compact: 166, .compactPairRow: 106,
+    ]
+
+    @Test func smallPhoneLandscapeChoosesCompactRows() {
+        // 12 mini, tabs hidden: 254 pt card row.
+        #expect(TimerControlColumnFit.form(availableHeight: 254, pickerHeight: 44, controlHeights: Self.threeRowHeights) == .compact)
+    }
+
+    @Test func smallPhoneLandscapeWithTabsAndLargeTextSharesTheFinishCancelRow() {
+        // SE with "Show tabs" on at XXXL: 181 pt card row, taller picker.
+        #expect(TimerControlColumnFit.form(availableHeight: 181, pickerHeight: 57, controlHeights: Self.threeRowHeights) == .compactPairRow)
+    }
+
+    @Test func proMaxLandscapeAndPortraitHeightsKeepRegularRows() {
+        let pairHeights: [TimerControlColumnForm: CGFloat] = [.regular: 162, .compact: 106, .compactPairRow: 106]
+        #expect(TimerControlColumnFit.form(availableHeight: 319, pickerHeight: 44, controlHeights: pairHeights) == .regular)
+        #expect(TimerControlColumnFit.form(availableHeight: 226, pickerHeight: 44, controlHeights: pairHeights) == .regular)
+        #expect(TimerControlColumnFit.form(availableHeight: 600, pickerHeight: 44, controlHeights: Self.threeRowHeights) == .regular)
+    }
+
+    @Test func exactFitKeepsTheRoomierForm() {
+        #expect(TimerControlColumnFit.form(availableHeight: 306, pickerHeight: 44, controlHeights: Self.threeRowHeights) == .regular)
+        #expect(TimerControlColumnFit.form(availableHeight: 305.5, pickerHeight: 44, controlHeights: Self.threeRowHeights) == .compact)
+    }
+
+    /// The 16 Pro Max at XXXL needs one 3x pixel more than its 319 pt card
+    /// and keeps the large rows, as it did before the column measured.
+    @Test func subPointOverflowKeepsTheRoomierForm() {
+        #expect(TimerControlColumnFit.form(availableHeight: 319, pickerHeight: 57 + 1.0 / 3, controlHeights: Self.threeRowHeights) == .regular)
+        #expect(TimerControlColumnFit.form(availableHeight: 319, pickerHeight: 58, controlHeights: Self.threeRowHeights) == .compact)
+    }
+
+    @Test func unmeasuredInputsKeepRegularRows() {
+        #expect(TimerControlColumnFit.form(availableHeight: nil, pickerHeight: 44, controlHeights: Self.threeRowHeights) == .regular)
+        #expect(TimerControlColumnFit.form(availableHeight: 181, pickerHeight: nil, controlHeights: Self.threeRowHeights) == .regular)
+        #expect(TimerControlColumnFit.form(availableHeight: 181, pickerHeight: 44, controlHeights: [:]) == .regular)
+        #expect(TimerControlColumnFit.form(availableHeight: 181, pickerHeight: 44, controlHeights: [.regular: 250]) == .regular)
+    }
+
+    @Test func columnScrollsOnlyWhenNoFormFits() {
+        #expect(TimerControlColumnFit.form(availableHeight: 161, pickerHeight: 44, controlHeights: Self.threeRowHeights) == .scrolling)
+        #expect(TimerControlColumnFit.form(availableHeight: 162, pickerHeight: 44, controlHeights: Self.threeRowHeights) == .compactPairRow)
+    }
+
+    @Test func columnFormsMapToExistingControlOptions() {
+        #expect(!TimerControlColumnForm.regular.usesCompactControls)
+        #expect(TimerControlColumnForm.compact.usesCompactControls)
+        #expect(TimerControlColumnForm.compact.finishCancelArrangement == .fitted)
+        #expect(TimerControlColumnForm.compactPairRow.finishCancelArrangement == .oneRow)
+        #expect(TimerControlColumnForm.scrolling.finishCancelArrangement == .oneRow)
+        #expect(TimerControlColumnForm.measured == [.regular, .compact, .compactPairRow])
+    }
+
+    // R55-AU01 pair order pin: Finish and Cancel each have one definition
+    // and Finish comes first, so every row that draws the pair, the forced
+    // one-row pair included, puts Finish before Cancel. The forced row
+    // shows only on the smallest phones with large text and tabs, where a
+    // UI test on another phone never reaches it; this source assertion
+    // runs on every destination.
+    @Test func finishAndCancelHaveOneDefinitionWithFinishFirst() throws {
+        let sourceURL = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appending(path: "Sources/Views/TimerControls.swift")
+        let source = try String(contentsOf: sourceURL, encoding: .utf8)
+        let aroundFinish = source.components(separatedBy: "glassID: .finish,")
+        let aroundCancel = source.components(separatedBy: "glassID: .cancel,")
+        #expect(aroundFinish.count == 2)
+        #expect(aroundCancel.count == 2)
+        #expect(aroundFinish.last?.contains("glassID: .cancel,") == true)
+    }
 }
 
 // Pins the Apple HIGH-findings fixes: VoiceOver rows, proportional dial,
@@ -357,8 +433,18 @@ struct AppleMediumLowFindingsTests {
 
     @Test func landscapeCardHeightKeepsShortScreensUsable() {
         #expect(TimerScreen.landscapeCardHeight(for: CGSize(width: 667, height: 375)) == 275)
-        #expect(TimerScreen.landscapeCardHeight(for: CGSize(width: 800, height: 200)) == 220)
+        #expect(TimerScreen.landscapeCardHeight(for: CGSize(width: 712, height: 278)) == 220)
         #expect(TimerScreen.landscapeCardHeight(for: CGSize(width: 932, height: 430)) == 330)
+        #expect(TimerScreen.landscapeCardHeight(for: CGSize(width: 832, height: 326)) == 226)
+    }
+
+    // R55-AU01: SE landscape with "Show tabs" on leaves 233 pt between the
+    // bars. The 220 pt floor plus both paddings ran the card under the tab
+    // bar; the floor now stops at the row height the paddings leave.
+    @Test func landscapeCardHeightFloorStaysAboveTheTabBar() {
+        #expect(TimerScreen.landscapeCardHeight(for: CGSize(width: 667, height: 233)) == 181)
+        #expect(TimerScreen.landscapeCardHeight(for: CGSize(width: 800, height: 200)) == 148)
+        #expect(TimerScreen.landscapeCardHeight(for: .zero) == 0)
     }
 
     @Test func landscapeColumnWidensOnNarrowCards() {

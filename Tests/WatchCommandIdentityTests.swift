@@ -7,6 +7,7 @@ import WatchConnectivity
 
 /// Backlog 2026-09-08 Watch fixes: commands carry timer identity, the phone
 /// rejects delayed commands aimed at a previous timer or timer revision.
+@Suite(.sentryCaptureScope)
 struct WatchCommandIdentityTests {
 #if os(iOS)
     @Test @MainActor
@@ -523,7 +524,7 @@ struct WatchCommandIdentityTests {
     }
 }
 
-@Suite("R49-AP05 Watch settings committed outcomes", .serialized)
+@Suite("R49-AP05 Watch settings committed outcomes", .serialized, .sentryCaptureScope)
 struct R49AP05WatchSettingsCommitTests {
     @Test @MainActor
     func malformedSettingsDoNotMutate() throws {

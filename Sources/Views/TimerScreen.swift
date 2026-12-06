@@ -9,6 +9,8 @@ struct TimerScreen: View {
     @State private var syncStatusBottom: CGFloat = 0
     /// Measured height of the docked primary control; zero until measured.
     @State private var primaryControlDockHeight: CGFloat = 0
+    /// Measured height of the sync conflict banner; zero until measured.
+    @State private var conflictBannerHeight: CGFloat = 0
 
     @Bindable var model: AppModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -36,11 +38,21 @@ struct TimerScreen: View {
     static let narrowLandscapeWidth: CGFloat = 700
     static let narrowColumnFraction: CGFloat = 0.42
 
+    /// Vertical padding of the phone-landscape scroll content and of the
+    /// card around its dial row. Named so the card-height floor below
+    /// leaves out the same insets the views draw.
+    static let landscapeScrollPadding: CGFloat = 12
+    static let landscapeCardPadding: CGFloat = 14
+
     /// Bounded phone-landscape card height from available geometry.
     /// GeometryReader dials need a bounded height; inside the vertical
-    /// ScrollView they collapse to zero without it.
+    /// ScrollView they collapse to zero without it. The floor never
+    /// exceeds the row height the geometry leaves once both paddings are
+    /// drawn: with "Show tabs" on, the SE's 233 pt otherwise put the
+    /// bottom of the card and its controls under the tab bar (R55-AU01).
     static func landscapeCardHeight(for size: CGSize) -> CGFloat {
-        max(landscapeMinimumHeight, size.height - 100)
+        let visibleRowHeight = size.height - 2 * (landscapeScrollPadding + landscapeCardPadding)
+        return max(0, min(landscapeMinimumHeight, visibleRowHeight), size.height - 100)
     }
 
     /// Proportional side-column share of the measured card width. Nil
@@ -146,16 +158,23 @@ struct TimerScreen: View {
     /// VoiceOver reads the docked control before the card, in the same
     /// order as the card reads it when undocked: primary control first.
     private func portraitScroll(hinge: TimerHingeLayout, geometry: GeometryProxy) -> some View {
+        let topGap = Self.portraitTopGap(syncStatusBottom: syncStatusBottom, globalMinY: geometry.frame(in: .global).minY)
         let dock = TimerPrimaryControlDock.placement(
-            usesAccessibleLayout: dynamicTypeSize.isAccessibilitySize,
-            hinge: hinge,
-            isVerticallyCompact: verticalSizeClass == .compact
+            TimerPrimaryControlDock.placement(
+                usesAccessibleLayout: dynamicTypeSize.isAccessibilitySize,
+                hinge: hinge,
+                isVerticallyCompact: verticalSizeClass == .compact
+            ),
+            clearingBannerOfHeight: model.conflictMessage == nil ? nil : conflictBannerHeight,
+            dockHeight: primaryControlDockHeight,
+            visibleHeight: geometry.size.height,
+            topGap: topGap
         )
         return ScrollView {
             portraitContent(
                 compactDial: usesCompactDial(for: geometry.size),
                 availableHeight: geometry.size.height - (dock == .bottom ? primaryControlDockHeight : 0),
-                topGap: Self.portraitTopGap(syncStatusBottom: syncStatusBottom, globalMinY: geometry.frame(in: .global).minY),
+                topGap: topGap,
                 hinge: hinge,
                 docksPrimaryControl: dock != nil
             )
@@ -252,6 +271,7 @@ struct TimerScreen: View {
         VStack(spacing: 20) {
             if let conflict = model.conflictMessage {
                 ConflictBanner(message: conflict, dismiss: model.dismissConflict)
+                    .onGeometryChange(for: CGFloat.self, of: \.size.height) { conflictBannerHeight = $0 }
             }
             TimerMachineCard(
                 model: model,
@@ -346,7 +366,7 @@ private struct TimerScreenIOSLandscapeContent: View {
                 )
             }
             .padding(.horizontal, 16)
-            .padding(.vertical, 12)
+            .padding(.vertical, TimerScreen.landscapeScrollPadding)
             .frame(maxWidth: 760)
             .frame(maxWidth: .infinity)
         }

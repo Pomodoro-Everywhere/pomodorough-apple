@@ -53,6 +53,9 @@ struct DurationRow: View {
             }
             .padding(.horizontal, 10)
             .frame(minHeight: rowMinHeight)
+            // R55-AU03: an unselected row has a clear fill, which a plain
+            // button does not hit-test; the shape keeps the whole row tappable.
+            .contentShape(.rect(cornerRadius: 12))
             .foregroundStyle(selected ? PomodoroughTheme.porcelain : Color.primary)
             .background(selected ? PomodoroughTheme.platform : .clear, in: .rect(cornerRadius: 12))
         }

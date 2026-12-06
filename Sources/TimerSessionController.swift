@@ -62,6 +62,7 @@ final class TimerSessionController {
     private let sharedCoreProvider: @MainActor () throws -> SharedCore
     private var sharedCore: SharedCore?
     private var suppressedSelectionDiagnosticCount = 0
+    private let checkpointFolder = ProjectionCheckpointFolder()
 
     /// Delay for the single millisecond-boundary recheck in planFinish. Covers the
     /// sub-millisecond trusted/physical mapping disagreement; completion timestamps
@@ -411,16 +412,69 @@ extension TimerSessionController {
             replicationMode: replicationMode,
             physicalNow: physicalNow
         )
-        let output = try core.applyProjection(CoreProjectionInput(
+        let result = try applyCoreProjection(
+            core: core,
+            state: state,
             base: base,
             pending: pending,
-            now: replayDate
-        ))
-        return restoreTerminalCanonicalTimer(
-            in: output,
-            from: state,
-            projectedCommands: projectedCommands
+            replayDate: replayDate,
+            hasOverride: override != nil,
+            replicationMode: replicationMode
         )
+        return restoreTerminalCanonicalTimer(
+            in: result.output,
+            from: state,
+            projectedCommands: projectedCommands,
+            foldedCommandIDs: result.foldedCommandIDs
+        )
+    }
+
+    @discardableResult
+    func foldCheckpointIfNeeded(
+        in state: inout PersistedTimerState,
+        replicationMode: ReplicationMode,
+        physicalNow: Date
+    ) -> Bool {
+        guard PersistedProjectionCheckpoint.isEligible(
+            state: state,
+            replicationMode: replicationMode
+        ) else {
+            if state.projectionCheckpoint != nil {
+                state.projectionCheckpoint = nil
+                checkpointFolder.resetBackoff()
+            }
+            return false
+        }
+        do {
+            let core = try loadCore()
+            let base = try projectionBase(for: state, override: nil)
+            let projectedCommands = state.localProjection(of: state.safeProjectionCommands())
+            let pending = projectionPending(for: state, commands: projectedCommands)
+            let replayDate = projectionReplayDate(
+                explicitDate: nil,
+                base: base,
+                pending: pending,
+                replicationMode: replicationMode,
+                physicalNow: physicalNow
+            )
+            return try checkpointFolder.foldStep(
+                base: base,
+                pending: pending,
+                now: replayDate,
+                checkpoint: &state.projectionCheckpoint,
+                using: core
+            )
+        } catch {
+            state.projectionCheckpoint = nil
+            checkpointFolder.resetBackoff()
+            Logger(subsystem: "me.egigoka.pomodorough", category: "TimerSession")
+                .notice("Projection checkpoint fold failed; retained full queue")
+            SentryCapture.captureOnce(
+                key: "projection-checkpoint-fold",
+                error: ProjectionCheckpointError.foldFailed
+            )
+            return false
+        }
     }
 
     func alarmPlan(for action: AlarmAction) -> AlarmPlan {
@@ -834,16 +888,61 @@ private extension TimerSessionController {
             ?? Date(timeIntervalSince1970: 0)
     }
 
+    private func applyCoreProjection(
+        core: SharedCore,
+        state: PersistedTimerState,
+        base: CoreProjectionBase,
+        pending: CoreProjectionPending,
+        replayDate: Date,
+        hasOverride: Bool,
+        replicationMode: ReplicationMode
+    ) throws -> (output: CoreProjectionOutput, foldedCommandIDs: Set<String>) {
+        if !hasOverride,
+           PersistedProjectionCheckpoint.isEligible(state: state, replicationMode: replicationMode),
+           let checkpoint = state.projectionCheckpoint,
+           let reduced = checkpoint.reduce(current: base, pending: pending) {
+            do {
+                let output = try core.applyProjectionDelta(CoreProjectionInput(
+                    base: reduced.base,
+                    pending: reduced.pending,
+                    now: replayDate
+                ))
+                return (output, reduced.foldedCommandIDs)
+            } catch is SharedCoreError {
+                let full = try core.applyProjection(CoreProjectionInput(
+                    base: base,
+                    pending: pending,
+                    now: replayDate
+                ))
+                Logger(subsystem: "me.egigoka.pomodorough", category: "TimerSession")
+                    .notice("Projection checkpoint rejected by Core; replayed full queue")
+                SentryCapture.captureOnce(
+                    key: "projection-checkpoint-fallback",
+                    error: ProjectionCheckpointError.staleCheckpoint
+                )
+                return (full, [])
+            }
+        }
+        let full = try core.applyProjection(CoreProjectionInput(
+            base: base,
+            pending: pending,
+            now: replayDate
+        ))
+        return (full, [])
+    }
+
     private func restoreTerminalCanonicalTimer(
         in output: CoreProjectionOutput,
         from state: PersistedTimerState,
-        projectedCommands: [TimerCommand]
+        projectedCommands: [TimerCommand],
+        foldedCommandIDs: Set<String> = []
     ) -> CoreProjectionOutput {
         guard output.canonicalTimer == nil else { return output }
         guard let terminal = terminalCanonicalTimer(
             in: output,
             from: state,
-            projectedCommands: projectedCommands
+            projectedCommands: projectedCommands,
+            foldedCommandIDs: foldedCommandIDs
         ) else { return output }
         return CoreProjectionOutput(
             canonicalTimer: terminal,
@@ -860,7 +959,8 @@ private extension TimerSessionController {
     private func terminalCanonicalTimer(
         in output: CoreProjectionOutput,
         from state: PersistedTimerState,
-        projectedCommands: [TimerCommand]
+        projectedCommands: [TimerCommand],
+        foldedCommandIDs: Set<String>
     ) -> CanonicalTimer? {
         let historyTimerIDs = Set(output.history.map(\.timerId))
         let prior = (try? state.physicalCanonicalTimer(state.canonicalTimer))
@@ -873,9 +973,12 @@ private extension TimerSessionController {
             return prior
         }
         guard let command = projectedCommands.reversed().first(where: { candidate in
-            (candidate.type == .finish || candidate.type == .cancel)
+            let applied = foldedCommandIDs.contains(candidate.id)
+                ? output.history.contains { $0.timerId == candidate.timerId && $0.commandId == candidate.id }
+                : output.timerOutcomes[candidate.id]?.outcome == .applied
+            return (candidate.type == .finish || candidate.type == .cancel)
                 && historyTimerIDs.contains(candidate.timerId)
-                && output.timerOutcomes[candidate.id]?.outcome == .applied
+                && applied
                 && projectedCommands.last(where: {
                     $0.timerId == candidate.timerId
                 })?.type != .clear

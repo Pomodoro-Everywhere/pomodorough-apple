@@ -25,8 +25,11 @@ BASE = "https://api.github.com/repos/example/apple"
 SIGNED = "https://production.blob.core.windows.net/logs/job?signature=fake"
 SUCCESSOR_BOUNDARY = "\n  retain-completed-native-log:\n"
 # Reviewed additions: xcresult/Core exports before both native artifact uploads;
-# iOS wall budgets of 5400 s (build-and-test) and 2700 s (SE iOS 18).
-WORKFLOW_PREFIX_SHA256 = "6d03fcd89d465fffd70b41e79ba8e43290e9a23f1e004555eade16712b009e39"
+# iOS wall budgets of 5400 s (build-and-test) and 2700 s (SE iOS 18);
+# R55-AP05/AP06: build-and-test runs the unit bundle (3600 s wall) plus the
+# macOS command and watchOS schemes, and the new test-ios-ui job (needs
+# candidate-source only) runs the UI bundle with the 5400 s wall.
+WORKFLOW_PREFIX_SHA256 = "ddf206797314049fb3809c320c0fb4b21d63ccf5855a6f3bb7f36db801931259"
 SUCCESSOR_SOURCE = '''    name: <name>
     if: <condition>
     needs: <needs>

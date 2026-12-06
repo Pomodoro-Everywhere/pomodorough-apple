@@ -20,7 +20,7 @@ struct TimerCompletionDeadlineTests {
         var completions = 0
         let scheduler = TimerCompletionScheduler(sleep: { try await sleeper.sleep($0) })
         let task = scheduler.schedule(after: 60) { completions += 1 }
-        try await completionEventually { sleeper.count == 1 }
+        try await mainActorEventually { sleeper.count == 1 }
         sleeper.release(0)
         task.cancel()
         await task.value
@@ -34,10 +34,10 @@ struct TimerCompletionDeadlineTests {
         var completions: [String] = []
         let scheduler = TimerCompletionScheduler(sleep: { try await sleeper.sleep($0) })
         let previous = scheduler.schedule(after: 60) { completions.append("previous") }
-        try await completionEventually { sleeper.count == 1 }
+        try await mainActorEventually { sleeper.count == 1 }
         previous.cancel()
         let replacement = scheduler.schedule(after: 40) { completions.append("replacement") }
-        try await completionEventually { sleeper.count == 2 }
+        try await mainActorEventually { sleeper.count == 2 }
         sleeper.release(0)
         await previous.value
         #expect(completions.isEmpty)
@@ -93,15 +93,6 @@ private final class CompletionSleepGate {
     }
 }
 
-@MainActor
-private func completionEventually(_ predicate: () -> Bool) async throws {
-    let limit = ContinuousClock.now.advanced(by: .seconds(2))
-    while !predicate(), ContinuousClock.now < limit {
-        try await Task.sleep(for: .milliseconds(1))
-    }
-    try #require(predicate())
-}
-
 @Suite("AppModel owns timer completion")
 struct TimerCompletionSchedulingTests {
     @Test @MainActor
@@ -114,7 +105,7 @@ struct TimerCompletionSchedulingTests {
         try #require(model.replicationMode == .iroh)
         try #require(keys.loadCount == 0)
         model.setSceneActive(true)
-        try await completionEventually {
+        try await mainActorEventually {
             if case .unavailable = model.irohStatus { return keys.loadCount > 0 }
             return false
         }
@@ -152,7 +143,8 @@ struct TimerCompletionSchedulingTests {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = try #require(TimeZone(secondsFromGMT: 0))
         #expect(await model.addTask("Midnight regression"))
-        model.selectedTaskID = try #require(model.tasks.first).id
+        let firstTaskID = try #require(model.tasks.first).id
+        model.selectFocusTask(firstTaskID, from: .tasksScreen)
         model.setDurationMinutes(1, for: .focus)
         model.start()
         fixture.clock.elapsed = 60
@@ -186,7 +178,7 @@ struct TimerCompletionSchedulingTests {
         model.setDurationMinutes(1, for: .focus)
         model.start()
         let timer = try #require(model.canonicalTimer)
-        try await completionEventually { gate.count == 1 }
+        try await mainActorEventually { gate.count == 1 }
         fixture.clock.elapsed = 10
         model.pause()
         model.resume()
@@ -207,7 +199,7 @@ struct TimerCompletionSchedulingTests {
         model.setDurationMinutes(1, for: .focus)
         model.start()
         let timer = try #require(model.canonicalTimer)
-        try await completionEventually { fixture.sleeper.count == 1 }
+        try await mainActorEventually { fixture.sleeper.count == 1 }
         let url = fixture.directory.appendingPathComponent("timer-state.json")
         let saved = try Data(contentsOf: url)
         try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: fixture.directory.path)
@@ -216,16 +208,16 @@ struct TimerCompletionSchedulingTests {
         }
         fixture.clock.elapsed = 60
         fixture.sleeper.release(0)
-        try await completionEventually { model.conflictMessage != nil || model.errorMessage != nil }
+        try await mainActorEventually { model.conflictMessage != nil || model.errorMessage != nil }
 
         #expect(model.canonicalTimer == timer)
         #expect(model.completedFocusCount == 0)
         #expect(try Data(contentsOf: url) == saved)
-        try await completionEventually { fixture.sleeper.count == 2 }
+        try await mainActorEventually { fixture.sleeper.count == 2 }
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: fixture.directory.path)
         fixture.clock.elapsed = 65
         fixture.sleeper.release(1)
-        try await completionEventually { model.completedFocusCount == 1 }
+        try await mainActorEventually { model.completedFocusCount == 1 }
         #expect(model.canonicalTimer?.status == .completed)
         #expect(try Data(contentsOf: url) != saved)
     }
@@ -239,13 +231,13 @@ struct TimerCompletionSchedulingTests {
         model.autoStartBreaks = true
         model.start()
         let focus = try #require(model.canonicalTimer)
-        model.selectPhase(.longBreak)
-        try await completionEventually { fixture.sleeper.count == 1 }
+        model.selectPhase(.longBreak, from: .patternScreen)
+        try await mainActorEventually { fixture.sleeper.count == 1 }
 
         fixture.clock.elapsed = 60
         fixture.sleeper.release(0)
 
-        try await completionEventually { model.completedFocusCount == 1 }
+        try await mainActorEventually { model.completedFocusCount == 1 }
         #expect(model.canonicalTimer?.status == .running)
         #expect(model.canonicalTimer?.phase == .shortBreak)
         #expect(model.canonicalTimer?.id != focus.id)
@@ -264,7 +256,7 @@ struct TimerCompletionSchedulingTests {
         let model = fixture.makeModel()
         model.setDurationMinutes(1, for: .focus)
         model.start()
-        try await completionEventually { fixture.sleeper.count == 1 }
+        try await mainActorEventually { fixture.sleeper.count == 1 }
         fixture.clock.elapsed = 20
         model.pause()
         fixture.clock.elapsed = 70
@@ -274,11 +266,11 @@ struct TimerCompletionSchedulingTests {
         #expect(model.completedFocusCount == 0)
 
         model.resume()
-        try await completionEventually { fixture.sleeper.count == 2 }
+        try await mainActorEventually { fixture.sleeper.count == 2 }
         #expect(fixture.sleeper.durations[1] == .seconds(40))
         fixture.clock.elapsed = 110
         fixture.sleeper.release(1)
-        try await completionEventually { model.completedFocusCount == 1 }
+        try await mainActorEventually { model.completedFocusCount == 1 }
     }
 
     @Test @MainActor
@@ -288,12 +280,12 @@ struct TimerCompletionSchedulingTests {
         let model = fixture.makeModel()
         model.setDurationMinutes(1, for: .focus)
         model.start()
-        try await completionEventually { fixture.sleeper.count == 1 }
+        try await mainActorEventually { fixture.sleeper.count == 1 }
         fixture.clock.elapsed = 10
         model.cancel()
         model.start()
         let replacement = try #require(model.canonicalTimer)
-        try await completionEventually { fixture.sleeper.count == 2 }
+        try await mainActorEventually { fixture.sleeper.count == 2 }
 
         fixture.clock.elapsed = 60
         fixture.sleeper.release(0)
@@ -303,7 +295,7 @@ struct TimerCompletionSchedulingTests {
         #expect(model.completedFocusCount == 0)
         fixture.clock.elapsed = 70
         fixture.sleeper.release(1)
-        try await completionEventually { model.completedFocusCount == 1 }
+        try await mainActorEventually { model.completedFocusCount == 1 }
     }
 
     @Test @MainActor
@@ -313,7 +305,7 @@ struct TimerCompletionSchedulingTests {
         let model = fixture.makeModel()
         model.setDurationMinutes(1, for: .focus)
         model.start()
-        try await completionEventually { fixture.sleeper.count == 1 }
+        try await mainActorEventually { fixture.sleeper.count == 1 }
         model.setSceneActive(false)
         fixture.clock.elapsed = 90
 
@@ -335,15 +327,15 @@ struct TimerCompletionSchedulingTests {
         let model = fixture.makeModel()
         model.setDurationMinutes(1, for: .focus)
         model.start()
-        try await completionEventually { fixture.sleeper.count == 1 }
+        try await mainActorEventually { fixture.sleeper.count == 1 }
         fixture.clock.elapsed = 59
         fixture.sleeper.release(0)
-        try await completionEventually { fixture.sleeper.count == 2 }
+        try await mainActorEventually { fixture.sleeper.count == 2 }
         #expect(model.completedFocusCount == 0)
         #expect(fixture.sleeper.durations[1] == .seconds(1))
         fixture.clock.elapsed = 60
         fixture.sleeper.release(1)
-        try await completionEventually { model.completedFocusCount == 1 }
+        try await mainActorEventually { model.completedFocusCount == 1 }
     }
 
     @Test @MainActor
@@ -353,15 +345,15 @@ struct TimerCompletionSchedulingTests {
         let model = fixture.makeModel()
         model.setDurationMinutes(1, for: .focus)
         model.start()
-        try await completionEventually { fixture.sleeper.count == 1 }
+        try await mainActorEventually { fixture.sleeper.count == 1 }
         await model.setReplicationMode(.centralized)
-        try await completionEventually { fixture.sleeper.count == 2 }
+        try await mainActorEventually { fixture.sleeper.count == 2 }
         fixture.clock.elapsed = 60
         fixture.sleeper.release(0)
         try await Task.sleep(for: .milliseconds(10))
         #expect(model.completedFocusCount == 0)
         fixture.sleeper.release(1)
-        try await completionEventually { model.completedFocusCount == 1 }
+        try await mainActorEventually { model.completedFocusCount == 1 }
     }
 
     @Test @MainActor
@@ -371,10 +363,10 @@ struct TimerCompletionSchedulingTests {
         var model: AppModel? = fixture.makeModel()
         weak let observedModel = model
         model?.start()
-        try await completionEventually { fixture.sleeper.count == 1 }
+        try await mainActorEventually { fixture.sleeper.count == 1 }
         await model?.waitForAlarmOperations()
         model = nil
-        try await completionEventually { observedModel == nil }
+        try await mainActorEventually { observedModel == nil }
         fixture.clock.elapsed = 1_800
         fixture.sleeper.releaseAll()
         #expect(observedModel == nil)
@@ -387,9 +379,9 @@ struct TimerCompletionSchedulingTests {
         try fixture.seedTimer(owned: true)
         fixture.clock.elapsed = 90
         let model = fixture.makeModel()
-        try await completionEventually { fixture.sleeper.count == 1 }
+        try await mainActorEventually { fixture.sleeper.count == 1 }
         fixture.sleeper.release(0)
-        try await completionEventually { model.completedFocusCount == 1 }
+        try await mainActorEventually { model.completedFocusCount == 1 }
         #expect(model.canonicalTimer?.status == .completed)
         #expect(model.pendingCommandCount == 1)
     }
@@ -402,7 +394,7 @@ struct TimerCompletionSchedulingTests {
         let model = fixture.makeModel()
         model.autoStartBreaks = true
         let remoteTimerID = try #require(model.canonicalTimer?.id)
-        try await completionEventually { fixture.sleeper.count == 1 }
+        try await mainActorEventually { fixture.sleeper.count == 1 }
         fixture.clock.elapsed = 60
         fixture.sleeper.release(0)
         try await Task.sleep(for: .milliseconds(10))
@@ -425,13 +417,13 @@ struct TimerCompletionSchedulingTests {
         let model = fixture.makeModel()
         let focus = try #require(fixture.roomStore.activeRoomState?.canonicalTimer)
         let operationCount = try #require(fixture.roomStore.activeSnapshot?.operationCount)
-        try await completionEventually { fixture.sleeper.count == 1 }
+        try await mainActorEventually { fixture.sleeper.count == 1 }
         try fixture.blockRoomWrites()
         fixture.clock.elapsed = 60
 
         for index in 0..<3 {
             fixture.sleeper.release(index)
-            try await completionEventually { fixture.sleeper.count == index + 2 }
+            try await mainActorEventually { fixture.sleeper.count == index + 2 }
             #expect(fixture.sleeper.durations[index + 1] == .seconds(5))
             #expect(fixture.roomStore.activeRoomState?.canonicalTimer == focus)
             #expect(fixture.roomStore.activeSnapshot?.operationCount == operationCount)
@@ -443,7 +435,7 @@ struct TimerCompletionSchedulingTests {
         try await Task.sleep(for: .milliseconds(10))
         #expect(fixture.sleeper.count == 4)
         fixture.sleeper.release(3)
-        try await completionEventually { model.canonicalTimer?.phase == .shortBreak }
+        try await mainActorEventually { model.canonicalTimer?.phase == .shortBreak }
         let automaticBreak = model.canonicalTimer
         #expect(automaticBreak?.status == .running)
         #expect(model.completedFocusCount == 1)
@@ -462,7 +454,7 @@ struct TimerCompletionSchedulingTests {
         try fixture.expectIrohCompletionDecision(owned: false)
         let model = fixture.makeModel()
         let operationCount = fixture.roomStore.activeSnapshot?.operationCount
-        try await completionEventually { fixture.sleeper.count == 1 }
+        try await mainActorEventually { fixture.sleeper.count == 1 }
         fixture.clock.elapsed = 60
         fixture.sleeper.release(0)
         try await Task.sleep(for: .milliseconds(10))
@@ -482,20 +474,20 @@ struct TimerCompletionSchedulingTests {
         model.autoStartBreaks = false
         let focus = try #require(fixture.roomStore.activeRoomState?.canonicalTimer)
         let operationCount = try #require(fixture.roomStore.activeSnapshot?.operationCount)
-        try await completionEventually { fixture.sleeper.count == 1 }
+        try await mainActorEventually { fixture.sleeper.count == 1 }
         if owned { try fixture.blockRoomWrites() }
         fixture.clock.elapsed = 60
         fixture.sleeper.release(0)
         if owned {
-            try await completionEventually { fixture.sleeper.count == 2 }
+            try await mainActorEventually { fixture.sleeper.count == 2 }
             #expect(fixture.sleeper.durations[1] == .seconds(5))
             #expect(fixture.roomStore.activeRoomState?.canonicalTimer == focus)
             try fixture.restoreRoomWrites()
             fixture.sleeper.release(1)
         }
-        try await completionEventually { model.canonicalTimer?.status == .completed }
+        try await mainActorEventually { model.canonicalTimer?.status == .completed }
         #expect(fixture.roomStore.activeSnapshot?.operationCount == operationCount)
-        model.selectPhase(.focus)
+        model.selectPhase(.focus, from: .patternScreen)
         #expect(model.canonicalTimer == nil)
         #expect(fixture.roomStore.activeRoomState?.canonicalTimer == nil)
         #expect(fixture.roomStore.activeSnapshot?.operationCount == operationCount + 1)

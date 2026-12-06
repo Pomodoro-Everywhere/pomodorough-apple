@@ -15,6 +15,13 @@ final class R48AP04StubState: @unchecked Sendable {
     private let lock = NSLock()
     private var modes: [String: R48AP04Mode] = [:]
     private var counts: [String: Int] = [:]
+    private var postWaiters: [String: [PostWaiter]] = [:]
+
+    private struct PostWaiter {
+        let id: UUID
+        let count: Int
+        let continuation: CheckedContinuation<Bool, Never>
+    }
 
     func configure(scenario: String, mode: R48AP04Mode) {
         lock.withLock {
@@ -33,10 +40,48 @@ final class R48AP04StubState: @unchecked Sendable {
     }
 
     func recordPost(scenario: String) -> Int {
-        lock.withLock {
+        let (count, reached) = lock.withLock {
             counts[scenario, default: 0] += 1
-            return counts[scenario] ?? 0
+            let count = counts[scenario] ?? 0
+            let reached = postWaiters[scenario, default: []].filter { $0.count <= count }
+            postWaiters[scenario, default: []].removeAll { $0.count <= count }
+            return (count, reached)
         }
+        reached.forEach { $0.continuation.resume(returning: true) }
+        return count
+    }
+
+    /// Suspends until the stub has received at least `count` sync POSTs for
+    /// `scenario`, so a test can act while that POST is in flight instead of
+    /// guessing with a sleep. The timeout only bounds a hang: it returns false.
+    func waitForPosts(scenario: String, count: Int, timeout: Duration = .seconds(30)) async -> Bool {
+        let id = UUID()
+        return await withCheckedContinuation { continuation in
+            let reached = lock.withLock {
+                if counts[scenario, default: 0] >= count { return true }
+                postWaiters[scenario, default: []].append(
+                    PostWaiter(id: id, count: count, continuation: continuation)
+                )
+                return false
+            }
+            if reached {
+                continuation.resume(returning: true)
+                return
+            }
+            Task {
+                try? await Task.sleep(for: timeout)
+                self.expirePostWaiter(id: id, scenario: scenario)
+            }
+        }
+    }
+
+    private func expirePostWaiter(id: UUID, scenario: String) {
+        let expired: PostWaiter? = lock.withLock {
+            guard let index = postWaiters[scenario, default: []].firstIndex(where: { $0.id == id })
+            else { return nil }
+            return postWaiters[scenario, default: []].remove(at: index)
+        }
+        expired?.continuation.resume(returning: false)
     }
 
     func postCount(for scenario: String) -> Int {
@@ -256,6 +301,18 @@ private func r48ap04HasSchedule(_ ops: [RecordedAlarmOperation]) -> Bool {
     ops.contains { if case .schedule = $0 { return true }; return false }
 }
 
+// The remote poller starts a forced sync every 2 s of real time while the
+// timer runs. When a test is slowed past that point, the poller can hold the
+// sync lease, the recovery refresh coalesces into it, and the one recovery
+// sync finishes after the refresh returns (R55-AP12).
+@MainActor
+private func r48ap04AwaitRecoverySync(_ model: AppModel, scenario: String) async throws {
+    try await mainActorEventually {
+        R48AP04StubState.shared.postCount(for: scenario) == 2
+            && model.testForegroundSyncPending == false
+    }
+}
+
 @Suite("R48-AP04 foreground gate")
 struct R48AP04ForegroundGateTests {
     @Test @MainActor
@@ -280,6 +337,7 @@ struct R48AP04ForegroundGateTests {
         #expect(R48AP04StubState.shared.postCount(for: fixture.scenario) == 1)
         R48AP04StubState.shared.setMode(scenario: fixture.scenario, mode: .succeed)
         await model.refreshAfterForeground()
+        try await r48ap04AwaitRecoverySync(model, scenario: fixture.scenario)
         await model.waitForAlarmOperations()
         #expect(model.testForegroundSyncPending == false)
         #expect(model.completedFocusCount == 0)
@@ -309,6 +367,7 @@ struct R48AP04ForegroundGateTests {
         #expect(R48AP04StubState.shared.postCount(for: fixture.scenario) == 1)
         R48AP04StubState.shared.setMode(scenario: fixture.scenario, mode: .succeed)
         await model.refreshAfterForeground()
+        try await r48ap04AwaitRecoverySync(model, scenario: fixture.scenario)
         await model.waitForAlarmOperations()
         #expect(model.testForegroundSyncPending == false)
         #expect(model.canonicalTimer?.status == .paused)
@@ -337,6 +396,7 @@ struct R48AP04ForegroundGateTests {
         #expect(R48AP04StubState.shared.postCount(for: fixture.scenario) == 1)
         R48AP04StubState.shared.setMode(scenario: fixture.scenario, mode: .succeed)
         await model.refreshAfterForeground()
+        try await r48ap04AwaitRecoverySync(model, scenario: fixture.scenario)
         await model.waitForAlarmOperations()
         #expect(model.testForegroundSyncPending == false)
         #expect(model.canonicalTimer?.status == .paused)
@@ -358,7 +418,8 @@ struct R48AP04ForegroundGateTests {
         // so only measured foreground sync posts and blocks.
         R48AP04StubState.shared.configure(scenario: fixture.scenario, mode: .blockFirst)
         let first = Task { await model.refreshAfterForeground() }
-        try await Task.sleep(for: .milliseconds(50))
+        // The second refresh must start while the first POST is held.
+        try #require(await R48AP04StubState.shared.waitForPosts(scenario: fixture.scenario, count: 1))
         await model.refreshAfterForeground()
         #expect(R48AP04StubState.shared.postCount(for: fixture.scenario) == 1)
         #expect(model.testForegroundSyncPending == true)
@@ -387,7 +448,8 @@ struct R48AP04ForegroundGateTests {
         // so only measured foreground sync posts and blocks.
         R48AP04StubState.shared.configure(scenario: fixture.scenario, mode: .blockFirst)
         let task = Task { await model.refreshAfterForeground() }
-        try await Task.sleep(for: .milliseconds(50))
+        // Cancel only once the foreground POST is held, not before it is sent.
+        try #require(await R48AP04StubState.shared.waitForPosts(scenario: fixture.scenario, count: 1))
         task.cancel()
         await task.value
         #expect(model.testForegroundSyncPending == true)

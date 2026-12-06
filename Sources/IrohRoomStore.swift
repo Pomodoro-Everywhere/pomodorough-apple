@@ -970,6 +970,7 @@ final class IrohRoomStore: @unchecked Sendable {
         anonymous.pendingAccountSwitchUser = nil
         anonymous.bootstrapUser = nil
         anonymous.pendingBootstrapResolution = nil
+        anonymous.projectionCheckpoint = nil
         return IrohRoomWorkspace(
             roomID: roomID, roomSecret: roomSecret, roomName: name,
             returnState: anonymous, roomState: makeRoomDeviceState(from: anonymous),
@@ -988,6 +989,7 @@ final class IrohRoomStore: @unchecked Sendable {
         var stamped = roomState
         stamped.cachedUser = returnState.cachedUser
         stamped.pendingAccountSwitchUser = returnState.pendingAccountSwitchUser
+        stamped.projectionCheckpoint = nil
         return stamped
     }
 
@@ -1013,6 +1015,7 @@ final class IrohRoomStore: @unchecked Sendable {
         state.provisionalBreaks = []
         state.bootstrapUser = nil
         state.pendingBootstrapResolution = nil
+        state.projectionCheckpoint = nil
         // New room device state carries no server delivery claims: pending is
         // empty so proof prunes to empty and head resets for fresh HLC barriers.
         state.pruneNeverSentProofToPending()

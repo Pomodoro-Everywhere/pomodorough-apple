@@ -10,6 +10,40 @@ struct IrohServiceContext: Sendable {
     let platform: String
 }
 
+/// R55-AP04: thrown to a start call that does not own the outcome of the
+/// endpoint start it waited for. The owner reports the outcome, so this
+/// caller logs it as expected and reports nothing.
+enum IrohEndpointStartNotOwned: Error, Equatable, Sendable {
+    /// A stop or a start for another room replaced this start.
+    case superseded
+    /// This call shared a start for the same room, and that start failed.
+    case sharedStartFailed
+
+    var diagnosticReason: String {
+        switch self {
+        case .superseded: "superseded"
+        case .sharedStartFailed: "shared-start-failed"
+        }
+    }
+}
+
+/// One endpoint start in flight. Later starts for the same room share it.
+struct PendingEndpointStart {
+    let id: UUID
+    let roomID: String
+    let task: Task<String, any Error>
+
+    func sharedTicket() async throws -> String {
+        do {
+            return try await task.value
+        } catch let notOwned as IrohEndpointStartNotOwned {
+            throw notOwned
+        } catch {
+            throw IrohEndpointStartNotOwned.sharedStartFailed
+        }
+    }
+}
+
 actor IrohReplicationService {
     private static let logger = Logger(
         subsystem: "me.egigoka.pomodorough",
@@ -26,6 +60,7 @@ actor IrohReplicationService {
     // the sync, and no user surface changes.
     private let store: IrohRoomStore
     private let keyStore: any IrohEndpointKeyStoring
+    private let network: IrohEndpointNetwork
     private let statusHandler: StatusHandler
     private let projectionHandler: ProjectionHandler
     private var endpoint: Endpoint?
@@ -37,7 +72,10 @@ actor IrohReplicationService {
     private var pendingHandshakeIDs: Set<UUID> = []
     private var authenticatedConnectionIDs: Set<UUID> = []
     private var syncOwner: UUID?
+    private var runningSyncs = RunningRoomSyncs()
+    private var syncObserver: RoomSyncObserver?
     private var generation = 0
+    private var pendingStart: PendingEndpointStart?
 
     private static let maxPendingHandshakes = 8
     private static let maxAuthenticatedConnections = 16
@@ -53,11 +91,13 @@ actor IrohReplicationService {
     init(
         store: IrohRoomStore,
         keyStore: any IrohEndpointKeyStoring = IrohEndpointKeychainStore(),
+        network: IrohEndpointNetwork = IrohEndpointNetworkDefault.resolve(),
         statusHandler: @escaping StatusHandler,
         projectionHandler: @escaping ProjectionHandler
     ) {
         self.store = store
         self.keyStore = keyStore
+        self.network = network
         self.statusHandler = statusHandler
         self.projectionHandler = projectionHandler
     }
@@ -76,22 +116,36 @@ actor IrohReplicationService {
            let endpointTicket {
             return endpointTicket
         }
-        await stop()
+        // R55-AP04: a return to the foreground asks twice (scene active and
+        // the foreground attempt). A second start for the same room shares
+        // the bind in flight instead of replacing it.
+        if let pending = pendingStart, pending.roomID == context.roomID {
+            return try await pending.sharedTicket()
+        }
+        // Raised before the first suspension, so the newest start wins.
         generation += 1
         let owner = generation
+        let startID = UUID()
+        let bind = Task { try await self.bindEndpoint(context, owner: owner, startID: startID) }
+        pendingStart = PendingEndpointStart(id: startID, roomID: context.roomID, task: bind)
+        return try await bind.value
+    }
+
+    private func bindEndpoint(
+        _ context: IrohServiceContext,
+        owner: Int,
+        startID: UUID
+    ) async throws -> String {
+        defer { if pendingStart?.id == startID { pendingStart = nil } }
+        // A start that a stop or a newer start replaced before this task ran
+        // must not close or report anything: the endpoint may be the newer
+        // one. Closing suspends, so ownership is checked again after it.
+        guard owner == generation else { throw IrohEndpointStartNotOwned.superseded }
+        await closeEndpoint()
+        guard owner == generation else { throw IrohEndpointStartNotOwned.superseded }
         await statusHandler(.starting)
-        let secret: Data
-        if let stored = try keyStore.load() {
-            guard stored.count == 32 else {
-                throw IrohProtocolError.unavailable("Saved Iroh endpoint identity is invalid.")
-            }
-            secret = stored
-        } else {
-            secret = SecretKey.generate().toBytes()
-            try keyStore.save(secret)
-        }
-        let endpoint = try await Endpoint.bind(options: EndpointOptions(
-            preset: presetN0(),
+        let secret = try endpointSecret()
+        let endpoint = try await Endpoint.bind(options: network.endpointOptions(
             secretKey: secret,
             alpns: [IrohProtocolV1.alpn]
         ))
@@ -101,7 +155,7 @@ actor IrohReplicationService {
             } catch {
                 Self.endpointCloseFailed(error)
             }
-            throw IrohProtocolError.unavailable("Iroh endpoint start was superseded.")
+            throw IrohEndpointStartNotOwned.superseded
         }
         let ticket = try EndpointTicket.fromAddr(addr: endpoint.addr()).description
         self.endpoint = endpoint
@@ -114,14 +168,30 @@ actor IrohReplicationService {
             await self?.periodicSyncLoop(generation: owner)
         }
         await statusHandler(.listening(endpointMark: endpoint.id().fmtShort()))
-        guard owner == generation else {
-            throw IrohProtocolError.unavailable("Iroh endpoint start was superseded.")
-        }
+        guard owner == generation else { throw IrohEndpointStartNotOwned.superseded }
         return ticket
     }
 
+    private func endpointSecret() throws -> Data {
+        if let stored = try keyStore.load() {
+            guard stored.count == 32 else {
+                throw IrohProtocolError.unavailable("Saved Iroh endpoint identity is invalid.")
+            }
+            return stored
+        }
+        let secret = SecretKey.generate().toBytes()
+        try keyStore.save(secret)
+        return secret
+    }
+
     func stop() async {
+        // A stop replaces the start in flight; the next start binds again.
+        pendingStart = nil
         generation += 1
+        await closeEndpoint()
+    }
+
+    private func closeEndpoint() async {
         acceptTask?.cancel()
         syncTask?.cancel()
         incomingTasks.values.forEach { $0.cancel() }
@@ -159,9 +229,18 @@ actor IrohReplicationService {
         _ = await syncKnownPeers(context: context, generation: generation)
     }
 
-    func foregroundSync() async -> Bool {
-        guard let context else { return false }
+    func foregroundSync() async -> RoomSyncOutcome {
+        guard let context else { return .startFailed }
+        // R55-AP01: the periodic loop takes the sync slot right after start.
+        // The foreground attempt shares that sync's outcome instead of failing.
+        if let running = syncOwner, runningSyncs.isRunning(running) {
+            return await withCheckedContinuation { runningSyncs.addWaiter($0, to: running) }
+        }
         return await syncKnownPeers(context: context, generation: generation)
+    }
+
+    func observeSyncOutcomes(_ observer: @escaping RoomSyncObserver) {
+        syncObserver = observer
     }
 
     func markConflict(roomID: String?) async {
@@ -473,8 +552,8 @@ actor IrohReplicationService {
         var delaySeconds = 2.0
         while !Task.isCancelled, owner == generation {
             guard let context else { return }
-            let success = await syncKnownPeers(context: context, generation: owner)
-            delaySeconds = success ? 15 : min(60, delaySeconds * 2)
+            let outcome = await syncKnownPeers(context: context, generation: owner)
+            delaySeconds = outcome.keepsPeriodicInterval ? 15 : min(60, delaySeconds * 2)
             let sleepSeconds = Self.retryDelaySeconds(
                 base: delaySeconds,
                 jitterUnit: Double.random(in: 0...1)
@@ -520,13 +599,30 @@ actor IrohReplicationService {
         return Dictionary(uniqueKeysWithValues: entries.map { ($0.reference, $0.digest) })
     }
 
-    private func syncKnownPeers(context: IrohServiceContext, generation owner: Int) async -> Bool {
-        guard owns(owner, roomID: context.roomID), syncOwner == nil, let endpoint else { return false }
+    private func syncKnownPeers(
+        context: IrohServiceContext,
+        generation owner: Int
+    ) async -> RoomSyncOutcome {
+        guard owns(owner, roomID: context.roomID), syncOwner == nil, let endpoint else {
+            return .roomUnavailable
+        }
         let syncID = UUID()
         syncOwner = syncID
-        defer {
-            if syncOwner == syncID { syncOwner = nil }
-        }
+        runningSyncs.begin(syncID)
+        let outcome = await exchangeWithSavedPeers(context: context, endpoint: endpoint, generation: owner)
+        if syncOwner == syncID { syncOwner = nil }
+        // The observer hears the outcome before any waiting caller resumes,
+        // so a shared sync and a caller's own sync report in the same order.
+        await syncObserver?(context.roomID, outcome)
+        runningSyncs.finish(syncID, outcome: outcome)
+        return outcome
+    }
+
+    private func exchangeWithSavedPeers(
+        context: IrohServiceContext,
+        endpoint: Endpoint,
+        generation owner: Int
+    ) async -> RoomSyncOutcome {
         let peers: [IrohPeer]
         do {
             peers = try store.peers(roomID: context.roomID)
@@ -534,11 +630,11 @@ actor IrohReplicationService {
             Self.logger.error("syncKnownPeers peers failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
             SentryCapture.capture(error)
             await statusHandler(.unavailable(error.localizedDescription))
-            return false
+            return .roomUnavailable
         }
         guard !peers.isEmpty else {
             await statusHandler(.waitingForPeers)
-            return true
+            return .noSavedPeer
         }
         var synchronized = false
         for peer in peers where !Task.isCancelled && owner == generation {
@@ -552,7 +648,7 @@ actor IrohReplicationService {
                 synchronized = true
             } catch IrohProtocolError.immutableConflict {
                 await stopForConflict(generation: owner)
-                return false
+                return .conflict
             } catch is CancellationError {
                 // Expected silent: generation superseded or task cancelled.
                 continue
@@ -561,12 +657,15 @@ actor IrohReplicationService {
                 continue
             }
         }
+        // A stopped or superseded sync is no answer, even after an exchange:
+        // what it read predates the stop.
+        let answered = owns(owner, roomID: context.roomID) && !Task.isCancelled
         if synchronized {
             await statusHandler(.listening(endpointMark: endpoint.id().fmtShort()))
-        } else {
-            await statusHandler(.waitingForPeers)
+            return answered ? .synchronizedWithPeer : .roomUnavailable
         }
-        return synchronized
+        await statusHandler(.waitingForPeers)
+        return answered ? .noPeerReachable : .roomUnavailable
     }
 
     private func synchronize(

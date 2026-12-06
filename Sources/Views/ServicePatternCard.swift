@@ -21,7 +21,7 @@ struct ServicePatternCard: View {
                     minutes: model.durationMinutes(for: phase),
                     selected: model.selectedPhase == phase,
                     disabled: false,
-                    select: { model.selectPhase(phase) },
+                    select: { model.selectPhase(phase, from: .patternScreen) },
                     changeMinutes: { model.setDurationMinutes($0, for: phase) }
                 )
             }

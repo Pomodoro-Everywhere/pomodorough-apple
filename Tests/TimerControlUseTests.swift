@@ -4,7 +4,8 @@ import Testing
 
 /// IOS27-23: `AppModel.timerControlUsedInProcess` reports that the person
 /// used a timer control in this process. A launch, a sync, an automatic
-/// completion and a settings edit must leave it false.
+/// completion and a settings edit must leave it false. IOS27-24 narrows the
+/// controls to the timer's own; see `TimerControlSurfaceTests`.
 @Suite("IOS27-23 timer control use")
 struct TimerControlUseTests {
     @Test(arguments: TimerControlPath.allCases)
@@ -132,10 +133,13 @@ struct TimerControlUseTests {
             phase: .focus, duration: 60, elapsed: 60
         )
         let timerControls: [Intent] = [
-            .selectPhase(.shortBreak), .selectTask(nil), .startTimer, .pauseTimer(at: date),
-            .resumeTimer(at: date), .cancelTimer(at: date), .clearTimer
+            .startTimer, .pauseTimer(at: date), .resumeTimer(at: date),
+            .cancelTimer(at: date), .clearTimer
         ]
+        // IOS27-24: the Tasks and Pattern screens issue the two selection
+        // intents too, so the surface decides for them, not the intent.
         let otherIntents: [Intent] = [
+            .selectPhase(.shortBreak), .selectTask(nil),
             .setAutoStartBreaks(true), .setDurationMinutes(42, for: .focus), .task(.upsert, task),
             .renameTask(task, "Write the report"), .command(finish),
             .commit(.init(state: .fresh(), requirements: .init()))
@@ -146,17 +150,107 @@ struct TimerControlUseTests {
     }
 }
 
+/// IOS27-24: only the timer's own controls count as timer use. A task
+/// picked on the Tasks screen, a task board edit and a Pattern setting leave
+/// `AppModel.timerControlUsedInProcess` false, also on a paused timer.
+@Suite("IOS27-24 timer control surfaces")
+struct TimerControlSurfaceTests {
+    @Test @MainActor
+    func tasksScreenTaskPickOnPausedTimerIsNotTimerControlUse() throws {
+        let fixture = try TimerControlFixture.pausedOnFirstOfTwoTasks()
+        defer { fixture.cleanUp() }
+        let model = fixture.model
+        let other = try #require(model.tasks.first { $0.id != model.selectedTaskID })
+
+        model.selectFocusTask(other.id, from: .tasksScreen)
+
+        try #require(model.selectedTaskID == other.id)
+        #expect(model.canonicalTimer?.status == .paused)
+        #expect(!model.timerControlUsedInProcess)
+    }
+
+    @Test @MainActor
+    func timerTaskPickerOnPausedTimerIsTimerControlUse() throws {
+        let fixture = try TimerControlFixture.pausedOnFirstOfTwoTasks()
+        defer { fixture.cleanUp() }
+        let model = fixture.model
+        let other = try #require(model.tasks.first { $0.id != model.selectedTaskID })
+        try #require(!model.timerControlUsedInProcess)
+
+        model.selectFocusTask(other.id, from: .timerControls)
+
+        try #require(model.selectedTaskID == other.id)
+        #expect(model.timerControlUsedInProcess)
+    }
+
+    @Test @MainActor
+    func patternSettingsOnPausedTimerAreNotTimerControlUse() throws {
+        let fixture = try TimerControlFixture(seededTimerStatus: .paused)
+        defer { fixture.cleanUp() }
+        let model = fixture.model
+
+        model.setDurationMinutes(42, for: .focus)
+        model.autoStartBreaks = true
+
+        try #require(model.durationMinutes(for: .focus) == 42)
+        try #require(model.autoStartBreaks)
+        #expect(model.canonicalTimer?.status == .paused)
+        #expect(!model.timerControlUsedInProcess)
+    }
+
+    @Test(arguments: [CanonicalTimer.Status?.none, .paused])
+    @MainActor
+    func patternScreenPhaseChoiceIsNotTimerControlUse(seededTimerStatus: CanonicalTimer.Status?) throws {
+        let fixture = try TimerControlFixture(seededTimerStatus: seededTimerStatus)
+        defer { fixture.cleanUp() }
+        let model = fixture.model
+        try #require(model.selectedPhase == .focus)
+
+        model.selectPhase(.shortBreak, from: .patternScreen)
+
+        try #require(model.selectedPhase == .shortBreak)
+        #expect(!model.timerControlUsedInProcess)
+    }
+
+    @Test @MainActor
+    func taskBoardEditsOnPausedTimerAreNotTimerControlUse() async throws {
+        let fixture = try TimerControlFixture.pausedOnFirstOfTwoTasks()
+        defer { fixture.cleanUp() }
+        let model = fixture.model
+        let other = try #require(model.tasks.first { $0.id != model.selectedTaskID })
+
+        try #require(await model.addTask("Send report"))
+        let added = try #require(model.tasks.first { $0.title == "Send report" })
+        // Whether an offline rename lands is `TaskRenameIntentTests`' subject;
+        // landed or refused, it is not timer control use.
+        _ = await model.renameTask(id: other.id, title: "Review the report")
+        try #require(model.deleteTask(id: added.id))
+
+        try #require(!model.tasks.contains { $0.id == added.id })
+        #expect(model.canonicalTimer?.status == .paused)
+        #expect(!model.timerControlUsedInProcess)
+    }
+
+    @Test
+    func onlyTimerControlsSurfaceCountsAsTimerControl() {
+        let counting = TimerSelectionSurface.allCases.filter { $0.isTimerControl }
+
+        #expect(counting == [.timerControls])
+        #expect(TimerSelectionSurface.allCases.count == 3)
+    }
+}
+
 /// A person's timer control, driven through its real command entry point.
 enum TimerControlPath: String, CaseIterable, Sendable {
     case start, pause, resume, toggleFromIdle, toggleFromRunning, toggleFromPaused
-    case finish, cancel, clear, skip, phasePicker, taskPicker
+    case finish, cancel, clear, skip, timerPhaseChoice, timerTaskPicker
     case linkToggle, linkFinish, linkCancel, linkSkip
     case watchStart, watchPause, watchResume, watchFinish, watchSelectPhase
 
     /// The stored timer the control acts on, or nil for no timer.
     var seededTimerStatus: CanonicalTimer.Status? {
         switch self {
-        case .start, .toggleFromIdle, .clear, .skip, .phasePicker, .taskPicker,
+        case .start, .toggleFromIdle, .clear, .skip, .timerPhaseChoice, .timerTaskPicker,
              .linkToggle, .linkSkip, .watchStart, .watchSelectPhase:
             nil
         case .pause, .toggleFromRunning, .finish, .cancel, .linkFinish, .linkCancel,
@@ -177,9 +271,9 @@ enum TimerControlPath: String, CaseIterable, Sendable {
         case .finish: model.finish()
         case .cancel: model.cancel()
         case .clear: model.clear()
-        case .skip: model.selectPhase(model.skipDestination)
-        case .phasePicker: model.selectedPhase = .shortBreak
-        case .taskPicker: model.selectedTaskID = nil
+        case .skip: model.skipSelectedPhase()
+        case .timerPhaseChoice: model.selectPhase(.shortBreak, from: .timerControls)
+        case .timerTaskPicker: model.selectFocusTask(nil, from: .timerControls)
         case .linkToggle: try Self.open("pomodorough://timer?toggle=1", in: model)
         case .linkFinish: try Self.open("pomodorough://timer?action=finish", in: model)
         case .linkCancel: try Self.open("pomodorough://timer?action=cancel", in: model)
@@ -248,6 +342,26 @@ struct TimerControlFixture {
         )
     }
 
+    /// IOS27-24: a paused focus timer on the first of two tasks, which is
+    /// also the selected focus task.
+    static func pausedOnFirstOfTwoTasks() throws -> TimerControlFixture {
+        let tasks = [
+            try #require(FocusTask(title: "Write report")),
+            try #require(FocusTask(title: "Review report"))
+        ]
+        var state = PersistedTimerState.fresh()
+        state.tasks = tasks
+        state.knownTasks = tasks
+        state.selectedTaskID = tasks[0].id
+        let timer = TestFixtures.timer(
+            status: .paused, elapsed: 0, timerID: timerID,
+            taskID: tasks[0].id.uuidString.lowercased()
+        )
+        state.canonicalTimer = timer
+        state.localTimerOwners[timer.id] = state.deviceId
+        return try TimerControlFixture(state: state, now: launchDate)
+    }
+
     /// A fresh state whose timer, if any, this device owns.
     static func state(seededTimerStatus: CanonicalTimer.Status?) -> PersistedTimerState {
         var state = PersistedTimerState.fresh()
@@ -259,7 +373,7 @@ struct TimerControlFixture {
     }
 
     func cleanUp() {
-        session.invalidateAndCancel()
+        session.cancelRequestsKeepingSessionValid()
         defaults.removePersistentDomain(forName: suiteName)
     }
 }

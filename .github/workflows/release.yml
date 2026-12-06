@@ -197,7 +197,9 @@ jobs:
     runs-on: macos-26
     # The full iOS suite with UX round 2 UI tests ran past 60 minutes on hosted runners with no
     # failure (0.56.0 release run 43311546375). CI's build-and-test job needs about 130 minutes.
-    timeout-minutes: 150
+    # R55-AP05 adds the watchOS scheme here: the job took 83.7-92.3 minutes in release runs
+    # 44859951972, 44837901077 and 43399869340, and the two watch steps are capped at 60 more.
+    timeout-minutes: 160
     steps:
       - name: Check out repository
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -316,6 +318,67 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      # R55-AP05: the watch UI tests (WCH-02 to WCH-04) assume the 40 mm
+      # watch with no paired iPhone, so the job creates a fresh, unpaired
+      # 40 mm simulator on the newest installed watchOS runtime.
+      - name: Provision 40 mm watchOS simulator
+        id: watch-sim
+        timeout-minutes: 30
+        run: |
+          set -euo pipefail
+          pick_watch() {
+            xcrun simctl list runtimes --json | python3 -c '
+          import json
+          import sys
+          preferred = ("Apple Watch SE 3 (40mm)", "Apple Watch SE (40mm) (2nd generation)")
+          runtimes = sorted(
+              (
+                  runtime for runtime in json.load(sys.stdin)["runtimes"]
+                  if runtime["name"].startswith("watchOS ")
+                  and runtime.get("isAvailable", True)
+              ),
+              key=lambda runtime: [int(part) for part in runtime["version"].split(".")],
+              reverse=True,
+          )
+          for runtime in runtimes:
+              supported = {device["name"] for device in runtime.get("supportedDeviceTypes", [])}
+              for name in preferred:
+                  if name in supported:
+                      print(runtime["identifier"] + "\t" + name)
+                      sys.exit(0)
+          '
+          }
+          choice="$(pick_watch)"
+          if [[ -z "$choice" ]]; then
+            # Hosted images may ship without a watchOS runtime for this Xcode.
+            sudo xcode-select --switch "$DEVELOPER_DIR"
+            sudo xcodebuild -downloadPlatform watchOS
+            choice="$(pick_watch)"
+          fi
+          if [[ -z "$choice" ]]; then
+            echo "No watchOS simulator runtime with a 40 mm watch is available." >&2
+            exit 1
+          fi
+          IFS=$'\t' read -r runtime_id device_type <<< "$choice"
+          echo "Using $device_type on $runtime_id"
+          udid="$(xcrun simctl create "Pomodorough-Watch-40mm" "$device_type" "$runtime_id")"
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+
+      - name: Test watchOS
+        timeout-minutes: 30
+        run: >-
+          xcodebuild
+          -project Pomodorough.xcodeproj
+          -scheme Pomodorough-watchOS
+          -destination "platform=watchOS Simulator,id=${{ steps.watch-sim.outputs.udid }}"
+          -derivedDataPath "$DERIVED_DATA_PATH"
+          -disableAutomaticPackageResolution
+          CODE_SIGNING_ALLOWED=NO
+          SWIFT_SUPPRESS_WARNINGS=NO
+          test
+
   test-macos:
     needs: preflight
     runs-on: macos-26
@@ -417,6 +480,20 @@ jobs:
           xcodebuild
           -project Pomodorough.xcodeproj
           -scheme Pomodorough-macOS
+          -destination "platform=macOS"
+          -derivedDataPath "$DERIVED_DATA_PATH"
+          -disableAutomaticPackageResolution
+          CODE_SIGNING_ALLOWED=NO
+          SWIFT_SUPPRESS_WARNINGS=NO
+          test
+
+      # R55-AP05: MAC-01 command logic, hostless (no app or test host starts).
+      - name: Test macOS commands
+        timeout-minutes: 20
+        run: >-
+          xcodebuild
+          -project Pomodorough.xcodeproj
+          -scheme Pomodorough-macOS-Commands
           -destination "platform=macOS"
           -derivedDataPath "$DERIVED_DATA_PATH"
           -disableAutomaticPackageResolution

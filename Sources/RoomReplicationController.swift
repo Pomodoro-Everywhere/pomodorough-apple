@@ -70,6 +70,8 @@ final class RoomReplicationController {
     private var endpointStartupTask: Task<Void, Never>?
     private var accountDeletionQuarantined = false
     private var sceneIsActive = false
+    // R55-AP08: the room service keeps one sync observer for its lifetime.
+    private var observesRoomSyncs = false
     private lazy var service = dependencies.makeService(.init(
         status: { [weak self] status in self?.eventHandler(.statusChanged(status)) },
         projection: { [weak self] roomID, state in
@@ -146,14 +148,36 @@ final class RoomReplicationController {
     private func refreshIrohAfterForeground(
         environment: RoomReplicationEnvironment
     ) async -> RoomReplicationForegroundAction {
+        await fencedIrohRoomSync {
+            await self.irohForegroundSyncOutcome(environment: environment)
+        }
+    }
+
+    // R55-AP02: one room sync for one Watch Finish that met the gate. On
+    // iOS the service is stopped while the scene is inactive, so this sync
+    // starts it for the command and stops it again if the scene is still
+    // inactive. Same typed outcome and room fences as the foreground attempt.
+    func syncForWatchFinish(
+        environment: RoomReplicationEnvironment
+    ) async -> RoomReplicationForegroundAction {
+        guard mode == .iroh else { return .none }
+        return await fencedIrohRoomSync {
+            await self.watchFinishSyncOutcome(environment: environment)
+        }
+    }
+
+    private func fencedIrohRoomSync(
+        _ syncOutcome: () async -> RoomSyncOutcome
+    ) async -> RoomReplicationForegroundAction {
         guard let snapshot = dependencies.roomStore.activeSnapshot,
             snapshot.conflict == nil
         else { return .none }
         let roomID = snapshot.roomID
         let generation = modeGeneration
-        guard await startIrohIfNeeded(environment: environment) else { return .none }
-        guard await service.foregroundSync() else {
-            Self.reportForegroundSyncFailure()
+        let outcome = await syncOutcome()
+        guard outcome.releasesForegroundGate else {
+            // A failed start is captured at its own frame.
+            if outcome != .startFailed { Self.reportForegroundSyncFailure() }
             return .none
         }
         guard mode == .iroh, modeGeneration == generation,
@@ -163,7 +187,59 @@ final class RoomReplicationController {
         return .irohRefreshed(roomID: roomID, modeGeneration: generation)
     }
 
-    // R50-AP04: count-only diagnostics for the dark sync-false edge.
+    // R55-AP01: the foreground attempt has a typed outcome. The observer is
+    // set before the start, so a gate that this attempt keeps is released by
+    // the first later sync that ends in a releasing outcome.
+    private func irohForegroundSyncOutcome(
+        environment: RoomReplicationEnvironment
+    ) async -> RoomSyncOutcome {
+        await observeRoomSyncs()
+        guard await startIrohIfNeeded(environment: environment) else { return .startFailed }
+        return await service.foregroundSync()
+    }
+
+    private func watchFinishSyncOutcome(
+        environment: RoomReplicationEnvironment
+    ) async -> RoomSyncOutcome {
+        guard let context = roomContext(environment: environment) else { return .startFailed }
+        let started = await startService(context)
+        let outcome: RoomSyncOutcome = started ? await service.foregroundSync() : .startFailed
+#if os(iOS)
+        if !sceneIsActive { await service.stop() }
+#endif
+        return outcome
+    }
+
+    // R55-AP08: a gate can be kept before any Iroh foreground attempt, for
+    // example by a failed centralized foreground sync before the person
+    // creates, joins or switches to a room. Every service start registers
+    // the observer first, so the first room sync after the switch can
+    // release that gate. Registered once: the service keeps one observer.
+    private func observeRoomSyncs() async {
+        guard !observesRoomSyncs else { return }
+        observesRoomSyncs = true
+        await service.observeSyncOutcomes { [weak self] roomID, outcome in
+            self?.roomSyncFinished(roomID: roomID, outcome: outcome)
+        }
+    }
+
+    private func startObservedService(_ context: IrohServiceContext) async throws -> String {
+        await observeRoomSyncs()
+        return try await service.start(context)
+    }
+
+    // Room-fenced like the foreground attempt: current mode, current room,
+    // no conflict. The gate owner decides whether a gate is still kept.
+    private func roomSyncFinished(roomID: String, outcome: RoomSyncOutcome) {
+        guard outcome.releasesForegroundGate, mode == .iroh,
+            let snapshot = dependencies.roomStore.activeSnapshot,
+            snapshot.roomID == roomID, snapshot.conflict == nil
+        else { return }
+        eventHandler(.roomSynchronized(roomID: roomID, modeGeneration: modeGeneration))
+    }
+
+    // R50-AP04: count-only diagnostics for the dark sync-false edge: the
+    // sync kept the gate (conflict, or no answer from the room service).
     // Fail-closed .none behavior unchanged; bounded by captureRecurring.
     private static func reportForegroundSyncFailure() {
         let diagnostic = IrohForegroundSyncDiagnostics()
@@ -265,12 +341,21 @@ final class RoomReplicationController {
                 environment: environment
             )
         } catch {
-            Self.logger.error("createRoom failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
-            let failure = Self.failedTransition(error, during: .createRoom)
+            let failure = Self.createFailureTransition(error)
             await service.stop()
             if resumesCentralized { resumeCentralized() }
             return failure
         }
+    }
+
+    // R55-AP04: a create whose endpoint start a stop or another start
+    // replaced still fails for the user, but it is expected, not a report.
+    private static func createFailureTransition(_ error: Error) -> RoomReplicationTransition {
+        if logsStartNotOwned(error, during: "createRoom") {
+            return .failed(UserFacingFailure.sentence(for: error, during: .createRoom))
+        }
+        logger.error("createRoom failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
+        return failedTransition(error, during: .createRoom)
     }
 
     private func createPreparedRoom(
@@ -280,7 +365,7 @@ final class RoomReplicationController {
         let lease = transitionLease
         let secret = dependencies.secureRandomBytes(32)
         let roomID = try IrohProtocolV1.roomID(for: secret)
-        let ticket = try await service.start(context(
+        let ticket = try await startObservedService(context(
             roomID: roomID,
             secret: secret,
             environment: environment
@@ -345,7 +430,7 @@ final class RoomReplicationController {
             }
             preparation = prepared
             let context = context(roomID: invite.roomID, secret: invite.roomSecret, environment: environment)
-            _ = try await service.start(context)
+            _ = try await startObservedService(context)
             try requireTransitionLease(lease)
             try await service.join(invite: invite)
             try requireTransitionLease(lease)
@@ -424,8 +509,10 @@ final class RoomReplicationController {
     // validation) and must log + capture like createRoom. User-dark:
     // cancelled tasks, joins revoked because sign-out owns the workspace,
     // malformed invites (bad paste), and joining a second room while one
-    // is active ("Leave the current room").
+    // is active ("Leave the current room"), and a start that a stop or
+    // another start replaced (R55-AP04).
     private static func reportJoinFailure(_ error: Error) {
+        if logsStartNotOwned(error, during: "joinRoom") { return }
         switch error {
         case is CancellationError, is RoomTransitionRevokedError, IrohProtocolError.invalidInvite:
             return
@@ -576,15 +663,35 @@ final class RoomReplicationController {
     @discardableResult
     func startIrohIfNeeded(environment: RoomReplicationEnvironment) async -> Bool {
         guard let context = activeContext(environment: environment) else { return false }
+        return await startService(context)
+    }
+
+    private func startService(_ context: IrohServiceContext) async -> Bool {
         do {
-            _ = try await service.start(context)
+            _ = try await startObservedService(context)
             return true
         } catch {
-            Self.logger.error("startIrohIfNeeded failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
-            SentryCapture.capture(error)
-            eventHandler(.statusChanged(.unavailable(error.localizedDescription)))
+            reportStartFailure(error, during: "startIrohIfNeeded")
             return false
         }
+    }
+
+    // R55-AP04: a start that a stop or a newer start replaced, or that shared
+    // a failed start, is expected: the owner of that start reports its
+    // outcome. Only the owner's failure marks the room unavailable.
+    private func reportStartFailure(_ error: any Error, during site: String) {
+        if Self.logsStartNotOwned(error, during: site) { return }
+        Self.logger.error("\(site, privacy: .public) failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
+        SentryCapture.capture(error)
+        eventHandler(.statusChanged(.unavailable(error.localizedDescription)))
+    }
+
+    /// Logs a start that the service did not own as expected. Returns false,
+    /// and logs nothing, for every other error.
+    private static func logsStartNotOwned(_ error: any Error, during site: String) -> Bool {
+        guard let notOwned = error as? IrohEndpointStartNotOwned else { return false }
+        logger.notice("\(site, privacy: .public) not owned: \(notOwned.diagnosticReason, privacy: .public)")
+        return true
     }
 
     func scheduleIrohStartup(environment: RoomReplicationEnvironment) {
@@ -593,27 +700,29 @@ final class RoomReplicationController {
         endpointStartupTask = Task { [weak self] in
             guard let self else { return }
             do {
-                _ = try await self.service.start(context)
+                _ = try await self.startObservedService(context)
             } catch {
                 guard !Task.isCancelled,
                       self.mode == .iroh,
                       self.dependencies.roomStore.activeRoomID == context.roomID else { return }
-                Self.logger.error("scheduleIrohStartup failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
-                SentryCapture.capture(error)
-                self.eventHandler(.statusChanged(.unavailable(error.localizedDescription)))
+                self.reportStartFailure(error, during: "scheduleIrohStartup")
             }
         }
     }
 
     private func activeContext(environment: RoomReplicationEnvironment) -> IrohServiceContext? {
+#if os(iOS)
+        guard sceneIsActive else { return nil }
+#endif
+        return roomContext(environment: environment)
+    }
+
+    private func roomContext(environment: RoomReplicationEnvironment) -> IrohServiceContext? {
         guard !accountDeletionQuarantined,
               mode == .iroh,
               let room = dependencies.roomStore.activeSnapshot,
               room.conflict == nil,
               let secret = dependencies.roomStore.activeRoomSecret else { return nil }
-#if os(iOS)
-        guard sceneIsActive else { return nil }
-#endif
         return context(roomID: room.roomID, secret: secret, environment: environment)
     }
 

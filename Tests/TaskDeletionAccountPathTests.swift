@@ -9,7 +9,10 @@ import Testing
 @Suite("Task deletion before an account change")
 @MainActor
 struct TaskDeletionAccountPathTests {
-    @Test func signOutDuringTheWindowCompletesTheDeletionBeforeTheFence() async throws {
+    @Test(
+        .exclusiveScenarios("apple-api-coverage-model-local-signout")
+    )
+    func signOutDuringTheWindowCompletesTheDeletionBeforeTheFence() async throws {
         let fixture = try AccountTaskDeletionFixture(scenario: "apple-api-coverage-model-local-signout")
         defer { fixture.cleanUp() }
         let model = fixture.makeModel(tokens: fixture.tokens)
@@ -29,7 +32,10 @@ struct TaskDeletionAccountPathTests {
         #expect(model.errorMessage == nil, "the sign-out fence must not refuse the delete")
     }
 
-    @Test func sessionExpiryDuringTheWindowCompletesTheDeletionBeforeTheReset() async throws {
+    @Test(
+        .exclusiveScenarios("unauthorized")
+    )
+    func sessionExpiryDuringTheWindowCompletesTheDeletionBeforeTheReset() async throws {
         let fixture = try AccountTaskDeletionFixture(scenario: "unauthorized", sharesScenario: true)
         defer { fixture.cleanUp() }
         let model = fixture.makeModel(tokens: StaticTokenStore())
@@ -45,7 +51,10 @@ struct TaskDeletionAccountPathTests {
 
     /// A delete that cannot be written stops the sign-out. Its sentence
     /// stays on screen, the task is back, and nothing replays it later.
-    @Test func refusedDeleteStopsTheSignOutAndSaysWhy() async throws {
+    @Test(
+        .exclusiveScenarios("apple-api-coverage-model-local-signout")
+    )
+    func refusedDeleteStopsTheSignOutAndSaysWhy() async throws {
         let fixture = try AccountTaskDeletionFixture(scenario: "apple-api-coverage-model-local-signout")
         defer { fixture.cleanUp() }
         let model = fixture.makeModel(tokens: fixture.tokens)
@@ -69,7 +78,7 @@ struct TaskDeletionAccountPathTests {
 
     /// The expiry reset clears every message, so a refused delete keeps its
     /// sentence after the expiry sentence.
-    @Test func refusedDeleteSentenceOutlastsTheSessionExpiryReset() async throws {
+    @Test(.exclusiveScenarios("unauthorized")) func refusedDeleteSentenceOutlastsTheSessionExpiryReset() async throws {
         let fixture = try AccountTaskDeletionFixture(scenario: "unauthorized", sharesScenario: true)
         defer { fixture.cleanUp() }
         let model = fixture.makeModel(tokens: StaticTokenStore())
@@ -88,7 +97,7 @@ struct TaskDeletionAccountPathTests {
     /// The acceptance case: an old session's 401 that arrives after a new
     /// sign-in is dropped by the ownership guard, and it must not end the
     /// undo window the new session opened.
-    @Test func staleUnauthorizedSyncLeavesTheNewSessionsUndoWindowOpen() async throws {
+    @Test(.mainActorTimeBounded) func staleUnauthorizedSyncLeavesTheNewSessionsUndoWindowOpen() async throws {
         let fixture = try AccountTaskDeletionFixture(
             scenario: StubURLProtocol.staleUnauthorizedSyncPrefix,
             mode: .centralized
@@ -120,7 +129,10 @@ struct TaskDeletionAccountPathTests {
         "Could not delete “\(task.title)”. The task is back in your list."
     }
 
-    @Test func accountDeletionCompletesTheDeletionFirst() async throws {
+    @Test(
+        .exclusiveScenarios("apple-api-coverage-model-local-signout")
+    )
+    func accountDeletionCompletesTheDeletionFirst() async throws {
         let fixture = try AccountTaskDeletionFixture(scenario: "apple-api-coverage-model-local-signout")
         defer { fixture.cleanUp() }
         let model = fixture.makeModel(tokens: fixture.tokens)
@@ -138,7 +150,10 @@ struct TaskDeletionAccountPathTests {
     /// The sign-out confirmation ("This will discard N changes") lives on
     /// the Account screen, and opening Account ends the undo window. So the
     /// hidden task's delete is queued before N is read, and N counts it.
-    @Test func openingAccountQueuesTheHiddenDeleteSoTheDiscardCountIncludesIt() async throws {
+    @Test(
+        .exclusiveScenarios("apple-api-coverage-model-local-signout")
+    )
+    func openingAccountQueuesTheHiddenDeleteSoTheDiscardCountIncludesIt() async throws {
         let fixture = try AccountTaskDeletionFixture(scenario: "apple-api-coverage-model-local-signout")
         defer { fixture.cleanUp() }
         let model = fixture.makeModel(tokens: fixture.tokens)
@@ -292,7 +307,7 @@ private final class AccountTaskDeletionFixture {
     func cleanUp() {
         if !sharesScenario {
             TestFixtures.releaseScenario(scenario)
-            session.invalidateAndCancel()
+            session.cancelRequestsKeepingSessionValid()
         }
         defaults.removePersistentDomain(forName: suiteName)
         try? FileManager.default.removeItem(at: directory)

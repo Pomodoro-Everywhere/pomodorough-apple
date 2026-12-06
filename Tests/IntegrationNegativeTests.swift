@@ -8,7 +8,7 @@ struct IntegrationNegativeTests {
     func appModelIdentityFailureStopsBeforeExchangeAndSurfacesError() async throws {
         let scenario = "apple-api-coverage-model-identity-failure"
         let session = TestFixtures.session(for: scenario)
-        defer { session.invalidateAndCancel() }
+        defer { session.cancelRequestsKeepingSessionValid() }
         let identity = RecordingGoogleIdentityProvider()
         identity.identityTokenResult = .failure(AppError.missingIDToken)
         let suiteName = "PomodoroughTests.\(UUID().uuidString)"
@@ -195,7 +195,7 @@ struct IntegrationNegativeTests {
         #expect(model.conflictMessage?.contains("trusted-time") == true)
     }
 
-    @Test @MainActor
+    @Test(.exclusiveScenarios("duration-sync")) @MainActor
     func excessiveServerTimeUncertaintyRejectsResponseAtomically() async throws {
         let scenario = "duration-sync"
         let suiteName = "PomodoroughTests.\(UUID().uuidString)"
@@ -207,7 +207,7 @@ struct IntegrationNegativeTests {
         defaults.set(try JSONEncoder.api.encode(initial), forKey: "timer-state-v2")
         let uptime = ScriptedUptimeClock([100, 160.002])
         let session = TestFixtures.session(for: scenario)
-        defer { session.invalidateAndCancel() }
+        defer { session.cancelRequestsKeepingSessionValid() }
         let model = AppModel(
             api: APIClient(
                 session: session,
@@ -350,7 +350,7 @@ struct IntegrationNegativeTests {
         defaults.set(try JSONEncoder.api.encode(state), forKey: "timer-state-v2")
         let originalData = try #require(defaults.data(forKey: "timer-state-v2"))
         let session = TestFixtures.session(for: scenario)
-        defer { session.invalidateAndCancel() }
+        defer { session.cancelRequestsKeepingSessionValid() }
         let model = AppModel(
             api: APIClient(session: session, keychain: StaticTokenStore()),
             defaults: defaults,
@@ -377,7 +377,7 @@ struct IntegrationNegativeTests {
         model.start()
         let timer = try #require(model.canonicalTimer)
 
-        model.selectedPhase = .longBreak
+        model.selectPhase(.longBreak, from: .patternScreen)
         model.setDurationMinutes(90, for: .focus)
         model.resume(at: timer.anchorAt.addingTimeInterval(5))
         model.clear()
@@ -400,11 +400,11 @@ struct IntegrationNegativeTests {
         #expect(await model.addTask("Review"))
         let build = try #require(model.tasks.first)
         let review = try #require(model.tasks.last)
-        model.selectedTaskID = build.id
+        model.selectFocusTask(build.id, from: .tasksScreen)
         model.start()
         let timer = try #require(model.canonicalTimer)
 
-        model.selectedTaskID = review.id
+        model.selectFocusTask(review.id, from: .tasksScreen)
 
         #expect(model.selectedTaskID == review.id)
         #expect(model.task(forTimerID: timer.id) == review)
@@ -441,7 +441,7 @@ struct IntegrationNegativeTests {
         )]
         defaults.set(try JSONEncoder.api.encode(state), forKey: "timer-state-v2")
         let session = TestFixtures.session(for: "duration-invalid-ack")
-        defer { session.invalidateAndCancel() }
+        defer { session.cancelRequestsKeepingSessionValid() }
         let api = APIClient(session: session, keychain: StaticTokenStore())
         let model = AppModel(api: api, defaults: defaults, alarmScheduler: RecordingAlarmScheduler())
 
@@ -481,7 +481,7 @@ struct IntegrationNegativeTests {
         state.recordNeverSentAutoStartOperation(id: operation.id)
         defaults.set(try JSONEncoder.api.encode(state), forKey: "timer-state-v2")
         let session = TestFixtures.session(for: scenario)
-        defer { session.invalidateAndCancel() }
+        defer { session.cancelRequestsKeepingSessionValid() }
         let model = AppModel(
             api: APIClient(session: session, keychain: StaticTokenStore()),
             defaults: defaults,
@@ -537,7 +537,7 @@ struct IntegrationNegativeTests {
 
     @Test func apiClientMapsServerErrorResponse() async {
         let session = TestFixtures.session(for: "server-error")
-        defer { session.invalidateAndCancel() }
+        defer { session.cancelRequestsKeepingSessionValid() }
         let client = APIClient(session: session)
 
         do {
@@ -587,9 +587,9 @@ struct IntegrationNegativeTests {
         #expect(scheduler.operations == [.cancel(timerID: timer.id)])
     }
 
-    @Test func apiClientMapsUnauthorizedResponse() async {
+    @Test(.exclusiveScenarios("unauthorized")) func apiClientMapsUnauthorizedResponse() async {
         let session = TestFixtures.session(for: "unauthorized")
-        defer { session.invalidateAndCancel() }
+        defer { session.cancelRequestsKeepingSessionValid() }
         let client = APIClient(session: session)
 
         do {
@@ -604,7 +604,7 @@ struct IntegrationNegativeTests {
 
     @Test func apiClientUsesFallbackForMalformedServerError() async {
         let session = TestFixtures.session(for: "fallback-server-error")
-        defer { session.invalidateAndCancel() }
+        defer { session.cancelRequestsKeepingSessionValid() }
         let client = APIClient(session: session)
 
         do {
@@ -619,7 +619,7 @@ struct IntegrationNegativeTests {
 
     @Test func apiClientRejectsMalformedSuccessPayload() async {
         let session = TestFixtures.session(for: "malformed-success")
-        defer { session.invalidateAndCancel() }
+        defer { session.cancelRequestsKeepingSessionValid() }
         let client = APIClient(session: session)
 
         do {
@@ -633,8 +633,8 @@ struct IntegrationNegativeTests {
     }
 
     @Test func apiClientRejectsNonHTTPResponse() async {
-        let session = TestFixtures.session(for: "non-http-response")
-        defer { session.invalidateAndCancel() }
+        let session = TestFixtures.session(for: "non-http-response-challenge")
+        defer { session.cancelRequestsKeepingSessionValid() }
         let client = APIClient(session: session)
 
         do {
@@ -650,7 +650,7 @@ struct IntegrationNegativeTests {
     @Test func revisionStreamWithoutTokensFailsBeforeNetworkRequest() async {
         let scenario = "apple-api-coverage-stream-no-tokens"
         let session = TestFixtures.session(for: scenario)
-        defer { session.invalidateAndCancel() }
+        defer { session.cancelRequestsKeepingSessionValid() }
         let client = APIClient(session: session, keychain: EmptyTokenStore())
 
         do {
@@ -675,7 +675,7 @@ struct IntegrationNegativeTests {
     )
     func revisionStreamRejectsInvalidTransportResponses(_ scenario: String) async throws {
         let session = TestFixtures.session(for: scenario)
-        defer { session.invalidateAndCancel() }
+        defer { session.cancelRequestsKeepingSessionValid() }
         let client = APIClient(session: session, keychain: StaticTokenStore())
         #expect(try await client.restoreTokens())
 
@@ -703,7 +703,7 @@ struct IntegrationNegativeTests {
     @Test func exchangeSaveFailureStopsBeforeProfileAndKeepsStoreUnchanged() async throws {
         let scenario = "apple-api-coverage-exchange-save-failure"
         let session = TestFixtures.session(for: scenario)
-        defer { session.invalidateAndCancel() }
+        defer { session.cancelRequestsKeepingSessionValid() }
         let store = RecordingTokenStore(failures: [.save])
         let client = APIClient(session: session, keychain: store)
 
@@ -730,10 +730,13 @@ struct IntegrationNegativeTests {
         ])
     }
 
-    @Test func logoutServerFailurePreservesTokensWithoutDeletingStore() async throws {
+    @Test(
+        .exclusiveScenarios("apple-api-coverage-logout-server-failure")
+    )
+    func logoutServerFailurePreservesTokensWithoutDeletingStore() async throws {
         let scenario = "apple-api-coverage-logout-server-failure"
         let session = TestFixtures.session(for: scenario)
-        defer { session.invalidateAndCancel() }
+        defer { session.cancelRequestsKeepingSessionValid() }
         let tokens = TokenPair(
             accessToken: "logout-access",
             accessTokenExpiresAt: .distantFuture,
@@ -760,7 +763,7 @@ struct IntegrationNegativeTests {
     @Test func logoutDeleteFailureOccursAfterSuccessfulServerRequest() async throws {
         let scenario = "apple-api-coverage-logout-delete-failure"
         let session = TestFixtures.session(for: scenario)
-        defer { session.invalidateAndCancel() }
+        defer { session.cancelRequestsKeepingSessionValid() }
         let store = RecordingTokenStore(
             tokens: TokenPair(
                 accessToken: "logout-access",
@@ -789,11 +792,11 @@ struct IntegrationNegativeTests {
         ])
     }
 
-    @Test @MainActor
+    @Test(.exclusiveScenarios("apple-api-coverage-account-delete-success")) @MainActor
     func accountDeletionStopsBeforeRemoteRequestWhenPreparedMarkerWriteFails() async throws {
         let scenario = "apple-api-coverage-account-delete-success"
         let session = TestFixtures.session(for: scenario)
-        defer { session.invalidateAndCancel() }
+        defer { session.cancelRequestsKeepingSessionValid() }
         let suiteName = "PomodoroughTests.\(UUID().uuidString)"
         let defaults = try #require(RecordingUserDefaults(suiteName: suiteName))
         defer { defaults.removePersistentDomain(forName: suiteName) }
@@ -829,11 +832,11 @@ struct IntegrationNegativeTests {
         })
     }
 
-    @Test @MainActor
+    @Test(.mainActorTimeBounded) @MainActor
     func definitiveAccountDeletionRejectionClearsObligationAndKeepsReachableAccountState() async throws {
         let scenario = "apple-api-coverage-account-delete-rejected"
         let session = TestFixtures.session(for: scenario)
-        defer { session.invalidateAndCancel() }
+        defer { session.cancelRequestsKeepingSessionValid() }
         let suiteName = "PomodoroughTests.DeleteRejected.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suiteName))
         defer { defaults.removePersistentDomain(forName: suiteName) }
@@ -897,14 +900,19 @@ struct IntegrationNegativeTests {
             == "The server did not accept the account deletion. Check the confirmation, then try again.")
     }
 
-    @Test
+    @Test(.mainActorTimeBounded,
+        .exclusiveScenarios(
+            "apple-api-coverage-account-delete-server-failure",
+            "apple-api-coverage-account-delete-transport"
+        )
+    )
     func accountDeletionClassifiesServerTransportAndCancellationAsOutcomeUnknown() async throws {
         for scenario in [
             "apple-api-coverage-account-delete-server-failure",
             "apple-api-coverage-account-delete-transport"
         ] {
             let session = TestFixtures.session(for: scenario)
-            defer { session.invalidateAndCancel() }
+            defer { session.cancelRequestsKeepingSessionValid() }
             let client = APIClient(session: session, keychain: StaticTokenStore())
             #expect(try await client.restoreTokens())
             let outcome = await client.deleteAccount(confirmation: "DELETE")
@@ -918,7 +926,7 @@ struct IntegrationNegativeTests {
         let session = TestFixtures.session(for: scenario)
         defer {
             TestFixtures.releaseScenario(scenario)
-            session.invalidateAndCancel()
+            session.cancelRequestsKeepingSessionValid()
         }
         let client = APIClient(session: session, keychain: StaticTokenStore())
         #expect(try await client.restoreTokens())
@@ -931,11 +939,11 @@ struct IntegrationNegativeTests {
         }
     }
 
-    @Test @MainActor
+    @Test(.exclusiveScenarios("apple-api-coverage-account-delete-success")) @MainActor
     func corruptRoomMetadataRetainsDeletionMarkerWhileDiscoverableRoomSecretRemains() async throws {
         let scenario = "apple-api-coverage-account-delete-success"
         let session = TestFixtures.session(for: scenario)
-        defer { session.invalidateAndCancel() }
+        defer { session.cancelRequestsKeepingSessionValid() }
         let suiteName = "PomodoroughTests.CorruptRoomDeletion.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suiteName))
         defer { defaults.removePersistentDomain(forName: suiteName) }
@@ -998,11 +1006,11 @@ struct IntegrationNegativeTests {
         #expect(roomSecurity.deleteQueries.contains { $0.account == "room-secret-v1.\(roomID)" })
     }
 
-    @Test @MainActor
+    @Test(.exclusiveScenarios("apple-api-coverage-account-delete-success")) @MainActor
     func remoteCommittedReplacementSyncFailureDoesNotResendDeleteOnWarmRetry() async throws {
         let scenario = "apple-api-coverage-account-delete-success"
         let session = TestFixtures.session(for: scenario)
-        defer { session.invalidateAndCancel() }
+        defer { session.cancelRequestsKeepingSessionValid() }
         let suiteName = "PomodoroughTests.RemoteCommitFailure.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suiteName))
         defer { defaults.removePersistentDomain(forName: suiteName) }
@@ -1050,11 +1058,11 @@ struct IntegrationNegativeTests {
         }.count == 1)
     }
 
-    @Test @MainActor
+    @Test(.exclusiveScenarios("apple-api-coverage-account-delete-success")) @MainActor
     func preparedWriteObservingRemoteCommittedAdoptsStrongerPhase() async throws {
         let scenario = "apple-api-coverage-account-delete-success"
         let session = TestFixtures.session(for: scenario)
-        defer { session.invalidateAndCancel() }
+        defer { session.cancelRequestsKeepingSessionValid() }
         let suiteName = "PomodoroughTests.PreparedObservesCommit.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suiteName))
         defer { defaults.removePersistentDomain(forName: suiteName) }
@@ -1099,13 +1107,13 @@ struct IntegrationNegativeTests {
         })
     }
 
-    @Test(arguments: [false, true]) @MainActor
+    @Test(.exclusiveScenarios("apple-api-coverage-account-delete-success"), arguments: [false, true]) @MainActor
     func preparedJournalPostReplacementSyncFailureQuarantinesWarmProcess(
         corruptsReadback: Bool
     ) async throws {
         let scenario = "apple-api-coverage-account-delete-success"
         let session = TestFixtures.session(for: scenario)
-        defer { session.invalidateAndCancel() }
+        defer { session.cancelRequestsKeepingSessionValid() }
         let suiteName = "PomodoroughTests.PreparedSyncFailure.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suiteName))
         defer { defaults.removePersistentDomain(forName: suiteName) }
@@ -1160,7 +1168,7 @@ struct IntegrationNegativeTests {
     func transientAmbiguousDeletionRetriesInSameProcess() async throws {
         let scenario = "apple-api-coverage-account-delete-transient"
         let session = TestFixtures.session(for: scenario)
-        defer { session.invalidateAndCancel() }
+        defer { session.cancelRequestsKeepingSessionValid() }
         let suiteName = "PomodoroughTests.DeleteSameProcessRetry.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suiteName))
         defer { defaults.removePersistentDomain(forName: suiteName) }
@@ -1195,11 +1203,11 @@ struct IntegrationNegativeTests {
         }.count == 2)
     }
 
-    @Test @MainActor
+    @Test(.exclusiveScenarios("apple-api-coverage-account-delete-success")) @MainActor
     func corruptJournalRetryPromotesRecoveredRoomObligationInSameProcess() async throws {
         let scenario = "apple-api-coverage-account-delete-success"
         let session = TestFixtures.session(for: scenario)
-        defer { session.invalidateAndCancel() }
+        defer { session.cancelRequestsKeepingSessionValid() }
         let suiteName = "PomodoroughTests.CorruptDeleteRetry.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suiteName))
         defer { defaults.removePersistentDomain(forName: suiteName) }
@@ -1241,11 +1249,11 @@ struct IntegrationNegativeTests {
         #expect(model.isWorkspaceMutationBlocked)
     }
 
-    @Test @MainActor
+    @Test(.exclusiveScenarios("apple-api-coverage-account-delete-server-failure")) @MainActor
     func ambiguousAccountDeletionFailureStaysQuarantinedAndRetriesAfterRestart() async throws {
         let scenario = "apple-api-coverage-account-delete-server-failure"
         let session = TestFixtures.session(for: scenario)
-        defer { session.invalidateAndCancel() }
+        defer { session.cancelRequestsKeepingSessionValid() }
         let suiteName = "PomodoroughTests.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suiteName))
         defer { defaults.removePersistentDomain(forName: suiteName) }
@@ -1336,7 +1344,7 @@ struct IntegrationNegativeTests {
     )
     func bootstrapRejectsEveryNonemptyAcknowledgementList(_ scenario: String) async throws {
         let session = TestFixtures.session(for: scenario)
-        defer { session.invalidateAndCancel() }
+        defer { session.cancelRequestsKeepingSessionValid() }
         let client = APIClient(session: session, keychain: StaticTokenStore())
         #expect(try await client.restoreTokens())
 
@@ -1359,7 +1367,7 @@ struct IntegrationNegativeTests {
     )
     func malformedSuccessfulSyncPayloadsTranslateToInvalidResponse(_ scenario: String) async throws {
         let session = TestFixtures.session(for: scenario)
-        defer { session.invalidateAndCancel() }
+        defer { session.cancelRequestsKeepingSessionValid() }
         let client = APIClient(session: session, keychain: StaticTokenStore())
         #expect(try await client.restoreTokens())
 
@@ -1402,7 +1410,7 @@ struct IntegrationNegativeTests {
         ]
         defaults.set(try JSONEncoder.api.encode(state), forKey: "timer-state-v2")
         let session = TestFixtures.session(for: scenario)
-        defer { session.invalidateAndCancel() }
+        defer { session.cancelRequestsKeepingSessionValid() }
         let model = AppModel(
             api: APIClient(session: session, keychain: StaticTokenStore()),
             defaults: defaults,
@@ -1452,7 +1460,7 @@ struct IntegrationNegativeTests {
         state.recordNeverSentTaskOperation(id: operation.id)
         defaults.set(try JSONEncoder.api.encode(state), forKey: "timer-state-v2")
         let session = TestFixtures.session(for: scenario)
-        defer { session.invalidateAndCancel() }
+        defer { session.cancelRequestsKeepingSessionValid() }
         let model = AppModel(
             api: APIClient(session: session, keychain: StaticTokenStore()),
             defaults: defaults,
@@ -1499,9 +1507,9 @@ struct IntegrationNegativeTests {
         model.setDurationMinutes(90, for: .focus)
         #expect(!(await model.addTask("Blocked task")))
         model.deleteTask(id: taskID)
-        model.selectedPhase = .longBreak
+        model.selectPhase(.longBreak, from: .patternScreen)
         model.autoStartBreaks.toggle()
-        model.selectedTaskID = taskID
+        model.selectFocusTask(taskID, from: .tasksScreen)
 
         #expect(model.pendingChangeCount == pendingCount)
         #expect(model.selectedPhase == selectedPhase)
@@ -1549,7 +1557,7 @@ struct IntegrationNegativeTests {
         let request = try #require(initial.pendingBootstrapResolution)
         defaults.set(try JSONEncoder.api.encode(initial), forKey: "timer-state-v2")
         let session = TestFixtures.session(for: scenario)
-        defer { session.invalidateAndCancel() }
+        defer { session.cancelRequestsKeepingSessionValid() }
         let model = AppModel(
             api: APIClient(session: session, keychain: StaticTokenStore()),
             defaults: defaults,
@@ -1620,7 +1628,7 @@ struct IntegrationNegativeTests {
         let request = try #require(initial.pendingBootstrapResolution)
         defaults.set(try JSONEncoder.api.encode(initial), forKey: "timer-state-v2")
         let session = TestFixtures.session(for: scenario)
-        defer { session.invalidateAndCancel() }
+        defer { session.cancelRequestsKeepingSessionValid() }
         let model = AppModel(
             api: APIClient(session: session, keychain: StaticTokenStore()),
             defaults: defaults,
@@ -1652,7 +1660,7 @@ struct IntegrationNegativeTests {
 
         do {
             let session = TestFixtures.session(for: scenario)
-            defer { session.invalidateAndCancel() }
+            defer { session.cancelRequestsKeepingSessionValid() }
             let model = AppModel(
                 api: APIClient(session: session, keychain: StaticTokenStore()),
                 defaults: defaults,
@@ -1675,7 +1683,7 @@ struct IntegrationNegativeTests {
         })
         #expect(try decodedResolutionRequest(firstResolve) == request)
         let secondSession = TestFixtures.session(for: scenario, resetsRecorder: false)
-        defer { secondSession.invalidateAndCancel() }
+        defer { secondSession.cancelRequestsKeepingSessionValid() }
         let restored = AppModel(
             api: APIClient(session: secondSession, keychain: StaticTokenStore()),
             defaults: defaults,
@@ -1705,7 +1713,7 @@ struct IntegrationNegativeTests {
         let request = try #require(initial.pendingBootstrapResolution)
         defaults.set(try JSONEncoder.api.encode(initial), forKey: "timer-state-v2")
         let session = TestFixtures.session(for: scenario)
-        defer { session.invalidateAndCancel() }
+        defer { session.cancelRequestsKeepingSessionValid() }
         let model = AppModel(
             api: APIClient(session: session, keychain: StaticTokenStore()),
             defaults: defaults,
@@ -1741,7 +1749,7 @@ struct IntegrationNegativeTests {
         initial.pendingBootstrapResolution = nil
         defaults.set(try JSONEncoder.api.encode(initial), forKey: "timer-state-v2")
         let session = TestFixtures.session(for: scenario)
-        defer { session.invalidateAndCancel() }
+        defer { session.cancelRequestsKeepingSessionValid() }
         let model = AppModel(
             api: APIClient(session: session, keychain: StaticTokenStore()),
             defaults: defaults,
@@ -1774,7 +1782,7 @@ struct IntegrationNegativeTests {
         initial.pendingBootstrapResolution = nil
         defaults.set(try JSONEncoder.api.encode(initial), forKey: "timer-state-v2")
         let session = TestFixtures.session(for: scenario)
-        defer { session.invalidateAndCancel() }
+        defer { session.cancelRequestsKeepingSessionValid() }
         let model = AppModel(
             api: APIClient(session: session, keychain: StaticTokenStore()),
             defaults: defaults,
@@ -1815,7 +1823,7 @@ struct IntegrationNegativeTests {
         let initial = try unresolvedBootstrapState()
         defaults.set(try JSONEncoder.api.encode(initial), forKey: "timer-state-v2")
         let session = TestFixtures.session(for: scenario)
-        defer { session.invalidateAndCancel() }
+        defer { session.cancelRequestsKeepingSessionValid() }
         let model = AppModel(
             api: APIClient(session: session, keychain: StaticTokenStore()),
             defaults: defaults,
@@ -1876,7 +1884,7 @@ struct IntegrationNegativeTests {
         state.pendingBootstrapResolution = request
         defaults.set(try JSONEncoder.api.encode(state), forKey: "timer-state-v2")
         let session = TestFixtures.session(for: scenario)
-        defer { session.invalidateAndCancel() }
+        defer { session.cancelRequestsKeepingSessionValid() }
         let model = AppModel(
             api: APIClient(session: session, keychain: StaticTokenStore()),
             defaults: defaults,
@@ -1911,7 +1919,7 @@ struct IntegrationNegativeTests {
         let originalCommands = try JSONEncoder.api.encode(initial.pendingCommands)
         defaults.set(try JSONEncoder.api.encode(initial), forKey: "timer-state-v2")
         let session = TestFixtures.session(for: scenario)
-        defer { session.invalidateAndCancel() }
+        defer { session.cancelRequestsKeepingSessionValid() }
         for _ in 0..<2 {
             let model = AppModel(api: APIClient(session: session, keychain: StaticTokenStore()),
                 defaults: defaults, roomStore: TestFixtures.emptyIrohRoomStore(),
@@ -1944,7 +1952,7 @@ struct IntegrationNegativeTests {
         let request = try #require(initial.pendingBootstrapResolution)
         defaults.set(try JSONEncoder.api.encode(initial), forKey: "timer-state-v2")
         let session = TestFixtures.session(for: scenario)
-        defer { session.invalidateAndCancel() }
+        defer { session.cancelRequestsKeepingSessionValid() }
         let model = AppModel(api: APIClient(session: session, keychain: StaticTokenStore()),
             defaults: defaults, roomStore: TestFixtures.emptyIrohRoomStore(),
             alarmScheduler: RecordingAlarmScheduler())
@@ -1974,7 +1982,7 @@ struct IntegrationNegativeTests {
         let original = try JSONEncoder.api.encode(initial.pendingCommands)
         defaults.set(try JSONEncoder.api.encode(initial), forKey: "timer-state-v2")
         let session = TestFixtures.session(for: scenario)
-        defer { session.invalidateAndCancel() }
+        defer { session.cancelRequestsKeepingSessionValid() }
         let model = AppModel(api: APIClient(session: session, keychain: StaticTokenStore()),
             defaults: defaults, roomStore: TestFixtures.emptyIrohRoomStore(),
             alarmScheduler: RecordingAlarmScheduler(), retryDelay: .milliseconds(10))
@@ -1998,7 +2006,7 @@ struct IntegrationNegativeTests {
     ) async throws {
         let scenario = "bootstrap-received-before-legacy-upgrade-\(strategy.rawValue)"
         let session = TestFixtures.session(for: scenario)
-        defer { session.invalidateAndCancel() }
+        defer { session.cancelRequestsKeepingSessionValid() }
         let api = APIClient(session: session, keychain: StaticTokenStore())
         #expect(try await api.restoreTokens())
         let sync = AccountSynchronization(api: api, sharedCoreProvider: { try SharedCore.bundled() })
@@ -2024,7 +2032,7 @@ struct IntegrationNegativeTests {
     func sendBoundariesRecheckCurrentLegacyIDsForCapturedRequests() async throws {
         let scenario = "bootstrap-direct-legacy-transport-fences"
         let session = TestFixtures.session(for: scenario)
-        defer { session.invalidateAndCancel() }
+        defer { session.cancelRequestsKeepingSessionValid() }
         let api = APIClient(session: session, keychain: StaticTokenStore())
         #expect(try await api.restoreTokens())
         let sync = AccountSynchronization(api: api, sharedCoreProvider: { try SharedCore.bundled() })
@@ -2088,7 +2096,7 @@ struct IntegrationNegativeTests {
         let initial = TestFixtures.syncContractState(includesPendingOperations: false)
         defaults.set(try JSONEncoder.api.encode(initial), forKey: "timer-state-v2")
         let session = TestFixtures.session(for: scenario)
-        defer { session.invalidateAndCancel() }
+        defer { session.cancelRequestsKeepingSessionValid() }
         let model = AppModel(
             api: APIClient(session: session, keychain: StaticTokenStore()),
             defaults: defaults,
@@ -2115,7 +2123,7 @@ struct IntegrationNegativeTests {
         let initial = TestFixtures.syncContractState(includesPendingOperations: false)
         defaults.set(try JSONEncoder.api.encode(initial), forKey: "timer-state-v2")
         let session = TestFixtures.session(for: scenario)
-        defer { session.invalidateAndCancel() }
+        defer { session.cancelRequestsKeepingSessionValid() }
         let model = AppModel(
             api: APIClient(session: session, keychain: StaticTokenStore()),
             defaults: defaults,
@@ -2137,7 +2145,7 @@ struct IntegrationNegativeTests {
         let initial = TestFixtures.syncContractState(includesPendingOperations: false)
         defaults.set(try JSONEncoder.api.encode(initial), forKey: "timer-state-v2")
         let session = TestFixtures.session(for: scenario)
-        defer { session.invalidateAndCancel() }
+        defer { session.cancelRequestsKeepingSessionValid() }
         let model = AppModel(
             api: APIClient(session: session, keychain: StaticTokenStore()),
             defaults: defaults,
@@ -2163,7 +2171,7 @@ struct IntegrationNegativeTests {
         let initial = TestFixtures.syncContractState(includesPendingOperations: true)
         defaults.set(try JSONEncoder.api.encode(initial), forKey: "timer-state-v2")
         let session = TestFixtures.session(for: scenario)
-        defer { session.invalidateAndCancel() }
+        defer { session.cancelRequestsKeepingSessionValid() }
         let model = AppModel(
             api: APIClient(session: session, keychain: StaticTokenStore()),
             defaults: defaults,
@@ -2224,7 +2232,7 @@ struct IntegrationNegativeTests {
         model.start()
         model.setDurationMinutes(30, for: .focus)
         model.autoStartBreaks = true
-        model.selectedTaskID = task.id
+        model.selectFocusTask(task.id, from: .tasksScreen)
         model.deleteTask(id: task.id)
 
         #expect(try persistedState(defaults) == initial)

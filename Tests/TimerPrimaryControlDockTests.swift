@@ -42,4 +42,35 @@ struct TimerPrimaryControlDockTests {
         #expect(Self.placement(accessible: true, hinge: Self.book) == nil)
         #expect(Self.placement(accessible: true, hinge: Self.book, compact: true) == nil)
     }
+
+    /// R55-AU11: heights near the AX5 runs. On iPhone 17 the banner ends
+    /// above the dock. On the SE the band is 554 tall, the dock 188.5 and the
+    /// banner 461, so the banner cannot fit. The 345.5 and 346 rows sit on
+    /// either side of the exact fit, gap included.
+    private static func placement(
+        _ placement: TimerPrimaryControlDock.Placement?, banner: CGFloat?, dock: CGFloat, visible: CGFloat, gap: CGFloat
+    ) -> TimerPrimaryControlDock.Placement? {
+        TimerPrimaryControlDock.placement(
+            placement, clearingBannerOfHeight: banner, dockHeight: dock, visibleHeight: visible, topGap: gap
+        )
+    }
+
+    @Test func withoutTheConflictBannerTheDockStays() {
+        #expect(Self.placement(.bottom, banner: nil, dock: 188.5, visible: 554, gap: 20) == .bottom)
+    }
+
+    @Test func aConflictBannerThatFitsAboveTheDockKeepsIt() {
+        #expect(Self.placement(.bottom, banner: 405, dock: 120, visible: 700, gap: 20) == .bottom)
+        #expect(Self.placement(.bottom, banner: 345.5, dock: 188.5, visible: 554, gap: 20) == .bottom)
+    }
+
+    @Test func aConflictBannerTallerThanTheRoomAboveTheDockUndocksIt() {
+        #expect(Self.placement(.bottom, banner: 461, dock: 188.5, visible: 554, gap: 20) == nil)
+        #expect(Self.placement(.bottom, banner: 346, dock: 188.5, visible: 554, gap: 20) == nil)
+    }
+
+    @Test func theBannerRuleLeavesOtherPlacementsAlone() {
+        #expect(Self.placement(.trailing, banner: 461, dock: 188.5, visible: 291, gap: 20) == .trailing)
+        #expect(Self.placement(nil, banner: 0, dock: 0, visible: 554, gap: 20) == nil)
+    }
 }

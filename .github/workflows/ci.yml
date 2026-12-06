@@ -227,14 +227,21 @@ jobs:
           SWIFT_SUPPRESS_WARNINGS=NO
           build-for-testing
 
+      # R55-AP06: the UI bundle runs in test-ios-ui, so this step runs only
+      # PomodoroughTests. Its test time was 27-32 minutes in runs
+      # 43383153344, 44859951827 and 44859940493; 3600 s keeps the step and
+      # the job well inside their limits. The unit bundle is Swift Testing,
+      # so its completion marker is the Swift Testing run summary ("Test run
+      # with N tests in M suites passed after"); each passing test prints
+      # its own "passed after" line, so that phrase alone is not a marker.
       - name: Test iOS with bounded finalization
         run: >-
           python3 scripts/run_xcode_tests.py
           --idle-timeout 300
-          --wall-timeout 5400
+          --wall-timeout 3600
           --log-path "$IOS_TEST_LOG"
           --diagnostics-dir "$IOS_TEST_DIAGNOSTICS"
-          --completion-marker "Test Suite 'PomodoroughUITests.xctest' passed"
+          --completion-marker "suites passed after"
           --
           xcodebuild
           -project Pomodorough.xcodeproj
@@ -245,6 +252,7 @@ jobs:
           -disableAutomaticPackageResolution
           CODE_SIGNING_ALLOWED=NO
           SWIFT_SUPPRESS_WARNINGS=NO
+          -skip-testing:PomodoroughUITests
           test-without-building
 
       - name: Verify iOS result bundle presence
@@ -344,6 +352,83 @@ jobs:
           SWIFT_SUPPRESS_WARNINGS=NO
           test
 
+      # R55-AP05: MAC-01 command logic, hostless (no app or test host starts).
+      - name: Test macOS commands
+        timeout-minutes: 20
+        run: >-
+          xcodebuild
+          -project Pomodorough.xcodeproj
+          -scheme Pomodorough-macOS-Commands
+          -destination "platform=macOS"
+          -derivedDataPath "$DERIVED_DATA_PATH"
+          -resultBundlePath /tmp/PomodoroughTestResults/Pomodorough-macOS-Commands.xcresult
+          -disableAutomaticPackageResolution
+          CODE_SIGNING_ALLOWED=NO
+          SWIFT_SUPPRESS_WARNINGS=NO
+          test
+
+      # R55-AP05: the watch UI tests (WCH-02 to WCH-04) assume the 40 mm
+      # watch with no paired iPhone, so the job creates a fresh, unpaired
+      # 40 mm simulator on the newest installed watchOS runtime.
+      - name: Provision 40 mm watchOS simulator
+        id: watch-sim
+        timeout-minutes: 30
+        run: |
+          set -euo pipefail
+          pick_watch() {
+            xcrun simctl list runtimes --json | python3 -c '
+          import json
+          import sys
+          preferred = ("Apple Watch SE 3 (40mm)", "Apple Watch SE (40mm) (2nd generation)")
+          runtimes = sorted(
+              (
+                  runtime for runtime in json.load(sys.stdin)["runtimes"]
+                  if runtime["name"].startswith("watchOS ")
+                  and runtime.get("isAvailable", True)
+              ),
+              key=lambda runtime: [int(part) for part in runtime["version"].split(".")],
+              reverse=True,
+          )
+          for runtime in runtimes:
+              supported = {device["name"] for device in runtime.get("supportedDeviceTypes", [])}
+              for name in preferred:
+                  if name in supported:
+                      print(runtime["identifier"] + "\t" + name)
+                      sys.exit(0)
+          '
+          }
+          choice="$(pick_watch)"
+          if [[ -z "$choice" ]]; then
+            # Hosted images may ship without a watchOS runtime for this Xcode.
+            sudo xcode-select --switch "$DEVELOPER_DIR"
+            sudo xcodebuild -downloadPlatform watchOS
+            choice="$(pick_watch)"
+          fi
+          if [[ -z "$choice" ]]; then
+            echo "No watchOS simulator runtime with a 40 mm watch is available." >&2
+            exit 1
+          fi
+          IFS=$'\t' read -r runtime_id device_type <<< "$choice"
+          echo "Using $device_type on $runtime_id"
+          udid="$(xcrun simctl create "Pomodorough-Watch-40mm" "$device_type" "$runtime_id")"
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+
+      - name: Test watchOS
+        timeout-minutes: 30
+        run: >-
+          xcodebuild
+          -project Pomodorough.xcodeproj
+          -scheme Pomodorough-watchOS
+          -destination "platform=watchOS Simulator,id=${{ steps.watch-sim.outputs.udid }}"
+          -derivedDataPath "$DERIVED_DATA_PATH"
+          -resultBundlePath /tmp/PomodoroughTestResults/Pomodorough-watchOS.xcresult
+          -disableAutomaticPackageResolution
+          CODE_SIGNING_ALLOWED=NO
+          SWIFT_SUPPRESS_WARNINGS=NO
+          test
+
       - name: Export verified native evidence
         run: >-
           python3 scripts/export_native_evidence.py
@@ -375,6 +460,107 @@ jobs:
           persist-credentials: false
       - name: Review dependency changes
         uses: actions/dependency-review-action@2031cfc080254a8a887f58cffee85186f0e49e48 # v4
+
+  # R55-AP06: the iOS UI bundle on the build-and-test destination. In one
+  # job, unit plus UI tests took the iOS step to 71-89 minutes and the job
+  # to 128.5 of 135 minutes; run 44859940493 hit the 90-minute step wall
+  # with the UI bundle unfinished after 50 minutes, and the UI bundle alone
+  # took 35-43 minutes in runs 43383153344, 44859951827 and 44837900888.
+  # This job gives the UI bundle the full 90-minute wall. It uses the
+  # committed project, which build-and-test verifies is regenerated
+  # exactly. It sits before retain-completed-native-log so that job keeps
+  # its pinned successor position at the end of the file.
+  test-ios-ui:
+    needs: candidate-source
+    runs-on: macos-26
+    timeout-minutes: 120
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      DERIVED_DATA_PATH: /tmp/PomodoroughDerivedDataUI
+      IOS_DESTINATION: platform=iOS Simulator,name=iPhone 17
+      UI_RESULT_BUNDLE: /tmp/PomodoroughTestResultsUI/Pomodorough-iOS.xcresult
+      UI_TEST_DIAGNOSTICS: /tmp/PomodoroughTestResultsUI/diagnostics
+      UI_TEST_LOG: /tmp/PomodoroughTestResultsUI/xcodebuild.log
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - name: Verify checked out source
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+
+      - name: Resolve latest shared core release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/fetch_shared_core.sh
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Resolve Swift packages without trusting a broken sandbox
+        run: >-
+          python3 scripts/resolve_swift_packages.py
+          --checkouts-dir "$DERIVED_DATA_PATH/SourcePackages/checkouts"
+          --
+          xcodebuild
+          -project Pomodorough.xcodeproj
+          -scheme Pomodorough-iOS
+          -derivedDataPath "$DERIVED_DATA_PATH"
+          -resolvePackageDependencies
+
+      - name: Build iOS for testing
+        run: >-
+          xcodebuild
+          -project Pomodorough.xcodeproj
+          -scheme Pomodorough-iOS
+          -destination "$IOS_DESTINATION"
+          -derivedDataPath "$DERIVED_DATA_PATH"
+          -disableAutomaticPackageResolution
+          CODE_SIGNING_ALLOWED=NO
+          SWIFT_SUPPRESS_WARNINGS=NO
+          build-for-testing
+
+      - name: Test iOS UI bundle with bounded finalization
+        run: >-
+          python3 scripts/run_xcode_tests.py
+          --idle-timeout 300
+          --wall-timeout 5400
+          --log-path "$UI_TEST_LOG"
+          --diagnostics-dir "$UI_TEST_DIAGNOSTICS"
+          --completion-marker "Test Suite 'PomodoroughUITests.xctest' passed"
+          --
+          xcodebuild
+          -project Pomodorough.xcodeproj
+          -scheme Pomodorough-iOS
+          -destination "$IOS_DESTINATION"
+          -derivedDataPath "$DERIVED_DATA_PATH"
+          -resultBundlePath "$UI_RESULT_BUNDLE"
+          -disableAutomaticPackageResolution
+          CODE_SIGNING_ALLOWED=NO
+          SWIFT_SUPPRESS_WARNINGS=NO
+          -only-testing:PomodoroughUITests
+          test-without-building
+
+      - name: Verify UI result bundle presence
+        if: ${{ always() }}
+        run: test -d "$UI_RESULT_BUNDLE"
+
+      - name: Export verified UI evidence
+        run: >-
+          python3 scripts/export_native_evidence.py
+          --root /tmp/PomodoroughTestResultsUI --name ios-test-evidence
+          --scheme Pomodorough-iOS
+          --product "$DERIVED_DATA_PATH/Build/Products/Debug-iphonesimulator/Pomodorough.app"
+
+      - name: Retain UI test evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ios-ui-test-evidence
+          path: /tmp/PomodoroughTestResultsUI/
+          if-no-files-found: error
+          retention-days: 14
 
   # AP118: the deployment target is iOS 18, but every other job targets the
   # latest runtime — the borderedProminent fallback and the compact layout

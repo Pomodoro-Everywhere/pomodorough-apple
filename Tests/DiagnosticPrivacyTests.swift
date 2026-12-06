@@ -4,7 +4,7 @@ import Testing
 import zlib
 @testable import Pomodorough
 
-@Suite("R53-L01 final diagnostic privacy")
+@Suite("R53-L01 final diagnostic privacy", .sentryCaptureScope)
 struct DiagnosticPrivacyTests {
     static let canaries = [
         "private@example.test", "token=secret-canary", "invite-secret-canary",
@@ -366,7 +366,7 @@ struct DiagnosticPrivacyTests {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [PrivacyResponseProtocol.self]
         let session = URLSession(configuration: configuration)
-        defer { session.invalidateAndCancel() }
+        defer { session.cancelRequestsKeepingSessionValid() }
         let client = APIClient(session: session, keychain: StaticTokenStore())
         #expect(try await client.restoreTokens())
         let recorded = LockedTestValue<[String]>([])
@@ -463,7 +463,7 @@ struct DiagnosticPrivacyTests {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [PrivacyResponseProtocol.self]
         let session = URLSession(configuration: configuration)
-        defer { session.invalidateAndCancel() }
+        defer { session.cancelRequestsKeepingSessionValid() }
         let client = APIClient(session: session, keychain: StaticTokenStore())
         var rawText: String?
         do { _ = try await client.challenge() } catch AppError.server(let message) { rawText = message }
@@ -600,7 +600,7 @@ private func captureThroughOfflineSDK(_ event: Event, scope: Scope) throws -> Of
 func captureThroughOfflineSDK(_ send: (SentryClient) -> SentryId) throws -> OfflineSDKCapture {
     let host = "r54-\(UUID().uuidString.lowercased()).invalid"
     let session = privacyTransportSession()
-    defer { session.invalidateAndCancel() }
+    defer { session.cancelRequestsKeepingSessionValid() }
     let options = offlinePrivacyOptions(host: host, session: session)
     defer { try? FileManager.default.removeItem(atPath: options.cacheDirectoryPath) }
     let installed = try #require(options.beforeSend)

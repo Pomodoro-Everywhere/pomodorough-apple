@@ -8,5 +8,8 @@ func silentTestApplication() -> XCUIApplication {
     // POMODOROUGH_UI_TEST_RESET on purpose; callers may clear RESET later
     // and silence must survive. Key must match TestAudioSuppression.silenceKey.
     app.launchEnvironment["POMODOROUGH_SILENCE_AUDIO"] = "1"
+    // Same reason: without it the UI-tested app binds its Iroh endpoint on
+    // the public n0 relays. Must match IrohEndpointNetworkDefault.
+    app.launchEnvironment["POMODOROUGH_UI_TEST_IROH_NETWORK"] = "direct-only"
     return app
 }

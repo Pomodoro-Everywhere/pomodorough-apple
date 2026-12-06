@@ -80,23 +80,44 @@ struct PermissionIntroductionView: View {
                     Text("Allow timer alerts").font(.headline)
                 }
                 .frame(maxWidth: .infinity, minHeight: 52)
+                // R55-AU03: a plain button hit-tests only drawn content, so
+                // the label's shape must cover the whole yellow bar drawn
+                // behind it; it also sizes the accessibility frame.
+                .contentShape(.rect(cornerRadius: 14))
             }
             .buttonStyle(.plain)
             .foregroundStyle(PomodoroughTheme.platform)
             .background(PomodoroughTheme.ticket, in: .rect(cornerRadius: 14))
             .disabled(isRequesting)
-            Button("Not now", action: model.skipTimerAlertPermissions)
-                .font(.headline)
-                .foregroundStyle(PomodoroughTheme.porcelain)
-                .frame(minHeight: 44)
-                .disabled(isRequesting)
-                .accessibilityHint("Continues without timer alerts. The timer still works while Pomodorough is open.")
+            skipButton
             Text("Permissions are optional. The timer still works while Pomodorough is open.")
                 .font(.footnote)
                 .multilineTextAlignment(.center)
                 .foregroundStyle(PomodoroughTheme.steel)
                 .accessibilityHidden(true)
         }
+    }
+
+    private var skipButton: some View {
+        Button(action: model.skipTimerAlertPermissions) {
+            Text("Not now")
+#if os(iOS)
+                // R55-AU09: the touch-target minimum belongs on the label.
+                // Outside it, it only pads the layout, and the button keeps
+                // the 20 pt text as its frame. The shape keeps the whole slot
+                // as the target under any button style: a plain style
+                // hit-tests only the drawn text.
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(.rect)
+#endif
+        }
+        .font(.headline)
+        .foregroundStyle(PomodoroughTheme.porcelain)
+#if os(macOS)
+        .frame(minHeight: 44)
+#endif
+        .disabled(isRequesting)
+        .accessibilityHint("Continues without timer alerts. The timer still works while Pomodorough is open.")
     }
 }
 

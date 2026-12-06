@@ -36,6 +36,8 @@ enum RoomReplicationEvent: Equatable, Sendable {
     case centralizedQuiesced
     case statusChanged(IrohConnectionStatus)
     case projectionReceived(RoomReplicationProjection)
+    /// A room sync ended in an outcome that releases the foreground gate.
+    case roomSynchronized(roomID: String, modeGeneration: Int)
 }
 
 enum RoomReplicationOperation: Equatable, Sendable {
@@ -77,16 +79,23 @@ protocol RoomReplicationServing: Sendable {
     func stop() async
     func currentEndpointTicket() async throws -> String
     func syncNow() async
-    func foregroundSync() async -> Bool
+    /// Syncs with the saved peers, or shares the outcome of a sync that is
+    /// already running. It never fails only because a sync is running.
+    func foregroundSync() async -> RoomSyncOutcome
+    /// The observer hears the outcome of every later sync of this service.
+    func observeSyncOutcomes(_ observer: @escaping RoomSyncObserver) async
     func markConflict(roomID: String?) async
     func join(invite: IrohRoomInvite) async throws
 }
 
 extension RoomReplicationServing {
-    func foregroundSync() async -> Bool {
+    func foregroundSync() async -> RoomSyncOutcome {
         await syncNow()
-        return true
+        return .synchronizedWithPeer
     }
+
+    // A service without periodic or manual peer syncs has nothing to report.
+    func observeSyncOutcomes(_ observer: @escaping RoomSyncObserver) async {}
 }
 
 extension IrohReplicationService: RoomReplicationServing {}

@@ -339,7 +339,7 @@ struct TaskDeletionForegroundTests {
         #expect(model.tasks.contains { $0.id == task.id }, "the task is back in the list")
         #expect(model.errorMessage == "Could not delete “Leaving with the window open”. The task is back in your list.")
 
-        model.selectedTaskID = task.id
+        model.selectFocusTask(task.id, from: .tasksScreen)
         #expect(model.start(), "the task can be used again")
         #expect(model.activeTimer?.taskId.flatMap(UUID.init(uuidString:)) == task.id)
         model.completeTaskDeletionLeavingForeground()
@@ -401,7 +401,7 @@ struct TaskDeletionEntryPointTests {
         let model = fixture.makeModel()
         #expect(await model.addTask("Paused focus task"))
         let task = try #require(model.tasks.first)
-        model.selectedTaskID = task.id
+        model.selectFocusTask(task.id, from: .tasksScreen)
         #expect(model.start())
         #expect(model.pause())
         model.requestTaskDeletion(id: task.id, title: task.title)
@@ -420,7 +420,7 @@ struct TaskDeletionEntryPointTests {
         let model = fixture.makeModel()
         #expect(await model.addTask("Selected on the phone"))
         let task = try #require(model.tasks.first)
-        model.selectedTaskID = task.id
+        model.selectFocusTask(task.id, from: .tasksScreen)
         model.requestTaskDeletion(id: task.id, title: task.title)
 
         #expect(model.applyWatchCommand(WatchTimerCommand(name: "start", sentAt: .now)))

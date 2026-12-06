@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import Pomodorough
 
-@Suite("R51-AP03 unknown Watch vocabulary fixed reason", .serialized)
+@Suite("R51-AP03 unknown Watch vocabulary fixed reason", .serialized, .sentryCaptureScope)
 struct R51AP03WatchUnknownCommandTests {
     @Test
     func unknownErrorIsFixedReasonWithCappedLength() {

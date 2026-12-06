@@ -7,7 +7,7 @@ import Testing
 // Each test asserts the preserved user-visible outcome plus exactly one
 // SentryCapture record, and that the record carries no PII (no tokens,
 // titles, room IDs, or snapshot payloads).
-@Suite("Sentry capture at failure boundaries")
+@Suite("Sentry capture at failure boundaries", .sentryCaptureScope)
 struct SentryCaptureTests {
     @Test
     func captureForwardsToBackendOncePerKey() {
@@ -171,7 +171,7 @@ struct SentryCaptureTests {
     }
 
     @Test
-    func deleteDetachedCredentialFailureReturnsFalseAndCaptures() async {
+    func deleteDetachedCredentialFailureReturnsFalseAndCaptures() async throws {
         let recorded = LockedTestValue<[String]>([])
         SentryCapture.setTestBackend { error in
             var current = recorded.value
@@ -186,13 +186,13 @@ struct SentryCaptureTests {
         let store = RecordingTokenStore(tokens: tokens, failures: [.load])
         let client = APIClient(keychain: store)
         #expect(await client.deleteDetachedCredential(refreshToken: "sentry-refresh") == false)
-        #expect(recorded.value.count == 1)
+        try #require(recorded.value.count == 1)
         #expect(!recorded.value[0].contains("sentry-access"))
         #expect(!recorded.value[0].contains("sentry-refresh"))
     }
 
     @Test
-    func revokeRefreshFailureReturnsRetryAndCaptures() async {
+    func revokeRefreshFailureReturnsRetryAndCaptures() async throws {
         let recorded = LockedTestValue<[String]>([])
         SentryCapture.setTestBackend { error in
             var current = recorded.value
@@ -202,7 +202,7 @@ struct SentryCaptureTests {
         defer { SentryCapture.resetForTesting() }
         let scenario = "sentry-capture-revoke-refresh-\(UUID().uuidString)"
         let session = TestFixtures.session(for: scenario)
-        defer { session.invalidateAndCancel() }
+        defer { session.cancelRequestsKeepingSessionValid() }
         let client = APIClient(session: session, keychain: StaticTokenStore())
         let obligation = LogoutRevocationObligation(
             tokens: TokenPair(
@@ -212,11 +212,11 @@ struct SentryCaptureTests {
             requiresRefresh: true
         )
         #expect(await client.revoke(obligation) == .retry)
-        #expect(recorded.value.count == 1)
+        try #require(recorded.value.count == 1)
         #expect(!recorded.value[0].contains("revoke-refresh"))
     }
 
-    @Test
+    @Test(.exclusiveScenarios("apple-api-coverage-account-delete-transport"))
     func deleteAccountTransportFailureStaysUnknownAndCaptures() async throws {
         let recorded = LockedTestValue<[String]>([])
         SentryCapture.setTestBackend { error in
@@ -227,7 +227,7 @@ struct SentryCaptureTests {
         defer { SentryCapture.resetForTesting() }
         let scenario = "apple-api-coverage-account-delete-transport"
         let session = TestFixtures.session(for: scenario)
-        defer { session.invalidateAndCancel() }
+        defer { session.cancelRequestsKeepingSessionValid() }
         let client = APIClient(session: session, keychain: StaticTokenStore())
         #expect(try await client.restoreTokens())
         guard case .unknown = await client.deleteAccount(confirmation: "DELETE") else {
@@ -237,8 +237,8 @@ struct SentryCaptureTests {
         #expect(recorded.value.count == 1)
     }
 
-    @Test
-    func submitRevocationServerFailureReturnsRetryAndCaptures() async {
+    @Test(.exclusiveScenarios("apple-api-coverage-logout-server-failure"))
+    func submitRevocationServerFailureReturnsRetryAndCaptures() async throws {
         let recorded = LockedTestValue<[String]>([])
         SentryCapture.setTestBackend { error in
             var current = recorded.value
@@ -248,7 +248,7 @@ struct SentryCaptureTests {
         defer { SentryCapture.resetForTesting() }
         let scenario = "apple-api-coverage-logout-server-failure"
         let session = TestFixtures.session(for: scenario)
-        defer { session.invalidateAndCancel() }
+        defer { session.cancelRequestsKeepingSessionValid() }
         let client = APIClient(session: session, keychain: StaticTokenStore())
         let obligation = LogoutRevocationObligation(
             tokens: TokenPair(
@@ -257,7 +257,7 @@ struct SentryCaptureTests {
             )
         )
         #expect(await client.revoke(obligation) == .retry)
-        #expect(recorded.value.count == 1)
+        try #require(recorded.value.count == 1)
         #expect(!recorded.value[0].contains("logout-access"))
     }
 
@@ -288,11 +288,11 @@ struct SentryCaptureTests {
         defer { SentryCapture.resetForTesting() }
         #expect(await model.addTask("Secret Task Title") == false)
         #expect(model.errorMessage != nil)
-        #expect(recorded.value.count == 1)
+        try #require(recorded.value.count == 1)
         #expect(!recorded.value[0].contains("Secret Task Title"))
     }
 
-    @Test @MainActor
+    @Test(.exclusiveScenarios("apple-api-coverage-account-delete-success")) @MainActor
     func journalSaveFailureQuarantinesDeletionAndCaptures() async throws {
         let recorded = LockedTestValue<[String]>([])
         SentryCapture.setTestBackend { error in
@@ -303,7 +303,7 @@ struct SentryCaptureTests {
         defer { SentryCapture.resetForTesting() }
         let scenario = "apple-api-coverage-account-delete-success"
         let session = TestFixtures.session(for: scenario)
-        defer { session.invalidateAndCancel() }
+        defer { session.cancelRequestsKeepingSessionValid() }
         let suiteName = "PomodoroughTests.SentryJournalSave.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suiteName))
         defer { defaults.removePersistentDomain(forName: suiteName) }
@@ -364,7 +364,7 @@ struct SentryCaptureTests {
             alarmScheduler: RecordingAlarmScheduler()
         )
         #expect(model.clearAccountDeletionState() == false)
-        #expect(recorded.value.count == 1)
+        try #require(recorded.value.count == 1)
         #expect(!recorded.value[0].contains("secret-room"))
     }
 
@@ -412,7 +412,7 @@ struct SentryCaptureTests {
     // AP29: room Iroh failure boundaries keep their user-visible outcome and
     // capture exactly once with no PII (no room names, IDs, or secrets).
     @Test @MainActor
-    func roomCreateServiceFailureStaysFailedAndCaptures() async {
+    func roomCreateServiceFailureStaysFailedAndCaptures() async throws {
         let recorded = LockedTestValue<[String]>([])
         SentryCapture.setTestBackend { error in
             var current = recorded.value
@@ -428,7 +428,7 @@ struct SentryCaptureTests {
         )
         #expect(transition == .failed("The room was not created. Try again."))
         #expect(fixture.store.activeRoomID == nil)
-        #expect(recorded.value.count == 1)
+        try #require(recorded.value.count == 1)
         #expect(!recorded.value[0].contains("Secret Room Name"))
     }
 
@@ -486,7 +486,7 @@ struct SentryCaptureTests {
             Issue.record("Expected failed, got \(transition)")
             return
         }
-        #expect(recorded.value.count == 1)
+        try #require(recorded.value.count == 1)
         #expect(!recorded.value[0].contains("Secret Join Name"))
         #expect(!recorded.value[0].contains(roomID))
     }
@@ -539,12 +539,9 @@ struct SentryCaptureTests {
         let expected = RoomReplicationEvent.statusChanged(
             .unavailable(SentryRoomServiceError.endpointUnavailable.localizedDescription)
         )
-        for _ in 0..<200 {
-            if fixture.events.value.contains(expected) { break }
-            await Task.yield()
-        }
+        await waitUntil { fixture.events.value.contains(expected) }
         #expect(fixture.events.value.contains(expected))
-        #expect(recorded.value.count == 1)
+        try #require(recorded.value.count == 1)
         #expect(!recorded.value[0].contains("Secret Start Room"))
         #expect(!recorded.value[0].contains(roomID))
     }
@@ -573,12 +570,12 @@ struct SentryCaptureTests {
         )
         #expect(store.activeSnapshot == nil)
         #expect(store.roomIDs.isEmpty)
-        #expect(recorded.value.count == 1)
+        try #require(recorded.value.count == 1)
         #expect(!recorded.value[0].contains("sentry-room-secret"))
     }
 
     @Test @MainActor
-    func accountRestoreFailureStaysLocalOnlyAndCapturesWithoutTokens() async {
+    func accountRestoreFailureStaysLocalOnlyAndCapturesWithoutTokens() async throws {
         let recorded = LockedTestValue<[String]>([])
         SentryCapture.setTestBackend { error in
             var current = recorded.value
@@ -600,7 +597,7 @@ struct SentryCaptureTests {
         )
         let transition = await controller.restore(cachedUser: TestFixtures.user)
         #expect(transition == .localOnly(invalidatesSynchronization: false))
-        #expect(recorded.value.count == 1)
+        try #require(recorded.value.count == 1)
         #expect(!recorded.value[0].contains("restore-access"))
         #expect(!recorded.value[0].contains("restore-refresh"))
     }
@@ -842,7 +839,7 @@ struct SentryCaptureTests {
         defer { SentryCapture.resetForTesting() }
         await model.finishConfirmedAccountDeletion()
         #expect(model.errorMessage?.contains("room cleanup") == true)
-        #expect(recorded.value.count == 1)
+        try #require(recorded.value.count == 1)
         #expect(!recorded.value[0].contains("stuck-room-secret"))
     }
 
@@ -870,7 +867,7 @@ struct SentryCaptureTests {
             wallDate: TestFixtures.anchor, uptime: 100
         )
         #expect(transition.snapshotLoadFailure != nil)
-        #expect(recorded.value.count == 1)
+        try #require(recorded.value.count == 1)
         #expect(!recorded.value[0].contains("sentry-secret-task"))
     }
 
@@ -937,7 +934,7 @@ struct SentryCaptureTests {
         let transition = loader.migrating(.fresh(), from: load, replicationMode: .centralized,
             wallDate: Date(timeIntervalSince1970: 0), uptime: 100, roomStore: nil)
         #expect(transition.migrationFailed)
-        #expect(recorded.value.count == 1)
+        try #require(recorded.value.count == 1)
         #expect(!recorded.value[0].contains("Secret Legacy Task"))
     }
 
@@ -1010,7 +1007,7 @@ struct SentryCaptureTests {
             roomSecret: Data(repeating: 9, count: 32), deviceID: "device-sentry-test",
             displayName: nil, platform: "macos")
         let service = IrohReplicationService(store: store,
-            keyStore: SentryTestKeyStore(),
+            keyStore: SentryTestKeyStore(), network: .directOnly,
             statusHandler: { status in var c = statuses.value; c.append(status); statuses.value = c },
             projectionHandler: { _, _ in })
         _ = try await service.start(context)
@@ -1021,7 +1018,7 @@ struct SentryCaptureTests {
         await service.syncNow()
         await service.stop()
         #expect(statuses.value.contains { if case .unavailable = $0 { return true }; return false })
-        #expect(recorded.value.count == 1)
+        try #require(recorded.value.count == 1)
         #expect(!recorded.value[0].contains(missingRoomID))
     }
 
@@ -1127,7 +1124,7 @@ struct SentryCaptureTests {
     }
 
     @Test
-    func uiTestResetFailureCapturesWithoutTokens() {
+    func uiTestResetFailureCapturesWithoutTokens() throws {
         let recorded = LockedTestValue<[String]>([])
         SentryCapture.setTestBackend { error in
             var current = recorded.value
@@ -1139,7 +1136,7 @@ struct SentryCaptureTests {
             KeychainError(operation: "delete", status: -25293, message: "test-reset"),
             step: "keychain-delete"
         )
-        #expect(recorded.value.count == 1)
+        try #require(recorded.value.count == 1)
         #expect(!recorded.value[0].contains("sentry-access"))
     }
 
@@ -1191,7 +1188,7 @@ struct SentryCaptureTests {
         defer { SentryCapture.resetForTesting() }
         await model.finishConfirmedAccountDeletion()
         #expect(model.errorMessage?.contains("room cleanup") == true)
-        #expect(recorded.value.count == 1)
+        try #require(recorded.value.count == 1)
         #expect(!recorded.value[0].contains("secret-room-corrupt"))
     }
 
@@ -1211,13 +1208,13 @@ struct SentryCaptureTests {
         defer { SentryCapture.resetForTesting() }
         let obligation = try await client.detachLogoutObligation(into: TestLogoutRevocationStore())
         #expect(obligation?.tokens.refreshToken == "detach-refresh")
-        #expect(recorded.value.count == 1)
+        try #require(recorded.value.count == 1)
         #expect(!recorded.value[0].contains("detach-access"))
         #expect(!recorded.value[0].contains("detach-refresh"))
     }
 
     @Test @MainActor
-    func restoreClearTokensFailureStaysLocalOnlyAndCaptures() async {
+    func restoreClearTokensFailureStaysLocalOnlyAndCaptures() async throws {
         let recorded = LockedTestValue<[String]>([])
         let store = RecordingTokenStore(
             tokens: TokenPair(
@@ -1237,15 +1234,15 @@ struct SentryCaptureTests {
         defer { SentryCapture.resetForTesting() }
         let transition = await controller.restore(cachedUser: nil)
         #expect(transition == .localOnly(invalidatesSynchronization: true))
-        #expect(recorded.value.count == 1)
+        try #require(recorded.value.count == 1)
         #expect(!recorded.value[0].contains("restore-clear-access"))
         #expect(!recorded.value[0].contains("restore-clear-refresh"))
     }
 
     // AP36: remaining auth, phase, and invite boundaries keep their
     // user-visible outcome and capture Error-only with no PII.
-    @Test @MainActor
-    func authenticateTransportFailureStaysFailedAndCaptures() async {
+    @Test(.exclusiveScenarios("apple-api-coverage-account-delete-transport")) @MainActor
+    func authenticateTransportFailureStaysFailedAndCaptures() async throws {
         let recorded = LockedTestValue<[String]>([])
         SentryCapture.setTestBackend { error in
             var c = recorded.value; c.append(error.localizedDescription); recorded.value = c
@@ -1253,7 +1250,7 @@ struct SentryCaptureTests {
         defer { SentryCapture.resetForTesting() }
         let scenario = "apple-api-coverage-account-delete-transport"
         let session = TestFixtures.session(for: scenario)
-        defer { session.invalidateAndCancel() }
+        defer { session.cancelRequestsKeepingSessionValid() }
         let controller = AccountLifecycleController(
             api: APIClient(session: session, keychain: StaticTokenStore()),
             googleIdentityProvider: RecordingGoogleIdentityProvider(),
@@ -1268,11 +1265,11 @@ struct SentryCaptureTests {
             Issue.record("Expected failed, got \(transition)")
             return
         }
-        #expect(recorded.value.count == 1)
+        try #require(recorded.value.count == 1)
         #expect(!recorded.value[0].contains(secretDevice))
     }
 
-    @Test @MainActor
+    @Test(.exclusiveScenarios("apple-api-coverage-account-delete-transport")) @MainActor
     func verifyRetryFailureStaysRetryAndCaptures() async throws {
         let recorded = LockedTestValue<[String]>([])
         SentryCapture.setTestBackend { error in
@@ -1281,7 +1278,7 @@ struct SentryCaptureTests {
         defer { SentryCapture.resetForTesting() }
         let scenario = "apple-api-coverage-account-delete-transport"
         let session = TestFixtures.session(for: scenario)
-        defer { session.invalidateAndCancel() }
+        defer { session.cancelRequestsKeepingSessionValid() }
         let client = APIClient(session: session, keychain: StaticTokenStore())
         #expect(try await client.restoreTokens())
         let controller = AccountLifecycleController(
@@ -1298,7 +1295,7 @@ struct SentryCaptureTests {
     }
 
     @Test @MainActor
-    func clearTokensFailureStaysFalseAndCaptures() async {
+    func clearTokensFailureStaysFalseAndCaptures() async throws {
         let recorded = LockedTestValue<[String]>([])
         SentryCapture.setTestBackend { error in
             var c = recorded.value; c.append(error.localizedDescription); recorded.value = c
@@ -1317,7 +1314,7 @@ struct SentryCaptureTests {
             revocationStore: TestLogoutRevocationStore()
         )
         #expect(await controller.clearTokens() == false)
-        #expect(recorded.value.count == 1)
+        try #require(recorded.value.count == 1)
         #expect(!recorded.value[0].contains("clear-access"))
         #expect(!recorded.value[0].contains("clear-refresh"))
     }
@@ -1373,7 +1370,7 @@ struct SentryCaptureTests {
             Issue.record("Expected failed, got \(transition)")
             return
         }
-        #expect(recorded.value.count == 1)
+        try #require(recorded.value.count == 1)
         #expect(!recorded.value[0].contains("Secret Invite Room"))
         #expect(!recorded.value[0].contains(roomID))
     }
@@ -1395,17 +1392,24 @@ struct SentryCaptureTests {
         let alarms = RecordingSystemAlarmBackend()
         alarms.authorizationState = .authorized
         alarms.operationError = AppError.invalidResponse
+        let durations = AlarmDurationWindow()
         let scheduler = TimerAlarmScheduler(notifications: notifications, alarms: alarms)
         try await scheduler.schedule(timerID: timerID, phase: .focus, duration: 60)
         try await scheduler.resume(timerID: timerID, phase: .focus, duration: 30)
-        #expect(notifications.operations.contains(.schedule(identifier: notificationID, phase: .focus, duration: 60)))
-        #expect(notifications.operations.contains(.schedule(identifier: notificationID, phase: .focus, duration: 30)))
+        durations.expect(
+            notifications.operations,
+            contains: .schedule(identifier: notificationID, phase: .focus, duration: 60)
+        )
+        durations.expect(
+            notifications.operations,
+            contains: .schedule(identifier: notificationID, phase: .focus, duration: 30)
+        )
         #expect(recorded.value.count == 1)
     }
 
     // AP79: restoreAccountDeletionCredentials distinguishes absent from throw.
     @Test @MainActor
-    func restoreAccountDeletionCredentialsThrowReturnsFalseAndCaptures() async {
+    func restoreAccountDeletionCredentialsThrowReturnsFalseAndCaptures() async throws {
         SentryCapture.resetForTesting()
         let recorded = LockedTestValue<[String]>([])
         SentryCapture.setTestBackend { error in
@@ -1426,7 +1430,7 @@ struct SentryCaptureTests {
         ))
         store.setFailures([.load])
         #expect(await controller.restoreAccountDeletionCredentials() == false)
-        #expect(recorded.value.count == 1)
+        try #require(recorded.value.count == 1)
         #expect(!recorded.value[0].contains("deletion-access"))
         #expect(!recorded.value[0].contains("deletion-refresh"))
     }
@@ -1454,7 +1458,7 @@ struct SentryCaptureTests {
         let message = await controller.logout()
         let returned = try #require(message)
         #expect(!returned.isEmpty)
-        #expect(recorded.value.count == 1)
+        try #require(recorded.value.count == 1)
         #expect(!returned.contains("logout-append-access"))
         #expect(!returned.contains("logout-append-refresh"))
         #expect(!recorded.value[0].contains("logout-append-access"))
@@ -1641,11 +1645,11 @@ struct SentryCaptureTests {
         try store.upsertPeer(IrohPeer(endpointID: "peer-bad-0001", endpointTicket: "not-a-ticket", deviceID: nil, displayName: nil, lastSeenAt: nil), roomID: roomID)
         try store.upsertPeer(IrohPeer(endpointID: "peer-bad-0002", endpointTicket: "not-a-ticket", deviceID: nil, displayName: nil, lastSeenAt: nil), roomID: roomID)
         let context = IrohServiceContext(roomID: roomID, roomSecret: secret, deviceID: "device-ap83", displayName: nil, platform: "macos")
-        let service = IrohReplicationService(store: store, keyStore: SentryTestKeyStore(), statusHandler: { _ in }, projectionHandler: { _, _ in })
+        let service = IrohReplicationService(store: store, keyStore: SentryTestKeyStore(), network: .directOnly, statusHandler: { _ in }, projectionHandler: { _, _ in })
         _ = try await service.start(context)
         await service.syncNow()
         await service.stop()
-        #expect(recorded.value.count == 1)
+        try #require(recorded.value.count == 1)
         #expect(!recorded.value[0].contains(roomID))
         #expect(!recorded.value[0].contains("peer-bad-0001"))
         #expect(!recorded.value[0].contains("not-a-ticket"))
@@ -1804,7 +1808,7 @@ struct SentryCaptureTests {
             Issue.record("Expected failed, got \(transition)"); return
         }
         #expect(message == "Joining the room did not finish. Check the invite and try again.")
-        #expect(recorded.value.count == 1)
+        try #require(recorded.value.count == 1)
         // R53-L01: the capture boundary rebuilds diagnostics from an
         // allowlist, so transport errors arrive collapsed. Exactly one
         // bounded capture with no room secret is the contract now.
@@ -1885,7 +1889,9 @@ struct SentryCaptureTests {
         // active so the failed-join restart executes on iOS too. Activation
         // starts room A once; the failed join below restarts it.
         fixture.controller.setSceneActive(true, environment: sentryRoomEnvironment(for: roomState))
-        await awaitServiceStarts(fixture.service, count: 1)
+        // Scene activation and the failed-join restart race as unstructured
+        // work; wait until the stub records exactly the expected starts.
+        await waitUntil { await fixture.service.startedContexts.count == 1 }
         let secretB = Data(repeating: 45, count: 32)
         let roomB = try IrohProtocolV1.roomID(for: secretB)
         let inviteB = try sentryJoinInvite(roomID: roomB, secret: secretB)
@@ -1901,19 +1907,10 @@ struct SentryCaptureTests {
         #expect(!message.contains("already in this room"))
         #expect(recorded.value.isEmpty)
         #expect(fixture.store.activeRoomID == roomA)
-        await awaitServiceStarts(fixture.service, count: 2)
+        await waitUntil { await fixture.service.startedContexts.count == 2 }
         let restarted = await fixture.service.startedContexts
         #expect(restarted.count == 2)
         #expect(restarted.allSatisfy { $0.roomID == roomA })
-    }
-
-    /// Scene activation and the failed-join restart race as unstructured work;
-    /// poll until the stub records exactly `count` starts.
-    private func awaitServiceStarts(_ service: SentryRoomServiceStub, count: Int) async {
-        for _ in 0..<200 {
-            if await service.startedContexts.count == count { break }
-            await Task.yield()
-        }
     }
 
     private func sentryJoinInvite(roomID: String, secret: Data) throws -> String {
@@ -1970,7 +1967,7 @@ struct SentryCaptureTests {
         }
         defer { SentryCapture.resetForTesting() }
         #expect(coordinator.containsCommittedLegacyRecords(stored, in: stored) == false)
-        #expect(recorded.value.count == 1)
+        try #require(recorded.value.count == 1)
         #expect(!recorded.value[0].contains(roomID))
     }
 
@@ -2003,7 +2000,7 @@ struct SentryCaptureTests {
             Issue.record("Expected recoveryRequired, got \(result)"); return
         }
         #expect(coordinator.snapshotLoadFailure != nil)
-        #expect(recorded.value.count == 1)
+        try #require(recorded.value.count == 1)
         // R53-L01: replacement wrapper arrives collapsed; the count and
         // the absence of device and queue content are the contract now.
         #expect(recorded.value[0] == "OtherError (1)")
@@ -2174,7 +2171,7 @@ private struct SentryTestKeyStore: IrohEndpointKeyStoring {
 // R50-L03: malformed batch plans report bounded diagnostics at the
 // bootstrap and sync pre-send boundaries. Expected limit/dependency
 // outcomes stay quiet. Payload strings never enter keys or messages.
-@Suite("R50-L03 invalid batch-plan diagnostics")
+@Suite("R50-L03 invalid batch-plan diagnostics", .sentryCaptureScope)
 struct R50L03BatchPlanDiagnosticsTests {
     private func counts(
         commands: Int = 0, tasks: Int = 0, durations: Int = 0,
@@ -2305,7 +2302,7 @@ struct R50L03BatchPlanDiagnosticsTests {
     }
 
     @Test @MainActor
-    func bootstrapInvalidBatchPlanCapturesBoundedFixedDiagnostic() {
+    func bootstrapInvalidBatchPlanCapturesBoundedFixedDiagnostic() throws {
         let recorded = record()
         defer { SentryCapture.resetForTesting() }
         let lifecycle = AccountLifecycleController(
@@ -2325,7 +2322,7 @@ struct R50L03BatchPlanDiagnosticsTests {
         #expect(second.historyResolutionState == .retryable(.merge))
         #expect(!second.isOffline)
         #expect(second.effects.isEmpty)
-        #expect(recorded.value.count == 2)
+        try #require(recorded.value.count == 2)
         #expect(recorded.value[0].contains("stage=preflight reason=invalid-plan core="))
         #expect(!recorded.value[0].contains("secret"))
         #expect(recorded.value[1].contains("stage=submission reason=invalid-plan core="))

@@ -7,7 +7,7 @@ struct R48AP05TransportTests {
     @Test @MainActor
     func lostResponseReopenReplaysExactWireAndClearsClaimOnlyAfterCommit() async throws {
         let fixture = try R48AP05TransportFixture()
-        defer { fixture.cleanUp() }
+        defer { await fixture.cleanUp() }
         var seed = R48AP05BatchPlanTests().mixedState(count: 3)
         seed.pendingSelectedTaskOperations.removeLast()
         seed.pruneNeverSentProofToPending()
@@ -48,7 +48,7 @@ struct R48AP05TransportTests {
     @Test @MainActor
     func oversizedRecoveryPersistsBeforeReplanningAndKeepsSentProof() async throws {
         let fixture = try R48AP05TransportFixture()
-        defer { fixture.cleanUp() }
+        defer { await fixture.cleanUp() }
         var seed = R48AP05BatchPlanTests().mixedState(count: 0)
         seed.cachedUser = TestFixtures.user
         seed.pendingTaskOperations = R48AP05BatchPlanTests().makeTasks(
@@ -77,7 +77,7 @@ struct R48AP05TransportTests {
     @Test @MainActor
     func recoveryWriteFailurePreservesExactSavedClaim() async throws {
         let fixture = try R48AP05TransportFixture()
-        defer { fixture.cleanUp() }
+        defer { await fixture.cleanUp() }
         var seed = R48AP05BatchPlanTests().mixedState(count: 0)
         seed.pendingTaskOperations = R48AP05BatchPlanTests().makeTasks(
             count: 257, baseWallMs: 1_710_000_100_000
@@ -101,6 +101,7 @@ private struct R48AP05TransportFixture {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     let defaults: UserDefaults
     let session: URLSession
+    private let built = R48AP05BuiltModels()
     var store: AtomicDurableFileStore { AtomicDurableFileStore(fileURL: directory.appendingPathComponent("workspace.json")) }
 
     init() throws {
@@ -112,20 +113,32 @@ private struct R48AP05TransportFixture {
     }
 
     func model() -> AppModel {
-        AppModel(api: APIClient(session: session, keychain: StaticTokenStore()), defaults: defaults,
-                 durableLocalStore: store, roomStore: TestFixtures.emptyIrohRoomStore(in: directory),
-                 alarmScheduler: RecordingAlarmScheduler(), retryDelay: .seconds(3600),
-                 now: { Date(timeIntervalSince1970: 1_710_100_000) }, uptime: { 100 })
+        built.track(AppModel(api: APIClient(session: session, keychain: StaticTokenStore()), defaults: defaults,
+                             durableLocalStore: store, roomStore: TestFixtures.emptyIrohRoomStore(in: directory),
+                             alarmScheduler: RecordingAlarmScheduler(), retryDelay: .seconds(3600),
+                             now: { Date(timeIntervalSince1970: 1_710_100_000) }, uptime: { 100 }))
     }
 
     func readState() throws -> PersistedTimerState {
         try JSONDecoder.api.decode(PersistedTimerState.self, from: #require(try store.read()))
     }
 
-    func cleanUp() {
-        session.invalidateAndCancel()
+    func cleanUp() async {
+        await TestFixtures.invalidate(session, after: built.models)
         defaults.removePersistentDomain(forName: suite)
         try? FileManager.default.removeItem(at: directory)
+    }
+}
+
+// The models a fixture built on its session, so cleanUp() can stop them
+// before it invalidates the session (R55-AP12).
+@MainActor
+private final class R48AP05BuiltModels {
+    private(set) var models: [AppModel] = []
+
+    func track(_ model: AppModel) -> AppModel {
+        models.append(model)
+        return model
     }
 }
 
@@ -211,7 +224,7 @@ struct R49AP01SyncFailureTests {
         edit: R49AP01Edit, failure: R49AP01Failure
     ) async throws {
         let fixture = try R49AP01Fixture()
-        defer { fixture.cleanUp() }
+        defer { await fixture.cleanUp() }
         let model = fixture.model()
         let restoration = Task { await model.restore() }
         defer { restoration.cancel() }
@@ -250,7 +263,7 @@ struct R49AP01SyncFailureTests {
     @Test @MainActor
     func invalidResponseWithoutConcurrentEditCannotResurrectNeverSentProof() async throws {
         let fixture = try R49AP01Fixture()
-        defer { fixture.cleanUp() }
+        defer { await fixture.cleanUp() }
         let model = fixture.model()
         let restoration = Task { await model.restore() }
         defer { restoration.cancel() }
@@ -268,7 +281,7 @@ struct R49AP01SyncFailureTests {
     @Test @MainActor
     func cancellationOfOutstandingSyncPreservesConcurrentMixedGroup() async throws {
         let fixture = try R49AP01Fixture()
-        defer { fixture.cleanUp() }
+        defer { await fixture.cleanUp() }
         let model = fixture.model()
         let restoration = Task { await model.restore() }
         defer { restoration.cancel() }
@@ -286,7 +299,7 @@ struct R49AP01SyncFailureTests {
     @Test @MainActor
     func reopenedModelResendsExactClaimWithoutSendingConcurrentGroup() async throws {
         let fixture = try R49AP01Fixture()
-        defer { fixture.cleanUp() }
+        defer { await fixture.cleanUp() }
         let first = fixture.model()
         let initialRestore = Task { await first.restore() }
         defer { initialRestore.cancel() }
@@ -312,7 +325,7 @@ struct R49AP01SyncFailureTests {
     @Test @MainActor
     func commitWriteFailureKeepsCurrentClaimAndConcurrentEdits() async throws {
         let fixture = try R49AP01Fixture()
-        defer { fixture.cleanUp() }
+        defer { await fixture.cleanUp() }
         let model = fixture.model()
         let restoration = Task { await model.restore() }
         defer { restoration.cancel() }
@@ -333,7 +346,7 @@ struct R49AP01SyncFailureTests {
     @Test @MainActor
     func successfulCommitClearsClaimAndInstallsCanonicalDuration() async throws {
         let fixture = try R49AP01Fixture()
-        defer { fixture.cleanUp() }
+        defer { await fixture.cleanUp() }
         let model = fixture.model()
         let restoration = Task { await model.restore() }
         defer { restoration.cancel() }
@@ -352,7 +365,7 @@ struct R49AP01SyncFailureTests {
     @Test(arguments: R49AP01PreSendFault.allCases) @MainActor
     func preSendRollbackRequiresExactSnapshotAndSuccessfulPersistence(fault: R49AP01PreSendFault) async throws {
         let fixture = try R49AP01Fixture()
-        defer { fixture.cleanUp() }
+        defer { await fixture.cleanUp() }
         let validation = R49AP01ValidationFault()
         let model = fixture.model(validation: validation)
         var retired: PersistedTimerState?
@@ -458,6 +471,7 @@ private struct R49AP01Fixture {
     let seed: PersistedTimerState
     let coreFailure = LockedTestValue(false)
     let replacementFailure = LockedTestValue(false)
+    private let built = R48AP05BuiltModels()
     nonisolated static let date = Date(timeIntervalSince1970: 1_784_620_800)
     var store: AtomicDurableFileStore {
         let fail = replacementFailure
@@ -493,7 +507,7 @@ private struct R49AP01Fixture {
     func model(validation: R49AP01ValidationFault? = nil) -> AppModel {
         let fail = coreFailure
         let store = store
-        return AppModel(
+        return built.track(AppModel(
             api: APIClient(session: session, keychain: StaticTokenStore(),
                            logoutRevocationStore: TestLogoutRevocationStore(),
                            wallNow: { Self.date }, uptime: { 100 }),
@@ -510,7 +524,7 @@ private struct R49AP01Fixture {
                     }
                 })
             }
-        )
+        ))
     }
 
     func readState() throws -> PersistedTimerState {
@@ -531,13 +545,13 @@ private struct R49AP01Fixture {
         case .task: #expect(await model.addTask("Private concurrent task"))
         case .duration: model.setDurationMinutes(35, for: .focus)
         case .autoStart: model.autoStartBreaks = true
-        case .selectedTask: model.selectedTaskID = seed.tasks[0].id
+        case .selectedTask: model.selectFocusTask(seed.tasks[0].id, from: .tasksScreen)
         case .mixed:
             #expect(await model.addTask("Private concurrent task"))
             model.setDurationMinutes(35, for: .focus)
             model.autoStartBreaks = true
             model.start()
-            model.selectedTaskID = seed.tasks[0].id
+            model.selectFocusTask(seed.tasks[0].id, from: .tasksScreen)
         }
         let current = try readState()
         #expect(current.neverSentCommandIDs == Set(current.pendingCommands.map(\.id)))
@@ -577,8 +591,8 @@ private struct R49AP01Fixture {
         try FileManager.default.setAttributes([.posixPermissions: mode], ofItemAtPath: directory.path)
     }
 
-    func cleanUp() {
-        session.invalidateAndCancel()
+    func cleanUp() async {
+        await TestFixtures.invalidate(session, after: built.models)
         R49AP01Protocol.remove(scenario)
         defaults.removePersistentDomain(forName: suite)
         try? FileManager.default.removeItem(at: directory)

@@ -105,7 +105,7 @@ struct TasksScreen: View {
     @ViewBuilder
     private func taskRowMenu(for summary: TaskDailySummary) -> some View {
         Button("Set as focus task", systemImage: "checkmark.circle") {
-            model.selectedTaskID = summary.id
+            model.selectFocusTask(summary.id, from: .tasksScreen)
         }
         .disabled(model.selectedTaskID == summary.id)
         if coreCapabilities.supportsTaskRename {

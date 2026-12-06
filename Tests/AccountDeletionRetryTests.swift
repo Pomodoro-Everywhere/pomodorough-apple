@@ -309,7 +309,7 @@ private final class DeletionRetryFixture: @unchecked Sendable {
     }
 
     func close() {
-        session.invalidateAndCancel()
+        session.cancelRequestsKeepingSessionValid()
         DeletionRetryURLProtocol.register(nil, host: host)
     }
 }

@@ -24,10 +24,21 @@ struct TimerControls: View {
         case secondaryOnly
     }
 
+    /// How Finish and Cancel share the rows under the primary control.
+    enum FinishCancelArrangement: Sendable {
+        /// One row while both labels fit at full size, else one row each.
+        case fitted
+        /// Always one row; the labels shrink within their existing scale
+        /// floor. A height-bound column uses it when one row each does not
+        /// fit (R55-AU01).
+        case oneRow
+    }
+
     let model: AppModel
     let layout: TimerLayout
     var compact = false
     var group = ControlGroup.all
+    var finishCancelArrangement = FinishCancelArrangement.fitted
     var hinge = TimerHingeLayout(containerSize: .zero, divisions: [])
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
@@ -175,7 +186,7 @@ struct TimerControls: View {
             controlButton(stopSoundTitle, symbol: "speaker.slash", glassID: .stopSound, prominent: false, glass: glass, action: model.stopSound)
         } else {
             controlButton(skipTitle, symbol: "forward.fill", glassID: .skip, prominent: false, glass: glass) {
-                model.selectPhase(model.skipDestination)
+                model.skipSelectedPhase()
             }
         }
     }
@@ -184,13 +195,20 @@ struct TimerControls: View {
     /// line. At the largest text sizes a phone row split them into
     /// hyphenated "Fin-ish" and "Can-cel" buttons of different heights
     /// (IOS27-15), so each then takes its own full-width row.
+    @ViewBuilder
     private func finishCancelPair(glass: Bool) -> some View {
-        ViewThatFits(in: .horizontal) {
+        if finishCancelArrangement == .oneRow {
             HStack(spacing: 14) {
                 finishCancelButtons(glass: glass)
             }
-            VStack(spacing: 14) {
-                finishCancelButtons(glass: glass)
+        } else {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 14) {
+                    finishCancelButtons(glass: glass)
+                }
+                VStack(spacing: 14) {
+                    finishCancelButtons(glass: glass)
+                }
             }
         }
     }
@@ -218,7 +236,7 @@ struct TimerControls: View {
             // Finished timers land here too: the next Start replaces
             // them, so no Dismiss control is needed.
             controlButton(skipTitle, symbol: "forward.fill", glassID: .skip, prominent: false, glass: glass) {
-                model.selectPhase(model.skipDestination)
+                model.skipSelectedPhase()
             }
         }
     }

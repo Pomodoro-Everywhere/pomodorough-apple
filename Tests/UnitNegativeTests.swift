@@ -3,7 +3,7 @@ import Security
 import Testing
 @testable import Pomodorough
 
-@Suite("Unit Negative")
+@Suite("Unit Negative", .sentryCaptureScope)
 struct UnitNegativeTests {
     @Test func keychainLoadRejectsSecurityFailureMissingDataAndMalformedData() throws {
         let failedSecurity = RecordingKeychainSecurity(copyStatus: errSecAuthFailed)
@@ -407,10 +407,11 @@ struct UnitNegativeTests {
         let alarms = RecordingSystemAlarmBackend()
         alarms.authorizationState = .authorized
         alarms.operationError = AppError.invalidResponse
+        let durations = AlarmDurationWindow()
         let scheduler = TimerAlarmScheduler(notifications: notifications, alarms: alarms)
         try await scheduler.schedule(timerID: timerID, phase: .focus, duration: 60)
 
-        #expect(notifications.operations == [
+        durations.expect(notifications.operations, [
             .canSchedule,
             .schedule(identifier: notificationID, phase: .focus, duration: 60),
         ])
@@ -426,10 +427,11 @@ struct UnitNegativeTests {
         let alarms = RecordingSystemAlarmBackend()
         alarms.authorizationState = .authorized
         alarms.operationError = AppError.invalidResponse
+        let durations = AlarmDurationWindow()
         let scheduler = TimerAlarmScheduler(notifications: notifications, alarms: alarms)
         try await scheduler.resume(timerID: timerID, phase: .focus, duration: 30)
 
-        #expect(notifications.operations == [
+        durations.expect(notifications.operations, [
             .canSchedule,
             .schedule(identifier: notificationID, phase: .focus, duration: 30),
         ])

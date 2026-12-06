@@ -27,6 +27,7 @@ enum PersistedLegacyMigration {
         mergeTaskCatalog(legacy, into: &state)
         restoreTaskMetadata(legacy, state: &state)
         let operationIDs = try enqueueTasks(legacy.tasks, state: &state, at: date)
+        state.projectionCheckpoint = nil
         return LegacyTaskMigrationResult(enqueuedOperationIDs: operationIDs)
     }
 
@@ -60,6 +61,7 @@ enum PersistedLegacyMigration {
         if state.canonicalDurationsMs == nil {
             state.installCanonicalDurations(state.settings.durationsMs)
         }
+        state.projectionCheckpoint = nil
         var operationIDs: [String] = []
         for phase in TimerPhase.allCases {
             let durationMs = state.settings.durationMs(for: phase)
@@ -98,6 +100,7 @@ enum PersistedLegacyMigration {
         )
         state.pendingAutoStartOperations.append(operation)
         state.recordNeverSentAutoStartOperation(id: operation.id)
+        state.projectionCheckpoint = nil
         return LegacyOperationMigrationResult(didMigrate: true, operationID: operation.id)
     }
 
@@ -113,6 +116,7 @@ enum PersistedLegacyMigration {
             return LegacyOperationMigrationResult(didMigrate: false, operationID: nil)
         }
         state.captureCanonicalSelectedTaskIfNeeded()
+        state.projectionCheckpoint = nil
         try state.advanceClock(at: date)
         let operation = SelectedTaskOperation(
             id: try state.reserveUuidV7()[0],

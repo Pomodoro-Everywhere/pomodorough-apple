@@ -20,24 +20,14 @@ struct TaskBoardHero: View {
                 // and the metrics share a line whenever they fit, so the
                 // card leaves the task list on the first screen.
                 VStack(alignment: .leading, spacing: 8) { heroTitle }
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 18) { metrics }
-                    VStack(alignment: .leading, spacing: 14) { metrics }
-                }
             } else {
                 HStack(spacing: 12) {
                     RouteClockMark(compact: true)
                     heroTitle
                     Spacer(minLength: 0)
                 }
-                HStack(spacing: 0) {
-                    TaskBoardMetric(label: "FINISHED", value: "\(finishedPomodoros)")
-                    Divider()
-                        .overlay(PomodoroughTheme.steel.opacity(0.5))
-                        .padding(.horizontal, 18)
-                    TaskBoardMetric(label: "FOCUS TIME", value: TaskTimeText.compact(timeSpentMs))
-                }
             }
+            FocusTotalsMetrics(countLabel: "FINISHED", count: finishedPomodoros, timeSpentMs: timeSpentMs)
         }
         .padding(18)
         .foregroundStyle(PomodoroughTheme.porcelain)
@@ -52,14 +42,6 @@ struct TaskBoardHero: View {
                     finishedPomodoros: finishedPomodoros, timeSpentMs: timeSpentMs, date: date
                 ))
         }
-    }
-
-    @ViewBuilder
-    private var metrics: some View {
-        TaskBoardMetric(label: "FINISHED", value: "\(finishedPomodoros)")
-            .fixedSize()
-        TaskBoardMetric(label: "FOCUS TIME", value: TaskTimeText.compact(timeSpentMs))
-            .fixedSize()
     }
 
     private var heroTitle: some View {

@@ -96,7 +96,7 @@ struct TaskDeletionUndoWindowFenceTests {
         let model = fixture.makeModel()
         #expect(await model.addTask("Hidden focus task"))
         let task = try #require(model.tasks.first)
-        model.selectedTaskID = task.id
+        model.selectFocusTask(task.id, from: .tasksScreen)
         #expect(model.selectedTaskID == task.id)
         model.requestTaskDeletion(id: task.id, title: task.title)
         #expect(model.tasks == [task], "the window only hides the task")
@@ -122,9 +122,9 @@ struct TaskDeletionUndoWindowFenceTests {
         let fixture = try UndoWindowModelFixture()
         defer { fixture.cleanUp() }
         let (model, task) = try await modelWithHiddenFocusTask(fixture)
-        model.selectedTaskID = nil
+        model.selectFocusTask(nil, from: .tasksScreen)
 
-        model.selectedTaskID = task.id
+        model.selectFocusTask(task.id, from: .tasksScreen)
 
         #expect(model.pendingTaskDeletion.entry == nil)
         #expect(model.tasks.isEmpty)
@@ -135,7 +135,7 @@ struct TaskDeletionUndoWindowFenceTests {
         let fixture = try UndoWindowModelFixture()
         defer { fixture.cleanUp() }
         let (model, task) = try await modelWithHiddenFocusTask(fixture)
-        model.selectedTaskID = nil
+        model.selectFocusTask(nil, from: .tasksScreen)
 
         #expect(model.start(), "a timer without the hidden task does not end the window")
         #expect(model.pause())

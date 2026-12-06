@@ -214,7 +214,7 @@ struct R49AP02CanonicalSelectionTests {
         #expect(before.canonicalSelectedTaskID == canonical)
         let model = fixture.model()
         let target = unassigned ? nil : before.tasks[1].id
-        model.selectedTaskID = target
+        model.selectFocusTask(target, from: .tasksScreen)
         let selected = try fixture.readState()
         #expect(model.selectedTaskID == target)
         #expect(selected.selectedTaskID == target)
@@ -254,7 +254,7 @@ struct R49AP02CanonicalSelectionTests {
         let before = try fixture.readState()
         let model = fixture.model()
         let target = unassigned ? nil : before.tasks[1].id
-        model.selectedTaskID = target
+        model.selectFocusTask(target, from: .tasksScreen)
         let selected = try fixture.readState()
         let prepared = try fixture.synchronization.prepareSyncPlan(state: selected)
         try fixture.store.write(JSONEncoder.api.encode(prepared.retired))
@@ -289,7 +289,7 @@ struct R49AP02CanonicalSelectionTests {
         defer { fixture.cleanUp() }
         let before = try fixture.readState()
         let model = fixture.model()
-        model.selectedTaskID = unassigned ? nil : before.tasks[1].id
+        model.selectFocusTask(unassigned ? nil : before.tasks[1].id, from: .tasksScreen)
         var selected = try fixture.readState()
         selected.cachedUser = TestFixtures.user
         try fixture.store.write(JSONEncoder.api.encode(selected))
@@ -314,7 +314,7 @@ struct R49AP02CanonicalSelectionTests {
         let before = try fixture.readState()
         let model = fixture.model()
         let target = before.tasks[1].id
-        model.selectedTaskID = target
+        model.selectFocusTask(target, from: .tasksScreen)
         var selected = try fixture.readState()
         selected.cachedUser = TestFixtures.user
         try fixture.store.write(JSONEncoder.api.encode(selected))
@@ -346,7 +346,7 @@ struct R49AP02CanonicalSelectionTests {
         defer { fixture.cleanUp() }
         let before = try fixture.readState()
         let model = fixture.model()
-        model.selectedTaskID = before.tasks[1].id
+        model.selectFocusTask(before.tasks[1].id, from: .tasksScreen)
         var state = try fixture.readState()
         let operation = try #require(state.pendingSelectedTaskOperations.first)
         state.storeCanonicalHead(wallMs: operation.hlcWallMs, counter: operation.hlcCounter)
@@ -584,7 +584,7 @@ private struct R49AP02SelectionFixture {
     }
 
     func cleanUp() {
-        session.invalidateAndCancel()
+        session.cancelRequestsKeepingSessionValid()
         defaults.removePersistentDomain(forName: suite)
         try? FileManager.default.removeItem(at: directory)
     }

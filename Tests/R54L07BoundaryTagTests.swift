@@ -9,7 +9,7 @@ import Testing
 // identity. Before this fix those sites reported application.failure and
 // OtherError. Every test drives the production call site, except the two
 // classification tests at the end, which pin the identity table itself.
-@Suite("R54-L07 boundary tags", .serialized)
+@Suite("R54-L07 boundary tags", .serialized, .sentryCaptureScope)
 struct BoundaryTagTests {
     static var coreFailure: SharedCoreError { .core(CoreDiagnosticIdentityTests.payload) }
 
@@ -138,12 +138,12 @@ struct BoundaryTagTests {
         try expectSingle(captures, operation: "persistence.failure", identity: "NSPOSIXErrorDomain", code: Int(EACCES))
     }
 
-    @Test @MainActor
+    @Test(.exclusiveScenarios("apple-api-coverage-account-delete-success")) @MainActor
     func deleteAccountTopologyFailureKeepsPersistenceBoundaryThroughTransport() async throws {
         let workspace = try TagWorkspace("DeleteTopology")
         defer { workspace.remove() }
         let session = TestFixtures.session(for: "apple-api-coverage-account-delete-success")
-        defer { session.invalidateAndCancel() }
+        defer { session.cancelRequestsKeepingSessionValid() }
         var state = PersistedTimerState.fresh()
         state.cachedUser = TestFixtures.user
         workspace.defaults.set(try JSONEncoder.api.encode(state), forKey: "timer-state-v2")
@@ -268,7 +268,7 @@ struct BoundaryTagTests {
         try expectSingle(captures, operation: "sync.failure", identity: "Sync.boundary", code: witness.code)
     }
 
-    @Test @MainActor
+    @Test(.exclusiveScenarios("bootstrap-legacy-ownership-remote")) @MainActor
     func bootstrapInstallFailureKeepsIdentityAndBootstrapBoundaryThroughTransport() async throws {
         let workspace = try TagWorkspace("BootstrapInstall")
         defer { workspace.remove() }
@@ -377,7 +377,7 @@ struct BoundaryTagTests {
 // transport. Before this fix each sent application.failure, the AppModel file
 // default. The Watch refusal cases seed an account-switch fence, so the timer
 // control itself refuses after the Watch target checks pass.
-@Suite("R54-L08/L09 boundary tags", .serialized)
+@Suite("R54-L08/L09 boundary tags", .serialized, .sentryCaptureScope)
 struct FixedTaxonomyBoundaryTagTests {
     struct WatchRefusal: Sendable, CustomTestStringConvertible {
         let command: String

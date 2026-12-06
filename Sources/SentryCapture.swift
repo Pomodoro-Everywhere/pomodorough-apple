@@ -14,6 +14,28 @@ enum SentryCapture {
 
     private static let state = State()
 
+#if DEBUG
+    // Parallel Swift Testing runs every unit test in one process, and a test
+    // cannot give itself a private backend or private once/recurring budgets:
+    // the budgets are read here, before any backend runs. A test scope binds
+    // its own State for its task tree (R55-AP12). Production never binds it
+    // and keeps the process-wide state above. The binding reaches only the
+    // scope's own task tree: work on a DispatchQueue, in a URLSession
+    // delegate callback or in a Task.detached reads the process-wide state.
+    @TaskLocal private static var testScopeState: State?
+
+    private static var currentState: State { testScopeState ?? state }
+
+    nonisolated(nonsending)
+    static func withTestScope(
+        _ operation: nonisolated(nonsending) () async throws -> Void
+    ) async rethrows {
+        try await $testScopeState.withValue(State(), operation: operation)
+    }
+#else
+    private static var currentState: State { state }
+#endif
+
     // WCErrorDomain 7006 "Watch app is not installed" and 7007 "Not reachable"
     // (WCErrorCodeNotReachable): benign counterpart-state noise. 7006 fires
     // when the paired phone has no watch app (14 prod occurrences);
@@ -62,7 +84,8 @@ enum SentryCapture {
     static func capture(_ error: Error, operation: DiagnosticOperation? = nil, file: StaticString = #fileID) {
         guard !shouldDrop(error) else { return }
         let diagnostic = DiagnosticPrivacy.diagnostic(error, operation: operation, file: file)
-        let backend: (@Sendable (Error) -> Void)? = state.lock.withLock { state.backend }
+        let current = currentState
+        let backend: (@Sendable (Error) -> Void)? = current.lock.withLock { current.backend }
         guard let backend else {
             guard !shouldSuppressForEnvironment(isSimulator: isSimulatorBuild, isTestProcess: isTestProcess) else { return }
             SentrySDK.capture(error: diagnostic)
@@ -78,9 +101,10 @@ enum SentryCapture {
         file: StaticString = #fileID
     ) {
         guard !shouldDrop(error) else { return }
-        let shouldCapture = state.lock.withLock {
-            guard !state.seenOnceKeys.contains(key) else { return false }
-            state.seenOnceKeys.insert(key)
+        let current = currentState
+        let shouldCapture = current.lock.withLock {
+            guard !current.seenOnceKeys.contains(key) else { return false }
+            current.seenOnceKeys.insert(key)
             return true
         }
         guard shouldCapture else { return }
@@ -102,25 +126,30 @@ enum SentryCapture {
     ) {
         precondition(limit > 0, "captureRecurring limit must be positive")
         guard !shouldDrop(error) else { return }
-        let shouldCapture = state.lock.withLock {
-            let count = state.recurringCounts[key, default: 0]
+        let current = currentState
+        let shouldCapture = current.lock.withLock {
+            let count = current.recurringCounts[key, default: 0]
             guard count < limit else { return false }
-            state.recurringCounts[key] = count + 1
+            current.recurringCounts[key] = count + 1
             return true
         }
         guard shouldCapture else { return }
         capture(error, operation: operation, file: file)
     }
 
+#if DEBUG
     static func setTestBackend(_ backend: (@Sendable (Error) -> Void)?) {
-        state.lock.withLock { state.backend = backend }
+        let current = currentState
+        current.lock.withLock { current.backend = backend }
     }
 
     static func resetForTesting() {
-        state.lock.withLock {
-            state.backend = nil
-            state.seenOnceKeys.removeAll()
-            state.recurringCounts.removeAll()
+        let current = currentState
+        current.lock.withLock {
+            current.backend = nil
+            current.seenOnceKeys.removeAll()
+            current.recurringCounts.removeAll()
         }
     }
+#endif
 }

@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import Pomodorough
 
-@Suite("Sign-out durability", .timeLimit(.minutes(1)))
+@Suite("Sign-out durability", .timeLimit(.minutes(1)), .sentryCaptureScope)
 struct SignOutDurabilityTests {
     @Test @MainActor
     func firstWriteRefusalPreservesAccountFence() async throws {
@@ -94,7 +94,7 @@ struct SignOutDurabilityTests {
     // wait for the model to go idle before it waits for the drain. The stub
     // holds the revoke on the scenario's revocation gate, which only that
     // drain wait opens, so the revoke is in flight when teardown begins.
-    @Test @MainActor
+    @Test(.mainActorTimeBounded) @MainActor
     func teardownDrainsHeldSignOutRevocationBeforeInvalidatingSession() async throws {
         let tornDown = try await SignOutDurabilityFixture.run(mode: .offline, revocation: .heldUntilDrained) { fixture in
             _ = try fixture.seedAccount()
@@ -261,7 +261,7 @@ struct SignOutDurabilityTests {
             #expect(try fixture.savedState().tasks.isEmpty)
             let precommitBytes = try fixture.savedBytes()
             #expect(await model.addTask("Race task") == false)
-            #expect(model.selectPhase(.shortBreak) == false)
+            #expect(model.selectPhase(.shortBreak, from: .patternScreen) == false)
             #expect(model.start() == false)
             #expect(model.applyWatchCommand(WatchTimerCommand(
                 name: "setDuration", phase: TimerPhase.focus.rawValue,
@@ -438,7 +438,7 @@ struct SignOutDurabilityTests {
 // keeps the persistence boundary, through the real SDK transport. Before the
 // L09 fix the stage and refusal captures sent application.failure, and no test
 // asserted the return-state boundary at all.
-@Suite("R54-L09 sign-out boundary tags", .serialized, .timeLimit(.minutes(1)))
+@Suite("R54-L09 sign-out boundary tags", .serialized, .timeLimit(.minutes(1)), .sentryCaptureScope)
 struct SignOutBoundaryTagTests {
     @Test @MainActor
     func roomSnapshotStageKeepsAccountBoundary() async throws {

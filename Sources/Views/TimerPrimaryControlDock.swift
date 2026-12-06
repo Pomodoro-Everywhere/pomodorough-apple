@@ -40,6 +40,24 @@ struct TimerPrimaryControlDock: View {
         return isVerticallyCompact ? .trailing : .bottom
     }
 
+    /// R55-AU11: a bottom dock covers the end of the visible content, so
+    /// while the sync conflict banner shows, Start focus docks only if the
+    /// whole banner fits above the dock at rest. A taller banner keeps Start
+    /// focus in the card below it, as at the smaller text sizes, until the
+    /// banner is dismissed. The heights come from the laid-out banner and
+    /// dock; the screen keeps the dock's last height while it is hidden, so
+    /// hiding the dock does not change the answer.
+    static func placement(
+        _ placement: Placement?,
+        clearingBannerOfHeight bannerHeight: CGFloat?,
+        dockHeight: CGFloat,
+        visibleHeight: CGFloat,
+        topGap: CGFloat
+    ) -> Placement? {
+        guard placement == .bottom, let bannerHeight else { return placement }
+        return topGap + bannerHeight <= visibleHeight - dockHeight ? placement : nil
+    }
+
     var body: some View {
         TimerControls(model: model, layout: .portrait, group: .primaryOnly)
             .padding(TimerPortraitSpacing.controlInset)

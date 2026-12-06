@@ -226,10 +226,12 @@ private struct TimerMachineIOSLandscapeCard: View {
             HStack(spacing: 14) {
                 TimerMachineDialSection(model: model, layout: .landscape, usesCompactDial: usesCompactDial)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                VStack(spacing: 12) {
-                    TimerTaskPicker(model: model, layout: layout)
-                    TimerControls(model: model, layout: layout, hinge: hinge)
-                }
+                TimerLandscapeControlColumn(
+                    model: model,
+                    layout: layout,
+                    availableHeight: landscapeHeight,
+                    hinge: hinge
+                )
                 // Proportional share of the measured card width; nil falls
                 // back to content sizing. Narrow landscape (SE/12 mini)
                 // takes a larger share so the picker and controls never
@@ -238,7 +240,7 @@ private struct TimerMachineIOSLandscapeCard: View {
                 .frame(width: landscapeWidth.flatMap(TimerScreen.landscapeColumnWidth))
             }
             .frame(height: landscapeHeight)
-            .padding(14)
+            .padding(TimerScreen.landscapeCardPadding)
         }
     }
 
@@ -293,12 +295,131 @@ private struct TimerMachineIOSLandscapeCard: View {
     }
 }
 
+/// Control forms for a height-bound side column, roomiest first.
+enum TimerControlColumnForm: Hashable, Sendable {
+    /// Large rows; Finish and Cancel share a row only when both fit.
+    case regular
+    /// Compact rows; Finish and Cancel share a row only when both fit.
+    case compact
+    /// Compact rows; Finish and Cancel always share one row.
+    case compactPairRow
+    /// The compact pair-row column in a scroll view: nothing else fits.
+    case scrolling
+
+    /// Forms the column measures, in the order it tries them.
+    static let measured: [Self] = [.regular, .compact, .compactPairRow]
+
+    var usesCompactControls: Bool { self != .regular }
+
+    var finishCancelArrangement: TimerControls.FinishCancelArrangement {
+        switch self {
+        case .regular, .compact: .fitted
+        case .compactPairRow, .scrolling: .oneRow
+        }
+    }
+}
+
+/// R55-AU01: the phone-landscape column picks its form from the height it
+/// gets, not from the size class. Large rows overflowed the card on the
+/// smallest phones, so Finish and Cancel overlapped and the tab bar
+/// covered them.
+enum TimerControlColumnFit {
+    /// Gap between the task picker and the controls in the column.
+    static let pickerSpacing: CGFloat = 12
+
+    /// First measured form whose picker, gap and controls fit the available
+    /// height; `.scrolling` when none does. Unmeasured inputs keep
+    /// `.regular`, the form the column had before it measured anything.
+    ///
+    /// Overflow below one point counts as a fit: the stack absorbs it in its
+    /// spacing without overlap. The 16 Pro Max at XXXL overflows its 319 pt
+    /// card by one 3x pixel and has always kept the large rows that way.
+    static func form(
+        availableHeight: CGFloat?,
+        pickerHeight: CGFloat?,
+        controlHeights: [TimerControlColumnForm: CGFloat]
+    ) -> TimerControlColumnForm {
+        guard let availableHeight, let pickerHeight else { return .regular }
+        for form in TimerControlColumnForm.measured {
+            guard let controlsHeight = controlHeights[form] else { return .regular }
+            let neededHeight = pickerHeight + pickerSpacing + controlsHeight
+            if neededHeight.rounded(.down) <= availableHeight { return form }
+        }
+        return .scrolling
+    }
+}
+
+/// Phone-landscape side column: the task picker over the timer controls in
+/// the roomiest form that fits the card height. Hidden probes measure the
+/// picker and every form at the column width. They never depend on the
+/// chosen form, so a switch cannot feed back into the decision.
+private struct TimerLandscapeControlColumn: View {
+    let model: AppModel
+    let layout: TimerLayout
+    let availableHeight: CGFloat?
+    let hinge: TimerHingeLayout
+    @State private var pickerHeight: CGFloat?
+    @State private var controlHeights: [TimerControlColumnForm: CGFloat] = [:]
+
+    private var form: TimerControlColumnForm {
+        TimerControlColumnFit.form(
+            availableHeight: availableHeight,
+            pickerHeight: pickerHeight,
+            controlHeights: controlHeights
+        )
+    }
+
+    var body: some View {
+        Group {
+            if form == .scrolling {
+                ScrollView { column(form) }
+            } else {
+                column(form)
+            }
+        }
+        .background(alignment: .top) { probes }
+    }
+
+    private func column(_ form: TimerControlColumnForm) -> some View {
+        VStack(spacing: TimerControlColumnFit.pickerSpacing) {
+            TimerTaskPicker(model: model, layout: layout)
+            controls(form)
+        }
+    }
+
+    private func controls(_ form: TimerControlColumnForm) -> some View {
+        TimerControls(
+            model: model,
+            layout: layout,
+            compact: form.usesCompactControls,
+            finishCancelArrangement: form.finishCancelArrangement,
+            hinge: hinge
+        )
+    }
+
+    private var probes: some View {
+        ZStack(alignment: .top) {
+            TimerTaskPicker(model: model, layout: layout)
+                .fixedSize(horizontal: false, vertical: true)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pickerHeight = $0 }
+            ForEach(TimerControlColumnForm.measured, id: \.self) { form in
+                controls(form)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { controlHeights[form] = $0 }
+            }
+        }
+        .hidden()
+        .accessibilityHidden(true)
+    }
+}
+
 private struct TimerMachineIOSPortraitCard: View {
     let model: AppModel
     let layout: TimerLayout
     var usesCompactDial = false
     var hinge = TimerHingeLayout(containerSize: .zero, divisions: [])
     var docksPrimaryControl = false
+    @State private var asidePanelHeight: CGFloat = 0
 
     private var placesAside: Bool {
         TimerHingeLayout.shouldPlaceDialAsideControls(
@@ -341,20 +462,27 @@ private struct TimerMachineIOSPortraitCard: View {
                 TimerMachineDialSection(model: model, layout: layout)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } secondary: {
-                // R52-U02 scroll recovery: same overflow as landscape.
-                // The outer card scroll grows with content when unbounded;
-                // the inner scroll takes over when the panel is bounded.
-                ScrollView {
-                    VStack(spacing: TimerHingeLayout.bookAsidePortraitSpacing) {
-                        TimerTaskPicker(model: model, layout: layout)
-                        TimerControls(model: model, layout: layout, compact: usesCompactDial, hinge: hinge)
-                    }
-                    .frame(maxWidth: .infinity)
+                // R55-AU02: no nested scroll view. This card sits in the
+                // Timer screen's vertical scroll view. A second vertical
+                // scroll view here gave the panel no height of its own:
+                // below a conflict banner, where no minimum applies, the
+                // split collapsed to a few points and hid the picker and
+                // Start. Elsewhere the inner scroll view clipped Cancel and
+                // Finish at its edge with no sign that more lay below. The
+                // panel keeps its ideal height instead, and the split grows
+                // to it, so the Timer scroll view brings the picker and
+                // every control into reach.
+                VStack(spacing: TimerHingeLayout.bookAsidePortraitSpacing) {
+                    TimerTaskPicker(model: model, layout: layout)
+                    TimerControls(model: model, layout: layout, compact: usesCompactDial, hinge: hinge)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .frame(maxWidth: .infinity)
+                .fixedSize(horizontal: false, vertical: true)
+                .onGeometryChange(for: CGFloat.self, of: \.size.height) { asidePanelHeight = $0 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             }
             .arrangementViewStyle(.split.axes(.horizontal))
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .frame(maxWidth: .infinity, minHeight: asidePanelHeight, maxHeight: .infinity)
             .padding(16)
         } else {
             fallbackAsideContent

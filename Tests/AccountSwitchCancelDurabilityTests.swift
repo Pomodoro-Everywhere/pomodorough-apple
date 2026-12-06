@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import Pomodorough
 
-@Suite("Account-switch cancel durability", .timeLimit(.minutes(1)))
+@Suite("Account-switch cancel durability", .timeLimit(.minutes(1)), .sentryCaptureScope)
 struct AccountSwitchCancelDurabilityTests {
     @Test @MainActor
     func postCancelRetryAfterFirstWriteRefusal() async throws {
@@ -80,7 +80,7 @@ struct AccountSwitchCancelDurabilityTests {
     // for the obligations to drain, so the revoke is in flight when teardown
     // begins. Teardown must let it finish and drain the obligation before it
     // invalidates the session.
-    @Test @MainActor
+    @Test(.mainActorTimeBounded) @MainActor
     func teardownDrainsHeldRevocationBeforeInvalidatingSession() async throws {
         let tornDown = try await AccountSwitchCancelFixture.run(revocation: .heldUntilDrained) { fixture in
             _ = try fixture.seedPendingSwitch()
@@ -159,7 +159,7 @@ struct AccountSwitchCancelDurabilityTests {
 // R54-L09: account-switch persist failures carry the account boundary and a
 // finite identity through the real SDK transport. Before the fix both sites
 // sent application.failure with OtherError.
-@Suite("R54-L09 account-switch boundary tags", .serialized, .timeLimit(.minutes(1)))
+@Suite("R54-L09 account-switch boundary tags", .serialized, .timeLimit(.minutes(1)), .sentryCaptureScope)
 struct AccountSwitchBoundaryTagTests {
     @Test @MainActor
     func cancelPersistFailureKeepsAccountBoundary() async throws {

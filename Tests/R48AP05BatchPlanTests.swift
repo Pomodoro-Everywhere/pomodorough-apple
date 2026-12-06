@@ -173,7 +173,12 @@ struct R48AP05BatchPlanTests {
         #expect(cleared.pendingTaskOperations == state.pendingTaskOperations)
     }
 
-    @Test @MainActor
+    // This test and bootstrap8192BoundaryAnd8193RemainAtomic run seconds of
+    // synchronous Core planning. On the main actor that work blocks every
+    // other main-actor test of a parallel run until it ends, and tests with
+    // a one-minute limit fail while they wait (R55-AP12). SyncBatchPlanner
+    // and SharedCore are Sendable, so both tests run off the main actor.
+    @Test
     func bootstrapAtomicCaps() throws {
         let core = try SharedCore.bundled()
         let planner = SyncBatchPlanner(core: core)
@@ -269,7 +274,7 @@ struct R48AP05BatchPlanTests {
         #expect(!prepared.plan.batch.selectedTaskOperations.isEmpty)
     }
 
-    @Test @MainActor
+    @Test
     func bootstrap8192BoundaryAnd8193RemainAtomic() throws {
         let planner = SyncBatchPlanner(core: try SharedCore.bundled())
         let state = mixedState(count: 0)

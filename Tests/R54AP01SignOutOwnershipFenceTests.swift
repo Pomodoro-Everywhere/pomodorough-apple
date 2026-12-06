@@ -13,7 +13,7 @@ import Testing
 /// A revoked transition is not an error: the Sentry backend receives only
 /// DiagnosticPrivacy descriptions, so the tests require that nothing but the
 /// `sign-out stage=` breadcrumb is captured.
-@Suite("R54-AP01 sign-out fences workspace ownership changes", .serialized, .timeLimit(.minutes(1)))
+@Suite("R54-AP01 sign-out fences workspace ownership changes", .serialized, .timeLimit(.minutes(1)), .sentryCaptureScope)
 struct R54AP01SignOutOwnershipFenceTests {
     @Test @MainActor
     func signOutRefusesModeAndRoomEntry() async throws {
@@ -578,7 +578,7 @@ private final class R54AP01GatedDetachStore: LogoutRevocationStoring, @unchecked
 /// user and the pending switch user of the workspace it replaces, and
 /// nothing from a staged bootstrap. A room that carries any identity of its
 /// own keeps it unchanged.
-@Suite("R54-AP06 join room account identity")
+@Suite("R54-AP06 join room account identity", .sentryCaptureScope)
 struct R54AP06JoinRoomIdentityTests {
     @Test(arguments: R54AP06AccountIdentity.allCases) @MainActor
     func preparedJoinRoomStripsEveryAccountIdentity(_ identity: R54AP06AccountIdentity) throws {

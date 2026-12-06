@@ -6,7 +6,7 @@ import Testing
 
 /// IOS27-04 and IOS27-18 through the production sign-in and room paths: a
 /// cancelled sign-in shows nothing, and a failure shows an authored sentence.
-@Suite("User-facing failures through the model")
+@Suite("User-facing failures through the model", .sentryCaptureScope)
 @MainActor
 struct UserFacingFailureModelTests {
     private static let secureStorageSentence =
@@ -36,7 +36,10 @@ struct UserFacingFailureModelTests {
         #expect(model.errorMessage == Self.secureStorageSentence)
     }
 
-    @Test func signInFailureWithRawTextShowsTheSignInSentence() async throws {
+    @Test(
+        .exclusiveScenarios("apple-api-coverage-model-sign-in-r2-raw")
+    )
+    func signInFailureWithRawTextShowsTheSignInSentence() async throws {
         let fixture = try UserFacingFailureModelFixture(scenario: "apple-api-coverage-model-sign-in-r2-raw")
         defer { fixture.cleanUp() }
         fixture.identity.identityTokenResult = .failure(NSError(
@@ -51,7 +54,10 @@ struct UserFacingFailureModelTests {
     }
 
     /// R54 condition for L3: a closed or cancelled prompt is not reported.
-    @Test func cancelledSignInIsNotReported() async throws {
+    @Test(
+        .exclusiveScenarios("apple-api-coverage-model-sign-in-r2-report")
+    )
+    func cancelledSignInIsNotReported() async throws {
         let cancellations: [Error] = [
             NSError(domain: "com.google.GIDSignIn", code: -5),
             ASAuthorizationError(.canceled),
@@ -74,7 +80,10 @@ struct UserFacingFailureModelTests {
 
     /// Batch B follow-up E: only the person's own cancel or decline is
     /// silent. A cancelled request or task is a failure the person must see.
-    @Test func cancelledRequestOrTaskShowsTheSignInSentence() async throws {
+    @Test(
+        .exclusiveScenarios("apple-api-coverage-model-sign-in-r2-raw")
+    )
+    func cancelledRequestOrTaskShowsTheSignInSentence() async throws {
         for failure: Error in [CancellationError(), URLError(.cancelled)] {
             let fixture = try UserFacingFailureModelFixture(scenario: "apple-api-coverage-model-sign-in-r2-raw")
             defer { fixture.cleanUp() }
@@ -92,7 +101,10 @@ struct UserFacingFailureModelTests {
     /// R54 condition for L3: cancellation is read from the error, not from
     /// the task, so a real failure that arrives while the sign-in task is
     /// cancelled is still shown and reported.
-    @Test func realFailureWhileTheTaskIsCancelledIsStillReported() async throws {
+    @Test(
+        .exclusiveScenarios("apple-api-coverage-model-sign-in-r2-report")
+    )
+    func realFailureWhileTheTaskIsCancelledIsStillReported() async throws {
         let identity = TaskCancellingGoogleIdentityProvider(failure: UnavailableRoomSecretStore.missingEntitlement)
         let controller = signInController(identity: identity)
         let reported = LockedTestValue<[String]>([])
@@ -218,7 +230,7 @@ private struct UserFacingFailureModelFixture {
     }
 
     func cleanUp() {
-        session.invalidateAndCancel()
+        session.cancelRequestsKeepingSessionValid()
         defaults.removePersistentDomain(forName: suiteName)
         try? FileManager.default.removeItem(at: directory)
     }

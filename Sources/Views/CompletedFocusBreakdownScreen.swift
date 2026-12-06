@@ -102,13 +102,11 @@ struct CompletedFocusBreakdownScreen: View {
     private func totals(_ summaries: [CompletedFocusSummary]) -> some View {
         let totalPomodoros = totalPomodoros(in: summaries)
         let totalTimeMs = totalTimeMs(in: summaries)
-        return HStack(spacing: 0) {
-            focusMetric(value: "\(totalPomodoros)", label: "COMPLETED")
-            Divider()
-                .overlay(PomodoroughTheme.steel.opacity(0.5))
-                .padding(.horizontal, 18)
-            focusMetric(value: TaskTimeText.compact(totalTimeMs), label: "FOCUS TIME")
-        }
+        // R55-AU04: at accessibility sizes the totals keep their natural
+        // width, so the card spans the content width with them at its
+        // leading edge, like the chart and the task list below it.
+        return FocusTotalsMetrics(countLabel: "COMPLETED", count: totalPomodoros, timeSpentMs: totalTimeMs)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(18)
         .foregroundStyle(PomodoroughTheme.porcelain)
         .background(PomodoroughTheme.platform, in: .rect(cornerRadius: 20))
@@ -179,19 +177,7 @@ struct CompletedFocusBreakdownScreen: View {
                 if entry.index > 0 {
                     Divider()
                 }
-                HStack(spacing: 12) {
-                    ChartBadge(entry: entry)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(summary.taskTitle)
-                            .font(.body.weight(.semibold))
-                        Text("\(summary.completedPomodoros) completed")
-                            .font(.caption)
-                            .foregroundStyle(PomodoroughTheme.secondaryText)
-                    }
-                    Spacer(minLength: 12)
-                    Text(TaskTimeText.compact(summary.timeSpentMs))
-                        .font(.body.monospacedDigit().weight(.semibold))
-                }
+                taskRow(entry)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 13)
                 .accessibilityElement(children: .combine)
@@ -207,18 +193,24 @@ struct CompletedFocusBreakdownScreen: View {
         .accessibilityElement(children: .contain)
     }
 
-    private func focusMetric(value: String, label: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(label)
-                .font(.caption2.monospaced().bold())
-                .foregroundStyle(PomodoroughTheme.sky)
-            Text(value)
-                .font(.system(.title, design: .rounded, weight: .black))
-                .monospacedDigit()
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
+    /// R55-AU04: at accessibility sizes the badge and the time share a line
+    /// above the title, so the title wraps between words at the full row
+    /// width instead of inside them in a narrow column.
+    private func taskRow(_ entry: CompletedFocusChartEntry) -> some View {
+        MarkedValueRow(spacing: 12, minimumValueGap: 12) {
+            ChartBadge(entry: entry)
+        } details: {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(entry.summary.taskTitle)
+                    .font(.body.weight(.semibold))
+                Text("\(entry.summary.completedPomodoros) completed")
+                    .font(.caption)
+                    .foregroundStyle(PomodoroughTheme.secondaryText)
+            }
+        } value: {
+            Text(TaskTimeText.compact(entry.summary.timeSpentMs))
+                .font(.body.monospacedDigit().weight(.semibold))
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func chartLabelColor(at index: Int) -> Color {

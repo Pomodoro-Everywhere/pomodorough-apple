@@ -3,7 +3,7 @@ import Testing
 import WasmKit
 @testable import Pomodorough
 
-@Suite("Shared core WebAssembly ABI")
+@Suite("Shared core WebAssembly ABI", .sentryCaptureScope)
 struct SharedCoreWASMTests {
     private final class SequencedFreeFailures: @unchecked Sendable {
         private let lock = NSLock()

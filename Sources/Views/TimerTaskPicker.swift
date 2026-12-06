@@ -20,6 +20,10 @@ struct TimerTaskPicker: View {
         }
     }
 
+    /// System minimum touch target. The landscape row is shorter than the
+    /// portrait one but never below this (R55-AU10: it was 40 pt).
+    static let minimumTouchTarget: CGFloat = 44
+
     /// iOS at standard text sizes. Accessibility sizes keep the title
     /// outside the menu (R54-AU02), and macOS keeps its native pull-down.
     private var opensFromWholeRow: Bool {
@@ -45,7 +49,7 @@ struct TimerTaskPicker: View {
         }
         .padding(.horizontal, 14)
         .fixedSize(horizontal: false, vertical: true)
-        .frame(minHeight: layout == .landscape ? 40 : 48)
+        .frame(minHeight: layout == .landscape ? Self.minimumTouchTarget : 48)
         .background(PomodoroughTheme.track.opacity(0.58), in: .rect(cornerRadius: 12))
         .contentShape(.rect(cornerRadius: 12))
     }
@@ -198,13 +202,22 @@ struct TimerTaskPicker: View {
     /// IOS27-18: an inline picker, so the open menu checks the current
     /// task. Plain buttons drew no selection mark.
     private var menuOptions: some View {
-        Picker("Focus task", selection: $model.selectedTaskID) {
+        Picker("Focus task", selection: focusTaskSelection) {
             Text("No task").tag(UUID?.none)
             ForEach(model.tasks) { task in
                 Text(task.title).tag(Optional(task.id))
             }
         }
         .pickerStyle(.inline)
+    }
+
+    /// IOS27-24: this picker is one of the timer's own controls, so its
+    /// choice counts as timer use; the Tasks screen's choice does not.
+    private var focusTaskSelection: Binding<UUID?> {
+        Binding(
+            get: { model.selectedTaskID },
+            set: { model.selectFocusTask($0, from: .timerControls) }
+        )
     }
 
     private var menuLabel: some View {

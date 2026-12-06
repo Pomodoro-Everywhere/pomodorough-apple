@@ -21,6 +21,7 @@ struct PomodoroughApp: App {
         UITestStorageReset.applyIfRequested(environment: ProcessInfo.processInfo.environment)
         let roomStore = UITestUnavailableRoomSecretStore.roomStore(environment: ProcessInfo.processInfo.environment)
         let appModel = AppModel(roomStore: roomStore)
+        appModel.presentUITestConflictIfRequested(environment: ProcessInfo.processInfo.environment)
 #else
         let appModel = AppModel()
 #endif

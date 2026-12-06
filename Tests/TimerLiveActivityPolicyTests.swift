@@ -103,6 +103,47 @@ struct TimerLiveActivityPolicyTests {
         #expect(Self.stepAfterLaunch(model, timer: pausedAgain) == .start)
     }
 
+    /// IOS27-24: a task picked on the Tasks screen is not a timer control, so
+    /// the paused timer still gets no activity. Resume on the Timer screen
+    /// then allows one.
+    @Test @MainActor
+    func tasksScreenTaskPickOnPausedTimerRequestsNoActivityUntilResume() throws {
+        let fixture = try TimerControlFixture.pausedOnFirstOfTwoTasks()
+        defer { fixture.cleanUp() }
+        let model = fixture.model
+        let other = try #require(model.tasks.first { $0.id != model.selectedTaskID })
+
+        model.selectFocusTask(other.id, from: .tasksScreen)
+
+        try #require(model.selectedTaskID == other.id)
+        let paused = try #require(model.canonicalTimer)
+        try #require(paused.status == .paused)
+        #expect(Self.stepAfterLaunch(model, timer: paused) == .noActivity)
+
+        try #require(model.resume())
+        try #require(model.pause())
+
+        let pausedAgain = try #require(model.canonicalTimer)
+        try #require(pausedAgain.status == .paused)
+        #expect(Self.stepAfterLaunch(model, timer: pausedAgain) == .start)
+    }
+
+    /// IOS27-24: changing Pattern settings is not a timer interaction.
+    @Test @MainActor
+    func patternSettingsOnPausedTimerRequestNoActivity() throws {
+        let fixture = try TimerControlFixture(seededTimerStatus: .paused)
+        defer { fixture.cleanUp() }
+        let model = fixture.model
+
+        model.setDurationMinutes(42, for: .focus)
+        model.autoStartBreaks = true
+
+        try #require(model.durationMinutes(for: .focus) == 42 && model.autoStartBreaks)
+        let paused = try #require(model.canonicalTimer)
+        try #require(paused.status == .paused)
+        #expect(Self.stepAfterLaunch(model, timer: paused) == .noActivity)
+    }
+
     @MainActor
     private static func stepAfterLaunch(_ model: AppModel, timer: CanonicalTimer) -> TimerLiveActivityStep {
         TimerLiveActivityPolicy.step(

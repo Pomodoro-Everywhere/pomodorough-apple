@@ -23,7 +23,7 @@ struct R54AP03SignOutCompletionRecoveryTests {
             try await fixture.settleSignOut(model)
             fixture.expectAccountRetained(model)
             #expect(model.errorMessage != nil)
-            try await r54ap03Eventually { fixture.sleeper.count > armed }
+            try await mainActorEventually { fixture.sleeper.count > armed }
             #expect(fixture.sleeper.count == armed + 1)
             #expect(fixture.sleeper.durations.last == .seconds(40))
             try await fixture.expectRetainedTimerCompletes(model, seeded: seeded)
@@ -43,7 +43,7 @@ struct R54AP03SignOutCompletionRecoveryTests {
             try fixture.permissions(0o700)
             fixture.expectAccountRetained(model)
             #expect(model.errorMessage == "Sign-out paused because local data could not be saved.")
-            try await r54ap03Eventually { fixture.sleeper.count > armed }
+            try await mainActorEventually { fixture.sleeper.count > armed }
             #expect(fixture.sleeper.count == armed + 1)
             #expect(fixture.sleeper.durations.last == .seconds(40))
             try await fixture.expectRetainedTimerCompletes(model, seeded: seeded)
@@ -95,7 +95,7 @@ struct R54AP03SignOutCompletionRecoveryTests {
         }
     }
 
-    @Test @MainActor
+    @Test(.mainActorTimeBounded) @MainActor
     func failedSignOutRestartsCentralizedStreams() async throws {
         try await R54AP03Fixture.run(mode: .centralized) { fixture in
             _ = try fixture.seedRunningAccount()
@@ -108,10 +108,10 @@ struct R54AP03SignOutCompletionRecoveryTests {
             await model.refreshAfterForeground()
             try #require(await TestFixtures.waitForRequest(in: fixture.scenario, path: "/api/v1/stream"))
             model.signOut()
-            try await r54ap03Eventually { gate.appendCount > 0 }
+            try await mainActorEventually { gate.appendCount > 0 }
             // Barrier: held streams end only when cancelled, so every started
             // stream has stopped once sign-out quiescence reached the client.
-            try await r54ap03Eventually { fixture.stoppedStreamCount() == fixture.streamRequestCount() }
+            try await mainActorEventually { fixture.stoppedStreamCount() == fixture.streamRequestCount() }
             let quiesced = fixture.streamRequestCount()
             gate.release()
             try await fixture.settleSignOut(model)
@@ -144,7 +144,7 @@ struct R54AP05IrohSignOutRoomTimerTests {
             try #require(roomStore.activeRoomState?.cachedUser?.id == user.id)
             let operations = fixture.alarms.operations.count
             try await fixture.signOutKeepingRoom(model, roomStore: roomStore, roomID: roomID)
-            try await r54ap03Eventually { fixture.sleeper.count > armed }
+            try await mainActorEventually { fixture.sleeper.count > armed }
             #expect(fixture.sleeper.count == armed + 1)
             #expect(fixture.sleeper.durations.last == .seconds(40))
             let signedOut = fixture.alarms.operations.dropFirst(operations)
@@ -164,7 +164,7 @@ struct R54AP05IrohSignOutRoomTimerTests {
             let model = fixture.model(roomStore: roomStore, roomService: R54AP05RoomService())
             let armed = try await fixture.signInArmed(model)
             try await fixture.signOutKeepingRoom(model, roomStore: roomStore, roomID: roomID)
-            try await r54ap03Eventually { fixture.sleeper.count > armed }
+            try await mainActorEventually { fixture.sleeper.count > armed }
             #expect(fixture.sleeper.count == armed + 1)
             #expect(fixture.sleeper.durations.last == .seconds(40))
             try await fixture.expectRunningTimerCompletes(model)
@@ -316,14 +316,14 @@ private final class R54AP03Fixture {
     // sleep count once the room timer's deadline is armed.
     func signInArmed(_ model: AppModel) async throws -> Int {
         model.signIn()
-        try await r54ap03Eventually { !model.isWorking }
+        try await mainActorEventually { !model.isWorking }
         return try await armedSleepCount(model)
     }
 
     private func armedSleepCount(_ model: AppModel) async throws -> Int {
         try #require(model.isSignedIn)
         try #require(model.canonicalTimer?.status == .running)
-        try await r54ap03Eventually { sleeper.count >= 1 }
+        try await mainActorEventually { sleeper.count >= 1 }
         await model.waitForAlarmOperations()
         await r54ap03MainQueueBarrier()
         return sleeper.count
@@ -333,7 +333,7 @@ private final class R54AP03Fixture {
     // any completion rearm run in the job that clears isWorking, so after
     // the barrier the rearmed completion task has parked its sleep.
     func settleSignOut(_ model: AppModel) async throws {
-        try await r54ap03Eventually { !model.isWorking }
+        try await mainActorEventually { !model.isWorking }
         await r54ap03MainQueueBarrier()
     }
 
@@ -379,7 +379,7 @@ private final class R54AP03Fixture {
         let resumed = sleeper.resumedCount
         let released = sleeper.releaseAll()
         try #require(released > 0)
-        try await r54ap03Eventually { sleeper.resumedCount == resumed + released }
+        try await mainActorEventually { sleeper.resumedCount == resumed + released }
         #expect(model.completedFocusCount == completed)
         let saved = try savedState()
         #expect(saved.pendingCommands.allSatisfy { $0.timerId != Self.timerID })
@@ -393,7 +393,7 @@ private final class R54AP03Fixture {
         let completed = model.completedFocusCount
         clock.elapsed = 61
         sleeper.releaseAll()
-        try await r54ap03Eventually { model.completedFocusCount == completed + 1 }
+        try await mainActorEventually { model.completedFocusCount == completed + 1 }
         #expect(model.canonicalTimer?.phase == .shortBreak)
         #expect(model.canonicalTimer?.status == .running)
     }
@@ -451,15 +451,6 @@ private final class R54AP03SleepGate {
     }
 }
 
-@MainActor
-private func r54ap03Eventually(_ predicate: () -> Bool) async throws {
-    let limit = ContinuousClock.now.advanced(by: .seconds(2))
-    while !predicate(), ContinuousClock.now < limit {
-        try await Task.sleep(for: .milliseconds(1))
-    }
-    try #require(predicate())
-}
-
 // The main actor runs jobs from the serial main queue in FIFO order, so a
 // block enqueued here runs after every main-actor job already enqueued,
 // including the first job of any completion task scheduled before it.
@@ -481,7 +472,7 @@ private final class R54AP03HeldStreamProtocol: URLProtocol, @unchecked Sendable 
     static func session(for scenario: String) -> URLSession {
         let stub = TestFixtures.session(for: scenario)
         let configuration = stub.configuration
-        stub.invalidateAndCancel()
+        stub.cancelRequestsKeepingSessionValid()
         let held: [AnyClass] = [R54AP03HeldStreamProtocol.self]
         configuration.protocolClasses = held + (configuration.protocolClasses ?? [])
         return URLSession(configuration: configuration)

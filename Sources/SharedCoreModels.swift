@@ -251,13 +251,29 @@ private extension CoreCompletionProjection {
     }
 }
 
-struct CoreProjectionBase: Encodable, Sendable {
+struct CoreProjectionBase: Codable, Equatable, Sendable {
     let canonicalTimer: CanonicalTimer?
     let history: [HistoryItem]
     let tasks: [FocusTask]
     let durationsMs: DurationValues
     let autoStartBreaks: Bool
     let selectedTaskId: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case canonicalTimer, history, tasks, durationsMs, autoStartBreaks, selectedTaskId
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            canonicalTimer: try values.decodeIfPresent(CanonicalTimer.self, forKey: .canonicalTimer),
+            history: try values.decode([HistoryItem].self, forKey: .history),
+            tasks: try values.decode([FocusTask].self, forKey: .tasks),
+            durationsMs: try values.decode(DurationValues.self, forKey: .durationsMs),
+            autoStartBreaks: try values.decode(Bool.self, forKey: .autoStartBreaks),
+            selectedTaskId: try values.decodeIfPresent(String.self, forKey: .selectedTaskId)
+        )
+    }
 
     init(
         canonicalTimer: CanonicalTimer?,
@@ -621,7 +637,7 @@ struct CoreSelectedTaskOperation: Codable, Equatable, Sendable {
     }
 }
 
-struct CoreProjectionPending: Encodable, Sendable {
+struct CoreProjectionPending: Codable, Equatable, Sendable {
     let commands: [CoreTimerCommand]
     let taskOperations: [CoreTaskOperation]
     let durationOperations: [CoreDurationOperation]

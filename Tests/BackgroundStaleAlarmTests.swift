@@ -4,7 +4,7 @@ import Testing
 
 @Suite("Background stale alarm")
 struct BackgroundStaleAlarmTests {
-    @Test @MainActor
+    @Test(.exclusiveScenarios("sync-contract-alarm-status-bg-converge")) @MainActor
     func backgroundedRemotePauseConvergesWithoutFinish() async throws {
         let fixture = try StaleAlarmFixture(scenario: "sync-contract-alarm-status-bg-converge")
         defer { fixture.cleanUp() }

@@ -51,7 +51,7 @@ struct R48AP03ProjectionCommitOrderTests {
         #expect(try AtomicDurableFileStore(fileURL: storeURL).read() == durableBefore)
     }
 
-    @Test @MainActor
+    @Test(.exclusiveScenarios("sync-contract-alarm-status-bg-converge")) @MainActor
     func syncInstallPersistsBeforePublishing() async throws {
         let suite = "PomodoroughTests.R48AP03Sync.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
@@ -75,7 +75,7 @@ struct R48AP03ProjectionCommitOrderTests {
         defaults.set(try JSONEncoder.api.encode(initial), forKey: "timer-state-v2")
         let scenario = "sync-contract-alarm-status-bg-converge"
         let session = TestFixtures.session(for: scenario)
-        defer { session.invalidateAndCancel() }
+        defer { session.cancelRequestsKeepingSessionValid() }
         let scheduler = RecordingAlarmScheduler()
         let model = AppModel(
             api: APIClient(session: session, keychain: StaticTokenStore()),
@@ -131,7 +131,7 @@ struct R49AP03LocalPhaseCommitTests {
         scheduler.operations.removeAll()
         try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: dir.path)
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path) }
-        model.selectPhase(.longBreak)
+        model.selectPhase(.longBreak, from: .patternScreen)
         let durableAfter = try #require(try AtomicDurableFileStore(fileURL: storeURL).read())
         let mirrorAfter = try #require(defaults.data(forKey: "timer-state-v2"))
         #expect(durableAfter == durableBefore)
@@ -142,7 +142,7 @@ struct R49AP03LocalPhaseCommitTests {
         #expect(scheduler.operations.isEmpty)
         #expect(model.makeWatchSnapshot().selectedPhase == watchBefore.selectedPhase)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path)
-        model.selectPhase(.longBreak)
+        model.selectPhase(.longBreak, from: .patternScreen)
         #expect(model.selectedPhase == .longBreak)
         #expect(try JSONDecoder.api.decode(PersistedTimerState.self, from: try #require(try AtomicDurableFileStore(fileURL: storeURL).read())).selectedPhaseGeneration == 1)
     }
@@ -162,7 +162,7 @@ struct R49AP03LocalPhaseCommitTests {
         let model = AppModel(defaults: defaults, durableLocalStore: AtomicDurableFileStore(fileURL: storeURL), roomStore: TestFixtures.emptyIrohRoomStore(in: dir), alarmScheduler: RecordingAlarmScheduler())
         try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: dir.path)
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path) }
-        model.selectPhase(.longBreak)
+        model.selectPhase(.longBreak, from: .patternScreen)
         #expect(model.selectedPhase == .focus)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path)
         model.start()
@@ -198,7 +198,7 @@ struct R49AP03LocalPhaseCommitTests {
         scheduler.operations.removeAll()
         try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: dir.path)
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path) }
-        model.selectPhase(.longBreak)
+        model.selectPhase(.longBreak, from: .patternScreen)
         #expect(model.canonicalTimer?.id == running.id)
         #expect(model.selectedPhase == .focus)
         #expect(try AtomicDurableFileStore(fileURL: storeURL).read() == durableBefore)
@@ -223,7 +223,7 @@ struct R49AP03LocalPhaseCommitTests {
         defaults.set(seedBytes, forKey: "timer-state-v2")
         let store = AtomicDurableFileStore(fileURL: storeURL, afterReplacement: { throw POSIXError(.EIO) })
         let model = AppModel(defaults: defaults, durableLocalStore: store, roomStore: TestFixtures.emptyIrohRoomStore(in: dir), alarmScheduler: RecordingAlarmScheduler())
-        model.selectPhase(.longBreak)
+        model.selectPhase(.longBreak, from: .patternScreen)
         let durable = try #require(try AtomicDurableFileStore(fileURL: storeURL).read())
         let observed = try JSONDecoder.api.decode(PersistedTimerState.self, from: durable)
         #expect(observed.settings.selectedPhase == .longBreak)
@@ -255,7 +255,7 @@ struct R49AP03LocalPhaseCommitTests {
         let store = AtomicDurableFileStore(fileURL: storeURL, afterReplacement: { throw POSIXError(.EIO) })
         let model = AppModel(defaults: defaults, durableLocalStore: store, roomStore: TestFixtures.emptyIrohRoomStore(in: dir), alarmScheduler: RecordingAlarmScheduler())
         try #require(model.canonicalTimer?.id == running.id)
-        model.selectPhase(.longBreak)
+        model.selectPhase(.longBreak, from: .patternScreen)
         #expect(model.snapshotLoadFailure != nil)
         #expect(model.isWorkspaceMutationBlocked)
         let durable = try #require(try AtomicDurableFileStore(fileURL: storeURL).read())

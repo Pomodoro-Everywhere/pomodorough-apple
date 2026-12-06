@@ -5,7 +5,7 @@ import Testing
 import UserNotifications
 @testable import Pomodorough
 
-@Suite("Unit Positive")
+@Suite("Unit Positive", .sentryCaptureScope)
 struct UnitPositiveTests {
     @Test(arguments: [(3, 8, 23), (11, 1, 25), (9, 5, 24)]) @MainActor
     func taskBoardMidnightUsesCalendarBoundaryAcrossDaylightSavingChanges(
@@ -885,6 +885,7 @@ struct UnitPositiveTests {
         let notifications = RecordingNotificationBackend()
         let alarms = RecordingSystemAlarmBackend()
         alarms.authorizationState = .authorized
+        let durations = AlarmDurationWindow()
         let scheduler = TimerAlarmScheduler(notifications: notifications, alarms: alarms)
         let timerID = "timer-\(uuid.uuidString.lowercased())"
 
@@ -893,7 +894,7 @@ struct UnitPositiveTests {
         try await scheduler.resume(timerID: timerID, phase: .focus, duration: 30)
         try await scheduler.cancel(timerID: timerID)
 
-        #expect(alarms.operations == [
+        durations.expect(alarms.operations, [
             .schedule(id: uuid, timerID: timerID, phase: .focus, duration: 0),
             .pause(id: uuid),
             .cancel(id: uuid),
@@ -912,6 +913,7 @@ struct UnitPositiveTests {
         notifications.canScheduleResult = true
         let alarms = RecordingSystemAlarmBackend()
         alarms.authorizationState = .authorized
+        let durations = AlarmDurationWindow()
         let scheduler = TimerAlarmScheduler(notifications: notifications, alarms: alarms)
         let timerID = "remote-timer"
 
@@ -921,7 +923,7 @@ struct UnitPositiveTests {
         try await scheduler.cancel(timerID: timerID)
 
         #expect(alarms.operations.isEmpty)
-        #expect(notifications.operations == [
+        durations.expect(notifications.operations, [
             .canSchedule,
             .schedule(identifier: "pomodorough.remote-timer", phase: .shortBreak, duration: 0),
             .remove(identifier: "pomodorough.remote-timer"),
@@ -940,6 +942,7 @@ struct UnitPositiveTests {
         notifications.canScheduleResult = true
         let alarms = RecordingSystemAlarmBackend()
         alarms.authorizationState = .denied
+        let durations = AlarmDurationWindow()
         let scheduler = TimerAlarmScheduler(notifications: notifications, alarms: alarms)
 
         try await scheduler.schedule(timerID: timerID, phase: .focus, duration: 60)
@@ -948,11 +951,11 @@ struct UnitPositiveTests {
         try await scheduler.resume(timerID: timerID, phase: .focus, duration: 30)
         try await scheduler.cancel(timerID: timerID)
 
-        #expect(alarms.operations == [
+        durations.expect(alarms.operations, [
             .schedule(id: uuid, timerID: timerID, phase: .focus, duration: 30),
             .cancel(id: uuid),
         ])
-        #expect(notifications.operations == [
+        durations.expect(notifications.operations, [
             .canSchedule,
             .schedule(identifier: notificationID, phase: .focus, duration: 60),
             .remove(identifier: notificationID),
@@ -970,6 +973,7 @@ struct UnitPositiveTests {
         notifications.canScheduleResult = true
         let alarms = RecordingSystemAlarmBackend()
         alarms.authorizationState = .denied
+        let durations = AlarmDurationWindow()
         let scheduler = TimerAlarmScheduler(notifications: notifications, alarms: alarms)
 
         try await scheduler.schedule(timerID: timerID, phase: .focus, duration: 60)
@@ -977,13 +981,13 @@ struct UnitPositiveTests {
         try await scheduler.schedule(timerID: timerID, phase: .shortBreak, duration: 30)
         try await scheduler.cancel(timerID: timerID)
 
-        #expect(notifications.operations == [
+        durations.expect(notifications.operations, [
             .canSchedule,
             .schedule(identifier: notificationID, phase: .focus, duration: 60),
             .remove(identifier: notificationID),
             .remove(identifier: notificationID),
         ])
-        #expect(alarms.operations == [
+        durations.expect(alarms.operations, [
             .schedule(id: uuid, timerID: timerID, phase: .shortBreak, duration: 30),
             .cancel(id: uuid),
         ])
@@ -999,18 +1003,19 @@ struct UnitPositiveTests {
         let alarms = RecordingSystemAlarmBackend()
         alarms.authorizationState = .denied
 
+        let durations = AlarmDurationWindow()
         try await TimerAlarmScheduler(notifications: notifications, alarms: alarms)
             .schedule(timerID: timerID, phase: .focus, duration: 60)
         alarms.authorizationState = .authorized
         try await TimerAlarmScheduler(notifications: notifications, alarms: alarms)
             .resume(timerID: timerID, phase: .focus, duration: 30)
 
-        #expect(notifications.operations == [
+        durations.expect(notifications.operations, [
             .canSchedule,
             .schedule(identifier: notificationID, phase: .focus, duration: 60),
             .remove(identifier: notificationID),
         ])
-        #expect(alarms.operations == [
+        durations.expect(alarms.operations, [
             .schedule(id: uuid, timerID: timerID, phase: .focus, duration: 30),
         ])
     }
@@ -1023,6 +1028,7 @@ struct UnitPositiveTests {
         notifications.canScheduleResult = true
         notifications.suspendsScheduling = true
         let alarms = RecordingSystemAlarmBackend()
+        let durations = AlarmDurationWindow()
         let scheduler = TimerAlarmScheduler(notifications: notifications, alarms: alarms)
 
         let scheduling = Task {
@@ -1037,7 +1043,7 @@ struct UnitPositiveTests {
         try await scheduling.value
         try await cancelling.value
 
-        #expect(notifications.operations == [
+        durations.expect(notifications.operations, [
             .canSchedule,
             .schedule(identifier: notificationID, phase: .focus, duration: 60),
             .remove(identifier: notificationID),

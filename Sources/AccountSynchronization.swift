@@ -642,6 +642,7 @@ private extension AccountSynchronization {
         resolved.bootstrapUser = nil
         resolved.pendingBootstrapResolution = nil
         resolved.outgoingSyncClaim = nil
+        resolved.projectionCheckpoint = nil
         resolved.migrateLegacyTimerOwnership()
         resolved.pruneLocalCommandDates()
         return BootstrapResolutionTransition(state: resolved)
@@ -693,6 +694,7 @@ private extension AccountSynchronization {
         state.autoStartBreaks = output.baseAutoStartBreaks
         state.selectedTaskID = output.baseSelectedTaskId.flatMap(UUID.init(uuidString:))
         state.canonicalSelectedTask = CanonicalSelectedTask(taskID: state.selectedTaskID)
+        state.projectionCheckpoint = nil
         state.storeCanonicalHead(response.canonicalHead)
         state.pruneNeverSentProofToPending()
         // Core v2 projectionPending is the authoritative safe subset used for
@@ -964,6 +966,7 @@ private extension AccountSynchronization {
         state.provisionalPhaseAdvances = []
         state.knownTasks = response.tasks
         state.legacyTaskAssignments = [:]
+        state.projectionCheckpoint = nil
         state.pruneNeverSentProofToPending()
     }
 

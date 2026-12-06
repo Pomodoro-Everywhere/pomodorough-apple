@@ -18,11 +18,11 @@ struct IrohReplicationTests {
         let history: [HistoryItem]
     }
 
-    @Test(arguments: [false, true]) @MainActor
+    @Test(.exclusiveScenarios("apple-api-coverage-account-delete-success"), arguments: [false, true]) @MainActor
     func confirmedAccountDeletionPurgesLocalAndIrohWorkspacesAcrossRestart(restarts: Bool) async throws {
         let scenario = "apple-api-coverage-account-delete-success"
         let session = TestFixtures.session(for: scenario)
-        defer { session.invalidateAndCancel() }
+        defer { session.cancelRequestsKeepingSessionValid() }
         let suiteName = "PomodoroughTests.IrohAccountDelete.\(UUID().uuidString)"
         let defaults = try #require(RecordingUserDefaults(suiteName: suiteName))
         defer { defaults.removePersistentDomain(forName: suiteName) }
@@ -115,11 +115,11 @@ struct IrohReplicationTests {
         #expect(reopened.canonicalTimer?.status == .running)
     }
 
-    @Test @MainActor
+    @Test(.exclusiveScenarios("apple-api-coverage-account-delete-success")) @MainActor
     func oldRemoteCommittedJournalPurgesRetainedCanonicalSecretWithoutResendingDelete() async throws {
         let scenario = "apple-api-coverage-account-delete-success"
         let session = TestFixtures.session(for: scenario)
-        defer { session.invalidateAndCancel() }
+        defer { session.cancelRequestsKeepingSessionValid() }
         let suiteName = "PomodoroughTests.OldIrohDeleteJournal.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suiteName))
         defer { defaults.removePersistentDomain(forName: suiteName) }
@@ -577,7 +577,7 @@ struct IrohReplicationTests {
             return LoopbackHTTPResponse(statusCode: 404, body: Data())
         }
         let session = URLSession(configuration: .ephemeral)
-        defer { session.invalidateAndCancel() }
+        defer { session.cancelRequestsKeepingSessionValid() }
         let model = try isolatedModel(
             api: APIClient(baseURL: server.baseURL, session: session, keychain: StaticTokenStore()),
             defaults: defaults,
@@ -623,7 +623,7 @@ struct IrohReplicationTests {
         defaults.set(ReplicationMode.offline.rawValue, forKey: "replication-mode-v1")
         defer { defaults.removePersistentDomain(forName: suiteName) }
         let session = TestFixtures.session(for: scenario)
-        defer { session.invalidateAndCancel() }
+        defer { session.cancelRequestsKeepingSessionValid() }
         let identity = RecordingGoogleIdentityProvider()
         let model = try isolatedModel(
             api: APIClient(session: session, keychain: RecordingTokenStore()),
@@ -1146,7 +1146,7 @@ struct IrohReplicationTests {
             alarmScheduler: RecordingAlarmScheduler()
         )
 
-        model.selectedTaskID = task.id
+        model.selectFocusTask(task.id, from: .tasksScreen)
         #expect(model.selectedTaskID == task.id)
         #expect(store.activeRoomState?.selectedTaskID == task.id)
         #expect(store.activeRoomState?.pendingSelectedTaskOperations.isEmpty == true)
@@ -1321,7 +1321,11 @@ struct IrohReplicationTests {
             accessToken: "return-access", accessTokenExpiresAt: .distantFuture,
             refreshToken: "return-refresh", refreshTokenExpiresAt: .distantFuture
         ))
-        let logout = LogoutDrainingSession(scenario: "apple-api-coverage-model-local-signout", obligations: tokens)
+        // A scenario of its own, not a lease on the shared one: time spent
+        // waiting for a lease counts against the time limit (R55-AP12).
+        let logout = LogoutDrainingSession(
+            scenario: "apple-api-coverage-model-local-signout-\(UUID().uuidString)", obligations: tokens
+        )
         let model = try logout.track(isolatedModel(
             api: APIClient(session: logout.session, keychain: tokens), defaults: defaults,
             roomStore: store, alarmScheduler: RecordingAlarmScheduler()
@@ -1773,6 +1777,7 @@ struct IrohReplicationTests {
         let service = IrohReplicationService(
             store: store,
             keyStore: StaticIrohEndpointKeyStore(),
+            network: .directOnly,
             statusHandler: { _ in },
             projectionHandler: { _, _ in }
         )
@@ -2812,7 +2817,7 @@ struct IrohReplicationTests {
             uptime: { currentUptime }
         )
 
-        model.selectPhase(.longBreak)
+        model.selectPhase(.longBreak, from: .patternScreen)
         currentDate = deadline
         currentUptime = 130
         model.completeIfNeeded(timerID: timer.id, at: deadline)

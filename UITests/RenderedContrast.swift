@@ -75,9 +75,11 @@ struct RenderedContrast {
 /// colour predicate on 0...255 sRGB channels.
 enum RenderedPixels {
     /// One horizontal run of pixel columns that each hold a matching pixel.
+    /// Width and height count pixels; `span` gives its columns in app points.
     struct ColumnRun {
         let width: Int
         let height: Int
+        let span: ClosedRange<CGFloat>
     }
 
     @MainActor
@@ -102,10 +104,16 @@ enum RenderedPixels {
         app: XCUIApplication,
         matching predicate: (Int, Int, Int) -> Bool
     ) throws -> [ColumnRun] {
+        let scale = try pixelsPerPoint(screenshot, app: app)
         let region = try sRGBBytes(in: frame, of: screenshot, app: app)
         let rowCount = region.bytes.count / (region.width * 4)
+        let origin = (frame.minX * scale).rounded(.down)
         var runs: [ColumnRun] = []
         var current: (width: Int, top: Int, bottom: Int)?
+        func close(_ run: (width: Int, top: Int, bottom: Int), before column: Int) {
+            let span = (origin + CGFloat(column - run.width)) / scale...(origin + CGFloat(column)) / scale
+            runs.append(ColumnRun(width: run.width, height: run.bottom - run.top + 1, span: span))
+        }
         for column in 0..<region.width {
             let rows = (0..<rowCount).filter { row in
                 let offset = (row * region.width + column) * 4
@@ -114,12 +122,126 @@ enum RenderedPixels {
             if let top = rows.first, let bottom = rows.last {
                 current = ((current?.width ?? 0) + 1, min(current?.top ?? top, top), max(current?.bottom ?? bottom, bottom))
             } else if let run = current {
-                runs.append(ColumnRun(width: run.width, height: run.bottom - run.top + 1))
+                close(run, before: column)
                 current = nil
             }
         }
-        if let run = current { runs.append(ColumnRun(width: run.width, height: run.bottom - run.top + 1)) }
+        if let run = current { close(run, before: region.width) }
         return runs
+    }
+
+    /// Runs of neighbouring pixel rows that hold matching pixels, top to
+    /// bottom, as app-point spans. Each line of a label draws one run.
+    @MainActor
+    static func rowBands(
+        in frame: CGRect,
+        of screenshot: XCUIScreenshot,
+        app: XCUIApplication,
+        matching predicate: (Int, Int, Int) -> Bool
+    ) throws -> [ClosedRange<CGFloat>] {
+        let scale = try pixelsPerPoint(screenshot, app: app)
+        let region = try sRGBBytes(in: frame, of: screenshot, app: app)
+        let rowCount = region.bytes.count / (region.width * 4)
+        let origin = (frame.minY * scale).rounded(.down)
+        var bands: [ClosedRange<CGFloat>] = []
+        var start: Int?
+        for row in 0...rowCount {
+            let hit = row < rowCount && (0..<region.width).contains { column in
+                let offset = (row * region.width + column) * 4
+                return predicate(Int(region.bytes[offset]), Int(region.bytes[offset + 1]), Int(region.bytes[offset + 2]))
+            }
+            if hit, start == nil { start = row }
+            if !hit, let first = start {
+                bands.append((origin + CGFloat(first)) / scale...(origin + CGFloat(row)) / scale)
+                start = nil
+            }
+        }
+        return bands
+    }
+
+    /// The drawn rectangle of a filled bar, in app points: the outermost
+    /// matching pixels on the row through `y`, then the matching run up and
+    /// down a column 6% inside the leading end, clear of the corner radius.
+    /// A centred label breaks the row but not its outermost ends.
+    @MainActor
+    static func bar(
+        throughY y: CGFloat,
+        of screenshot: XCUIScreenshot,
+        app: XCUIApplication,
+        matching predicate: (Int, Int, Int) -> Bool
+    ) throws -> CGRect? {
+        let runs = try rowRuns(atY: y, from: app.frame.minX, to: app.frame.maxX,
+            of: screenshot, app: app, matching: predicate)
+        guard let minX = runs.first?.lowerBound, let maxX = runs.last?.upperBound else { return nil }
+        let column = minX + (maxX - minX) * 0.06
+        guard let rows = try columnRun(atX: column, throughY: y, of: screenshot, app: app, matching: predicate) else {
+            return nil
+        }
+        return CGRect(x: minX, y: rows.lowerBound, width: maxX - minX, height: rows.upperBound - rows.lowerBound)
+    }
+
+    /// Runs of neighbouring matching pixels along the row through `y`,
+    /// between `minX` and `maxX`, left to right, as app-point spans.
+    @MainActor
+    static func rowRuns(
+        atY y: CGFloat,
+        from minX: CGFloat,
+        to maxX: CGFloat,
+        of screenshot: XCUIScreenshot,
+        app: XCUIApplication,
+        matching predicate: (Int, Int, Int) -> Bool
+    ) throws -> [ClosedRange<CGFloat>] {
+        let scale = try pixelsPerPoint(screenshot, app: app)
+        let strip = CGRect(x: minX, y: y, width: maxX - minX, height: 0.5 / scale)
+        let region = try sRGBBytes(in: strip, of: screenshot, app: app)
+        let origin = (minX * scale).rounded(.down)
+        var runs: [ClosedRange<CGFloat>] = []
+        var start: Int?
+        for column in 0...region.width {
+            let offset = column * 4
+            let hit = column < region.width
+                && predicate(Int(region.bytes[offset]), Int(region.bytes[offset + 1]), Int(region.bytes[offset + 2]))
+            if hit, start == nil { start = column }
+            if !hit, let first = start {
+                runs.append((origin + CGFloat(first)) / scale...(origin + CGFloat(column)) / scale)
+                start = nil
+            }
+        }
+        return runs
+    }
+
+    /// The run of matching pixels up and down the column through `x` that
+    /// holds the pixel at `y`, as an app-point span; nil when that pixel
+    /// does not match.
+    @MainActor
+    static func columnRun(
+        atX x: CGFloat,
+        throughY y: CGFloat,
+        of screenshot: XCUIScreenshot,
+        app: XCUIApplication,
+        matching predicate: (Int, Int, Int) -> Bool
+    ) throws -> ClosedRange<CGFloat>? {
+        let scale = try pixelsPerPoint(screenshot, app: app)
+        let strip = CGRect(x: x, y: app.frame.minY, width: 0.5 / scale, height: app.frame.height)
+        let region = try sRGBBytes(in: strip, of: screenshot, app: app)
+        let rowCount = region.bytes.count / (region.width * 4)
+        let origin = (app.frame.minY * scale).rounded(.down)
+        func hit(_ row: Int) -> Bool {
+            guard row >= 0, row < rowCount else { return false }
+            let offset = row * region.width * 4
+            return predicate(Int(region.bytes[offset]), Int(region.bytes[offset + 1]), Int(region.bytes[offset + 2]))
+        }
+        let seed = Int((y * scale).rounded(.down) - origin)
+        guard hit(seed) else { return nil }
+        var top = seed, bottom = seed
+        while hit(top - 1) { top -= 1 }
+        while hit(bottom + 1) { bottom += 1 }
+        return (origin + CGFloat(top)) / scale...(origin + CGFloat(bottom + 1)) / scale
+    }
+
+    @MainActor
+    private static func pixelsPerPoint(_ screenshot: XCUIScreenshot, app: XCUIApplication) throws -> CGFloat {
+        CGFloat(try XCTUnwrap(screenshot.image.cgImage).width) / app.frame.width
     }
 
     @MainActor

@@ -51,6 +51,9 @@ struct IrohServicePositiveIntegrationCoverageTests {
         let ticket = try await fixture.service.start(fixture.context)
         #expect(try await fixture.service.start(fixture.context) == ticket)
         #expect(try await fixture.service.currentEndpointTicket() == ticket)
+        let address = try EndpointTicket.fromString(str: ticket).endpointAddr()
+        #expect(address.relayUrl() == nil, "the service endpoint is not direct-only")
+        #expect(!address.directAddresses().isEmpty)
         await fixture.service.syncNow()
         await fixture.service.stop()
 
@@ -197,6 +200,7 @@ private final class IrohServiceFixture {
         service = IrohReplicationService(
             store: store,
             keyStore: keyStore,
+            network: .directOnly,
             statusHandler: { [weak recorder] status in recorder?.statuses.append(status) },
             projectionHandler: { _, _ in }
         )

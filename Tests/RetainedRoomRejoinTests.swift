@@ -3,7 +3,7 @@ import IrohLib
 import Testing
 @testable import Pomodorough
 
-@Suite("Retained room rejoin")
+@Suite("Retained room rejoin", .sentryCaptureScope)
 struct RetainedRoomRejoinTests {
     @Test(arguments: [false, true])
     func rejoinPreservesRoomAndReturnsCurrentLocalWorkspace(restart: Bool) throws {

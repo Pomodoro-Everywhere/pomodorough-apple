@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import Pomodorough
 
-@Suite("R48-AP06 watch pause refusal")
+@Suite("R48-AP06 watch pause refusal", .sentryCaptureScope)
 struct R48AP06WatchPauseRefusalTests {
     @Test @MainActor
     func blockedMutationPauseRefused() throws {
@@ -155,7 +155,7 @@ struct R48AP06WatchPauseRefusalTests {
     }
 }
 
-@Suite("R49-AP04 watch start/resume/finish refusal")
+@Suite("R49-AP04 watch start/resume/finish refusal", .sentryCaptureScope)
 struct R49AP04WatchStartResumeFinishRefusalTests {
     @Test @MainActor
     func blockedStartResumeFinishRefused() throws {

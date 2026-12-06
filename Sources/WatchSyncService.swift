@@ -204,16 +204,32 @@ extension WatchSyncService: WCSessionDelegate {
         // FIFO: chain onto the serial tail so concurrent delegate callbacks
         // apply in arrival order even when one work suspends.
         incomingSerial.enqueue { @MainActor [weak self] in
-            self?.applyIncoming(command, isDeferred: isDeferred)
+            await self?.applyIncoming(command, isDeferred: isDeferred)
         }
     }
 
     @MainActor
-    private func applyIncoming(_ command: WatchTimerCommand, isDeferred: Bool) {
+    private func applyIncoming(_ command: WatchTimerCommand, isDeferred: Bool) async {
+        // R55-AP02: Finish may wait for one sync while the gate is set.
+        // The serial queue holds later commands until it ends.
+        if command.name == "finish" {
+            await applyIncomingFinish(command, isDeferred: isDeferred)
+            return
+        }
         // Stale timer-targeted commands are rejected without mutation;
         // push the current snapshot so the watch converges at once
         // instead of waiting for the next local mutation.
         if model?.applyWatchCommand(command, isDeferred: isDeferred) == false {
+            push()
+        }
+    }
+
+    // A refused or stale Finish pushes the current snapshot, which carries
+    // the refusal when the phone could not sync.
+    @MainActor
+    private func applyIncomingFinish(_ command: WatchTimerCommand, isDeferred: Bool) async {
+        guard let model else { return }
+        if await model.applyWatchFinish(command, isDeferred: isDeferred) == false {
             push()
         }
     }

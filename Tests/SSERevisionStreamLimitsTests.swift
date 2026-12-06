@@ -275,14 +275,6 @@ struct SSERevisionStreamLimitsTests {
             .appendingPathComponent("SSERevisionStreamLimits-\(UUID().uuidString)")
             .appendingPathComponent("rooms.json")
     }
-
-    @MainActor
-    private func waitUntil(_ condition: () -> Bool) async {
-        for _ in 0..<200 {
-            if condition() { return }
-            await Task.yield()
-        }
-    }
 }
 
 private actor SSELimitRoomService: RoomReplicationServing {

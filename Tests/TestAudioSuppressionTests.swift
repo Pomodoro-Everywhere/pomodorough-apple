@@ -73,11 +73,12 @@ struct TestAudioSuppressionTests {
         let notifications = RecordingNotificationBackend()
         notifications.canScheduleResult = true
         let alarms = RecordingSystemAlarmBackend()
+        let durations = AlarmDurationWindow()
         let scheduler = TimerAlarmScheduler(notifications: notifications, alarms: alarms)
         let timerID = "remote-timer"
         try await scheduler.schedule(timerID: timerID, phase: .focus, duration: 60)
         try await scheduler.cancel(timerID: timerID)
-        #expect(notifications.operations == [
+        durations.expect(notifications.operations, [
             .canSchedule,
             .schedule(identifier: "pomodorough.remote-timer", phase: .focus, duration: 60),
             .remove(identifier: "pomodorough.remote-timer"),

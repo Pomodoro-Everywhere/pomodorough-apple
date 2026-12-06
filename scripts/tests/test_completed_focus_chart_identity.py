@@ -25,7 +25,7 @@ class CompletedFocusChartIdentityTests(unittest.TestCase):
         self.assertEqual(source.count(".foregroundStyle(entry.labelColor)"), 2)
         self.assertEqual(source.count('Text("\\(entry.index + 1)")'), 2)
         self.assertIn(".chartLegend(.hidden)", source)
-        self.assertIn("Text(summary.taskTitle)", source)
+        self.assertIn("Text(entry.summary.taskTitle)", source)
         # IOS27-17: sectors are no longer separate VoiceOver elements; the
         # numbered task list reads each slice and the chart is one element.
         self.assertNotIn(".accessibilityLabel(Self.accessibilityLabel(for: entry.summary))", source)
@@ -39,7 +39,7 @@ class CompletedFocusChartIdentityTests(unittest.TestCase):
         # Without the explicit label, the combined row speaks its child text
         # ("Deleted task, 1 completed, 1h 30m") instead of the task title.
         source = SOURCE.read_text()
-        task_list = source[source.index("private func taskList("):source.index("private func focusMetric(")]
+        task_list = source[source.index("private func taskList("):source.index("private func taskRow(")]
         row = task_list[task_list.index(".accessibilityElement(children: .combine)"):]
         self.assertIn(".accessibilityLabel(Self.accessibilityLabel(for: summary))", row)
         self.assertIn(".accessibilityValue(Self.accessibilityValue(for: summary))", row)

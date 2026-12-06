@@ -77,6 +77,53 @@ final class PomodoroughPolishUITests: XCTestCase {
         XCTAssertGreaterThan(increase.frame.height, Self.minimumTouchTarget, "symbol clearance heightens \(increase.frame)")
     }
 
+    // R55-AU08: the sync conflict banner's icon-only Dismiss button keeps
+    // the system minimum touch target, and a tap in the corner of that
+    // target away from the glyph still dismisses the banner.
+    func testConflictBannerDismissAnswersAcrossItsTouchTarget() {
+        assertConflictBannerDismissTarget(contentSize: "UICTContentSizeCategoryL")
+    }
+
+    func testConflictBannerDismissKeepsItsTouchTargetAtAccessibilityXXXL() {
+        assertConflictBannerDismissTarget(contentSize: "UICTContentSizeCategoryAccessibilityXXXL")
+    }
+
+    // R55-AU12: VoiceOver reads the rejection message, which ends with its
+    // own period, followed by one period and "Dismiss", not two periods.
+    func testConflictBannerDismissLabelClosesTheMessageWithOnePeriod() {
+        let app = launchResetTestApplication(
+            contentSize: "UICTContentSizeCategoryL",
+            environment: ["POMODOROUGH_UI_TEST_CONFLICT": "A synchronized change was rejected."]
+        )
+        defer { app.terminate() }
+        let dismiss = app.buttons["conflict-banner.dismiss"]
+        XCTAssertTrue(dismiss.waitForExistence(timeout: 10), "the conflict banner shows")
+        XCTAssertEqual(dismiss.label, "Sync needs attention. A synchronized change was rejected. Dismiss")
+    }
+
+    private func assertConflictBannerDismissTarget(contentSize: String) {
+        let app = launchResetTestApplication(
+            contentSize: contentSize,
+            environment: ["POMODOROUGH_UI_TEST_CONFLICT": "A synchronized change was rejected."]
+        )
+        defer { app.terminate() }
+        let dismiss = app.buttons["conflict-banner.dismiss"]
+        XCTAssertTrue(dismiss.waitForExistence(timeout: 10), "the conflict banner shows")
+        for _ in 0..<6 where !dismiss.isHittable { app.swipeDown() }
+        attach(named: "R55-AU08-conflict-banner-\(contentSize)")
+        let target = dismiss.frame
+        XCTAssertGreaterThanOrEqual(target.width, Self.minimumTouchTarget, "touch target \(target)")
+        XCTAssertGreaterThanOrEqual(target.height, Self.minimumTouchTarget, "touch target \(target)")
+        XCTAssertTrue(app.windows.firstMatch.frame.contains(target), "Dismiss \(target) stays in the window")
+        // The glyph sits in the top-trailing corner of the target, so the
+        // bottom-leading corner is empty: only the content shape answers.
+        dismiss.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.9)).tap()
+        XCTAssertTrue(
+            dismiss.waitForNonExistence(timeout: 5),
+            "a tap in the bottom-leading corner of \(target) dismissed the banner"
+        )
+    }
+
     private func attach(named name: String) {
         let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         shot.name = name

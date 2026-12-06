@@ -524,6 +524,7 @@ private extension CentralizedAccountSessionCoordinator {
             }
             staged.cachedUser = nil
             staged.bootstrapUser = user
+            staged.projectionCheckpoint = nil
         }
         publication.historyResolutionState = .none
         return transition(.stageNoncentralized(staged), effects: [.persist])
@@ -538,6 +539,7 @@ private extension CentralizedAccountSessionCoordinator {
             staged.pendingBootstrapResolution = nil
         }
         staged.bootstrapUser = user
+        staged.projectionCheckpoint = nil
         return transition(
             .bootstrap(staged, staged.pendingBootstrapResolution), effects: [.persist]
         )

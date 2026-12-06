@@ -48,7 +48,7 @@ struct MainContainer: View {
             switch action {
             case "finish": model.finish()
             case "cancel": model.cancel()
-            case "skip": model.selectPhase(model.skipDestination)
+            case "skip": model.skipSelectedPhase()
             default: break
             }
         }

@@ -305,6 +305,7 @@ final class AccountLifecycleController {
             signedOut.pendingAccountSwitchUser = nil
             signedOut.bootstrapUser = nil
             signedOut.pendingBootstrapResolution = nil
+            signedOut.projectionCheckpoint = nil
             var returnState = activeReturnState ?? .fresh()
             if returnState.cachedUser != nil {
                 let deviceID = returnState.deviceId
@@ -315,6 +316,7 @@ final class AccountLifecycleController {
                 returnState.pendingAccountSwitchUser = nil
                 returnState.bootstrapUser = nil
                 returnState.pendingBootstrapResolution = nil
+                returnState.projectionCheckpoint = nil
             }
             return SignedOutStorageTransition(
                 state: signedOut,

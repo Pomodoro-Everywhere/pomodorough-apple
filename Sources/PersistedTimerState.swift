@@ -40,6 +40,7 @@ extension PersistedTimerState {
         pendingAccountSwitchUser = nil
         bootstrapUser = nil
         pendingBootstrapResolution = nil
+        projectionCheckpoint = nil
     }
 }
 

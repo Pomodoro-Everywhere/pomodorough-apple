@@ -100,6 +100,9 @@ struct HistoryResolutionView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(14)
+            // R55-AU03: a plain button hit-tests only drawn content, so the
+            // label's shape must cover the whole card drawn behind it.
+            .contentShape(.rect(cornerRadius: 14))
         }
         .buttonStyle(.plain)
         .foregroundStyle(PomodoroughTheme.track)

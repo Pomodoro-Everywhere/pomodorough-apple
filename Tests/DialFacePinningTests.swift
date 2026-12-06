@@ -1,5 +1,9 @@
 import Foundation
+import SwiftUI
 import Testing
+#if os(iOS)
+import UIKit
+#endif
 @testable import Pomodorough
 
 // Pins other-agent dial-face/compact work: progress derivation,
@@ -34,6 +38,16 @@ struct DialFacePinningTests {
         #expect(indicator.completedToday == 7)
     }
 
+    // R55-AU13: the reset UI-test profile only shows 0 of 0, so the order
+    // of the two counts is pinned here.
+    @MainActor
+    @Test func longBreakIndicatorReadsItsPositionBeforeTheDayCount() {
+        #expect(LongBreakProgressIndicator(completedToday: 7).spokenValue
+                == "3 of 4 toward the next long break, 7 completed today")
+        #expect(LongBreakProgressIndicator(progress: 2, completedToday: 6).spokenValue
+                == "2 of 4 toward the next long break, 6 completed today")
+    }
+
     @Test func longBreakIndicatorMatchesAppModelProgressFormula() {
         for completed in 0 ... 12 {
             let expected = completed == 0 ? 0 : ((completed - 1) % 4) + 1
@@ -64,3 +78,63 @@ struct DialFacePinningTests {
         #expect(SyncToolbarBottomPreferenceKey.defaultValue == 0)
     }
 }
+
+#if os(iOS)
+// R55-AU13: the reset UI-test profile cannot show these. The dots must
+// draw in the font they are given, and VoiceOver must meet them as one
+// read-only element that carries their label and value, not as a group
+// around the glyph text.
+@Suite("Long break indicator rendering")
+@MainActor
+struct LongBreakIndicatorRenderingTests {
+    private func fittingSize(_ view: some View) -> CGSize {
+        let unbounded = CGFloat.greatestFiniteMagnitude
+        return UIHostingController(rootView: view).sizeThatFits(in: CGSize(width: unbounded, height: unbounded))
+    }
+
+    @Test func longBreakIndicatorDrawsInTheFontItIsGiven() {
+        let small = fittingSize(LongBreakProgressIndicator(completedToday: 0, font: .system(size: 10)))
+        let large = fittingSize(LongBreakProgressIndicator(completedToday: 0, font: .system(size: 30)))
+        #expect(large.height > small.height * 2, "dots at 10 pt \(small), at 30 pt \(large)")
+        #expect(large.width > small.width * 2, "dots at 10 pt \(small), at 30 pt \(large)")
+    }
+
+    @Test func longBreakIndicatorDefaultFontFollowsDynamicType() {
+        let regular = fittingSize(LongBreakProgressIndicator(completedToday: 0).environment(\.dynamicTypeSize, .large))
+        let largest = fittingSize(
+            LongBreakProgressIndicator(completedToday: 0).environment(\.dynamicTypeSize, .accessibility5)
+        )
+        #expect(largest.height > regular.height * 2, "dots at Large \(regular), at AX5 \(largest)")
+    }
+
+    @Test func longBreakIndicatorIsOneStaticTextElement() {
+        let indicator = LongBreakProgressIndicator(completedToday: 6)
+        let body: Any = indicator.body
+        let behaviors = reflectedValues(of: AccessibilityChildBehavior.self, in: body).map { String(reflecting: $0) }
+        #expect(behaviors == [String(reflecting: AccessibilityChildBehavior.ignore)], "child behaviors \(behaviors)")
+        let expectedTraits = Set(accessibilityTraitDescriptions(in: Text("").accessibilityAddTraits(.isStaticText)))
+        let actualTraits = Set(accessibilityTraitDescriptions(in: body))
+        #expect(!expectedTraits.isEmpty && expectedTraits.isSubset(of: actualTraits), "traits \(actualTraits)")
+    }
+
+    private func reflectedValues<T>(of _: T.Type, in value: Any) -> [T] {
+        var matches: [T] = []
+        if let match = value as? T { matches.append(match) }
+        for child in Mirror(reflecting: value).children {
+            matches += reflectedValues(of: T.self, in: child.value)
+        }
+        return matches
+    }
+
+    private func accessibilityTraitDescriptions(in value: Any) -> [String] {
+        var matches: [String] = []
+        if String(describing: type(of: value)).contains("AccessibilityTraitSet") {
+            matches.append(String(describing: value))
+        }
+        for child in Mirror(reflecting: value).children {
+            matches += accessibilityTraitDescriptions(in: child.value)
+        }
+        return matches
+    }
+}
+#endif

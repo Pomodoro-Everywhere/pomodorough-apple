@@ -14,7 +14,7 @@ import WatchConnectivity
 /// install publishes, so the first post-install Watch snapshot already
 /// carries it, and a stale setting delivered by the Watch is answered with
 /// a corrective snapshot push (iOS only; macOS has no Watch session).
-@Suite("R54-AP02 bootstrap install rotates the Watch workspace epoch", .serialized)
+@Suite("R54-AP02 bootstrap install rotates the Watch workspace epoch", .serialized, .sentryCaptureScope)
 struct R54AP02BootstrapWatchEpochTests {
     @Test @MainActor
     func chosenKeepRemoteInstallRejectsPreInstallWatchSetting() async throws {
@@ -92,7 +92,7 @@ struct R54AP02BootstrapWatchEpochTests {
         model.watchSync.session(
             WCSession.default, didReceiveUserInfo: [WatchSyncKeys.command: try JSONEncoder().encode(stale)]
         )
-        try await r54ap02Eventually { recorded.value.contains("stale_workspace") }
+        try await mainActorEventually { recorded.value.contains("stale_workspace") }
         await r54ap02MainQueueBarrier()
         #expect(env.pushCount() == pushes + 1)
         #expect(model.durationMinutes(for: .focus) == 25)
@@ -169,7 +169,7 @@ private final class R54AP02Environment {
         // aborts the whole test process, so a live model only gets its tasks
         // cancelled.
         if models.allObjects.isEmpty {
-            session.invalidateAndCancel()
+            session.cancelRequestsKeepingSessionValid()
         } else {
             session.getAllTasks { tasks in tasks.forEach { $0.cancel() } }
         }
@@ -288,15 +288,6 @@ private final class R54AP02Environment {
 }
 
 #if os(iOS)
-@MainActor
-private func r54ap02Eventually(_ predicate: () -> Bool) async throws {
-    let limit = ContinuousClock.now.advanced(by: .seconds(2))
-    while !predicate(), ContinuousClock.now < limit {
-        try await Task.sleep(for: .milliseconds(1))
-    }
-    try #require(predicate())
-}
-
 // The main actor runs jobs from the serial main queue in FIFO order, so a
 // block enqueued here runs after every main-actor job already enqueued.
 @MainActor

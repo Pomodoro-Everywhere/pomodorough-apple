@@ -2,10 +2,10 @@
 """R49-AP06 Watch activation logging: payload-free fixed keys, dedupe, budget.
 
 Narrow harness only: compiles the actual on-disk WatchSyncService callback
-with recording OSLog/WatchConnectivity substitutes plus the real
-WatchSyncLogDedupe, then drives the production boundary. Also typechecks the
-two unchanged on-disk files against the watchOS SDK. No Xcode project build,
-no simulator, no production edits.
+with recording OSLog/WatchConnectivity substitutes plus the shared watchOS
+Sources files declared in project.yml, then drives the production boundary.
+Also typechecks those unchanged on-disk files against the watchOS SDK. No
+Xcode project build, no simulator, no production edits.
 """
 
 from __future__ import annotations
@@ -17,8 +17,8 @@ import unittest
 from pathlib import Path
 
 APPLE = Path(__file__).resolve().parents[2]
+PROJECT_YML = APPLE / "project.yml"
 SERVICE_REL = Path("Watch/WatchSyncService.swift")
-PAYLOAD_REL = Path("Sources/WatchSyncPayload.swift")
 EXPECTED_KEYS = frozenset(
     {
         "watch-activation-failed-not-activated",
@@ -318,12 +318,47 @@ def _activation_block(source: str) -> str:
     return source[start:end]
 
 
-def _compile_once(workdir: Path, service_text: str, payload_text: str) -> Path:
+def _watch_shared_sources(project_yml: Path = PROJECT_YML) -> tuple[Path, ...]:
+    lines = project_yml.read_text(encoding="utf-8").splitlines()
+    in_targets = False
+    in_target = False
+    in_sources = False
+    shared: list[Path] = []
+    for line in lines:
+        if not in_targets:
+            in_targets = line == "targets:"
+            continue
+        if line and not line.startswith(" "):
+            break
+        if not in_target:
+            in_target = line == "  Pomodorough-watchOS:"
+            continue
+        if line and not line.startswith("    "):
+            break
+        if not in_sources:
+            in_sources = line == "    sources:"
+            continue
+        if line and not line.startswith("      "):
+            break
+        stripped = line.strip()
+        if stripped.startswith("- path:"):
+            raw = stripped.removeprefix("- path:").strip().strip("'\"")
+            if raw.startswith("Sources/") and raw.endswith(".swift"):
+                shared.append(Path(raw))
+    if not shared:
+        raise AssertionError(f"no shared watchOS Sources/*.swift entries in {project_yml}")
+    return tuple(shared)
+
+
+def _compile_once(
+    workdir: Path,
+    service_text: str,
+    shared_sources: tuple[Path, ...],
+) -> Path:
     transformed = service_text.replace("import OSLog\n", "")
     transformed = transformed.replace("import WatchConnectivity\n", "")
     (workdir / "stubs.swift").write_text(STUBS)
     (workdir / "service.swift").write_text(transformed)
-    (workdir / "payload.swift").write_text(payload_text)
     (workdir / "driver.swift").write_text(DRIVER)
     binary = workdir / "ap06-probe"
     compiled = subprocess.run(
@@ -332,7 +367,8 @@ def _compile_once(workdir: Path, service_text: str, payload_text: str) -> Path:
             "-strict-concurrency=complete", "-parse-as-library",
             "-module-cache-path", str(workdir / "module-cache"),
             str(workdir / "stubs.swift"), str(workdir / "service.swift"),
-            str(workdir / "payload.swift"), str(workdir / "driver.swift"),
+            *(str(APPLE / rel) for rel in shared_sources),
+            str(workdir / "driver.swift"),
             "-o", str(binary),
         ],
         cwd=APPLE, capture_output=True, text=True, timeout=300,
@@ -348,7 +384,7 @@ def _run_binary(binary: Path, args: list[str]) -> subprocess.CompletedProcess[st
     )
 
 
-def _typecheck_watch_sdk() -> subprocess.CompletedProcess[str]:
+def _typecheck_watch_sdk(shared_sources: tuple[Path, ...]) -> subprocess.CompletedProcess[str]:
     sdk = subprocess.run(
         ["xcrun", "--sdk", "watchos", "--show-sdk-path"],
         cwd=APPLE, capture_output=True, text=True, timeout=60,
@@ -362,7 +398,7 @@ def _typecheck_watch_sdk() -> subprocess.CompletedProcess[str]:
             "-target", "arm64_32-apple-watchos11.0",
             "-swift-version", "6", "-strict-concurrency=complete",
             "-warnings-as-errors",
-            str(SERVICE_REL), str(PAYLOAD_REL),
+            str(SERVICE_REL), *(str(rel) for rel in shared_sources),
         ],
         cwd=APPLE, capture_output=True, text=True, timeout=300,
     )
@@ -375,13 +411,13 @@ class R49AP06WatchActivationLoggingTests(unittest.TestCase):
         cls._workdir = Path(tempfile.mkdtemp(prefix="r49-ap06-"))
         cls.addClassCleanup(shutil.rmtree, cls._workdir, True)
         cls.service = (APPLE / SERVICE_REL).read_text()
-        cls.payload = (APPLE / PAYLOAD_REL).read_text()
-        cls.binary = _compile_once(cls._workdir, cls.service, cls.payload)
+        cls.shared_sources = _watch_shared_sources()
+        cls.binary = _compile_once(cls._workdir, cls.service, cls.shared_sources)
         mapping = _run_binary(cls.binary, ["--state-mapping"])
         concurrent = _run_binary(cls.binary, [])
         cls.mapping = mapping
         cls.concurrent = concurrent
-        cls.typecheck = _typecheck_watch_sdk()
+        cls.typecheck = _typecheck_watch_sdk(cls.shared_sources)
 
     def test_callback_gates_non_nil_error(self) -> None:
         block = _activation_block(self.service)
@@ -458,6 +494,12 @@ class R49AP06WatchActivationLoggingTests(unittest.TestCase):
 
     def test_watchos_sdk_typecheck(self) -> None:
         self.assertEqual(self.typecheck.returncode, 0, self.typecheck.stderr)
+
+    def test_watch_shared_sources_match_project_yml(self) -> None:
+        self.assertIn(Path("Sources/WatchSyncPayload.swift"), self.shared_sources)
+        self.assertIn(Path("Sources/WatchCommandRefusal.swift"), self.shared_sources)
+        for rel in self.shared_sources:
+            self.assertTrue((APPLE / rel).is_file(), f"missing {rel}")
 
 
 if __name__ == "__main__":

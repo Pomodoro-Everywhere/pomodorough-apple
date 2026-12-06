@@ -13,7 +13,7 @@ private enum R50AP03ServiceError: Error {
 
 private actor R50AP03RoomService: RoomReplicationServing {
     var startError: R50AP03ServiceError?
-    var syncResult = true
+    var syncOutcome = RoomSyncOutcome.noSavedPeer
     var started = 0
     var synced = 0
     var suspendStart = false
@@ -31,9 +31,9 @@ private actor R50AP03RoomService: RoomReplicationServing {
     func stop() async {}
     func currentEndpointTicket() async throws -> String { "endpoint-ticket" }
     func syncNow() async { synced += 1 }
-    func foregroundSync() async -> Bool {
+    func foregroundSync() async -> RoomSyncOutcome {
         synced += 1
-        return syncResult
+        return syncOutcome
     }
     func markConflict(roomID: String?) async {}
     func join(invite: IrohRoomInvite) async throws {}
@@ -134,7 +134,7 @@ private struct R50AP03Fixture {
     }
 }
 
-@Suite("R50-AP03 Iroh foreground gate")
+@Suite("R50-AP03 Iroh foreground gate", .sentryCaptureScope)
 struct R50AP03IrohForegroundGateTests {
     @Test @MainActor
     func noPeerSuccessReleasesGate() async throws {
@@ -174,12 +174,16 @@ struct R50AP03IrohForegroundGateTests {
         #expect(model.canonicalTimer?.status == .running)
     }
 
-    @Test @MainActor
-    func failedSyncRetainsGate() async throws {
+    // R55-AP01: the sync outcome is typed. A conflict, a service that is
+    // not running and a sync without an answer keep the gate. Before, every
+    // `false` kept it, including "no saved peer is reachable".
+    @Test(arguments: [RoomSyncOutcome.conflict, .startFailed, .roomUnavailable])
+    @MainActor
+    func retainingSyncOutcomeRetainsGate(outcome: RoomSyncOutcome) async throws {
         let fixture = try R50AP03Fixture()
         defer { fixture.cleanUp() }
         try fixture.seedRunningFocus()
-        await fixture.service.setSyncResult(false)
+        await fixture.service.setSyncOutcome(outcome)
         let model = fixture.makeModel()
         model.setSceneActive(false)
         fixture.clock.elapsed = 90
@@ -190,6 +194,22 @@ struct R50AP03IrohForegroundGateTests {
         #expect(model.history.isEmpty)
         let synced = await fixture.service.synced
         #expect(synced == 1)
+    }
+
+    @Test @MainActor
+    func noReachablePeerReleasesGate() async throws {
+        let fixture = try R50AP03Fixture()
+        defer { fixture.cleanUp() }
+        try fixture.seedRunningFocus()
+        await fixture.service.setSyncOutcome(.noPeerReachable)
+        let model = fixture.makeModel()
+        model.setSceneActive(false)
+        fixture.clock.elapsed = 30
+        model.setSceneActive(true)
+        await model.refreshAfterForeground()
+        #expect(model.testForegroundSyncPending == false)
+        #expect(model.finish(at: fixture.clock.now) == true)
+        #expect(model.history.count == 1)
     }
 
     @Test @MainActor
@@ -312,19 +332,13 @@ struct R50AP03IrohForegroundGateTests {
         controller.setSceneActive(true, environment: RoomReplicationEnvironment(
             deviceID: "device", displayName: nil, platform: "macos"
         ))
-        for _ in 0..<200 {
-            if await service.started != 0 { break }
-            await Task.yield()
-        }
+        await waitUntil { await service.started != 0 }
         #expect(await service.started != 0)
         await service.setSuspendStart(true)
         let baseline = await service.started
         let env = RoomReplicationEnvironment(deviceID: "device", displayName: nil, platform: "macos")
         let refresh = Task { await controller.refreshAfterForeground(environment: env) }
-        for _ in 0..<200 {
-            if await service.started != baseline { break }
-            await Task.yield()
-        }
+        await waitUntil { await service.started != baseline }
         #expect(await service.started != baseline)
         let secretB = Data(32...63)
         _ = try store.createRoom(
@@ -342,11 +356,13 @@ struct R50AP03IrohForegroundGateTests {
     }
 }
 
-// R50-AP04: foregroundSync false stays fail-closed (.none) with bounded
-// count-only diagnostics. Other quiet .none branches (offline mode,
-// unsigned-in, no snapshot/conflict, start failure covered at its own
-// frame, stale re-check) stay quiet by design.
-@Suite("R50-AP04 Iroh foreground sync-false diagnostics", .serialized)
+// R50-AP04: a foreground sync that keeps the gate stays fail-closed
+// (.none) with bounded count-only diagnostics. Other quiet .none branches
+// (offline mode, unsigned-in, no snapshot/conflict, start failure covered
+// at its own frame, stale re-check) stay quiet by design.
+// R55-AP01: "no saved peer is reachable" releases the gate and is no
+// longer a sync-false capture.
+@Suite("R50-AP04 Iroh foreground sync-false diagnostics", .serialized, .sentryCaptureScope)
 struct R50AP04IrohForegroundSyncDiagnosticsTests {
     @MainActor
     private func makeController(
@@ -420,7 +436,7 @@ struct R50AP04IrohForegroundSyncDiagnosticsTests {
         let recorded = record()
         defer { SentryCapture.resetForTesting() }
         let service = R50AP03RoomService()
-        await service.setSyncResult(false)
+        await service.setSyncOutcome(.conflict)
         let (controller, store, env) = try makeController(service: service)
         let roomID = try #require(store.activeRoomID)
         let action = await controller.refreshAfterForeground(environment: env)
@@ -436,7 +452,7 @@ struct R50AP04IrohForegroundSyncDiagnosticsTests {
         let recorded = record()
         defer { SentryCapture.resetForTesting() }
         let service = R50AP03RoomService()
-        await service.setSyncResult(false)
+        await service.setSyncOutcome(.conflict)
         let (controller, _, env) = try makeController(service: service)
         for _ in 0..<5 {
             let action = await controller.refreshAfterForeground(environment: env)
@@ -446,12 +462,25 @@ struct R50AP04IrohForegroundSyncDiagnosticsTests {
     }
 
     @Test @MainActor
+    func noReachablePeerRefreshesWithoutCapture() async throws {
+        let recorded = record()
+        defer { SentryCapture.resetForTesting() }
+        let service = R50AP03RoomService()
+        await service.setSyncOutcome(.noPeerReachable)
+        let (controller, store, env) = try makeController(service: service)
+        let roomID = try #require(store.activeRoomID)
+        let action = await controller.refreshAfterForeground(environment: env)
+        #expect(action == .irohRefreshed(roomID: roomID, modeGeneration: controller.modeGeneration))
+        #expect(recorded.value.isEmpty)
+    }
+
+    @Test @MainActor
     func startFailureDoesNotBurnSyncFalseBudget() async throws {
         let recorded = record()
         defer { SentryCapture.resetForTesting() }
         let service = R50AP03RoomService()
         await service.setStartError(.endpointUnavailable)
-        await service.setSyncResult(false)
+        await service.setSyncOutcome(.conflict)
         let (controller, _, env) = try makeController(service: service)
         let action = await controller.refreshAfterForeground(environment: env)
         #expect(action == .none)
@@ -461,9 +490,12 @@ struct R50AP04IrohForegroundSyncDiagnosticsTests {
 
 extension R50AP03RoomService {
     func setStartError(_ error: R50AP03ServiceError?) { startError = error }
-    func setSyncResult(_ value: Bool) { syncResult = value }
+    func setSyncOutcome(_ value: RoomSyncOutcome) { syncOutcome = value }
     func setSuspendStart(_ value: Bool) { suspendStart = value }
+    // Sticky: a start that arrives after the release must not suspend, or a
+    // test whose wait gave up before the start call would hang (R55-AP13).
     func releaseStart() {
+        suspendStart = false
         for c in startContinuations { c.resume() }
         startContinuations.removeAll()
     }

@@ -245,6 +245,9 @@ final class AppModel {
     @ObservationIgnored private var timerCompletionSuspensions = 0
     @ObservationIgnored private var centralizedSyncTask: Task<Bool, Never>?
     @ObservationIgnored private var centralizedSyncTaskID: UUID?
+#if DEBUG
+    @ObservationIgnored private var centralizedReplicationStoppedForTesting = false
+#endif
     @ObservationIgnored private var syncFailureDiagnosticBudget = SyncFailureDiagnostics.Budget()
     @ObservationIgnored private var completionQueuedFor: String?
     @ObservationIgnored private var physicalAnchor: (wall: Date, uptime: TimeInterval)?
@@ -253,6 +256,8 @@ final class AppModel {
     private var projectedSelectedTaskID: UUID?
     @ObservationIgnored private var sceneIsActive = false
     @ObservationIgnored private var foregroundSyncPending = false
+    @ObservationIgnored private var watchFinishAttempt: WatchFinishAttempt?
+    @ObservationIgnored private var watchCommandRefusal: WatchCommandRefusalRecord?
     @ObservationIgnored private lazy var roomReplicationController = makeRoomReplicationController()
     @ObservationIgnored let watchSync = WatchSyncService()
 
@@ -262,6 +267,10 @@ final class AppModel {
     /// Timer screen, the menu bar, a widget link or the Watch. A timer change
     /// that sync or automatic completion delivers leaves it false. It never
     /// resets and is not persisted: a new launch starts with no interaction.
+    /// IOS27-24: a focus task chosen on the Tasks screen, a task board edit
+    /// and every Pattern setting (phase, durations, auto-start) are not timer
+    /// controls. A phase or focus task choice counts only when its call site
+    /// names `TimerSelectionSurface.timerControls`.
     private(set) var timerControlUsedInProcess = false
     private(set) var history: [HistoryItem] = []
     private(set) var tasks: [FocusTask] = []
@@ -695,6 +704,8 @@ final class AppModel {
             irohStatus = status
         case .projectionReceived(let projection):
             applyRoomProjection(projection)
+        case .roomSynchronized(let roomID, let modeGeneration):
+            releaseRetainedIrohForegroundGate(roomID: roomID, modeGeneration: modeGeneration)
         }
     }
 
@@ -720,19 +731,11 @@ final class AppModel {
         if case .signedIn(let user) = sessionState { user } else { nil }
     }
 
-    var selectedPhase: TimerPhase {
-        get { timerState.settings.selectedPhase }
-        set {
-            _ = performWorkspaceMutation(.selectPhase(newValue))
-        }
-    }
+    /// Changed through `selectPhase(_:from:)`, which names the surface.
+    var selectedPhase: TimerPhase { timerState.settings.selectedPhase }
 
-    var selectedTaskID: UUID? {
-        get { projectedSelectedTaskID }
-        set {
-            _ = performWorkspaceMutation(.selectTask(newValue))
-        }
-    }
+    /// Changed through `selectFocusTask(_:from:)`, which names the surface.
+    var selectedTaskID: UUID? { projectedSelectedTaskID }
 
     var autoStartBreaks: Bool {
         get { projectedAutoStartBreaks }
@@ -759,6 +762,24 @@ final class AppModel {
 #if DEBUG
     var testForegroundSyncPending: Bool { foregroundSyncPending }
     var testNeedsForegroundSync: Bool { needsForegroundSync }
+
+    // Test fixtures invalidate the URLSession behind this model's APIClient
+    // when a test ends. Centralized work the model still owns (a running
+    // sync, its follow-up round, a scheduled retry or the revision stream)
+    // would create its next task on the invalidated session, which raises an
+    // Objective-C exception and crashes the test host (R55-AP12).
+    // The flag makes the stop a fence as well as a drain: a sync, a
+    // restored-session verification, or a bootstrap preflight or submission
+    // that starts after it returns before it can create a task, and a
+    // verification that resumes after it is dropped. A preflight or
+    // submission in flight at the stop is dropped by quiesceCentralized(),
+    // which moves the mode generation its ownership check compares, and
+    // every follow-up it can start re-enters one of the fenced functions.
+    func stopCentralizedReplicationForTesting() async {
+        centralizedReplicationStoppedForTesting = true
+        roomReplicationController.quiesceCentralized()
+        await quiesceCentralizedSyncForSignOut()
+    }
 #endif
 
     var hasActiveCompletionAlert: Bool { completionAlertTimerID != nil }
@@ -890,6 +911,12 @@ final class AppModel {
     }
 
     func makeWatchSnapshot() -> WatchTimerSnapshot {
+        var snapshot = makeWatchTimerSnapshot()
+        snapshot.commandRefusal = watchCommandRefusal?.refusal(for: snapshot)
+        return snapshot
+    }
+
+    private func makeWatchTimerSnapshot() -> WatchTimerSnapshot {
         let settings = timerState.settings
         let nowDate = now()
         if let timer = activeTimer {
@@ -904,15 +931,7 @@ final class AppModel {
                 status: status,
                 timerId: timer.id,
                 workspaceGeneration: watchWorkspaceGeneration,
-                timerRevision: WatchTimerRevision(
-                    timerId: timer.id,
-                    intentId: timer.lastIntent?.commandId,
-                    phase: timer.phase.rawValue,
-                    status: timer.status.rawValue,
-                    plannedDurationMs: timer.plannedDurationMs,
-                    elapsedAtAnchorMs: timer.elapsedAtAnchorMs,
-                    anchorAt: timer.anchorAt
-                ),
+                timerRevision: WatchTimerRevision(timer: timer),
                 plannedDurationMs: timer.plannedDurationMs,
                 elapsedAtAnchorMs: timer.elapsedAtAnchorMs,
                 anchorAt: timer.anchorAt,
@@ -961,7 +980,7 @@ final class AppModel {
         case "selectPhase":
             guard isWatchSettingsWorkspaceCurrent(command, isDeferred: isDeferred) else { return false }
             guard let raw = command.phase, let phase = TimerPhase(rawValue: raw) else { return false }
-            return selectPhase(phase)
+            return selectPhase(phase, from: .timerControls)
         case "setDuration":
             guard isWatchSettingsWorkspaceCurrent(command, isDeferred: isDeferred) else { return false }
             guard let raw = command.phase, let phase = TimerPhase(rawValue: raw),
@@ -1059,6 +1078,94 @@ final class AppModel {
         return true
     }
 
+    /// One running sync-then-finish for a Watch Finish, keyed by the timer
+    /// revision the command named.
+    private struct WatchFinishAttempt {
+        let id = UUID()
+        let target: WatchTimerRevision?
+        let task: Task<Bool, Never>
+    }
+
+    /// R55-AP02: a Watch Finish for the current timer that meets the
+    /// foreground gate runs one sync for this command. It applies only when
+    /// the sync released the gate and the Watch still names the current
+    /// timer; a failed sync records a refusal for the next Watch snapshot.
+    /// A second Finish for the same timer while the sync runs joins it, so
+    /// it starts no second sync and finishes nothing twice.
+    func applyWatchFinish(_ command: WatchTimerCommand, isDeferred: Bool = false) async -> Bool {
+        guard let named = command.expectedTimerRevision, isWatchCommandTargetCurrent(command),
+              foregroundSyncPending, needsForegroundSync else {
+            return applyWatchCommand(command, isDeferred: isDeferred)
+        }
+        if let attempt = watchFinishAttempt, attempt.target == named {
+            return await attempt.task.value
+        }
+        let target = WatchFinishTarget(named: named, storedBeforeSync: storedTimerRevision)
+        let attempt = WatchFinishAttempt(
+            target: named,
+            task: Task { await self.finishWatchTimerAfterSync(command, target: target) }
+        )
+        watchFinishAttempt = attempt
+        let applied = await attempt.task.value
+        if watchFinishAttempt?.id == attempt.id { watchFinishAttempt = nil }
+        return applied
+    }
+
+    private func finishWatchTimerAfterSync(
+        _ command: WatchTimerCommand,
+        target: WatchFinishTarget
+    ) async -> Bool {
+        let synchronized = await syncForWatchFinish()
+        // The sync answers this one command. While the scene stays
+        // inactive the gate stays set: later remote changes are not
+        // observed in the background, so nothing else may finish from it.
+        defer { if !sceneIsActive { foregroundSyncPending = true } }
+        let shown = activeTimer.map(WatchTimerRevision.init(timer:))
+        guard target.isCurrent(shown: shown, stored: storedTimerRevision) else { return false }
+        guard synchronized else {
+            recordWatchFinishRefusal(commandID: command.id, shown: shown)
+            return false
+        }
+        foregroundSyncPending = false
+        guard finish() else {
+            reportWatchFinishRefusal()
+            return false
+        }
+        return true
+    }
+
+    private func syncForWatchFinish() async -> Bool {
+        switch replicationMode {
+        case .centralized:
+            if let running = centralizedSyncTask { return await running.value }
+            return await sync(force: true, showsActivity: false)
+        case .iroh:
+            let action = await roomReplicationController.syncForWatchFinish(
+                environment: roomReplicationEnvironment
+            )
+            guard case .irohRefreshed(let roomID, let modeGeneration) = action else { return false }
+            return ownsIrohForegroundGate(roomID: roomID, modeGeneration: modeGeneration)
+        case .offline:
+            return false
+        }
+    }
+
+    /// The stored timer in trusted (server) time, as a revision. A sync
+    /// changes it only when the timer really changed.
+    private var storedTimerRevision: WatchTimerRevision? {
+        timerState.canonicalTimer.map(WatchTimerRevision.init(timer:))
+    }
+
+    /// The refusal belongs to the revision the phone shows now, so the next
+    /// snapshot for the unchanged timer carries it.
+    private func recordWatchFinishRefusal(commandID: UUID, shown: WatchTimerRevision?) {
+        watchCommandRefusal = WatchCommandRefusalRecord(
+            refusal: WatchCommandRefusal(commandId: commandID, reason: .finishNeedsPhoneSync),
+            timerRevision: shown
+        )
+        reportWatchFinishRefusal()
+    }
+
     private func reportWatchStartRefusal() {
         Self.logger.error("watch start refused")
         SentryCapture.captureOnce(
@@ -1090,14 +1197,28 @@ final class AppModel {
     }
 
     @discardableResult
-    func selectPhase(_ phase: TimerPhase) -> Bool {
-        performWorkspaceMutation(.selectPhase(phase))
+    func selectPhase(_ phase: TimerPhase, from surface: TimerSelectionSurface) -> Bool {
+        reportTimerControlUse(on: surface)
+        return performWorkspaceMutation(.selectPhase(phase))
     }
 
-    /// Selects the phase the Skip control offers.
+    /// Selects the phase the Skip control offers. Skip is a timer control
+    /// on every surface that shows it: Timer screen, Timer menu, widget link.
     @discardableResult
     func skipSelectedPhase() -> Bool {
-        selectPhase(skipDestination)
+        selectPhase(skipDestination, from: .timerControls)
+    }
+
+    @discardableResult
+    func selectFocusTask(_ taskID: UUID?, from surface: TimerSelectionSurface) -> Bool {
+        reportTimerControlUse(on: surface)
+        return performWorkspaceMutation(.selectTask(taskID))
+    }
+
+    /// IOS27-24: a phase or focus task choice is timer control use only
+    /// when the timer's own controls made it.
+    private func reportTimerControlUse(on surface: TimerSelectionSurface) {
+        if surface.isTimerControl { timerControlUsedInProcess = true }
     }
 
     @discardableResult
@@ -2552,6 +2673,9 @@ final class AppModel {
     @discardableResult
     func sync(force: Bool = false, showsActivity: Bool = true) async -> Bool {
         guard snapshotLoadFailure == nil else { return false }
+#if DEBUG
+        guard !centralizedReplicationStoppedForTesting else { return false }
+#endif
         let start = accountSessionCoordinator.beginSync(
             workspace: centralizedWorkspace,
             force: force,
@@ -2863,14 +2987,26 @@ final class AppModel {
     // R50-AP03: room-fenced Iroh release. Backend-owner check only;
     // never clears the centralized stale-completion gate.
     private func releaseIrohForegroundGate(roomID: String, modeGeneration: Int) -> Bool {
-        guard replicationMode == .iroh,
-            roomReplicationController.modeGeneration == modeGeneration,
-            roomStore.activeSnapshot?.roomID == roomID,
-            roomStore.activeSnapshot?.conflict == nil
-        else { return false }
+        guard ownsIrohForegroundGate(roomID: roomID, modeGeneration: modeGeneration) else { return false }
         clearForegroundSyncGate()
         reconcileTimerCompletion()
         return true
+    }
+
+    private func ownsIrohForegroundGate(roomID: String, modeGeneration: Int) -> Bool {
+        replicationMode == .iroh
+            && roomReplicationController.modeGeneration == modeGeneration
+            && roomStore.activeSnapshot?.roomID == roomID
+            && roomStore.activeSnapshot?.conflict == nil
+    }
+
+    // R55-AP01: a foreground attempt that kept the gate (failed or
+    // superseded start, sync without an answer) must not keep it forever.
+    // The first later room sync with a releasing outcome releases it under
+    // the same fences, and completion runs if the timer's end has passed.
+    private func releaseRetainedIrohForegroundGate(roomID: String, modeGeneration: Int) {
+        guard foregroundSyncPending, sceneIsActive else { return }
+        _ = releaseIrohForegroundGate(roomID: roomID, modeGeneration: modeGeneration)
     }
 
     private func reportIrohForegroundRefresh(outcome: IrohForegroundRefreshDiagnostics.Outcome) {
@@ -3346,7 +3482,13 @@ final class AppModel {
             }
         }
         let publication = prepareWorkspacePublication(state: working, output: transition.projection)
-        timerState = publication?.state ?? working
+        var nextState = publication?.state ?? working
+        timerSessionController.foldCheckpointIfNeeded(
+            in: &nextState,
+            replicationMode: replicationMode,
+            physicalNow: effectivePhysicalNow() ?? now()
+        )
+        timerState = nextState
         var deferred: [SynchronizedWorkspaceMutationController.Effect] = []
         for effect in transition.effects {
             switch effect {
@@ -3759,6 +3901,9 @@ final class AppModel {
     }
 
     private func preflightBootstrapResolution(generation: Int, autoSubmits: Bool = true) async {
+#if DEBUG
+        guard !centralizedReplicationStoppedForTesting else { return }
+#endif
         let operation = accountSessionCoordinator.operation(generation: generation)
         let modeGeneration = roomReplicationController.modeGeneration
         let start = accountSessionCoordinator.beginBootstrapPreflight(
@@ -3880,6 +4025,9 @@ final class AppModel {
         _ request: BootstrapResolveRequest,
         generation: Int
     ) async {
+#if DEBUG
+        guard !centralizedReplicationStoppedForTesting else { return }
+#endif
         let operation = accountSessionCoordinator.operation(generation: generation)
         let modeGeneration = roomReplicationController.modeGeneration
         let start = accountSessionCoordinator.beginBootstrapSubmission(
@@ -4001,10 +4149,19 @@ final class AppModel {
     private func verifyRestoredSession(
         operation: AccountLifecycleController.Operation
     ) async {
+#if DEBUG
+        guard !centralizedReplicationStoppedForTesting else { return }
+#endif
         let verification = await accountSessionCoordinator.verifyRestoredSession(
             operation,
             hasAccountState: timerState.cachedUser != nil || timerState.bootstrapUser != nil
         )
+#if DEBUG
+        // The test stop hook does not await a verification in flight. Its
+        // result could start a sync, a retry or the revision stream on the
+        // invalidated session, so it is dropped (R55-AP12).
+        guard !centralizedReplicationStoppedForTesting else { return }
+#endif
         switch applyCoordinatorTransition(verification) {
         case .ignored, .retry:
             return
@@ -4230,6 +4387,18 @@ final class AppModel {
 }
 
 #if DEBUG
+extension AppModel {
+    /// UI tests show the sync conflict banner with this message, because a
+    /// real conflict needs a server rejection. On macOS every UI-test
+    /// setting is refused before the model exists (`UITestStorageReset`).
+    static let uiTestConflictEnvironmentKey = "POMODOROUGH_UI_TEST_CONFLICT"
+
+    func presentUITestConflictIfRequested(environment: [String: String]) {
+        guard let message = environment[Self.uiTestConflictEnvironmentKey] else { return }
+        conflictMessage = message
+    }
+}
+
 extension AppModel {
     enum PreviewScenario {
         case local

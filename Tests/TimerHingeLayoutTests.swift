@@ -233,18 +233,40 @@ struct TimerHingeLayoutTests {
         }
     }
 
-    // R52-U02 scroll recovery pin: both Book aside secondaries (landscape
-    // and portrait) keep the ScrollView. Reverting either to a fixed stack
-    // reintroduces the XXXL overlap; this ungated source assertion fails
-    // without the simulator pose driver the gated UI test needs.
+    // R52-U02 scroll recovery pin: the landscape Book aside secondary keeps
+    // its ScrollView; reverting it to a fixed stack reintroduces the XXXL
+    // overlap. R55-AU02: the portrait Book aside secondary has no nested
+    // ScrollView, because inside the Timer scroll view it collapsed below a
+    // conflict banner. It keeps its ideal height and the split grows to the
+    // measured panel height, so the Timer scroll view brings it into reach.
+    //
+    // The check is scoped to each `bookAsideContent` body so a scroll view
+    // elsewhere in the file (the R55-AU01 column fallback) neither breaks
+    // the pin nor stands in for a Book aside that lost its own.
     @Test func bookAsideSecondariesKeepScrollRecovery() throws {
         let sourceURL = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()
             .deletingLastPathComponent()
             .appending(path: "Sources/Views/TimerMachineCard.swift")
         let source = try String(contentsOf: sourceURL, encoding: .utf8)
-        #expect(source.components(separatedBy: "ScrollView {").count - 1 == 2)
-        #expect(source.contains("bookAsideLandscapeSpacing"))
-        #expect(source.contains("bookAsidePortraitSpacing"))
+        let bodies = Self.bookAsideContentBodies(in: source)
+        #expect(bodies.count == 2)
+        let landscapeScroll = bodies[0].components(separatedBy: "ScrollView {")
+        #expect(landscapeScroll.count - 1 == 1)
+        let aroundLandscapeSpacing = landscapeScroll.last?.components(separatedBy: "bookAsideLandscapeSpacing")
+        #expect(aroundLandscapeSpacing?.count == 2)
+        #expect(aroundLandscapeSpacing?.first?.contains("}") == false)
+        #expect(bodies[1].components(separatedBy: "ScrollView {").count - 1 == 0)
+        #expect(bodies[1].contains("bookAsidePortraitSpacing"))
+        #expect(bodies[1].contains(".fixedSize(horizontal: false, vertical: true)"))
+        #expect(bodies[1].contains("minHeight: asidePanelHeight"))
+    }
+
+    /// Source of every `bookAsideContent` property in file order, each cut
+    /// at the `fallbackAsideContent` property that follows it.
+    private static func bookAsideContentBodies(in source: String) -> [String] {
+        source.components(separatedBy: "private var bookAsideContent: some View {")
+            .dropFirst()
+            .map { $0.components(separatedBy: "private var fallbackAsideContent")[0] }
     }
 }

@@ -4,7 +4,7 @@ import Testing
 
 @Suite("History Resolution Offline Escape")
 struct HistoryResolutionOfflineEscapeTests {
-    @Test @MainActor
+    @Test(.exclusiveScenarios("bootstrap-preflight-offline")) @MainActor
     func offlinePreflightLaunchBlocksWithRetryOnly() async throws {
         let scenario = "bootstrap-preflight-offline"
         let suiteName = "PomodoroughTests.\(UUID().uuidString)"
@@ -13,7 +13,7 @@ struct HistoryResolutionOfflineEscapeTests {
         let initial = try preflightState()
         defaults.set(try JSONEncoder.api.encode(initial), forKey: "timer-state-v2")
         let session = TestFixtures.session(for: scenario)
-        defer { session.invalidateAndCancel() }
+        defer { session.cancelRequestsKeepingSessionValid() }
         let model = AppModel(
             api: APIClient(session: session, keychain: StaticTokenStore()),
             defaults: defaults,
@@ -38,7 +38,7 @@ struct HistoryResolutionOfflineEscapeTests {
         #expect(requests.allSatisfy { $0.path != "/api/v1/bootstrap/resolve" })
     }
 
-    @Test @MainActor
+    @Test(.exclusiveScenarios("bootstrap-preflight-offline")) @MainActor
     func offlineEscapeReachesLocalTimerPreservingRecovery() async throws {
         let scenario = "bootstrap-preflight-offline"
         let suiteName = "PomodoroughTests.\(UUID().uuidString)"
@@ -47,7 +47,7 @@ struct HistoryResolutionOfflineEscapeTests {
         let initial = try preflightState()
         defaults.set(try JSONEncoder.api.encode(initial), forKey: "timer-state-v2")
         let session = TestFixtures.session(for: scenario)
-        defer { session.invalidateAndCancel() }
+        defer { session.cancelRequestsKeepingSessionValid() }
         let model = AppModel(
             api: APIClient(session: session, keychain: StaticTokenStore()),
             defaults: defaults,
@@ -72,7 +72,7 @@ struct HistoryResolutionOfflineEscapeTests {
         #expect(model.isHistoryResolutionBlocking)
     }
 
-    @Test @MainActor
+    @Test(.exclusiveScenarios("bootstrap-preflight-offline")) @MainActor
     func relaunchAfterEscapeReblocksWithoutLosingWork() async throws {
         let scenario = "bootstrap-preflight-offline"
         let suiteName = "PomodoroughTests.\(UUID().uuidString)"
@@ -81,7 +81,7 @@ struct HistoryResolutionOfflineEscapeTests {
         let initial = try preflightState()
         defaults.set(try JSONEncoder.api.encode(initial), forKey: "timer-state-v2")
         let session = TestFixtures.session(for: scenario)
-        defer { session.invalidateAndCancel() }
+        defer { session.cancelRequestsKeepingSessionValid() }
         let model = AppModel(
             api: APIClient(session: session, keychain: StaticTokenStore()),
             defaults: defaults,
@@ -108,7 +108,7 @@ struct HistoryResolutionOfflineEscapeTests {
         #expect(try persistedState(defaults).bootstrapUser == TestFixtures.user)
     }
 
-    @Test @MainActor
+    @Test(.exclusiveScenarios("bootstrap-network-retry")) @MainActor
     func submittedReconciliationStaysRetryOnly() async throws {
         let scenario = "bootstrap-network-retry"
         let suiteName = "PomodoroughTests.\(UUID().uuidString)"
@@ -118,7 +118,7 @@ struct HistoryResolutionOfflineEscapeTests {
         let request = try #require(initial.pendingBootstrapResolution)
         defaults.set(try JSONEncoder.api.encode(initial), forKey: "timer-state-v2")
         let session = TestFixtures.session(for: scenario)
-        defer { session.invalidateAndCancel() }
+        defer { session.cancelRequestsKeepingSessionValid() }
         let model = AppModel(
             api: APIClient(session: session, keychain: StaticTokenStore()),
             defaults: defaults,
@@ -145,7 +145,7 @@ struct HistoryResolutionOfflineEscapeTests {
         let initial = try preflightState()
         defaults.set(try JSONEncoder.api.encode(initial), forKey: "timer-state-v2")
         let session = TestFixtures.session(for: scenario)
-        defer { session.invalidateAndCancel() }
+        defer { session.cancelRequestsKeepingSessionValid() }
         let model = AppModel(
             api: APIClient(session: session, keychain: StaticTokenStore()),
             defaults: defaults,

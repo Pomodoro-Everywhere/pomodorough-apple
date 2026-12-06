@@ -54,6 +54,9 @@ struct WatchTimerSnapshot: Codable, Equatable, Sendable {
     var shortBreakDurationMs: Int64
     var longBreakDurationMs: Int64
     var updatedAt: Date
+    /// R55-AP02: the phone refused a command from this Watch and says why.
+    /// Nil when nothing was refused, and in snapshots from older iOS apps.
+    var commandRefusal: WatchCommandRefusal? = nil
 
     var isRunning: Bool { status == "running" }
     var isPaused: Bool { status == "paused" }
@@ -100,6 +103,9 @@ extension WatchTimerSnapshot {
         shortBreakDurationMs = try container.decode(Int64.self, forKey: .shortBreakDurationMs)
         longBreakDurationMs = try container.decode(Int64.self, forKey: .longBreakDurationMs)
         updatedAt = try container.decode(Date.self, forKey: .updatedAt)
+        commandRefusal = try container
+            .decodeIfPresent(WatchCommandRefusalWire.self, forKey: .commandRefusal)?
+            .refusal
     }
 }
 

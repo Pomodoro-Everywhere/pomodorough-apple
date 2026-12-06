@@ -26,6 +26,12 @@ schemes:
     test:
       environmentVariables:
         POMODOROUGH_SILENCE_AUDIO: "1"
+        # With -parallel-testing-enabled YES, Swift Testing starts every unit
+        # test of the process at once. Most tests run on the main actor, so
+        # each waits behind all the others, and tests with a one-minute time
+        # limit fail without being slow (R55-AP12). Four tests at a time keep
+        # that wait bounded. Serial runs ignore this value.
+        SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH: "4"
       targets:
         - PomodoroughTests
         - PomodoroughUITests
@@ -89,8 +95,8 @@ settings:
   base:
     SWIFT_VERSION: 6.0
     SWIFT_STRICT_CONCURRENCY: complete
-    MARKETING_VERSION: 0.57.1
-    CURRENT_PROJECT_VERSION: 68
+    MARKETING_VERSION: 0.58.0
+    CURRENT_PROJECT_VERSION: 69
     GOOGLE_CLIENT_ID: "614768274539-7pql3pdu31c8fctsp5ekdc3v2ej8isnr.apps.googleusercontent.com"
     GOOGLE_REVERSED_CLIENT_ID: "com.googleusercontent.apps.614768274539-7pql3pdu31c8fctsp5ekdc3v2ej8isnr"
 targetTemplates:
@@ -276,6 +282,7 @@ targets:
     sources:
       - path: Watch
       - path: Sources/WatchSyncPayload.swift
+      - path: Sources/WatchCommandRefusal.swift
     resources:
       - path: Resources/WatchAssets.xcassets
     info:

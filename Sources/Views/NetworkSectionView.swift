@@ -5,6 +5,9 @@ struct NetworkSectionView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var localRoomName = ""
     @State private var localIsCreating = false
+    /// Width of the widest mode icon at the current text size; zero until
+    /// measured.
+    @State private var modeIconColumnWidth: CGFloat = 0
 
     let model: AppModel
     let join: () -> Void
@@ -119,6 +122,7 @@ struct NetworkSectionView: View {
                 detail: cloudDetail
             )
         }
+        .onPreferenceChange(ReplicationModeIconWidthKey.self) { modeIconColumnWidth = $0 }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Replication mode")
     }
@@ -148,26 +152,13 @@ struct NetworkSectionView: View {
         return Button {
             Task { await model.setReplicationMode(mode) }
         } label: {
-            HStack(alignment: .top, spacing: 12) {
-                Image(systemName: symbol)
-                    .font(.headline)
-                    .frame(width: 24)
-                    .foregroundStyle(selected ? PomodoroughTheme.platformDeep : PomodoroughTheme.ticket)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(mode.title).font(.headline)
-                    Text(detail)
-                        .font(.caption)
-                        .foregroundStyle(selected ? PomodoroughTheme.platform : PomodoroughTheme.sky)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 6)
-                if selected {
-                    Image(systemName: "checkmark.circle.fill")
-                        .foregroundStyle(PomodoroughTheme.platform)
-                        .accessibilityHidden(true)
-                }
-            }
+            ReplicationModeRowLabel(
+                symbol: symbol,
+                title: mode.title,
+                detail: detail,
+                isSelected: selected,
+                iconColumnWidth: modeIconColumnWidth
+            )
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
             .foregroundStyle(selected ? PomodoroughTheme.platformDeep : PomodoroughTheme.porcelain)
@@ -344,6 +335,83 @@ struct NetworkSectionView: View {
         }
         .foregroundStyle(PomodoroughTheme.sky)
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// R55-AU06: the widest of the mode icons, measured at the current text
+/// size. A fixed column was narrower than a large icon, which spilled out of
+/// it and over the title.
+private struct ReplicationModeIconWidthKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
+/// Icon, title and detail of one replication mode row. The icons share a
+/// column as wide as the widest of them, so the titles line up. At
+/// accessibility text sizes the icon sits above the text, which then gets
+/// the full row width and wraps between words.
+private struct ReplicationModeRowLabel: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    let symbol: String
+    let title: String
+    let detail: String
+    let isSelected: Bool
+    let iconColumnWidth: CGFloat
+
+    var body: some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .top, spacing: 12) {
+                    icon
+                    Spacer(minLength: 6)
+                    checkmark
+                }
+                titleAndDetail
+            }
+        } else {
+            HStack(alignment: .top, spacing: 12) {
+                icon.frame(minWidth: iconColumnWidth)
+                titleAndDetail
+                Spacer(minLength: 6)
+                checkmark
+            }
+        }
+    }
+
+    private var icon: some View {
+        Image(systemName: symbol)
+            .font(.headline)
+            .foregroundStyle(isSelected ? PomodoroughTheme.platformDeep : PomodoroughTheme.ticket)
+            .background {
+                GeometryReader { proxy in
+                    Color.clear.preference(key: ReplicationModeIconWidthKey.self, value: proxy.size.width)
+                }
+            }
+            .accessibilityHidden(true)
+    }
+
+    private var titleAndDetail: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title)
+                .font(.headline)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(detail)
+                .font(.caption)
+                .foregroundStyle(isSelected ? PomodoroughTheme.platform : PomodoroughTheme.sky)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    @ViewBuilder private var checkmark: some View {
+        if isSelected {
+            Image(systemName: "checkmark.circle.fill")
+                .foregroundStyle(PomodoroughTheme.platform)
+                .accessibilityHidden(true)
+        }
     }
 }
 

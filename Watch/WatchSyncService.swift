@@ -13,6 +13,7 @@ final class WatchSyncService: NSObject, ObservableObject {
     @Published var commandError: String?
 
     private let storeKey = "watch-timer-snapshot"
+    private var refusalNotices = WatchRefusalNotices()
 
     override init() {
         super.init()
@@ -246,7 +247,7 @@ extension WatchSyncService: WCSessionDelegate {
             return
         }
         self.snapshot = snapshot
-        commandError = nil
+        presentRefusal(in: snapshot)
         do {
             let data = try JSONEncoder().encode(snapshot)
             UserDefaults.standard.set(data, forKey: storeKey)
@@ -254,6 +255,19 @@ extension WatchSyncService: WCSessionDelegate {
             // Log-only (no Sentry on watchOS by design); in-memory snapshot
             // is already set, only the disk cache for offline launch is lost.
             Self.logOnce(key: "watch-cache-encode", error: error)
+        }
+    }
+
+    // R55-AP02: a refusal from the phone replaces the silent unchanged
+    // snapshot with a short explanation, shown once per refused command.
+    private func presentRefusal(in snapshot: WatchTimerSnapshot) {
+        switch refusalNotices.notice(for: snapshot) {
+        case .explain(let explanation):
+            commandError = explanation
+        case .keep:
+            break
+        case .clear:
+            commandError = nil
         }
     }
 }

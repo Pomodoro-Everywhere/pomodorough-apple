@@ -252,6 +252,19 @@ enum TestFixtures {
         return URLSession(configuration: configuration)
     }
 
+    // Stops the centralized work of every model built on the session, then
+    // invalidates it. Invalidating first lets a running sync or retry create
+    // its next task on the invalidated session, which crashes the test host
+    // (R55-AP12). The stop is a fence: no sync or restored-session
+    // verification of a stopped model creates a task afterwards.
+    @MainActor
+    static func invalidate(_ session: URLSession, after models: [AppModel]) async {
+        for model in models {
+            await model.stopCentralizedReplicationForTesting()
+        }
+        session.invalidateAndCancel()
+    }
+
     static func recordedRequests(for scenario: String) -> [RecordedRequest] {
         StubRequestRecorder.shared.requests(for: scenario)
     }
@@ -260,6 +273,10 @@ enum TestFixtures {
         StubRequestRecorder.shared.lifecycleEvents(for: scenario)
     }
 
+    // Every caller expects the request to arrive, so the timeout only bounds
+    // a failing test; a passing wait returns as soon as the request is
+    // recorded. Callers take .mainActorTimeBounded, so the request is not
+    // sent from main-actor code queued behind a .mainActorHeavy test.
     static func waitForRequest(
         in scenario: String,
         path: String,
@@ -283,6 +300,20 @@ enum TestFixtures {
     // releaseScenario(_:).
     static func revocationGate(for scenario: String) -> String {
         "\(scenario)-revocation"
+    }
+}
+
+extension URLSession {
+    // Test teardown for a session whose models are not stopped. It cancels
+    // the requests in flight but keeps the session valid: a model can
+    // outlive its test (a running sync, its follow-up round or a scheduled
+    // retry), and a task created on an invalidated session raises an
+    // Objective-C exception that crashes the test host (R55-AP12). Leaking
+    // the session in the test process is harmless.
+    func cancelRequestsKeepingSessionValid() {
+        getAllTasks { tasks in
+            for task in tasks { task.cancel() }
+        }
     }
 }
 
@@ -323,6 +354,12 @@ final class LogoutRevocationTestSession {
             try await Task { @MainActor in try await self.drain(model) }.value
             needsDrain = false
             StubRequestRecorder.shared.recordLifecycle("logout queue drained", scenario: scenario)
+            // A drained model can still be signed in, with a sync or a
+            // scheduled retry to come; stop it before the session goes
+            // (R55-AP12).
+            // This is a guard only: no logout test today leaves a sync or a
+            // retry pending at this point, so no test fails without it.
+            await model.stopCentralizedReplicationForTesting()
             invalidateIfDrained()
         } catch {
             Issue.record(error)
@@ -420,7 +457,7 @@ final class LogoutDrainingSession {
             // next task on it.
             Issue.record("\(failure) before fixture teardown")
         } else {
-            session.invalidateAndCancel()
+            await TestFixtures.invalidate(session, after: models)
             StubRequestRecorder.shared.recordLifecycle("logout session invalidated", scenario: scenario)
         }
         if let bodyError { throw bodyError }
@@ -466,6 +503,25 @@ final class LogoutDrainingSession {
     }
 }
 
+/// Yields until `condition` holds. Work started as unstructured tasks hops
+/// between the main actor and the cooperative pool, so on a busy host a fixed
+/// yield count can run out before it is scheduled (R55-AP09, R55-AP11). The
+/// bound is wall-clock time and only stops a hang; a timeout records an issue
+/// at the caller's line instead of returning as if the condition held.
+func waitUntil(
+    timeout: Duration = .seconds(10),
+    sourceLocation: SourceLocation = #_sourceLocation,
+    _ condition: @escaping @MainActor () async -> Bool
+) async {
+    let deadline = ContinuousClock.now.advanced(by: timeout)
+    while ContinuousClock.now < deadline {
+        if await condition() { return }
+        await Task.yield()
+    }
+    if await condition() { return }
+    Issue.record("Condition not met within \(timeout)", sourceLocation: sourceLocation)
+}
+
 final class LockedTestValue<Value: Sendable>: @unchecked Sendable {
     private let lock = NSLock()
     private var storedValue: Value
@@ -478,6 +534,48 @@ final class LockedTestValue<Value: Sendable>: @unchecked Sendable {
         get { lock.withLock { storedValue } }
         set { lock.withLock { storedValue = newValue } }
     }
+}
+
+// With -parallel-testing-enabled YES, Swift Testing runs the unit tests of
+// this target concurrently in one process. Each test under this trait gets its
+// own SentryCapture backend and once/recurring budgets, so a capture or reset
+// from a concurrently running test cannot reach it (R55-AP12). Every suite
+// that sets a SentryCapture test backend must carry it. The scope follows the
+// test's task tree only: a capture made on a DispatchQueue, in a URLSession
+// delegate callback or in a Task.detached reaches the process-wide state, so
+// a scoped test must not depend on such a capture.
+struct SentryCaptureTestScope: SuiteTrait, TestTrait, TestScoping {
+    var isRecursive: Bool { true }
+
+    func provideScope(
+        for test: Test,
+        testCase: Test.Case?,
+        performing function: @Sendable () async throws -> Void
+    ) async throws {
+        try await SentryCapture.withTestScope(function)
+    }
+}
+
+extension Trait where Self == SentryCaptureTestScope {
+    static var sentryCaptureScope: Self { Self() }
+}
+
+// Polls a main-actor condition until it holds or a wall-clock bound passes.
+// With -parallel-testing-enabled YES every test of the target shares the one
+// main actor, so a condition that holds within milliseconds in a serial run
+// can wait seconds for its turn. The bound only matters when the condition
+// never holds; a passing wait returns as soon as it does (R55-AP12).
+@MainActor
+func mainActorEventually(
+    within bound: Duration = .seconds(10),
+    sourceLocation: SourceLocation = #_sourceLocation,
+    _ predicate: () -> Bool
+) async throws {
+    let limit = ContinuousClock.now.advanced(by: bound)
+    while !predicate(), ContinuousClock.now < limit {
+        try await Task.sleep(for: .milliseconds(1))
+    }
+    try #require(predicate(), sourceLocation: sourceLocation)
 }
 
 final class ScriptedWallClock: @unchecked Sendable {
@@ -949,11 +1047,84 @@ final class RecordingGoogleIdentityProvider: GoogleIdentityProviding {
     }
 }
 
-enum RecordedNotificationBackendOperation: Equatable {
+// TimerAlarmScheduler measures the remaining time when its queued backend
+// operation runs, not when it is called. While other tests hold the main
+// actor, as in a run with -parallel-testing-enabled YES, a recorded duration
+// can be shorter than the requested one by the time the operation waited
+// (R55-AP12). A window starts before the first scheduler call and accepts a
+// recorded duration only if it is a whole number of seconds, not longer than
+// requested, and not shorter than the time the window has been open allows.
+protocol DurationRecordingOperation: Equatable {
+    var recordedDuration: TimeInterval? { get }
+    func replacingDuration(_ duration: TimeInterval) -> Self
+}
+
+struct AlarmDurationWindow {
+    private let opened = ContinuousClock.now
+
+    func expect<Operation: DurationRecordingOperation>(
+        _ recorded: [Operation],
+        _ expected: [Operation],
+        sourceLocation: SourceLocation = #_sourceLocation
+    ) {
+        #expect(matches(recorded, expected), "recorded \(recorded)", sourceLocation: sourceLocation)
+    }
+
+    func expect<Operation: DurationRecordingOperation>(
+        _ recorded: [Operation],
+        contains expected: Operation,
+        sourceLocation: SourceLocation = #_sourceLocation
+    ) {
+        #expect(
+            recorded.contains { matches($0, expected, waited: waited) },
+            "recorded \(recorded)",
+            sourceLocation: sourceLocation
+        )
+    }
+
+    private var waited: TimeInterval {
+        let elapsed = (ContinuousClock.now - opened).components
+        return Double(elapsed.seconds) + Double(elapsed.attoseconds) / 1e18
+    }
+
+    private func matches<Operation: DurationRecordingOperation>(
+        _ recorded: [Operation],
+        _ expected: [Operation]
+    ) -> Bool {
+        let waited = waited
+        return recorded.count == expected.count
+            && zip(recorded, expected).allSatisfy { matches($0, $1, waited: waited) }
+    }
+
+    private func matches<Operation: DurationRecordingOperation>(
+        _ recorded: Operation,
+        _ expected: Operation,
+        waited: TimeInterval
+    ) -> Bool {
+        guard let requested = expected.recordedDuration,
+              let duration = recorded.recordedDuration else { return recorded == expected }
+        return recorded.replacingDuration(requested) == expected
+            && duration == duration.rounded()
+            && duration <= requested
+            && duration >= (requested - waited).rounded()
+    }
+}
+
+enum RecordedNotificationBackendOperation: DurationRecordingOperation {
     case requestAuthorization
     case canSchedule
     case schedule(identifier: String, phase: TimerPhase, duration: TimeInterval)
     case remove(identifier: String)
+
+    var recordedDuration: TimeInterval? {
+        guard case let .schedule(_, _, duration) = self else { return nil }
+        return duration
+    }
+
+    func replacingDuration(_ duration: TimeInterval) -> Self {
+        guard case let .schedule(identifier, phase, _) = self else { return self }
+        return .schedule(identifier: identifier, phase: phase, duration: duration)
+    }
 }
 
 @MainActor
@@ -1006,12 +1177,22 @@ final class RecordingNotificationBackend: TimerNotificationBackend {
     }
 }
 
-enum RecordedSystemAlarmBackendOperation: Equatable {
+enum RecordedSystemAlarmBackendOperation: DurationRecordingOperation {
     case requestAuthorization
     case schedule(id: UUID, timerID: String, phase: TimerPhase, duration: TimeInterval)
     case pause(id: UUID)
     case resume(id: UUID)
     case cancel(id: UUID)
+
+    var recordedDuration: TimeInterval? {
+        guard case let .schedule(_, _, _, duration) = self else { return nil }
+        return duration
+    }
+
+    func replacingDuration(_ duration: TimeInterval) -> Self {
+        guard case let .schedule(id, timerID, phase, _) = self else { return self }
+        return .schedule(id: id, timerID: timerID, phase: phase, duration: duration)
+    }
 }
 
 @MainActor
@@ -1183,6 +1364,151 @@ final class LoopbackHTTPServer: @unchecked Sendable {
     }
 }
 
+// StubRequestRecorder and StubScenarioGate keep one process-wide state per
+// scenario name, and several stub responses fold every request recorded for
+// that name. With -parallel-testing-enabled YES, two tests, or two cases of
+// one parameterized test, that use the same scenario name reset and pollute
+// each other's requests (R55-AP12). A test that shares a scenario name holds
+// every shared name it uses for its whole run. It takes all of them at once,
+// so two tests never wait on each other in a cycle. Time spent waiting counts
+// against a time limit, so a time-limited test uses a scenario name of its
+// own instead.
+struct ExclusiveStubScenarios: TestTrait, TestScoping {
+    // The names leased by the running test, read by the shared-name check
+    // in StubRequestRecorder.
+    @TaskLocal static var leasedNames: Set<String> = []
+
+    let names: Set<String>
+
+    func provideScope(
+        for test: Test,
+        testCase: Test.Case?,
+        performing function: @Sendable () async throws -> Void
+    ) async throws {
+        await StubScenarioLeases.shared.acquire(names)
+        do {
+            try await Self.$leasedNames.withValue(Self.leasedNames.union(names)) {
+                try await function()
+            }
+        } catch {
+            await StubScenarioLeases.shared.release(names)
+            throw error
+        }
+        await StubScenarioLeases.shared.release(names)
+    }
+}
+
+extension Trait where Self == ExclusiveStubScenarios {
+    static func exclusiveScenarios(_ names: String...) -> Self {
+        Self(names: Set(names))
+    }
+}
+
+actor StubScenarioLeases {
+    static let shared = StubScenarioLeases()
+
+    private var held: Set<String> = []
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+
+    func acquire(_ names: Set<String>) async {
+        while !held.isDisjoint(with: names) {
+            await withCheckedContinuation { waiting.append($0) }
+        }
+        held.formUnion(names)
+    }
+
+    func release(_ names: Set<String>) {
+        held.subtract(names)
+        let woken = waiting
+        waiting.removeAll()
+        woken.forEach { $0.resume() }
+    }
+}
+
+// With -parallel-testing-enabled YES all tests in one process share the main
+// actor. A few tests keep it busy for seconds at a time (the five cases of
+// taskSyncCoversProtocolBatchPartitions took 24 s together in a parallel run),
+// and a test that bounds main-actor work by wall-clock time, such as
+// waitForRequest, then fails although nothing is wrong (R55-AP12). The two
+// kinds never run at the same time; tests of one kind still run together.
+// The lease wait counts against .timeLimit, so a heavy test must be short
+// next to one minute: a long test made of many short main-actor steps
+// (provisionalChainCoversEveryOutcomePhaseRestartAndResponseLoss, 200 s
+// serial) does not take .mainActorHeavy.
+// The lease guards a rare starvation. It was hit once (a 60 s wait) in
+// several parallel runs, and a full parallel run passed with a lease that
+// never waits, so the lease is a guard, not a proven requirement of every
+// run. R55AP12MainActorLoadLeaseTests pin its ordering rules.
+struct MainActorLoad: TestTrait, TestScoping {
+    enum Kind: Sendable {
+        case heavy
+        case timeBounded
+    }
+
+    let kind: Kind
+    var lease = MainActorLoadLease.shared
+
+    func provideScope(
+        for test: Test,
+        testCase: Test.Case?,
+        performing function: @Sendable () async throws -> Void
+    ) async throws {
+        await lease.acquire(kind)
+        do {
+            try await function()
+        } catch {
+            await lease.release(kind)
+            throw error
+        }
+        await lease.release(kind)
+    }
+}
+
+extension Trait where Self == MainActorLoad {
+    static var mainActorHeavy: Self { Self(kind: .heavy) }
+    static var mainActorTimeBounded: Self { Self(kind: .timeBounded) }
+}
+
+actor MainActorLoadLease {
+    static let shared = MainActorLoadLease()
+
+    private var running: [MainActorLoad.Kind: Int] = [:]
+    private var queued: [MainActorLoad.Kind: Int] = [:]
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+
+    func acquire(_ kind: MainActorLoad.Kind) async {
+        queued[kind, default: 0] += 1
+        while mustWait(kind) {
+            await withCheckedContinuation { waiting.append($0) }
+        }
+        queued[kind, default: 0] -= 1
+        running[kind, default: 0] += 1
+    }
+
+    func waitingCount(_ kind: MainActorLoad.Kind) -> Int {
+        queued[kind, default: 0]
+    }
+
+    // A heavy test does not start while a time-bounded test waits, so a
+    // time-bounded test waits only for the heavy tests already running and
+    // stays inside its .timeLimit.
+    private func mustWait(_ kind: MainActorLoad.Kind) -> Bool {
+        switch kind {
+        case .timeBounded:
+            running[.heavy, default: 0] > 0
+        case .heavy:
+            running[.timeBounded, default: 0] > 0 || queued[.timeBounded, default: 0] > 0
+        }
+    }
+
+    func release(_ kind: MainActorLoad.Kind) {
+        running[kind, default: 0] -= 1
+        let woken = waiting
+        waiting.removeAll()
+        woken.forEach { $0.resume() }
+    }
+}
+
 final class StubRequestRecorder: @unchecked Sendable {
     static let shared = StubRequestRecorder()
 
@@ -1193,18 +1519,52 @@ final class StubRequestRecorder: @unchecked Sendable {
         let continuation: CheckedContinuation<Bool, Never>
     }
 
+    private struct ScenarioUser: Hashable {
+        let test: Test.ID
+        let holdsLease: Bool
+    }
+
     private let lock = NSLock()
     private var storage: [String: [RecordedRequest]] = [:]
     private var lifecycleStorage: [String: [String]] = [:]
     private var waiters: [String: [Waiter]] = [:]
+    private var scenarioUsers: [String: Set<ScenarioUser>] = [:]
+    private var reportedSharedScenarios: Set<String> = []
 
     func reset(scenario: String) {
-        let continuations = lock.withLock {
+        let (continuations, sharedUnleased) = lock.withLock {
             storage[scenario] = []
             lifecycleStorage[scenario] = []
-            return waiters.removeValue(forKey: scenario)?.map(\.continuation) ?? []
+            let continuations = waiters.removeValue(forKey: scenario)?.map(\.continuation) ?? []
+            return (continuations, noteUser(of: scenario))
         }
         continuations.forEach { $0.resume(returning: false) }
+        if sharedUnleased {
+            Issue.record("""
+                Stub scenario "\(scenario)" is reset by more than one test, and not every \
+                one of them holds .exclusiveScenarios("\(scenario)") (R55-AP12)
+                """)
+        }
+    }
+
+    // A scenario name that two test functions reset is only safe in a
+    // parallel run when every one of them leases it. The check sees every
+    // user once the process has run them all, so a missing lease fails
+    // the run even when the two tests did not overlap. It cannot tell the
+    // cases of one parameterized test apart, it ignores tests that keep
+    // the recorder with resetsRecorder: false, and two tests of one
+    // .serialized suite count as two users. Call with lock held.
+    private func noteUser(of scenario: String) -> Bool {
+        guard let test = Test.current else { return false }
+        let user = ScenarioUser(
+            test: test.id,
+            holdsLease: ExclusiveStubScenarios.leasedNames.contains(scenario)
+        )
+        scenarioUsers[scenario, default: []].insert(user)
+        let users = scenarioUsers[scenario, default: []]
+        guard Set(users.map(\.test)).count > 1,
+              users.contains(where: { !$0.holdsLease }) else { return false }
+        return reportedSharedScenarios.insert(scenario).inserted
     }
 
     func record(_ request: URLRequest, body: Data?, scenario: String) -> Int {
@@ -1334,7 +1694,9 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
         let pathAttempt = scenario.map {
             StubRequestRecorder.shared.record(request, body: requestBody, scenario: $0)
         } ?? 0
-        if scenario == "non-http-response" {
+        // Two tests use this response; each has its own scenario name so
+        // parallel runs keep their recorded requests apart (R55-AP12).
+        if let scenario, ["non-http-response", "non-http-response-challenge"].contains(scenario) {
             let response = URLResponse(
                 url: request.url!,
                 mimeType: "application/json",
@@ -1363,6 +1725,11 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
         if let scenario, scenario.hasPrefix("apple-api-coverage-model-restore-gated-"),
            request.httpMethod == "POST", path == "/api/v1/sync" {
             DispatchQueue.global().async { self.loadGatedRestore(scenario: scenario) }
+            return
+        }
+
+        if let scenario, let body = Self.heldResponseBody(scenario: scenario, path: path, requestBody: requestBody) {
+            DispatchQueue.global().async { self.loadHeldResponse(scenario: scenario, body: body) }
             return
         }
 
@@ -1551,11 +1918,11 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
         case _ where scenario?.hasPrefix("sync-contract-") == true && path == "/api/v1/me":
             statusCode = 200
             body = Self.meBody
-        case "sync-restart-checkpoints" where path == "/api/v1/me":
+        case _ where scenario?.hasPrefix("sync-restart-checkpoints") == true && path == "/api/v1/me":
             statusCode = 200
             body = Self.meBody
-        case "sync-restart-checkpoints"
-            where request.httpMethod == "POST" && path == "/api/v1/sync":
+        case _ where scenario?.hasPrefix("sync-restart-checkpoints") == true
+            && request.httpMethod == "POST" && path == "/api/v1/sync":
             if pathAttempt == 1 {
                 client?.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost))
                 return
@@ -1714,6 +2081,43 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
         _ = deliverIfLoading {
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
             StubRequestRecorder.shared.recordLifecycle("logout response completed", scenario: scenario)
+            client?.urlProtocolDidFinishLoading(self)
+        }
+    }
+
+    // A restored-session verification whose /me response waits for
+    // releaseScenario(_:), so a test can stop the model while it is in flight.
+    static let heldVerificationPrefix = "r55ap12-held-verification"
+    // A bootstrap submission whose resolve response waits the same way. The
+    // name starts with "bootstrap-", so its other requests get the bootstrap
+    // stub's answers.
+    static let heldResolutionPrefix = "bootstrap-r55ap12-held-resolution"
+
+    // The body a held request gets once its scenario is released, or nil
+    // when the request is not held (R55-AP12).
+    private static func heldResponseBody(scenario: String, path: String?, requestBody: Data?) -> Data? {
+        if scenario.hasPrefix(heldVerificationPrefix), path == "/api/v1/me" { return meBody }
+        guard scenario.hasPrefix(heldResolutionPrefix), path == "/api/v1/bootstrap/resolve" else { return nil }
+        let request = requestObject(requestBody)
+        return bootstrapResolveResponse(
+            scenario: scenario,
+            strategy: request?["strategy"] as? String,
+            request: request
+        )
+    }
+
+    private func loadHeldResponse(scenario: String, body: Data) {
+        guard StubScenarioGate.shared.wait(
+            scenario: scenario,
+            isCancelled: { self.loadingLock.withLock { self.loadingStopped } }
+        ) else { return }
+        let response = HTTPURLResponse(
+            url: request.url!, statusCode: 200, httpVersion: nil,
+            headerFields: ["Content-Type": "application/json"]
+        )!
+        _ = deliverIfLoading {
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: body)
             client?.urlProtocolDidFinishLoading(self)
         }
     }

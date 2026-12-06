@@ -5,7 +5,10 @@ import Testing
 
 @Suite("Durable logout revocation")
 struct LogoutRevocationTests {
-    @Test(arguments: [false, true]) @MainActor
+    @Test(
+        .exclusiveScenarios("apple-api-coverage-model-local-signout", "apple-api-coverage-model-sign-in"),
+        arguments: [false, true]
+    ) @MainActor
     func failedDetachKeepsAccountUsableThenRetryResets(cancelSwitch: Bool) async throws {
         let base = cancelSwitch ? "apple-api-coverage-model-sign-in" : "apple-api-coverage-model-local-signout"
         // UUID-suffixed scenario: the stub recorder is keyed by the full

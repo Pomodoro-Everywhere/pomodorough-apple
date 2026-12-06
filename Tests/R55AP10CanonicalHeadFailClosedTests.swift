@@ -101,7 +101,7 @@ enum R55AP10SyncFixture {
         let defaults = try #require(UserDefaults(suiteName: suite))
         let session = R55AP10SyncProtocol.session(scenario: scenario, tail: tail)
         defer {
-            session.invalidateAndCancel()
+            session.cancelRequestsKeepingSessionValid()
             defaults.removePersistentDomain(forName: suite)
             try? FileManager.default.removeItem(at: directory)
             R55AP10SyncProtocol.remove(scenario)

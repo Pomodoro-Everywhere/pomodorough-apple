@@ -6,7 +6,7 @@ import Testing
 // R54-L04: Core failures keep a finite case identity and a static boundary
 // through the final hook and the real SDK transport. Associated payloads
 // (raw Core JSON, task ids and titles, workspace snapshots) never cross.
-@Suite("R54-L04 Core diagnostic identity", .serialized)
+@Suite("R54-L04 Core diagnostic identity", .serialized, .sentryCaptureScope)
 struct CoreDiagnosticIdentityTests {
     static let payload = #"{"taskId":"l04-task-id-canary","title":"L04 Secret Task Title","#
         + #""snapshot":{"workspace":"l04-workspace-canary"}} private@example.test token=secret-canary"#

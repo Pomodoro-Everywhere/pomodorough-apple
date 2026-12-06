@@ -22,8 +22,19 @@ struct LongBreakProgressIndicator: View {
         .font(font)
         .foregroundStyle(color)
         .accessibilityElement(children: .ignore)
+        // R55-AU13: the indicator is read-only. Without a trait the
+        // element reads as a possible control, and the hit-region audit
+        // took it for a too-small touch target. Keep the wrapping element:
+        // without it the audit judges the Text itself as clipped text.
+        .accessibilityAddTraits(.isStaticText)
         .accessibilityLabel(String(localized: "Pomodoro progress"))
-        .accessibilityValue(String(localized: "\(progress) of 4 toward the next long break, \(completedToday) completed today"))
+        .accessibilityValue(spokenValue)
+    }
+
+    /// What VoiceOver reads after the label: the dots' position first,
+    /// then the day's count.
+    var spokenValue: String {
+        String(localized: "\(progress) of 4 toward the next long break, \(completedToday) completed today")
     }
 }
 

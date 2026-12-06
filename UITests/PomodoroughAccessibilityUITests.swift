@@ -414,6 +414,83 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
         assertPhaseControls(label: "Long break", value: "15 minutes", in: app)
     }
 
+    // R55-AU03: an unselected phase row has a clear fill; the empty part
+    // of the row between the phase name and the stepper still selects it,
+    // across the row's full height.
+    func testPhaseRowAnswersATapBetweenItsNameAndTheStepper() {
+        assertPhaseRowAnswersTap(atFractionOfRowHeight: 0.5)
+    }
+
+    func testPhaseRowAnswersATapNearItsTopEdge() {
+        assertPhaseRowAnswersTap(atFractionOfRowHeight: 0.06)
+    }
+
+    func testPhaseRowAnswersATapNearItsBottomEdge() {
+        assertPhaseRowAnswersTap(atFractionOfRowHeight: 0.94)
+    }
+
+    func testPhaseRowFrameReachesTheStepper() {
+        continueAfterFailure = false
+        let app = makeApplication()
+        defer { app.terminate() }
+        let (phase, stepper) = openLongBreakRow(app)
+        // The row's touch target ends at the stepper, less the spacing
+        // between them, which is narrower than one stepper button.
+        let row = phase.frame, step = stepper.frame
+        XCTAssertGreaterThanOrEqual(row.maxX, step.minX - step.width, "row \(row) stops short of the stepper \(step)")
+        XCTAssertLessThanOrEqual(row.maxX, step.minX, "row \(row) overlaps the stepper \(step)")
+        XCTAssertGreaterThanOrEqual(row.height, 44, "touch target \(row)")
+    }
+
+    private func assertPhaseRowAnswersTap(atFractionOfRowHeight fraction: CGFloat) {
+        continueAfterFailure = false
+        let app = makeApplication()
+        defer { app.terminate() }
+        let (phase, stepper) = openLongBreakRow(app)
+        XCTAssertFalse(phase.isSelected)
+        // The steel indicator at the row's leading edge spans the drawn row,
+        // so it gives the row's height independently of the button's frame.
+        let shot = app.screenshot()
+        let indicator = try? RenderedPixels.rowRuns(
+            atY: phase.frame.midY, from: phase.frame.minX, to: stepper.frame.minX,
+            of: shot, app: app, matching: isSteel
+        ).first
+        guard let indicator, let rows = try? RenderedPixels.columnRun(
+            atX: (indicator.lowerBound + indicator.upperBound) / 2, throughY: phase.frame.midY,
+            of: shot, app: app, matching: isSteel
+        ) else {
+            return XCTFail("no steel indicator drawn in \(phase.frame)")
+        }
+        // The tap lands in the empty space near the stepper, past the name.
+        let target = CGPoint(
+            x: indicator.lowerBound + (stepper.frame.minX - indicator.lowerBound) * 0.85,
+            y: rows.lowerBound + (rows.upperBound - rows.lowerBound) * fraction
+        )
+        tap(phase, atAppPoint: target)
+        XCTAssertTrue(
+            waitForSelection(phase),
+            "tap at \(target) between \(phase.frame) and \(stepper.frame) did not select the phase"
+        )
+    }
+
+    /// Opens the Pattern tab and brings the unselected Long break row and
+    /// its stepper wholly on screen.
+    private func openLongBreakRow(_ app: XCUIApplication) -> (phase: XCUIElement, stepper: XCUIElement) {
+        launchAndWaitForTimer(app)
+        app.buttons["Pattern"].tap()
+        let phase = app.buttons.matching(NSPredicate(format: "label == %@", "Long break")).firstMatch
+        let stepper = app.buttons["Reduce Long break duration"]
+        XCTAssertTrue(phase.waitForExistence(timeout: 5))
+        XCTAssertTrue(revealWholly(phase, in: app), "Long break row is not on screen: \(phase.frame)")
+        XCTAssertTrue(stepper.exists)
+        return (phase, stepper)
+    }
+
+    private func waitForSelection(_ element: XCUIElement) -> Bool {
+        let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "selected == true"), object: element)
+        return XCTWaiter.wait(for: [selected], timeout: 3) == .completed
+    }
+
     func testTimerControlsFitAboveTabsWithoutScrolling() {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
@@ -1372,6 +1449,9 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
         try XCTSkipUnless(pose == "Book", "Requires external Duo Book pose driver")
         continueAfterFailure = false
         let app = makeApplication()
+        // R55-AU02: the fold probe lets the control walk below keep every
+        // control off the fold.
+        app.launchEnvironment["POMODOROUGH_UI_TEST_HINGE"] = "1"
         app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         defer { app.terminate() }
         launchAndWaitForTimer(app)
@@ -1382,6 +1462,12 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Start focus"].waitForExistence(timeout: 5))
         selectPickerTask(named: title, in: app)
         try assertPickerAvoidsStart(app, state: "U02-selected", title: title)
+        // R55-AU02: the panel must still scroll every control into reach
+        // once a timer runs or pauses and Finish and Cancel join it.
+        tapBookControl(.labelled("Start focus"), expecting: "Pause", in: app)
+        revealBookControls(BookControl.running, state: "U02-running", in: app)
+        tapBookControl(.labelled("Pause"), expecting: "Resume", in: app)
+        revealBookControls(BookControl.paused, state: "U02-paused", in: app)
     }
 
     private func assertPickerAvoidsStart(_ app: XCUIApplication, state: String, title: String) throws {
@@ -1397,6 +1483,235 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
         XCTAssertLessThanOrEqual(picker.frame.maxY, start.frame.minY,
                                 "title must stack above Start: picker=\(picker.frame) start=\(start.frame)")
         XCTAssertTrue(start.isHittable, "Start not hittable at Book XXXL")
+    }
+
+    // R55-AU02: on the half-open Duo at AX4 and AX5 the controls beside the
+    // fold outgrew the card and sat in a nested panel scroll view. Below a
+    // conflict banner that panel collapsed to a few points and hid the
+    // picker and Start. Every control must scroll wholly into view, stay
+    // hittable and stay off the fold while idle, running and paused.
+    // L is the non-accessibility control. Same external Book pose gate as
+    // the R52-U02 test above.
+    func testDuoBookTimerControlsReachableAtLarge() throws {
+        try assertDuoBookControlsReachable(contentSize: "UICTContentSizeCategoryL")
+    }
+
+    func testDuoBookTimerControlsReachableAtAccessibilityXXL() throws {
+        try assertDuoBookControlsReachable(contentSize: "UICTContentSizeCategoryAccessibilityXXL")
+    }
+
+    func testDuoBookTimerControlsReachableAtAccessibilityXXXL() throws {
+        try assertDuoBookControlsReachable(contentSize: "UICTContentSizeCategoryAccessibilityXXXL")
+    }
+
+    func testDuoBookIdleControlsReachableBelowConflictBannerAtAccessibilityXXL() throws {
+        try assertDuoBookControlsReachable(
+            contentSize: "UICTContentSizeCategoryAccessibilityXXL",
+            conflict: "A synchronized change was rejected."
+        )
+    }
+
+    func testDuoBookIdleControlsReachableBelowConflictBannerAtAccessibilityXXXL() throws {
+        try assertDuoBookControlsReachable(
+            contentSize: "UICTContentSizeCategoryAccessibilityXXXL",
+            conflict: "A synchronized change was rejected."
+        )
+    }
+
+    /// A Timer control found by its accessibility label. The task picker's
+    /// label starts with "Focus task" and ends with the selected task.
+    private enum BookControl {
+        case labelled(String)
+        case picker
+
+        static let idle: [BookControl] = [.picker, .labelled("Start focus"), .labelled("Skip to Short break")]
+        static let running: [BookControl] = [.picker, .labelled("Pause"), .labelled("Finish timer"), .labelled("Cancel timer")]
+        static let paused: [BookControl] = [.picker, .labelled("Resume"), .labelled("Finish timer"), .labelled("Cancel timer")]
+
+        var name: String {
+            switch self {
+            case .labelled(let label): label
+            case .picker: "Focus task"
+            }
+        }
+
+        func element(in app: XCUIApplication) -> XCUIElement {
+            switch self {
+            case .labelled(let label): app.buttons[label]
+            case .picker: app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Focus task")).firstMatch
+            }
+        }
+    }
+
+    private func assertDuoBookControlsReachable(contentSize: String, conflict: String? = nil) throws {
+        let env = ProcessInfo.processInfo.environment
+        let pose = env["TEST_RUNNER_POMODOROUGH_DUO_POSE"] ?? env["POMODOROUGH_DUO_POSE"]
+        try XCTSkipUnless(pose == "Book", "Requires external Duo Book pose driver")
+        continueAfterFailure = false
+        let app = makeApplication()
+        app.launchEnvironment["POMODOROUGH_UI_TEST_HINGE"] = "1"
+        if let conflict { app.launchEnvironment["POMODOROUGH_UI_TEST_CONFLICT"] = conflict }
+        app.launchArguments += ["-UIPreferredContentSizeCategoryName", contentSize]
+        defer { app.terminate() }
+        launchAndWaitForTimer(app)
+        try assertBookFold(in: app)
+        if let conflict {
+            let banner = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", conflict)).firstMatch
+            XCTAssertTrue(banner.waitForExistence(timeout: 5), "conflict banner must show")
+        }
+        revealBookControls(BookControl.idle, state: "idle", in: app)
+        tapBookControl(.labelled("Start focus"), expecting: "Pause", in: app)
+        revealBookControls(BookControl.running, state: "running", in: app)
+        tapBookControl(.labelled("Pause"), expecting: "Resume", in: app)
+        revealBookControls(BookControl.paused, state: "paused", in: app)
+        tapBookControl(.labelled("Cancel timer"), expecting: "Start focus", in: app)
+        tapBookControl(.labelled("Start focus"), expecting: "Finish timer", in: app)
+        tapBookControl(.labelled("Finish timer"), expecting: "Start short break", in: app)
+    }
+
+    /// The probe must report a vertical division through the window; a
+    /// launch in another posture would pass without the aside panel.
+    private func assertBookFold(in app: XCUIApplication) throws {
+        let probe = app.staticTexts["AP07-divisions"]
+        XCTAssertTrue(probe.waitForExistence(timeout: 10), "Missing production geometry adapter")
+        let measured = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            !(probe.value as? String ?? "").isEmpty
+        }, object: probe)
+        XCTAssertEqual(XCTWaiter().wait(for: [measured], timeout: 15), .completed, "the Duo must be half-open")
+        let divisions = try divisionFrames(probe.value as? String ?? "")
+        XCTAssertTrue(divisions.contains { $0.height > $0.width }, "Book needs a vertical division: \(divisions)")
+    }
+
+    private func revealBookControls(_ controls: [BookControl], state: String, in app: XCUIApplication) {
+        for control in controls {
+            let button = revealBookControl(control, state: state, in: app)
+            print("AU02_OBSERVED \(state) \(control.name)=\(button.frame) viewport=\(bookControlViewport(in: app))")
+        }
+        assertBookControlsApart(controls, state: state, in: app)
+        attachNavigationEvidence("AU02-Book-\(state)", in: app)
+    }
+
+    /// Reachable is not enough: a squeezed panel can stack controls on top
+    /// of each other, or a collapsed split can lay them across the fold.
+    /// All frames are read at one scroll offset, so they compare directly.
+    private func assertBookControlsApart(_ controls: [BookControl], state: String, in app: XCUIApplication) {
+        let frames = controls.map { ($0.name, $0.element(in: app).frame) }
+        let divisions: [CGRect]
+        do {
+            divisions = try divisionFrames(app.staticTexts["AP07-divisions"].value as? String ?? "")
+        } catch {
+            return XCTFail("unreadable fold geometry while \(state): \(error)")
+        }
+        for (index, (name, frame)) in frames.enumerated() {
+            for division in divisions where Self.overlapArea(frame, division) > 1 {
+                XCTFail("\(name) lies on the fold while \(state): \(frame) on \(division)")
+            }
+            for (other, otherFrame) in frames[(index + 1)...] where Self.overlapArea(frame, otherFrame) > 1 {
+                XCTFail("\(name) overlaps \(other) while \(state): \(frame) and \(otherFrame)")
+            }
+        }
+    }
+
+    /// Area shared by two frames; edges that only touch share none. Callers
+    /// allow one square point for rounding in reported frames.
+    private static func overlapArea(_ first: CGRect, _ second: CGRect) -> CGFloat {
+        let shared = first.intersection(second)
+        return shared.isNull ? 0 : shared.width * shared.height
+    }
+
+    private func tapBookControl(_ control: BookControl, expecting next: String, in app: XCUIApplication) {
+        revealBookControl(control, state: "before tapping \(control.name)", in: app).tap()
+        XCTAssertTrue(app.buttons[next].waitForExistence(timeout: 10), "\(control.name) must lead to \(next)")
+    }
+
+    /// Drags until the control lies wholly inside the visible viewport and
+    /// answers a hit test there. A cut-off control still reports its whole
+    /// frame, so only the viewport shows the cut. The outer card scroll
+    /// moves first, from the dial side, until the panel is wholly in view
+    /// or stops moving; then the panel itself scrolls.
+    @discardableResult
+    private func revealBookControl(_ control: BookControl, state: String, in app: XCUIApplication) -> XCUIElement {
+        let button = control.element(in: app)
+        XCTAssertTrue(button.waitForExistence(timeout: 10), "Missing \(control.name) while \(state)")
+        var outerScrollSettled = false
+        for _ in 0..<12 {
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.35))
+            let frame = button.frame
+            let viewport = bookControlViewport(in: app)
+            XCTAssertGreaterThan(viewport.height, 0, "no visible room for the controls while \(state)")
+            if viewport.insetBy(dx: -0.5, dy: -0.5).contains(frame) && button.isHittable { return button }
+            let up = frame.midY > viewport.midY
+            let timerViewport = accessibleTimerViewport(in: app)
+            let panelFrame = bookAsidePanel(in: app)?.frame
+            if let panelFrame, !outerScrollSettled, !timerViewport.insetBy(dx: -0.5, dy: -0.5).contains(panelFrame) {
+                let dialSide = timerViewport.divided(atDistance: max(0, panelFrame.minX - timerViewport.minX), from: .minXEdge).slice
+                dragBookContent(app, within: dialSide, up: up)
+                outerScrollSettled = bookAsidePanel(in: app)?.frame == panelFrame
+                continue
+            }
+            dragBookContent(app, within: bookControlDragArea(viewport, in: app), up: up)
+        }
+        attachNavigationEvidence("AU02-unreachable-\(control.name)", in: app)
+        XCTFail("\(control.name) never lies wholly in view while \(state): \(button.frame) in \(bookControlViewport(in: app))")
+        return button
+    }
+
+    /// Drags through the middle of the area at the default speed, from the
+    /// window's origin. On the half-open Duo the application element keeps
+    /// its portrait frame while the window and every element frame are
+    /// landscape, so offsets from the application's origin land elsewhere
+    /// and the drags that dragTimerContent makes scroll nothing.
+    private func dragBookContent(_ app: XCUIApplication, within area: CGRect, up: Bool) {
+        let window = app.windows.firstMatch
+        let origin = window.coordinate(withNormalizedOffset: .zero).withOffset(.init(dx: -window.frame.minX, dy: -window.frame.minY))
+        let half = area.height * 0.35 / 2 * (up ? 1 : -1)
+        let start = origin.withOffset(.init(dx: area.midX, dy: area.midY + half))
+        let end = origin.withOffset(.init(dx: area.midX, dy: area.midY - half))
+        start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .default, thenHoldForDuration: 0.3)
+    }
+
+    /// The Timer viewport clear of the navigation bar and the tab bar or
+    /// rail, cut to the height of the Book aside panel when it is on screen.
+    /// Only the height is cut: the panel's width is never in question here.
+    private func bookControlViewport(in app: XCUIApplication) -> CGRect {
+        let viewport = accessibleTimerViewport(in: app)
+        guard let panel = bookAsidePanel(in: app) else { return viewport }
+        let top = max(viewport.minY, panel.frame.minY)
+        let bottom = min(viewport.maxY, panel.frame.maxY)
+        return CGRect(x: viewport.minX, y: top, width: viewport.width, height: max(0, bottom - top))
+    }
+
+    /// Drags start inside the aside panel when it is on screen: a drag on
+    /// the dial side moves only the outer card scroll. They run along the
+    /// panel's leading edge, through the full-width buttons and clear of
+    /// the inset task picker, so a drag never starts on the picker's menu.
+    /// Without the panel the drag runs on the dial side of the fold, never
+    /// on the fold itself.
+    private func bookControlDragArea(_ viewport: CGRect, in app: XCUIApplication) -> CGRect {
+        guard let panel = bookAsidePanel(in: app) else { return dialSide(of: viewport, in: app) }
+        let area = viewport.intersection(panel.frame)
+        guard !area.isNull, area.width > 0 else { return viewport }
+        return area.divided(atDistance: area.width * 0.04, from: .minXEdge).slice
+    }
+
+    private func dialSide(of viewport: CGRect, in app: XCUIApplication) -> CGRect {
+        let probe = app.staticTexts["AP07-divisions"]
+        let value = probe.exists ? probe.value as? String ?? "" : ""
+        let fold = (try? divisionFrames(value))?.filter { $0.intersects(viewport) }.map(\.minX).min()
+        guard let fold, fold > viewport.minX else { return viewport }
+        return viewport.divided(atDistance: fold - viewport.minX, from: .minXEdge).slice
+    }
+
+    /// A scroll view nested in the Book aside panel, if the build has one:
+    /// it is narrower than the Timer scroll view. A build with the nested
+    /// scroll view gets a fair walk, with drags inside the panel; a build
+    /// without it scrolls the Timer scroll view only.
+    private func bookAsidePanel(in app: XCUIApplication) -> XCUIElement? {
+        let outer = app.scrollViews.firstMatch.frame
+        return app.scrollViews.allElementsBoundByIndex.first { scroll in
+            let frame = scroll.frame
+            return frame.width > 0 && frame.width < outer.width * 0.75 && outer.intersects(frame)
+        }
     }
 
     private func pickerGlyphHeight(shot: String, in app: XCUIApplication) -> CGFloat {

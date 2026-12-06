@@ -9,7 +9,7 @@ import Testing
 // centralized over an active room with no centralized streams. Each failure
 // leg checks the pre-call state: no stored room or secret, the controller
 // centralized, centralized streams and sync resumed, and one room capture.
-@Suite("R54-AP07 create room invite order", .serialized)
+@Suite("R54-AP07 create room invite order", .serialized, .sentryCaptureScope)
 struct CreateRoomInviteOrderTests {
     static let rejectedTickets = [
         RejectedTicket(label: "empty", ticket: ""),
@@ -150,6 +150,9 @@ struct CreateRoomInviteOrderTests {
         model.setSceneActive(false)
         model.setSceneActive(true)
         await model.refreshAfterForeground()
+        // The scene activation can start a sync that the refresh coalesces
+        // into; the gate clears when that sync installs (R55-AP12).
+        #expect(try await eventually { !model.isSyncing })
         #expect(model.testForegroundSyncPending == false)
         #expect(fixture.postCount > postsBeforeForeground)
         #expect(captures.errors(identity: "Iroh.foregroundRefresh").isEmpty, "captures: \(captures.summary)")
@@ -433,7 +436,7 @@ private actor InviteOrderRoomService: RoomReplicationServing {
     func stop() async { stopCount += 1 }
     func currentEndpointTicket() async throws -> String { ticket }
     func syncNow() async {}
-    func foregroundSync() async -> Bool { true }
+    func foregroundSync() async -> RoomSyncOutcome { .synchronizedWithPeer }
     func markConflict(roomID: String?) async {}
     func join(invite: IrohRoomInvite) async throws {}
 }

@@ -3,7 +3,7 @@ import IrohLib
 import Testing
 @testable import Pomodorough
 
-@Suite("Room replication controller")
+@Suite("Room replication controller", .sentryCaptureScope)
 struct RoomReplicationControllerTests {
     @Test @MainActor
     func createRoomReturnsTypedTransitionAndKeepsSecretBytes() async throws {
@@ -215,11 +215,11 @@ struct RoomReplicationControllerTests {
         ])
     }
 
-    @Test @MainActor
+    @Test(.exclusiveScenarios("apple-api-coverage-account-delete-success")) @MainActor
     func accountDeletionWaitsForExactRevisionTaskTerminationBeforeDeleteStarts() async throws {
         let scenario = "apple-api-coverage-account-delete-success"
         let session = TestFixtures.session(for: scenario)
-        defer { session.invalidateAndCancel() }
+        defer { session.cancelRequestsKeepingSessionValid() }
         let api = APIClient(session: session, keychain: StaticTokenStore())
         #expect(try await api.restoreTokens())
         let lifecycle = LockedTestValue<[String]>([])
@@ -887,13 +887,6 @@ struct RoomReplicationControllerTests {
         FileManager.default.temporaryDirectory
             .appendingPathComponent("RoomReplicationController-\(UUID().uuidString)")
             .appendingPathComponent("rooms.json")
-    }
-
-    private func waitUntil(_ condition: @escaping @MainActor () async -> Bool) async {
-        for _ in 0..<200 {
-            if await condition() { return }
-            await Task.yield()
-        }
     }
 }
 

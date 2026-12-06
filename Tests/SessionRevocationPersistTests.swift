@@ -4,7 +4,7 @@ import Testing
 
 // AP52: replace/remove persist failures surface through storageDiagnostic
 // plus a deduped capture instead of vanishing silently.
-@Suite("Revocation persist failures")
+@Suite("Revocation persist failures", .sentryCaptureScope)
 struct SessionRevocationPersistTests {
     @Test
     func replaceFailureRetainsObligationAndSurfacesDiagnostic() async throws {

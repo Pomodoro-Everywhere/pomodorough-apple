@@ -4,7 +4,7 @@ import Testing
 
 // R52-AP04: AlarmKit cleanup failure must preserve a successfully
 // scheduled notification fallback instead of removing it and throwing.
-@Suite("R52-AP04 Alarm Cleanup", .serialized)
+@Suite("R52-AP04 Alarm Cleanup", .serialized, .sentryCaptureScope)
 struct R52AP04AlarmCleanupTests {
     @MainActor
     final class StatefulNotificationBackend: TimerNotificationBackend {

@@ -40,6 +40,7 @@ struct PersistedTimerState: Codable, Equatable, Sendable {
     var knownTasks: [FocusTask]
     var selectedTaskID: UUID?
     var canonicalSelectedTask: CanonicalSelectedTask? = nil
+    var projectionCheckpoint: PersistedProjectionCheckpoint? = nil
     // Decode-only: immutable retarget supersedes this map; never write.
     var legacyTaskAssignments: [String: UUID]
     var irohLegacyTaskMigration: IrohLegacyTaskMigration? = nil
@@ -91,6 +92,7 @@ struct PersistedTimerState: Codable, Equatable, Sendable {
         case selectedPhaseGeneration, hasExplicitPhaseSelection, canonicalTimer, history
         case tasks, knownTasks, selectedTaskID, legacyTaskAssignments, hasCorruptPendingOperations
         case canonicalSelectedTask
+        case projectionCheckpoint
         case neverSentCommandIDs, neverSentTaskOperationIDs, neverSentDurationOperationIDs
         case neverSentAutoStartOperationIDs, neverSentSelectedTaskOperationIDs
         case canonicalHeadWallMs, canonicalHeadCounter
@@ -209,6 +211,9 @@ struct PersistedTimerState: Codable, Equatable, Sendable {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         irohLegacyTaskMigration = try values.decodeIfPresent(IrohLegacyTaskMigration.self, forKey: .irohLegacyTaskMigration)
         canonicalSelectedTask = try values.decodeIfPresent(CanonicalSelectedTask.self, forKey: .canonicalSelectedTask)
+        // R55-AP14: a corrupt or incompatible checkpoint never breaks state
+        // load; drop it lossily so the full queue replays safely.
+        projectionCheckpoint = try? values.decodeIfPresent(PersistedProjectionCheckpoint.self, forKey: .projectionCheckpoint)
         pruneLegacyUnresolvedCommandsToPending()
     }
 }

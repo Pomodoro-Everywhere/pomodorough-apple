@@ -15,6 +15,7 @@ extension AccountLifecycleController {
         updated.pendingAccountSwitchUser = authenticatedUser
         updated.bootstrapUser = nil
         updated.pendingBootstrapResolution = nil
+        updated.projectionCheckpoint = nil
         return AccountSwitchTransition(state: updated)
     }
 

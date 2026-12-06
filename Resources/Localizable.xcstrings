@@ -2235,6 +2235,16 @@
         }
       }
     },
+    "Not finished: iPhone could not sync. Open Pomodorough on your iPhone.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not finished: iPhone could not sync. Open Pomodorough on your iPhone."
+          }
+        }
+      }
+    },
     "Not now": {
       "localizations": {
         "en": {

@@ -129,7 +129,7 @@ struct WorkspaceSnapshotLoadTests {
         let tokenStore = RecordingTokenStore(tokens: tokens)
         let identityProvider = RecordingGoogleIdentityProvider()
         let session = TestFixtures.session(for: "snapshot-quarantine-signout-\(UUID().uuidString)")
-        defer { session.invalidateAndCancel() }
+        defer { session.cancelRequestsKeepingSessionValid() }
         let model = AppModel(
             api: APIClient(session: session, keychain: tokenStore),
             defaults: fixture.defaults, durableLocalStore: fixture.store,

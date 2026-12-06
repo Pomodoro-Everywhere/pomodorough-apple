@@ -7,7 +7,7 @@ import Testing
 // real SDK transport. Every test drives the production call site, so a site
 // that loses or swaps its tag, or a SentryCapture entry point that drops the
 // operation on the way to the hook, changes the transported envelope.
-@Suite("R54-L04 tagged boundary sites", .serialized)
+@Suite("R54-L04 tagged boundary sites", .serialized, .sentryCaptureScope)
 struct BoundarySiteTests {
     @Test
     func admissionFailuresKeepMutationBoundaryThroughTransport() async throws {
@@ -37,7 +37,7 @@ struct BoundarySiteTests {
         expectEnvelope(sent, operation: "persistence.failure", identity: run.witness.domain, code: run.witness.code)
     }
 
-    @Test
+    @Test(.exclusiveScenarios("apple-api-coverage-account-delete-success"))
     func journalSaveFailureKeepsPersistenceBoundaryThroughTransport() async throws {
         let run = try await deletionJournalFailure(.save)
         try #require(run.captures.count == 1, "expected one capture, got \(run.captures.count)")
@@ -45,7 +45,7 @@ struct BoundarySiteTests {
         expectEnvelope(sent, operation: "persistence.failure", identity: "NSCocoaErrorDomain", code: 512)
     }
 
-    @Test
+    @Test(.exclusiveScenarios("apple-api-coverage-account-delete-success"))
     func journalPriorLoadFailureKeepsPersistenceBoundaryThroughTransport() async throws {
         let run = try await deletionJournalFailure(.priorLoad)
         let witness = try #require(run.witness)
@@ -55,7 +55,7 @@ struct BoundarySiteTests {
         expectEnvelope(sent, operation: "persistence.failure", identity: witness.domain, code: witness.code)
     }
 
-    @Test
+    @Test(.exclusiveScenarios("apple-api-coverage-account-delete-success"))
     func journalVerifyLoadFailureKeepsPersistenceBoundaryThroughTransport() async throws {
         let run = try await deletionJournalFailure(.verifyLoad)
         let witness = try #require(run.witness)
@@ -212,7 +212,7 @@ private func admissionFailures() throws
     model.errorMessage = nil
     let retarget = RecordedCaptures()
     script.value = [nil, "workspace group failed retained-ledger admission \(CoreDiagnosticIdentityTests.payload)"]
-    model.selectedTaskID = tasks[0].id
+    model.selectFocusTask(tasks[0].id, from: .tasksScreen)
     #expect(script.value.isEmpty)
     return (rejected.errors, rejectedMessage, retarget.errors, model.errorMessage)
 }
@@ -258,7 +258,7 @@ private func deletionJournalFailure(_ failure: JournalFailure) async throws
     let workspace = try TemporaryWorkspace()
     defer { workspace.remove() }
     let session = TestFixtures.session(for: "apple-api-coverage-account-delete-success")
-    defer { session.invalidateAndCancel() }
+    defer { session.cancelRequestsKeepingSessionValid() }
     var state = PersistedTimerState.fresh()
     state.cachedUser = TestFixtures.user
     workspace.defaults.set(try JSONEncoder.api.encode(state), forKey: "timer-state-v2")
