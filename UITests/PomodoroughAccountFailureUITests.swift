@@ -24,7 +24,7 @@ final class PomodoroughAccountFailureUITests: XCTestCase {
         create.tap()
 
         let alert = app.alerts["Pomodorough"]
-        XCTAssertTrue(alert.waitForExistence(timeout: 20), "room creation must fail with the failing secret store")
+        XCTAssertTrue(alert.waitQuickly(timeout: 20), "room creation must fail with the failing secret store")
         let message = alert.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: "\n")
         attachScreenshot(named: "r2-account-failure-sentence")
         XCTAssertFalse(message.contains("OSStatus"), "raw Keychain text reached the person: \(message)")
@@ -33,7 +33,7 @@ final class PomodoroughAccountFailureUITests: XCTestCase {
 
         alert.buttons["OK"].tap()
         XCTAssertTrue(waitForAbsence(of: alert))
-        XCTAssertTrue(create.waitForExistence(timeout: 5), "the Account sheet must stay open after the alert")
+        XCTAssertTrue(create.waitQuickly(timeout: 5), "the Account sheet must stay open after the alert")
         XCTAssertEqual(field.value as? String, Self.roomName, "the typed room name must survive the alert")
         XCTAssertFalse(app.buttons["Start focus"].isHittable, "the Timer must still be covered by the sheet")
         attachScreenshot(named: "r2-account-sheet-after-failure")
@@ -53,16 +53,16 @@ final class PomodoroughAccountFailureUITests: XCTestCase {
         app.launchEnvironment["POMODOROUGH_UI_TEST_RESET"] = "1"
         app.launchEnvironment["POMODOROUGH_UI_TEST_ROOM_SECRETS"] = "unavailable"
         app.launch()
-        if !app.buttons["Start focus"].waitForExistence(timeout: 30) {
+        if !app.buttons["Start focus"].waitQuickly(timeout: 30) {
             // A fresh runtime can refuse the first install and launch.
             app.terminate()
             app.launch()
-            XCTAssertTrue(app.buttons["Start focus"].waitForExistence(timeout: 30))
+            XCTAssertTrue(app.buttons["Start focus"].waitQuickly(timeout: 30))
         }
         app.buttons["Account"].tap()
-        XCTAssertTrue(app.buttons["Network"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Network"].waitQuickly(timeout: 5))
         app.buttons["Network"].tap()
-        XCTAssertTrue(app.buttons["Create Iroh room"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Create Iroh room"].waitQuickly(timeout: 5))
         return app
     }
 
@@ -72,8 +72,7 @@ final class PomodoroughAccountFailureUITests: XCTestCase {
     }
 
     private func waitForAbsence(of element: XCUIElement) -> Bool {
-        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: element)
-        return XCTWaiter().wait(for: [gone], timeout: 5) == .completed
+        waitUntilAbsent(element, timeout: 5)
     }
 
     private func attachScreenshot(named name: String) {

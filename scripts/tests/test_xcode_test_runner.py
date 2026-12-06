@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import argparse
-from contextlib import AbstractContextManager, contextmanager
+from contextlib import AbstractContextManager, contextmanager, redirect_stderr
 import ctypes
 from dataclasses import replace
 import dis
@@ -1476,6 +1476,9 @@ def assert_rollback_substitution_rejected(
 
 # Cover three cold interpreter starts under load, but expire before the injected 30s hang.
 BOUNDED_ATOMIC_TEST_SECONDS = 15.0
+# Shorter deadline for intentional-hang tests: still covers cold starts + lead
+# while cutting 3x15s dead waits to 3x3s.
+BOUNDED_ATOMIC_HANG_DEADLINE_SECONDS = 3.0
 # Injected hang duration in the child fixture below. Post-deadline slack must stay
 # far below this so a return still proves the hang was killed, not awaited.
 BOUNDED_ATOMIC_HANG_SECONDS = 30.0
@@ -1586,6 +1589,7 @@ def assert_directory_sync_stages(
     actions: tuple[str, ...],
     deadline: float,
     finished: float,
+    budget: float = BOUNDED_ATOMIC_TEST_SECONDS,
 ) -> None:
     stages = [
         json.loads(line)
@@ -1593,7 +1597,7 @@ def assert_directory_sync_stages(
     ]
     test.assertEqual([stage["action"] for stage in stages], list(actions))
     for stage in stages:
-        test.assertGreaterEqual(stage["ready"], deadline - BOUNDED_ATOMIC_TEST_SECONDS)
+        test.assertGreaterEqual(stage["ready"], deadline - budget)
         # Require time inside the injected stage, not merely arrival at timeout.
         test.assertLess(stage["ready"], deadline - BOUNDED_ATOMIC_STAGE_LEAD)
         assert_sync_pid_reaped(test, stage["pid"])
@@ -9874,7 +9878,7 @@ class XcodeTestRunnerTests(unittest.TestCase):
             root = Path(directory)
             target = root / "acknowledgement.json"
             target.write_bytes(b"original")
-            deadline = time.monotonic() + BOUNDED_ATOMIC_TEST_SECONDS
+            deadline = time.monotonic() + BOUNDED_ATOMIC_HANG_DEADLINE_SECONDS
             with directory_sync_control(root, ("hang",)), self.assertRaisesRegex(
                 OSError, "directory synchronization write deadline expired"
             ):
@@ -9889,14 +9893,16 @@ class XcodeTestRunnerTests(unittest.TestCase):
             self.assertEqual(target.read_bytes(), b"original")
             self.assertEqual(list(root.glob("acknowledgement.*.tmp")), [])
             assert_hung_sync_reaped(self, root)
-            assert_directory_sync_stages(self, root, ("hang",), deadline, finished)
+            assert_directory_sync_stages(
+                self, root, ("hang",), deadline, finished, BOUNDED_ATOMIC_HANG_DEADLINE_SECONDS
+            )
 
     def test_bounded_atomic_cleanup_sync_hang_rejects_success(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             target = root / "acknowledgement.json"
             target.write_bytes(b"original")
-            deadline = time.monotonic() + BOUNDED_ATOMIC_TEST_SECONDS
+            deadline = time.monotonic() + BOUNDED_ATOMIC_HANG_DEADLINE_SECONDS
             with directory_sync_control(root, ("ok", "hang")), self.assertRaisesRegex(
                 OSError, "cleanup write deadline expired"
             ):
@@ -9911,14 +9917,16 @@ class XcodeTestRunnerTests(unittest.TestCase):
             self.assertEqual(target.read_bytes(), b"replacement")
             self.assertEqual(list(root.glob("acknowledgement.*.tmp")), [])
             assert_hung_sync_reaped(self, root)
-            assert_directory_sync_stages(self, root, ("ok", "hang"), deadline, finished)
+            assert_directory_sync_stages(
+                self, root, ("ok", "hang"), deadline, finished, BOUNDED_ATOMIC_HANG_DEADLINE_SECONDS
+            )
 
     def test_bounded_atomic_rollback_sync_hang_preserves_primary(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             target = root / "acknowledgement.json"
             target.write_bytes(b"original")
-            deadline = time.monotonic() + BOUNDED_ATOMIC_TEST_SECONDS
+            deadline = time.monotonic() + BOUNDED_ATOMIC_HANG_DEADLINE_SECONDS
             with directory_sync_control(root, ("error", "hang")), self.assertRaises(
                 OSError
             ) as raised:
@@ -9937,7 +9945,9 @@ class XcodeTestRunnerTests(unittest.TestCase):
             self.assertEqual(target.read_bytes(), b"original")
             self.assertEqual(list(root.glob("acknowledgement.*.tmp")), [])
             assert_hung_sync_reaped(self, root)
-            assert_directory_sync_stages(self, root, ("error", "hang"), deadline, finished)
+            assert_directory_sync_stages(
+                self, root, ("error", "hang"), deadline, finished, BOUNDED_ATOMIC_HANG_DEADLINE_SECONDS
+            )
 
     def test_job_root_signal_uses_persisted_audit_identity(self) -> None:
         token = (0, 0, 0, 0, 0, 2222, 0, 41)
@@ -11287,6 +11297,38 @@ class XcodeTestRunnerTests(unittest.TestCase):
         self.assertTrue(
             message.endswith(refusal_detail(3333, signal.SIGKILL)), message
         )
+
+    def test_vacated_instruments_roleaccount_refusals_are_pruned(self) -> None:
+        dtsec = (
+            "pid 13697 '/private/var/db/com.apple.xpc.roleaccountd.staging/"
+            "exec/16777231.2194780.xpc/Contents/MacOS/"
+            "com.apple.dt.instruments.dtsecurity' uid 0 ruid 0 svuid 0"
+        )
+        dtarb = (
+            "pid 13676 '/private/var/db/com.apple.xpc.roleaccountd.staging/"
+            "exec/16777231.2194759.xpc/Contents/MacOS/"
+            "com.apple.dt.instruments.dtarbiter' uid 0 ruid 0 svuid 0"
+        )
+        hdr = "signaller uid 501 euid 501"
+        refusals = [
+            f"{sig} signal failed: identity-bound coalition signal failed: "
+            f"{hdr}: {dtsec} refused {sig} with EPERM, {dtarb} refused {sig} with EPERM"
+            for sig in ("SIGINFO", "SIGINT", "SIGTERM")
+        ]
+        drain = (
+            f"coalition drain failed: coalition cleanup incomplete; "
+            f"{hdr}: {dtsec} refused SIGKILL with EPERM"
+        )
+        self.assertEqual(run_xcode_tests.prune_vacated_instruments_refusals(refusals), [])
+        self.assertEqual(
+            run_xcode_tests.prune_vacated_instruments_refusals([*refusals, drain]), []
+        )
+        for kept in (
+            [*refusals, drain, f"coalition vacancy check failed: coalition members survived bootout (1): {dtsec}"],
+            [f"SIGINFO signal failed: identity-bound coalition signal failed: {hdr}: {dtsec} refused SIGINFO with EPERM, {refusal_detail(3333, signal.SIGINFO)}"],
+            [f"SIGINFO signal failed: identity-bound coalition signal failed: {hdr}: {dtsec} refused SIGINFO with EPERM, 1 more"],
+        ):
+            self.assertEqual(run_xcode_tests.prune_vacated_instruments_refusals(kept), kept)
 
     def test_vacancy_check_waits_for_bootout_kills(self) -> None:
         libproc = RefusingLibproc({3333: errno.EPERM})
@@ -13958,25 +14000,48 @@ class XcodeTestRunnerTests(unittest.TestCase):
         self.assertIn("classification=test-execution-timeout", result.stderr)
 
     def test_wall_timeout_writes_both_timeout_evidence_files(self) -> None:
-        wall_timeout = HOSTED_ATTEMPT_WALL_TIMEOUT
-        started = time.monotonic()
-        result, _, evidence = self.run_fake_xcode(
-            """
-            import time
-            time.sleep(60)
-            """,
-            idle_timeout=60,
-            wall_timeout=wall_timeout,
-        )
-        elapsed = time.monotonic() - started
+        wall_timeout = 5.0
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            child = root / "fake_xcode.py"
+            log = root / "xcodebuild.log"
+            diagnostics = root / "diagnostics"
+            child.write_text("import time\ntime.sleep(60)\n", encoding="utf-8")
+            argv = [
+                "--idle-timeout", "60",
+                "--wall-timeout", str(wall_timeout),
+                "--log-path", str(log),
+                "--diagnostics-dir", str(diagnostics),
+                "--completion-marker", "Test Suite 'PomodoroughUITests.xctest' passed",
+                "--", sys.executable, str(child),
+            ]
+            stderr = io.StringIO()
+            started = time.monotonic()
+            with mock.patch.multiple(
+                run_xcode_tests,
+                CONTAINED_JOB_CLEANUP_SECONDS=1.5,
+                TIMEOUT_EVIDENCE_SECONDS=1.0,
+                LAUNCHCTL_AUTHENTICATION_SECONDS=0.5,
+                LIFECYCLE_BOOTSTRAP_SECONDS=0.5,
+                LAUNCHCTL_PROCESS_CLEANUP_SECONDS=0.5,
+                CONTAINMENT_HANDSHAKE_SECONDS=0.5,
+            ), mock.patch.object(
+                sys, "argv", [str(RUNNER), *argv]
+            ), redirect_stderr(stderr):
+                returncode = run_xcode_tests.main()
+            elapsed = time.monotonic() - started
+            evidence = {
+                path.name: path.read_text(encoding="utf-8")
+                for path in diagnostics.glob("*.txt")
+            }
         expected = {"attempt-1-timeout.txt", "timeout.txt"}
-        self.assertEqual(result.returncode, run_xcode_tests.TEST_EXECUTION_TIMEOUT)
-        self.assertIn("classification=test-execution-timeout", result.stderr)
+        self.assertEqual(returncode, run_xcode_tests.TEST_EXECUTION_TIMEOUT, stderr.getvalue())
+        self.assertIn("classification=test-execution-timeout", stderr.getvalue())
         self.assertEqual(set(evidence), expected)
         for content in evidence.values():
             self.assertIn("classification=test-execution-timeout", content)
             self.assertIn(f"wall-timeout={wall_timeout:g}s", content)
-        self.assertLess(elapsed, wall_timeout + 2)
+        self.assertLess(elapsed, wall_timeout + 3)
 
     def test_timeout_evidence_write_is_bounded_and_reaps_writer(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

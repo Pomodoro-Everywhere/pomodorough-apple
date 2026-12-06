@@ -33,9 +33,9 @@ final class PomodoroughArrivalsBreakdownUITests: XCTestCase {
         let app = arrivalsWithOneCompletedFocus(contentSize: Self.largestText)
         defer { app.terminate() }
         let count = app.staticTexts["1 arrival"]
-        XCTAssertTrue(count.waitForExistence(timeout: 5))
+        XCTAssertTrue(count.waitQuickly(timeout: 5))
         let breakdown = app.buttons["View focus breakdown"]
-        XCTAssertTrue(breakdown.waitForExistence(timeout: 5))
+        XCTAssertTrue(breakdown.waitQuickly(timeout: 5))
         attachScreenshot("ios27-14-arrivals-header-stacked")
         XCTAssertGreaterThanOrEqual(
             breakdown.frame.minY, count.frame.maxY - 1,
@@ -61,12 +61,9 @@ final class PomodoroughArrivalsBreakdownUITests: XCTestCase {
         }
         _ = openBreakdownChart(app)
         XCUIDevice.shared.orientation = .landscapeLeft
-        let rotated = XCTNSPredicateExpectation(
-            predicate: NSPredicate { _, _ in app.frame.width > app.frame.height }, object: app
-        )
-        XCTAssertEqual(XCTWaiter().wait(for: [rotated], timeout: 10), .completed)
+        XCTAssertTrue(waitUntil(timeout: 10) { app.frame.width > app.frame.height })
         let chart = chartElement(in: app)
-        XCTAssertTrue(chart.waitForExistence(timeout: 10))
+        XCTAssertTrue(chart.waitQuickly(timeout: 10))
         attachScreenshot("ios27-20-breakdown-landscape")
         let barBottom = app.navigationBars.firstMatch.frame.maxY
         let visibleHeight = app.frame.height - barBottom
@@ -113,19 +110,21 @@ final class PomodoroughArrivalsBreakdownUITests: XCTestCase {
     /// and keep one line up to XXXL. One profile is relaunched at each size.
     func testRowsStackFromTheFirstAccessibilitySize() throws {
         continueAfterFailure = false
-        let app = arrivalsWithTwoFinishedFocusTasks()
-        defer { app.terminate() }
         let cases = [
             (contentSize: "UICTContentSizeCategoryXXXL", stacked: false),
             (contentSize: Self.firstAccessibilityText, stacked: true),
             (contentSize: "UICTContentSizeCategoryAccessibilityXL", stacked: true),
         ]
-        for (contentSize, stacked) in cases {
-            relaunch(app, contentSize: contentSize)
+        let app = arrivalsWithTwoFinishedFocusTasks(contentSize: cases[0].contentSize)
+        defer { app.terminate() }
+        for (index, item) in cases.enumerated() {
+            if index > 0 {
+                relaunch(app, contentSize: item.contentSize)
+            }
             tapWhenReachable(app.tabBars.buttons["Arrivals"], in: app)
-            try assertHistoryRowStacks(stacked, in: app, at: contentSize)
+            try assertHistoryRowStacks(item.stacked, in: app, at: item.contentSize)
             tapWhenReachable(app.buttons["View focus breakdown"], in: app)
-            assertBreakdownRowsStack(stacked, in: app, at: contentSize)
+            assertBreakdownRowsStack(item.stacked, in: app, at: item.contentSize)
         }
     }
 
@@ -204,7 +203,7 @@ final class PomodoroughArrivalsBreakdownUITests: XCTestCase {
     /// at the leading edge when the row stacks.
     private func assertHistoryRowStacks(_ stacked: Bool, in app: XCUIApplication, at contentSize: String) throws {
         let row = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Focus, \(Self.shortTitle),")).firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(row.waitQuickly(timeout: 10), app.debugDescription)
         let tabBar = app.tabBars.firstMatch.frame
         XCTAssertTrue(revealWholly(row, in: app) && row.frame.maxY <= tabBar.minY, "\(contentSize): the row \(row.frame) is visible")
         let shot = XCUIScreen.main.screenshot()
@@ -234,11 +233,11 @@ final class PomodoroughArrivalsBreakdownUITests: XCTestCase {
         let bar = app.navigationBars.firstMatch
         XCTAssertFalse(bar.buttons["More"].exists, "nothing on Arrivals overflows into More")
         let account = bar.buttons["Account"]
-        XCTAssertTrue(account.waitForExistence(timeout: 5))
+        XCTAssertTrue(account.waitQuickly(timeout: 5))
         XCTAssertTrue(account.isHittable)
         XCTAssertGreaterThan(account.frame.midX, app.frame.midX, "Account stays at the trailing edge")
         let breakdown = app.buttons["View focus breakdown"]
-        XCTAssertTrue(breakdown.waitForExistence(timeout: 5))
+        XCTAssertTrue(breakdown.waitQuickly(timeout: 5))
         XCTAssertTrue(waitUntilHittable(breakdown), "the breakdown control is reachable without More")
         // A 3x screen reports the 44 pt minimum as 43.999999999999986.
         let height = breakdown.frame.height.rounded()
@@ -272,81 +271,46 @@ final class PomodoroughArrivalsBreakdownUITests: XCTestCase {
 
     private func arrivalsWithOneCompletedFocus(contentSize: String) -> XCUIApplication {
         XCUIDevice.shared.orientation = .portrait
-        let app = launchResetTestApplication(contentSize: contentSize)
-        tapWhenReachable(app.buttons["Start focus"], in: app)
-        tapWhenReachable(app.buttons["Finish timer"], in: app)
-        XCTAssertTrue(app.buttons["Start short break"].waitForExistence(timeout: 10))
+        let seed = uiTestSeedJSON(history: [["durationMinutes": 25, "elapsedMinutes": 25, "completedAgoMinutes": 5]])
+        let app = launchResetTestApplication(contentSize: contentSize, environment: ["POMODOROUGH_UI_TEST_SEED": seed])
         app.buttons["Arrivals"].tap()
-        XCTAssertTrue(app.buttons["View focus breakdown"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["View focus breakdown"].waitQuickly(timeout: 10))
         return app
     }
 
-    /// Finishes one focus on a long-titled task at the default size, where
-    /// the task picker is quick to reach, then relaunches on the same
-    /// simulator profile at `contentSize` and opens the breakdown.
     private func breakdownWithLongTitleFocus(contentSize: String) -> XCUIApplication {
         XCUIDevice.shared.orientation = .portrait
-        let app = launchResetTestApplication(contentSize: Self.defaultText)
-        addTasks([Self.longTitle], in: app)
-        finishFocus(on: Self.longTitle, in: app)
-        relaunch(app, contentSize: contentSize)
+        let seed = uiTestSeedJSON(
+            tasks: [Self.longTitle],
+            selectedTaskIndex: 0,
+            history: [["taskIndex": 0, "durationMinutes": 25, "elapsedMinutes": 25, "completedAgoMinutes": 5]]
+        )
+        let app = launchResetTestApplication(contentSize: contentSize, environment: ["POMODOROUGH_UI_TEST_SEED": seed])
         tapWhenReachable(app.buttons["Arrivals"], in: app)
         tapWhenReachable(app.buttons["View focus breakdown"], in: app)
         return app
     }
 
-    /// At the default size: a focus on the long-titled task, a short break,
-    /// then a focus on a short-titled task, so Arrivals lists both kinds of
-    /// row and the breakdown ranks the long title first.
-    private func arrivalsWithTwoFinishedFocusTasks() -> XCUIApplication {
+    private func arrivalsWithTwoFinishedFocusTasks(contentSize: String) -> XCUIApplication {
         XCUIDevice.shared.orientation = .portrait
-        let app = launchResetTestApplication(contentSize: Self.defaultText)
-        addTasks([Self.longTitle, Self.shortTitle], in: app)
-        finishFocus(on: Self.longTitle, in: app)
-        tapWhenReachable(app.buttons["Start short break"], in: app)
-        tapWhenReachable(app.buttons["Finish timer"], in: app)
-        finishFocus(on: Self.shortTitle, in: app)
-        return app
-    }
-
-    private func addTasks(_ titles: [String], in app: XCUIApplication) {
-        app.buttons["Tasks"].tap()
-        let field = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "New task")).firstMatch
-        for title in titles {
-            XCTAssertTrue(field.waitForExistence(timeout: 10))
-            field.tap()
-            field.typeText(title)
-            app.buttons["Add task"].tap()
-        }
-        app.buttons["Timer"].tap()
-    }
-
-    private func finishFocus(on title: String, in app: XCUIApplication) {
-        selectFocusTask(title, in: app)
-        tapWhenReachable(app.buttons["Start focus"], in: app)
-        tapWhenReachable(app.buttons["Finish timer"], in: app)
-        XCTAssertTrue(app.buttons["Start short break"].waitForExistence(timeout: 10))
+        let seed = uiTestSeedJSON(
+            tasks: [Self.longTitle, Self.shortTitle],
+            selectedTaskIndex: 1,
+            history: [
+                ["taskIndex": 1, "durationMinutes": 25, "elapsedMinutes": 25, "completedAgoMinutes": 2],
+                ["taskIndex": 0, "durationMinutes": 25, "elapsedMinutes": 25, "completedAgoMinutes": 10],
+            ]
+        )
+        return launchResetTestApplication(contentSize: contentSize, environment: ["POMODOROUGH_UI_TEST_SEED": seed])
     }
 
     /// Relaunches on the same simulator profile at another text size.
     private func relaunch(_ app: XCUIApplication, contentSize: String) {
         app.terminate()
         app.launchEnvironment["POMODOROUGH_UI_TEST_RESET"] = nil
+        app.launchEnvironment["POMODOROUGH_UI_TEST_SEED"] = nil
         app.launchArguments = app.launchArguments.dropLast(2) + ["-UIPreferredContentSizeCategoryName", contentSize]
         app.launch()
-    }
-
-    private func selectFocusTask(_ title: String, in app: XCUIApplication) {
-        let picker = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Focus task")).firstMatch
-        tapWhenReachable(picker, in: app)
-        let option = app.buttons[title]
-        if option.waitForExistence(timeout: 5) {
-            option.tap()
-        } else {
-            XCTAssertTrue(app.menuItems[title].waitForExistence(timeout: 5), "missing picker option \(title)")
-            app.menuItems[title].tap()
-        }
-        XCTAssertTrue(picker.label.contains(title), "the picker shows \(picker.label)")
     }
 
     /// The row is one combined element labelled with the task title, and
@@ -357,15 +321,15 @@ final class PomodoroughArrivalsBreakdownUITests: XCTestCase {
             NSPredicate(format: "label == %@ AND value CONTAINS %@", taskTitle, "completed")
         ).firstMatch
         for _ in 0..<8 where !row.exists { app.swipeUp() }
-        XCTAssertTrue(row.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(row.waitQuickly(timeout: 10), app.debugDescription)
         let title = row.staticTexts.matching(NSPredicate(format: "label == %@", taskTitle)).firstMatch
-        XCTAssertTrue(title.waitForExistence(timeout: 5), row.debugDescription)
+        XCTAssertTrue(title.waitQuickly(timeout: 5), row.debugDescription)
         return (row, title)
     }
 
     private func rowPart(matching pattern: String, in row: XCUIElement) -> XCUIElement {
         let part = row.staticTexts.matching(NSPredicate(format: "label MATCHES %@", pattern)).firstMatch
-        XCTAssertTrue(part.waitForExistence(timeout: 5), row.debugDescription)
+        XCTAssertTrue(part.waitQuickly(timeout: 5), row.debugDescription)
         return part
     }
 
@@ -373,7 +337,7 @@ final class PomodoroughArrivalsBreakdownUITests: XCTestCase {
     private func totalsSummary(in app: XCUIApplication) -> XCUIElement {
         let summary = app.descendants(matching: .any)
             .matching(NSPredicate(format: "label == %@", "Completed focus summary")).firstMatch
-        XCTAssertTrue(summary.waitForExistence(timeout: 10))
+        XCTAssertTrue(summary.waitQuickly(timeout: 10))
         XCTAssertTrue(revealWholly(summary, in: app), "the totals card \(summary.frame) is visible")
         return summary
     }
@@ -427,7 +391,7 @@ final class PomodoroughArrivalsBreakdownUITests: XCTestCase {
     private func openBreakdownChart(_ app: XCUIApplication) -> XCUIElement {
         tapWhenReachable(app.buttons["View focus breakdown"], in: app)
         let chart = chartElement(in: app)
-        XCTAssertTrue(chart.waitForExistence(timeout: 10))
+        XCTAssertTrue(chart.waitQuickly(timeout: 10))
         return chart
     }
 
@@ -437,7 +401,7 @@ final class PomodoroughArrivalsBreakdownUITests: XCTestCase {
     }
 
     private func tapWhenReachable(_ element: XCUIElement, in app: XCUIApplication) {
-        XCTAssertTrue(element.waitForExistence(timeout: 10))
+        XCTAssertTrue(element.waitQuickly(timeout: 10))
         if !element.isHittable { app.swipeUp() }
         XCTAssertTrue(waitUntilHittable(element))
         element.tap()

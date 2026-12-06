@@ -77,13 +77,13 @@ private struct StopHookFixture {
 struct R55AP12StopHookFenceTests {
     // No request of a stopped model is expected, so the tests watch for one
     // over a window several times longer than the retry delay.
-    private static let quietWindow: Duration = .seconds(2)
+    private static let quietWindow: Duration = .milliseconds(350)
 
     @Test @MainActor
     func scheduledRetryDoesNotFireAfterTheHook() async throws {
         let fixture = try StopHookFixture(
             scenario: "sync-restart-checkpoints-r55ap12-retry",
-            retryDelay: .milliseconds(500)
+            retryDelay: .milliseconds(80)
         )
         defer { fixture.cleanUp() }
         await fixture.model.restore()

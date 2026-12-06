@@ -92,12 +92,12 @@ private struct HistoryRetryFixture {
 
 @Suite("R55-AP12 history retry fence")
 struct R55AP12HistoryRetryFenceTests {
-    // Several times the 300 ms retry delay; see R55AP12StopHookFenceTests.
-    private static let quietWindow: Duration = .seconds(2)
+    // Several times the 60 ms retry delay; see R55AP12StopHookFenceTests.
+    private static let quietWindow: Duration = .milliseconds(350)
 
     @Test(.exclusiveScenarios("bootstrap-network-retry")) @MainActor
     func controlRetryResubmitsWithoutTheHook() async throws {
-        let fixture = try HistoryRetryFixture(scenario: "bootstrap-network-retry", retryDelay: .milliseconds(300))
+        let fixture = try HistoryRetryFixture(scenario: "bootstrap-network-retry", retryDelay: .milliseconds(60))
         defer { fixture.cleanUp() }
         await fixture.confirmMerge()
         #expect(fixture.model.historyResolutionState == .retryable(.merge))
@@ -113,7 +113,7 @@ struct R55AP12HistoryRetryFenceTests {
 
     @Test(.exclusiveScenarios("bootstrap-network-retry")) @MainActor
     func hookStopsTheHistoryRetry() async throws {
-        let fixture = try HistoryRetryFixture(scenario: "bootstrap-network-retry", retryDelay: .milliseconds(300))
+        let fixture = try HistoryRetryFixture(scenario: "bootstrap-network-retry", retryDelay: .milliseconds(60))
         defer { fixture.cleanUp() }
         await fixture.confirmMerge()
         #expect(fixture.model.historyResolutionState == .retryable(.merge))

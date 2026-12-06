@@ -54,7 +54,7 @@ final class PomodoroughLargeTextOverlapUITests: XCTestCase {
         app.buttons["On device"].tap()
         let row = app.buttons["Pomodorough Cloud"]
         let unselected = NSPredicate(format: "value == %@", "Not selected")
-        XCTAssertEqual(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: unselected, object: row)], timeout: 10), .completed)
+        XCTAssertTrue(waitUntil(predicate: unselected, object: row, timeout: 10))
         let navigationBar = app.navigationBars.firstMatch
         scroll(row, into: visibleBand(below: navigationBar, in: app), in: app)
         // The mode change animates the rows; measure the drawn pixels once
@@ -110,10 +110,10 @@ final class PomodoroughLargeTextOverlapUITests: XCTestCase {
         XCTAssertTrue(waitUntilHittable(account))
         account.tap()
         let network = app.buttons["Network"]
-        XCTAssertTrue(network.waitForExistence(timeout: 10))
+        XCTAssertTrue(network.waitQuickly(timeout: 10))
         for _ in 0..<6 where !network.isHittable { app.swipeUp() }
         network.tap()
-        XCTAssertTrue(app.buttons["Pomodorough Cloud"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Pomodorough Cloud"].waitQuickly(timeout: 10))
         return app
     }
 
@@ -131,7 +131,7 @@ final class PomodoroughLargeTextOverlapUITests: XCTestCase {
         )
         defer { app.terminate() }
         let banner = app.otherElements["conflict-banner"]
-        XCTAssertTrue(banner.waitForExistence(timeout: 10), "the conflict banner shows")
+        XCTAssertTrue(banner.waitQuickly(timeout: 10), "the conflict banner shows")
         waitForStillScreen()
         attach(named: "R55-AU11-banner-at-rest-\(contentSize)")
         let dismiss = banner.buttons["conflict-banner.dismiss"]
@@ -156,7 +156,7 @@ final class PomodoroughLargeTextOverlapUITests: XCTestCase {
         XCTAssertLessThanOrEqual(banner.frame.maxY, bottom, "banner \(banner.frame) under the dock or tab bar at \(bottom)")
         // Without the banner, the accessibility sizes dock Start focus again.
         dismiss.tap()
-        XCTAssertEqual(dock.waitForExistence(timeout: 5), contentSize.contains("Accessibility"), "the Start focus dock shows after Dismiss")
+        XCTAssertEqual(dock.waitQuickly(timeout: 5), contentSize.contains("Accessibility"), "the Start focus dock shows after Dismiss")
     }
 
     // MARK: - Scrolling

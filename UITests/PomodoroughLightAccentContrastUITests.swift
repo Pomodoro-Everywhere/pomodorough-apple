@@ -37,7 +37,7 @@ final class PomodoroughLightAccentContrastUITests: XCTestCase {
         XCTAssertTrue(waitUntilHittable(network))
         network.tap()
         let field = app.textFields["Room name (optional)"]
-        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        XCTAssertTrue(field.waitQuickly(timeout: 10))
         for _ in 0..<4 where !field.isHittable { app.swipeUp() }
         field.tap()
         field.typeText("MMMMMMMMMMMMMMMM")

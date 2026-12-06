@@ -5,6 +5,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import signal
 import subprocess
@@ -26,7 +27,7 @@ SCHEME = PROJECT / "xcshareddata/xcschemes/Pomodorough-iOS.xcscheme"
 def regeneration_shell() -> str:
     workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
     step = workflow.split("      - name: Regenerate Xcode project and verify idempotence\n", 1)[1]
-    step = step.split("\n      - name:", 1)[0]
+    step = re.split(r"\n(?:      - name:|  [a-z0-9-]+:)", step, maxsplit=1)[0]
     return dedent(step.split("        run: |\n", 1)[1])
 
 

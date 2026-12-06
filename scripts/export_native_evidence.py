@@ -58,7 +58,11 @@ def export_evidence(root, name, schemes, core, products):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, required=True)
-    parser.add_argument("--name", choices=("ios-test-evidence", "native-test-evidence"), required=True)
+    parser.add_argument(
+        "--name",
+        choices=("ios-test-evidence", "macos-test-evidence", "native-test-evidence"),
+        required=True,
+    )
     parser.add_argument("--scheme", action="append", required=True)
     parser.add_argument("--core", type=Path, default=Path("Resources/SharedCore"))
     parser.add_argument("--product", type=Path, action="append", required=True)

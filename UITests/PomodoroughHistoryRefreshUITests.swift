@@ -14,21 +14,21 @@ final class PomodoroughHistoryRefreshUITests: XCTestCase {
         defer { app.terminate() }
         app.launch()
 
-        XCTAssertTrue(app.buttons["Start focus"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Start focus"].waitQuickly(timeout: 10))
         app.buttons["Arrivals"].tap()
 
         let emptyLabel = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "No arrivals yet")).firstMatch
-        XCTAssertTrue(emptyLabel.waitForExistence(timeout: 5))
+        XCTAssertTrue(emptyLabel.waitQuickly(timeout: 5))
 
         // Keep the refresh host accessible, not replaced by static text.
         let emptyScroll = app.scrollViews["history.empty-scroll"].firstMatch
-        XCTAssertTrue(emptyScroll.waitForExistence(timeout: 5))
+        XCTAssertTrue(emptyScroll.waitQuickly(timeout: 5))
 
         // Real pull-to-refresh gesture through the UI: must not crash and
         // must leave the empty state (on-device sync finds nothing new).
         emptyScroll.swipeDown()
 
-        XCTAssertTrue(emptyLabel.waitForExistence(timeout: 5))
+        XCTAssertTrue(emptyLabel.waitQuickly(timeout: 5))
         XCTAssertTrue(app.buttons["Timer"].exists)
     }
 }

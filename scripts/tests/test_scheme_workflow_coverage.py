@@ -262,7 +262,7 @@ class SchemeWorkflowCoverageMutationTests(unittest.TestCase):
         self.assertEqual(unnamed_schemes(self.project, [mutated, release]), ["Pomodorough-watchOS"])
 
     def test_duplicated_ui_bundle_is_reported(self) -> None:
-        mutated = self.mutate(self.ci, "          -skip-testing:PomodoroughUITests\n", "")
+        mutated = self.mutate(self.ci, "            -skip-testing:PomodoroughUITests \\\n", "")
         self.assertEqual(coverage_problems(self.project, mutated),
                          ["PomodoroughUITests runs 2 times on platform=iOS Simulator,name=iPhone 17"])
         mutated = self.mutate(self.ci, '            "${ui_shard_args[@]}" \\\n            test-without-building\n'

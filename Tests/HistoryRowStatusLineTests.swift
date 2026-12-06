@@ -24,10 +24,14 @@ struct HistoryRowStatusLineTests {
 
     @Test(arguments: [DynamicTypeSize.large, .xxxLarge, .accessibility1, .accessibility5])
     func statusAndDateBreakOnlyBetweenWords(size: DynamicTypeSize) throws {
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.isHidden = false
+        defer { window.isHidden = true }
         for (status, elapsedMs) in Self.statuses {
             let item = Self.historyItem(status: status, elapsedMs: elapsedMs)
             for width in Self.screenWidths {
-                let layouts = try drawnTextLayouts(of: item, size: size, width: width)
+                let layouts = try drawnTextLayouts(of: item, size: size, width: width, in: window)
                 for text in try rowTexts(of: item) {
                     let drawn = layouts.filter { $0.characterCount == text.count }
                     #expect(!drawn.isEmpty, "\(size) \(width) pt: \"\(text)\" was not drawn; drawn \(layouts)")
@@ -67,7 +71,12 @@ struct HistoryRowStatusLineTests {
 
     /// Hosts the row in a plain list, as Arrivals does, in a window of the
     /// given width, and records the line layout of every text it draws.
-    private func drawnTextLayouts(of item: HistoryItem, size: DynamicTypeSize, width: CGFloat) throws -> [DrawnTextLayout] {
+    private func drawnTextLayouts(
+        of item: HistoryItem,
+        size: DynamicTypeSize,
+        width: CGFloat,
+        in window: UIWindow
+    ) throws -> [DrawnTextLayout] {
         let log = DrawnTextLog()
         let list = List {
             HistoryRow(item: item, taskContext: Self.taskContext)
@@ -75,12 +84,8 @@ struct HistoryRowStatusLineTests {
         .listStyle(.plain)
         .textRenderer(DrawnTextProbe(log: log))
         .environment(\.dynamicTypeSize, size)
-        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        let window = UIWindow(windowScene: scene)
         window.frame = CGRect(x: 0, y: 0, width: width, height: UIScreen.main.bounds.height)
         window.rootViewController = UIHostingController(rootView: list)
-        window.isHidden = false
-        defer { window.isHidden = true }
         window.layoutIfNeeded()
         _ = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
             window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)

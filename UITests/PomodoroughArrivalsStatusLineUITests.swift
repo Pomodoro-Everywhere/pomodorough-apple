@@ -20,12 +20,12 @@ final class PomodoroughArrivalsStatusLineUITests: XCTestCase {
     private func assertHistoryRowStaysInsideTheWindow(contentSize: String) {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
-        let app = launchResetTestApplication(contentSize: contentSize)
+        let seed = uiTestSeedJSON(history: [["status": "cancelled", "durationMinutes": 25, "completedAgoMinutes": 5]])
+        let app = launchResetTestApplication(contentSize: contentSize, environment: ["POMODOROUGH_UI_TEST_SEED": seed])
         defer {
             app.terminate()
             XCUIDevice.shared.orientation = .portrait
         }
-        cancelOneFocus(in: app)
         app.buttons["Arrivals"].tap()
         for orientation in [UIDeviceOrientation.portrait, .landscapeLeft] {
             XCUIDevice.shared.orientation = orientation
@@ -35,7 +35,7 @@ final class PomodoroughArrivalsStatusLineUITests: XCTestCase {
             )
             XCTAssertEqual(XCTWaiter().wait(for: [rotated], timeout: 10), .completed)
             let row = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Focus,")).firstMatch
-            XCTAssertTrue(row.waitForExistence(timeout: 10), app.debugDescription)
+            XCTAssertTrue(row.waitQuickly(timeout: 10), app.debugDescription)
             revealAboveTabBar(row, in: app)
             let window = app.windows.firstMatch.frame
             attachScreenshot("r55-au07-history-row-\(contentSize)-\(orientation.isLandscape ? "landscape" : "portrait")")
@@ -55,18 +55,6 @@ final class PomodoroughArrivalsStatusLineUITests: XCTestCase {
             app.swipeUp(velocity: .slow)
             if row.frame.minY >= top || !row.isHittable { break }
         }
-    }
-
-    /// A cancelled focus is the shortest way to a row with a one-word status.
-    private func cancelOneFocus(in app: XCUIApplication) {
-        for name in ["Start focus", "Cancel timer"] {
-            let button = app.buttons[name]
-            XCTAssertTrue(button.waitForExistence(timeout: 10))
-            if !button.isHittable { app.swipeUp() }
-            XCTAssertTrue(waitUntilHittable(button))
-            button.tap()
-        }
-        XCTAssertTrue(app.buttons["Start focus"].waitForExistence(timeout: 10))
     }
 
     private func attachScreenshot(_ name: String) {

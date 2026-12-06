@@ -11,20 +11,18 @@ final class PomodoroughLargeTextLayoutUITests: XCTestCase {
     func testTaskRowPutsDeleteUnderTheTitleAtAccessibilityXXXL() {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
-        let app = launchResetTestApplication(contentSize: "UICTContentSizeCategoryAccessibilityXXXL")
+        let seed = uiTestSeedJSON(tasks: [Self.longTitle])
+        let app = launchResetTestApplication(
+            contentSize: "UICTContentSizeCategoryAccessibilityXXXL",
+            environment: ["POMODOROUGH_UI_TEST_SEED": seed]
+        )
         defer { app.terminate() }
         app.tabBars.buttons["Tasks"].tap()
-        let field = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "New task")).firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout: 10))
-        for _ in 0..<6 where !field.isHittable { app.swipeUp() }
-        field.tap()
-        field.typeText(Self.longTitle)
-        app.buttons["Add task"].tap()
 
         let title = app.staticTexts[Self.longTitle]
         let delete = app.buttons["Delete \(Self.longTitle)"]
-        XCTAssertTrue(title.waitForExistence(timeout: 10))
-        XCTAssertTrue(delete.waitForExistence(timeout: 5))
+        XCTAssertTrue(title.waitQuickly(timeout: 10))
+        XCTAssertTrue(delete.waitQuickly(timeout: 5))
         for _ in 0..<6 where !delete.isHittable { app.swipeUp() }
         let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         screenshot.name = "r2-b5-task-row-ax-xxxl"
@@ -68,8 +66,8 @@ final class PomodoroughLargeTextLayoutUITests: XCTestCase {
         start.tap()
         let finish = app.buttons["Finish timer"]
         let cancel = app.buttons["Cancel timer"]
-        XCTAssertTrue(finish.waitForExistence(timeout: 10))
-        XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+        XCTAssertTrue(finish.waitQuickly(timeout: 10))
+        XCTAssertTrue(cancel.waitQuickly(timeout: 5))
         for _ in 0..<6 where !(finish.isHittable && cancel.isHittable) { app.swipeUp() }
         let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         screenshot.name = "ios27-15-finish-cancel-\(contentSize)"

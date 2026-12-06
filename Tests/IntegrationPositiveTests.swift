@@ -50,7 +50,8 @@ struct IntegrationPositiveTests {
             api: APIClient(session: session, keychain: store),
             defaults: defaults,
             alarmScheduler: RecordingAlarmScheduler(),
-            googleIdentityProvider: identity
+            googleIdentityProvider: identity,
+            retryDelay: .milliseconds(1)
         )
 
         try await logoutSession.run(model: model) {
@@ -101,7 +102,8 @@ struct IntegrationPositiveTests {
             api: APIClient(session: session, keychain: store),
             defaults: defaults,
             alarmScheduler: RecordingAlarmScheduler(),
-            googleIdentityProvider: identity
+            googleIdentityProvider: identity,
+            retryDelay: .milliseconds(1)
         )
 
         try await logoutSession.run(model: model, cleanup: { store.setFailures([]) }) {
@@ -4029,8 +4031,8 @@ struct IntegrationPositiveTests {
         #expect(model.canonicalTimer?.id == nextFocus.id)
     }
 
-    @Test @MainActor
-    func provisionalChainCoversEveryOutcomePhaseRestartAndResponseLoss() async throws {
+    @Test(arguments: 0..<6) @MainActor
+    func provisionalChainCoversEveryOutcomePhaseRestartAndResponseLoss(chainIndex: Int) async throws {
         let chains: [[CommandType]] = [
             [.start],
             [.start, .pause],
@@ -4039,8 +4041,9 @@ struct IntegrationPositiveTests {
             [.start, .cancel],
             [.start, .finish, .clear]
         ]
-        var caseIndex = 0
-        for chain in chains {
+        let chain = chains[chainIndex]
+        var caseIndex = chainIndex * 100
+        do {
             let expectedTypes = chain.flatMap {
                 $0 == .cancel ? [CommandType.cancel, .clear] : [$0]
             }.map(\.rawValue)

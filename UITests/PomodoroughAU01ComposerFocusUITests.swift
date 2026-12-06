@@ -39,7 +39,7 @@ final class PomodoroughAU01ComposerFocusUITests: XCTestCase {
         au01Wait(field, "value == %@", "AU01 resign T4", message: "typed text must reach the field before Add")
         app.buttons["Add task"].tap()
         let matches = app.staticTexts.matching(NSPredicate(format: "label == %@", "AU01 resign T4"))
-        XCTAssertTrue(matches.firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(matches.firstMatch.waitQuickly(timeout: 10))
         XCTAssertEqual(matches.count, 1, "Add creates exactly one task")
         au01WaitForClearedComposer(in: app)
         XCTAssertFalse(app.buttons["Add task"].isEnabled)
@@ -63,7 +63,7 @@ final class PomodoroughAU01ComposerFocusUITests: XCTestCase {
         au01Wait(field, "value == %@", "AU03 held p", message: "typed text must reach the field before Add")
         app.buttons["Add task"].tap()
         let full = app.staticTexts.matching(NSPredicate(format: "label == %@", "AU03 held probe"))
-        XCTAssertTrue(full.firstMatch.waitForExistence(timeout: 10), "Add must store the held input")
+        XCTAssertTrue(full.firstMatch.waitQuickly(timeout: 10), "Add must store the held input")
         XCTAssertEqual(full.count, 1, "Add creates exactly one task")
         let short = app.staticTexts.matching(NSPredicate(format: "label == %@", "AU03 held p"))
         XCTAssertEqual(short.count, 0, "Add must not store the title without the held input")
@@ -90,7 +90,7 @@ final class PomodoroughAU01ComposerFocusUITests: XCTestCase {
         // scrolling the board keeps the keyboard. XCUIApplication.open would
         // relaunch the app and lose the text.
         XCUIDevice.shared.system.open(URL(string: "pomodorough://timer")!)
-        XCTAssertTrue(app.buttons["Start focus"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["Start focus"].waitQuickly(timeout: 15))
         XCTAssertEqual(app.state, .runningForeground, "system URL must reach the running app")
         XCTAssertTrue(app.buttons["Timer"].isSelected, "system URL must select the Timer route")
         au01Wait(app.keyboards.firstMatch, "exists == false", message: "leaving Tasks must end composer editing")
@@ -101,14 +101,13 @@ final class PomodoroughAU01ComposerFocusUITests: XCTestCase {
         let matches = app.staticTexts.matching(NSPredicate(format: "label == %@", "AU01 unfocus T4b"))
         XCTAssertEqual(matches.count, 0, "leaving Tasks must not submit the task")
         app.buttons["Add task"].tap()
-        XCTAssertTrue(matches.firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(matches.firstMatch.waitQuickly(timeout: 10))
         XCTAssertEqual(matches.count, 1, "Add creates exactly one task")
     }
 
     private func au01Wait(_ element: XCUIElement, _ format: String, _ args: Any..., message: String) {
         let predicate = NSPredicate(format: format, argumentArray: args)
-        let condition = XCTNSPredicateExpectation(predicate: predicate, object: element)
-        XCTAssertEqual(XCTWaiter().wait(for: [condition], timeout: 15), .completed, message)
+        XCTAssertTrue(waitUntil(predicate: predicate, object: element, timeout: 15), message)
     }
 
     // addTask clears asynchronously (await model.addTask, then title=""),
@@ -138,10 +137,10 @@ final class PomodoroughAU01ComposerFocusUITests: XCTestCase {
 
     private func launchAU01(_ app: XCUIApplication) {
         app.launch()
-        if app.buttons["Start focus"].waitForExistence(timeout: 30) { return }
+        if app.buttons["Start focus"].waitQuickly(timeout: 30) { return }
         app.terminate()
         app.launch()
-        XCTAssertTrue(app.buttons["Start focus"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.buttons["Start focus"].waitQuickly(timeout: 30))
     }
 
     private func au01Field(in app: XCUIApplication) -> XCUIElement {
@@ -151,7 +150,7 @@ final class PomodoroughAU01ComposerFocusUITests: XCTestCase {
 
     private func au01FieldValue(in app: XCUIApplication) -> XCUIElement {
         let field = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "New task")).firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        XCTAssertTrue(field.waitQuickly(timeout: 10))
         return field
     }
 }

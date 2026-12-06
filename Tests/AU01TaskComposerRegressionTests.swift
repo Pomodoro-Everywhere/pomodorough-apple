@@ -357,9 +357,9 @@ private final class AU01Stage {
         }
         host.view.setNeedsLayout()
         host.view.layoutIfNeeded()
-        au01Drain(1.0)
+        au01DrainUntil(timeout: 1.0) { au01Field(in: host.view) != nil }
         keyWindow.makeKeyAndVisible()
-        au01Drain(0.1)
+        au01Drain(0.02)
     }
 
     var field: TaskTitleTextField? {
@@ -391,11 +391,18 @@ private func au01Field(in view: UIView) -> TaskTitleTextField? {
     if !window.isKeyWindow {
         window.makeKeyAndVisible()
     }
-    au01Drain(0.1)
+    au01Drain(0.02)
 }
 
-private func au01Drain(_ seconds: TimeInterval = 0.5) {
+private func au01Drain(_ seconds: TimeInterval = 0.05) {
     RunLoop.main.run(until: Date(timeIntervalSinceNow: seconds))
+}
+
+@MainActor private func au01DrainUntil(timeout: TimeInterval, predicate: () -> Bool) {
+    let deadline = Date(timeIntervalSinceNow: timeout)
+    while !predicate(), Date() < deadline {
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
+    }
 }
 
 // Stands in for a keyboard insertion at the end of the field: UIKit edits

@@ -11,5 +11,8 @@ func silentTestApplication() -> XCUIApplication {
     // Same reason: without it the UI-tested app binds its Iroh endpoint on
     // the public n0 relays. Must match IrohEndpointNetworkDefault.
     app.launchEnvironment["POMODOROUGH_UI_TEST_IROH_NETWORK"] = "direct-only"
+    // Disable UIKit animations during UI tests so XCUITest idle waits do not
+    // stall on transition animations. Tests that exercise animations clear it.
+    app.launchEnvironment["POMODOROUGH_UI_TEST_DISABLE_ANIMATIONS"] = "1"
     return app
 }

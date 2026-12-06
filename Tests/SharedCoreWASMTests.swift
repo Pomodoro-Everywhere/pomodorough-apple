@@ -118,7 +118,7 @@ struct SharedCoreWASMTests {
     @Test func bundledWASMReportsInvalidAndDuplicateFrees() throws {
         let bytes = try Data(contentsOf: SharedCore.bundledModuleURL())
         let module = try parseWasm(bytes: Array(bytes))
-        let store = Store(engine: Engine())
+        let store = Store(engine: Engine(configuration: EngineConfiguration(threadingModel: .token)))
         let instance = try module.instantiate(store: store)
         let allocate = try #require(instance.exports[function: "pomodorough_alloc"])
         let free = try #require(instance.exports[function: "pomodorough_free_v2"])

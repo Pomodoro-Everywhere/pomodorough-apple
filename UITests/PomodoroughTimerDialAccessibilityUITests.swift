@@ -83,10 +83,10 @@ final class PomodoroughTimerDialAccessibilityUITests: XCTestCase {
         if pose == .idleLandscape { rotate(app, to: .landscapeLeft) }
         if pose == .running {
             app.buttons["Start focus"].tap()
-            XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 10))
+            XCTAssertTrue(app.buttons["Pause"].waitQuickly(timeout: 10))
         }
         let progress = labelled("Pomodoro progress", in: app)
-        guard progress.waitForExistence(timeout: 10), dragWhollyIntoWindow(progress, in: app) else {
+        guard progress.waitQuickly(timeout: 10), dragWhollyIntoWindow(progress, in: app) else {
             return XCTFail("Pomodoro progress is not on screen in \(pose): \(progress.frame)")
         }
         _ = settledFrame(of: progress)
@@ -232,8 +232,8 @@ final class PomodoroughTimerDialAccessibilityUITests: XCTestCase {
             ? app.staticTexts["AP08-countdown-digits"]
             : labelled("Focus timer", in: app)
         let progress = labelled("Pomodoro progress", in: app)
-        XCTAssertTrue(readout.waitForExistence(timeout: 10))
-        XCTAssertTrue(progress.waitForExistence(timeout: 5))
+        XCTAssertTrue(readout.waitQuickly(timeout: 10))
+        XCTAssertTrue(progress.waitQuickly(timeout: 5))
         let frames = DialFrames(readout: settledFrame(of: readout), progress: settledFrame(of: progress))
         let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         screenshot.name = "ios27-09-\(contentSize)-\(orientation.rawValue)-\(probe ? "probe" : "voiceover")"
@@ -263,7 +263,7 @@ final class PomodoroughTimerDialAccessibilityUITests: XCTestCase {
         )
         XCTAssertEqual(XCTWaiter().wait(for: [rotated], timeout: 10), .completed)
         // Let the landscape card settle before frames are read.
-        XCTAssertTrue(app.buttons["Start focus"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Start focus"].waitQuickly(timeout: 10))
     }
 
     private func labelled(_ label: String, in app: XCUIApplication) -> XCUIElement {

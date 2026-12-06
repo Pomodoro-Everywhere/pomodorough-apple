@@ -40,7 +40,7 @@ final class PomodoroughTaskRowSwipeUITests: XCTestCase {
         let app = launchBoard(with: ["AU04 partial"], contentSize: "UICTContentSizeCategoryL")
         defer { app.terminate() }
         let title = app.staticTexts["AU04 partial"]
-        XCTAssertTrue(title.waitForExistence(timeout: 10))
+        XCTAssertTrue(title.waitQuickly(timeout: 10))
         let restingX = title.frame.minX
         let action = app.buttons["Delete"]
         let isOpen = { title.frame.minX <= restingX - 44 && action.isHittable }
@@ -53,7 +53,7 @@ final class PomodoroughTaskRowSwipeUITests: XCTestCase {
         waitUntil("a second partial swipe must reveal the Delete action", isOpen)
         action.tap()
         XCTAssertTrue(
-            app.staticTexts["Deleted “AU04 partial”"].waitForExistence(timeout: 5),
+            app.staticTexts["Deleted “AU04 partial”"].waitQuickly(timeout: 5),
             "the revealed Delete action must delete"
         )
     }
@@ -64,12 +64,12 @@ final class PomodoroughTaskRowSwipeUITests: XCTestCase {
         let app = launchBoard(with: ["AU04 full"], contentSize: "UICTContentSizeCategoryL")
         defer { app.terminate() }
         let title = app.staticTexts["AU04 full"]
-        XCTAssertTrue(title.waitForExistence(timeout: 10))
+        XCTAssertTrue(title.waitQuickly(timeout: 10))
         swipeRow(of: title, fromX: 0.75, toX: 0.02, in: app)
-        XCTAssertTrue(app.staticTexts["Deleted “AU04 full”"].waitForExistence(timeout: 5), "a full swipe must delete")
+        XCTAssertTrue(app.staticTexts["Deleted “AU04 full”"].waitQuickly(timeout: 5), "a full swipe must delete")
         waitForSwipeCondition(title, "exists == false", message: "the deleted row must leave the board")
         app.buttons["Undo"].tap()
-        XCTAssertTrue(title.waitForExistence(timeout: 10), "Undo must restore the row")
+        XCTAssertTrue(title.waitQuickly(timeout: 10), "Undo must restore the row")
     }
 
     // IOS18-03: in a right-to-left layout the row and its Delete action
@@ -83,7 +83,7 @@ final class PomodoroughTaskRowSwipeUITests: XCTestCase {
         let app = launchBoard(with: ["AU04 mirrored"], contentSize: "UICTContentSizeCategoryL", extraArguments: rightToLeft)
         defer { app.terminate() }
         let title = app.staticTexts["AU04 mirrored"]
-        XCTAssertTrue(title.waitForExistence(timeout: 10))
+        XCTAssertTrue(title.waitQuickly(timeout: 10))
         let restingX = title.frame.minX
         let action = app.buttons["Delete"]
         swipeRow(of: title, fromX: 0.3, toX: 0.6, in: app)
@@ -111,7 +111,7 @@ final class PomodoroughTaskRowSwipeUITests: XCTestCase {
         let app = launchBoard(with: ["AU04 ghost"], contentSize: "UICTContentSizeCategoryL")
         defer { app.terminate() }
         let trash = app.buttons["Delete AU04 ghost"]
-        XCTAssertTrue(trash.waitForExistence(timeout: 10))
+        XCTAssertTrue(trash.waitQuickly(timeout: 10))
         XCTAssertFalse(app.buttons["Delete"].exists, "a closed row must not expose the swipe action")
         // SwipeToDeleteMetrics.revealFraction of the row; the row spans
         // nearly the screen, so the screen width bounds the full reveal.
@@ -145,8 +145,8 @@ final class PomodoroughTaskRowSwipeUITests: XCTestCase {
         try XCTSkipIf(dark <= 1_000, "the simulator did not draw the dark appearance: \(dark) dark pixels")
     }
 
-    /// Adds the tasks, then relaunches so the composer keyboard is gone and
-    /// the board opens scrolled to the top.
+    /// Seeds the tasks so the composer keyboard is absent and the board opens
+    /// scrolled to the top in a single launch.
     private func launchBoard(
         with titles: [String], contentSize: String, extraArguments: [String] = []
     ) -> XCUIApplication {
@@ -158,34 +158,19 @@ final class PomodoroughTaskRowSwipeUITests: XCTestCase {
             "-UIPreferredContentSizeCategoryName", contentSize,
         ] + extraArguments
         app.launchEnvironment["POMODOROUGH_UI_TEST_RESET"] = "1"
+        app.launchEnvironment["POMODOROUGH_UI_TEST_SEED"] = uiTestSeedJSON(tasks: titles)
         launchSwipeApp(app)
         app.buttons["Tasks"].tap()
-        for title in titles { addSwipeTask(named: title, in: app) }
-        app.terminate()
-        app.launchEnvironment["POMODOROUGH_UI_TEST_RESET"] = nil
-        launchSwipeApp(app)
-        app.buttons["Tasks"].tap()
-        XCTAssertTrue(composerField(in: app).waitForExistence(timeout: 10))
+        XCTAssertTrue(composerField(in: app).waitQuickly(timeout: 10))
         return app
     }
 
     private func launchSwipeApp(_ app: XCUIApplication) {
         app.launch()
-        if app.buttons["Start focus"].waitForExistence(timeout: 30) { return }
+        if app.buttons["Start focus"].waitQuickly(timeout: 30) { return }
         app.terminate()
         app.launch()
-        XCTAssertTrue(app.buttons["Start focus"].waitForExistence(timeout: 30))
-    }
-
-    private func addSwipeTask(named title: String, in app: XCUIApplication) {
-        let field = composerField(in: app)
-        XCTAssertTrue(field.waitForExistence(timeout: 10))
-        field.tap()
-        field.typeText(title)
-        waitForSwipeCondition(field, "value == %@", title, message: "typed text must reach the field before Add")
-        app.buttons["Add task"].tap()
-        // Add clears the composer only after the task is stored.
-        waitForSwipeCondition(app.buttons["Add task"], "isEnabled == false", message: "Add must store \(title)")
+        XCTAssertTrue(app.buttons["Start focus"].waitQuickly(timeout: 30))
     }
 
     /// Scrolls with drags that start above every row, so they move the board
@@ -256,8 +241,7 @@ final class PomodoroughTaskRowSwipeUITests: XCTestCase {
 
     private func waitForSwipeCondition(_ element: XCUIElement, _ format: String, _ args: Any..., message: String) {
         let predicate = NSPredicate(format: format, argumentArray: args)
-        let condition = XCTNSPredicateExpectation(predicate: predicate, object: element)
-        XCTAssertEqual(XCTWaiter().wait(for: [condition], timeout: 15), .completed, message)
+        XCTAssertTrue(PomodoroughUITests.waitUntil(predicate: predicate, object: element, timeout: 15), message)
     }
 
     /// Polls a condition on element geometry, which settles after the row's
@@ -265,7 +249,7 @@ final class PomodoroughTaskRowSwipeUITests: XCTestCase {
     private func waitUntil(_ message: String, timeout: TimeInterval = 15, _ condition: () -> Bool) {
         let deadline = Date().addingTimeInterval(timeout)
         while !condition(), Date() < deadline {
-            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
         }
         XCTAssertTrue(condition(), message)
     }

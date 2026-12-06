@@ -487,6 +487,13 @@ final class AppModel {
         }
     }
 
+#if DEBUG && targetEnvironment(simulator)
+    static func seedDefaultDurableStorage(_ state: PersistedTimerState) throws {
+        let data = try JSONEncoder.api.encode(state)
+        try AtomicDurableFileStore(fileURL: productionStorageURL("timer-state-v2.json")).write(data)
+    }
+#endif
+
     private static func loadInitialState(
         defaults: UserDefaults,
         roomStore: IrohRoomStore,

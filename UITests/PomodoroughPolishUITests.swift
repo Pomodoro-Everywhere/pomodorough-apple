@@ -21,7 +21,7 @@ final class PomodoroughPolishUITests: XCTestCase {
         XCTAssertTrue(waitUntilHittable(picker))
         picker.tap()
         let noTask = app.buttons["No task"]
-        XCTAssertTrue(noTask.waitForExistence(timeout: 5))
+        XCTAssertTrue(noTask.waitQuickly(timeout: 5))
         attach(named: "IOS27-18-task-menu-selection")
         XCTAssertTrue(noTask.isSelected, "the current choice carries the selected trait and checkmark")
         noTask.tap()
@@ -34,12 +34,12 @@ final class PomodoroughPolishUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["tasks.rename-hint"].exists, "no hint on an empty board")
         let composer = app.descendants(matching: .any)
             .matching(NSPredicate(format: "label == %@", "New task")).firstMatch
-        XCTAssertTrue(composer.waitForExistence(timeout: 10))
+        XCTAssertTrue(composer.waitQuickly(timeout: 10))
         composer.tap()
         composer.typeText("Draft outline")
         app.buttons["Add task"].tap()
         let hint = app.staticTexts["tasks.rename-hint"]
-        XCTAssertTrue(hint.waitForExistence(timeout: 10), "a board with tasks says how to rename")
+        XCTAssertTrue(hint.waitQuickly(timeout: 10), "a board with tasks says how to rename")
         XCTAssertEqual(hint.label, "Touch and hold a task to rename it.")
         attach(named: "IOS27-18-rename-hint")
     }
@@ -54,10 +54,10 @@ final class PomodoroughPolishUITests: XCTestCase {
         let cancel = app.buttons["Cancel timer"]
         XCTAssertTrue(waitUntilHittable(cancel))
         cancel.tap()
-        XCTAssertTrue(app.buttons["Start focus"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Start focus"].waitQuickly(timeout: 10))
         app.tabBars.buttons["Arrivals"].tap()
         let breakdown = app.buttons["View focus breakdown"]
-        XCTAssertTrue(breakdown.waitForExistence(timeout: 10), "history shows the breakdown control")
+        XCTAssertTrue(breakdown.waitQuickly(timeout: 10), "history shows the breakdown control")
         attach(named: "IOS27-18-arrivals-toolbar")
         XCTAssertEqual(account.frame.maxX, timerMaxX, accuracy: 2, "Account stays trailing: \(account.frame)")
     }
@@ -67,7 +67,7 @@ final class PomodoroughPolishUITests: XCTestCase {
         defer { app.terminate() }
         app.tabBars.buttons["Pattern"].tap()
         let reduce = app.buttons["Reduce Short break duration"]
-        XCTAssertTrue(reduce.waitForExistence(timeout: 10))
+        XCTAssertTrue(reduce.waitQuickly(timeout: 10))
         for _ in 0..<6 where !reduce.isHittable { app.swipeUp() }
         attach(named: "IOS27-18-stepper-ax-xxxl")
         XCTAssertGreaterThan(reduce.frame.width, Self.minimumTouchTarget, "symbol clearance widens \(reduce.frame)")
@@ -97,7 +97,7 @@ final class PomodoroughPolishUITests: XCTestCase {
         )
         defer { app.terminate() }
         let dismiss = app.buttons["conflict-banner.dismiss"]
-        XCTAssertTrue(dismiss.waitForExistence(timeout: 10), "the conflict banner shows")
+        XCTAssertTrue(dismiss.waitQuickly(timeout: 10), "the conflict banner shows")
         XCTAssertEqual(dismiss.label, "Sync needs attention. A synchronized change was rejected. Dismiss")
     }
 
@@ -108,7 +108,7 @@ final class PomodoroughPolishUITests: XCTestCase {
         )
         defer { app.terminate() }
         let dismiss = app.buttons["conflict-banner.dismiss"]
-        XCTAssertTrue(dismiss.waitForExistence(timeout: 10), "the conflict banner shows")
+        XCTAssertTrue(dismiss.waitQuickly(timeout: 10), "the conflict banner shows")
         for _ in 0..<6 where !dismiss.isHittable { app.swipeDown() }
         attach(named: "R55-AU08-conflict-banner-\(contentSize)")
         let target = dismiss.frame

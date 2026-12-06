@@ -12,8 +12,7 @@ final class PomodoroughTimerPrimaryControlUITests: XCTestCase {
 
     func testPrimaryControlStaysVisibleWithCountdownAtAccessibilityXXXL() {
         continueAfterFailure = false
-        selectLongFocusTask()
-        let app = launchTimer(contentSize: "UICTContentSizeCategoryAccessibilityXXXL")
+        let app = launchSeededTimer(contentSize: "UICTContentSizeCategoryAccessibilityXXXL")
         defer { app.terminate() }
 
         for control in ["Start focus", "Pause", "Resume"] {
@@ -26,9 +25,10 @@ final class PomodoroughTimerPrimaryControlUITests: XCTestCase {
 
     func testPrimaryControlStaysVisibleWithCountdownAtEveryLargeTextSize() {
         continueAfterFailure = false
-        selectLongFocusTask()
-        for size in ["XXXL", "AccessibilityM", "AccessibilityXL", "AccessibilityXXL"] {
-            let app = launchTimer(contentSize: "UICTContentSizeCategory\(size)")
+        for (index, size) in ["XXXL", "AccessibilityM", "AccessibilityXL", "AccessibilityXXL"].enumerated() {
+            let app = index == 0
+                ? launchSeededTimer(contentSize: "UICTContentSizeCategory\(size)")
+                : launchTimer(contentSize: "UICTContentSizeCategory\(size)")
             assertVisibleWithCountdown("Start focus", in: app)
             attachScreenshot(named: "r2-timer-primary-\(size.lowercased())-start-focus")
             app.terminate()
@@ -37,9 +37,8 @@ final class PomodoroughTimerPrimaryControlUITests: XCTestCase {
 
     func testPrimaryControlStaysVisibleWithCountdownInLandscapeAtAccessibilityXXXL() {
         continueAfterFailure = false
-        selectLongFocusTask()
         XCUIDevice.shared.orientation = .landscapeLeft
-        let app = launchTimer(contentSize: "UICTContentSizeCategoryAccessibilityXXXL")
+        let app = launchSeededTimer(contentSize: "UICTContentSizeCategoryAccessibilityXXXL")
         defer {
             app.terminate()
             XCUIDevice.shared.orientation = .portrait
@@ -55,10 +54,9 @@ final class PomodoroughTimerPrimaryControlUITests: XCTestCase {
     /// secondary controls. XCUITest lists elements in accessibility order.
     func testDockedPrimaryControlComesFirstInAccessibilityOrder() {
         continueAfterFailure = false
-        selectLongFocusTask()
-        let app = launchTimer(contentSize: "UICTContentSizeCategoryAccessibilityXXXL")
+        let app = launchSeededTimer(contentSize: "UICTContentSizeCategoryAccessibilityXXXL")
         defer { app.terminate() }
-        XCTAssertTrue(app.otherElements["timer-primary-control-dock"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.otherElements["timer-primary-control-dock"].waitQuickly(timeout: 10))
 
         let labels = app.buttons.allElementsBoundByIndex.map(\.label)
         let start = labels.firstIndex(of: "Start focus")
@@ -72,13 +70,12 @@ final class PomodoroughTimerPrimaryControlUITests: XCTestCase {
     /// can be brought fully above the dock.
     func testCardScrollsClearOfTheBottomDock() {
         continueAfterFailure = false
-        selectLongFocusTask()
-        let app = launchTimer(contentSize: "UICTContentSizeCategoryAccessibilityXXXL")
+        let app = launchSeededTimer(contentSize: "UICTContentSizeCategoryAccessibilityXXXL")
         defer { app.terminate() }
         let dock = app.otherElements["timer-primary-control-dock"]
         let progress = app.progressIndicators["timer-dial-progress"]
-        XCTAssertTrue(dock.waitForExistence(timeout: 10))
-        XCTAssertTrue(progress.waitForExistence(timeout: 5))
+        XCTAssertTrue(dock.waitQuickly(timeout: 10))
+        XCTAssertTrue(progress.waitQuickly(timeout: 5))
 
         for _ in 0..<6 where progress.frame.maxY > dock.frame.minY {
             dragCardUp(in: app, above: dock, velocity: .slow)
@@ -97,28 +94,18 @@ final class PomodoroughTimerPrimaryControlUITests: XCTestCase {
 
     // MARK: - Steps
 
-    /// First launch, at the default text size: adds a task with a long title
-    /// and makes it the focus task. The workspace keeps it for later launches.
-    private func selectLongFocusTask() {
-        XCUIDevice.shared.orientation = .portrait
-        let app = timerApplication(contentSize: "UICTContentSizeCategoryL")
+    private func launchSeededTimer(contentSize: String) -> XCUIApplication {
+        let app = timerApplication(contentSize: contentSize)
         app.launchEnvironment["POMODOROUGH_UI_TEST_RESET"] = "1"
+        app.launchEnvironment["POMODOROUGH_UI_TEST_SEED"] = uiTestSeedJSON(
+            tasks: [Self.longTitle],
+            selectedTaskIndex: 0
+        )
+        // Shows the real countdown digits instead of the VoiceOver substitute.
+        app.launchEnvironment["POMODOROUGH_UI_TEST_DIAL"] = "1"
         launch(app)
-        app.tabBars.buttons["Tasks"].tap()
-        let field = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "New task")).firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout: 10))
-        field.tap()
-        field.typeText(Self.longTitle)
-        app.buttons["Add task"].tap()
-        let row = app.staticTexts[Self.longTitle]
-        XCTAssertTrue(row.waitForExistence(timeout: 10))
-        row.press(forDuration: 1)
-        let select = app.buttons["Set as focus task"]
-        XCTAssertTrue(select.waitForExistence(timeout: 5))
-        select.tap()
-        app.tabBars.buttons["Timer"].tap()
-        XCTAssertTrue(focusTaskPicker(in: app).waitForExistence(timeout: 10), "the long task must be the focus task")
-        app.terminate()
+        XCTAssertTrue(focusTaskPicker(in: app).waitQuickly(timeout: 10), "the seeded focus task must appear")
+        return app
     }
 
     private func launchTimer(contentSize: String) -> XCUIApplication {
@@ -126,7 +113,7 @@ final class PomodoroughTimerPrimaryControlUITests: XCTestCase {
         // Shows the real countdown digits instead of the VoiceOver substitute.
         app.launchEnvironment["POMODOROUGH_UI_TEST_DIAL"] = "1"
         launch(app)
-        XCTAssertTrue(focusTaskPicker(in: app).waitForExistence(timeout: 10), "the focus task must survive the relaunch")
+        XCTAssertTrue(focusTaskPicker(in: app).waitQuickly(timeout: 10), "the focus task must survive the relaunch")
         return app
     }
 
@@ -143,11 +130,11 @@ final class PomodoroughTimerPrimaryControlUITests: XCTestCase {
 
     private func launch(_ app: XCUIApplication) {
         app.launch()
-        if !app.buttons["Start focus"].waitForExistence(timeout: 30) {
+        if !app.buttons["Start focus"].waitQuickly(timeout: 30) {
             // A fresh runtime can refuse the first install and launch.
             app.terminate()
             app.launch()
-            XCTAssertTrue(app.buttons["Start focus"].waitForExistence(timeout: 30))
+            XCTAssertTrue(app.buttons["Start focus"].waitQuickly(timeout: 30))
         }
     }
 
@@ -161,9 +148,9 @@ final class PomodoroughTimerPrimaryControlUITests: XCTestCase {
     /// bar and the tab bar, and neither covers the other.
     private func assertVisibleWithCountdown(_ label: String, in app: XCUIApplication) {
         let control = app.buttons[label]
-        XCTAssertTrue(control.waitForExistence(timeout: 10), "Missing \(label)")
+        XCTAssertTrue(control.waitQuickly(timeout: 10), "Missing \(label)")
         let digits = app.staticTexts["AP08-countdown-digits"]
-        XCTAssertTrue(digits.waitForExistence(timeout: 5), "Missing countdown digits")
+        XCTAssertTrue(digits.waitQuickly(timeout: 5), "Missing countdown digits")
         let window = app.windows.firstMatch.frame
         let top = app.navigationBars.firstMatch.frame.maxY
         let visible = CGRect(x: window.minX, y: top, width: window.width, height: app.tabBars.firstMatch.frame.minY - top)

@@ -18,7 +18,7 @@ final class PomodoroughTimerTaskPickerUITests: XCTestCase {
         // Near the leading top corner: the FOCUS TASK caption, not the title.
         picker.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.2)).tap()
         let noTask = app.buttons["No task"]
-        XCTAssertTrue(noTask.waitForExistence(timeout: 5), "a tap on the caption opens the task menu")
+        XCTAssertTrue(noTask.waitQuickly(timeout: 5), "a tap on the caption opens the task menu")
         let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         shot.name = "IOS27-05-menu-from-caption"
         shot.lifetime = .keepAlways
@@ -69,7 +69,7 @@ final class PomodoroughTimerTaskPickerUITests: XCTestCase {
         }
         XCTAssertGreaterThan(window.frame.width, window.frame.height, "the window turns to landscape")
         let picker = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Focus task")).firstMatch
-        XCTAssertTrue(picker.waitForExistence(timeout: 10))
+        XCTAssertTrue(picker.waitQuickly(timeout: 10))
         // At accessibility sizes the landscape card scrolls; the picker can
         // start below the fold.
         var swipes = 0

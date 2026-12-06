@@ -13,12 +13,12 @@ final class PomodoroughInputRulesUITests: XCTestCase {
         defer { app.terminate() }
         app.tabBars.buttons["Tasks"].tap()
         let field = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "New task")).firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        XCTAssertTrue(field.waitQuickly(timeout: 10))
         for _ in 0..<4 where !field.isHittable { app.swipeUp() }
         field.tap()
         field.typeText("   ")
         let add = app.buttons["Add task"]
-        XCTAssertTrue(add.waitForExistence(timeout: 10))
+        XCTAssertTrue(add.waitQuickly(timeout: 10))
         XCTAssertFalse(add.isEnabled, "a draft of spaces is blank and cannot be added")
         field.typeText(" a ")
         XCTAssertTrue(add.isEnabled, "a draft with one letter can be added; nothing else is trimmed")
@@ -31,7 +31,7 @@ final class PomodoroughInputRulesUITests: XCTestCase {
         app.tabBars.buttons["Pattern"].tap()
         let reduce = app.buttons["Reduce Short break duration"]
         let minutes = app.staticTexts["Short break duration"]
-        XCTAssertTrue(reduce.waitForExistence(timeout: 10))
+        XCTAssertTrue(reduce.waitQuickly(timeout: 10))
         for _ in 0..<4 where !reduce.isHittable { app.swipeUp() }
         // The reset profile starts at 5 minutes; ten taps reach the floor.
         for _ in 0..<10 where reduce.isEnabled {
@@ -51,14 +51,14 @@ final class PomodoroughInputRulesUITests: XCTestCase {
         let cancel = app.buttons["Cancel timer"]
         XCTAssertTrue(waitUntilHittable(cancel))
         cancel.tap()
-        XCTAssertTrue(app.buttons["Start focus"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Start focus"].waitQuickly(timeout: 10))
         app.tabBars.buttons["Arrivals"].tap()
         // Core fills elapsedMs on every projected row, so the row speaks the
         // recorded time ("0 minutes" or "1 minute"), never the 25 minute plan.
         let row = app.descendants(matching: .any)
             .matching(NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS %@", "Focus, ", ", Cancelled, "))
             .firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 10), "the cancelled focus run is listed")
+        XCTAssertTrue(row.waitQuickly(timeout: 10), "the cancelled focus run is listed")
         XCTAssertTrue(row.label.contains(" minute"), "a cancelled row speaks its duration, got \(row.label)")
         XCTAssertFalse(row.label.contains("planned"), "a recorded cancelled row is not worded as planned, got \(row.label)")
         XCTAssertFalse(row.label.contains("25 minutes"), "a cancelled row does not speak its plan, got \(row.label)")

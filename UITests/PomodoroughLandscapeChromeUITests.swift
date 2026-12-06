@@ -35,7 +35,7 @@ final class PomodoroughLandscapeChromeUITests: XCTestCase {
         add(shot)
 
         app.tabBars.buttons["Tasks"].tap()
-        XCTAssertTrue(app.descendants(matching: .any)["New task"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.descendants(matching: .any)["New task"].waitQuickly(timeout: 10))
     }
 
     // R55-AU01: on the smallest phones the landscape control column was
@@ -62,23 +62,23 @@ final class PomodoroughLandscapeChromeUITests: XCTestCase {
             app.terminate()
         }
         app.buttons["Start focus"].tap()
-        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Pause"].waitQuickly(timeout: 10))
         XCUIDevice.shared.orientation = .landscapeLeft
         let show = app.buttons["timer.show-tabs"]
         XCTAssertTrue(waitUntilHittable(show), "phone landscape shows the side-column card")
         assertControlsApart(["Pause", "Finish timer", "Cancel timer"], state: "running", in: app)
         app.buttons["Pause"].tap()
-        XCTAssertTrue(app.buttons["Resume"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Resume"].waitQuickly(timeout: 10))
         assertControlsApart(["Resume", "Finish timer", "Cancel timer"], state: "paused", in: app)
         show.tap()
         XCTAssertTrue(waitUntilHittable(app.tabBars.buttons["Tasks"]), "Show tabs restores the tab bar")
         assertControlsApart(["Resume", "Finish timer", "Cancel timer"], state: "paused-tabs", in: app)
         app.buttons["Resume"].tap()
-        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Pause"].waitQuickly(timeout: 10))
         assertControlsApart(["Pause", "Finish timer", "Cancel timer"], state: "running-tabs", in: app)
         // The lowest band of Finish is where Cancel used to take the tap.
         app.buttons["Finish timer"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)).tap()
-        XCTAssertTrue(app.buttons["Start short break"].waitForExistence(timeout: 10),
+        XCTAssertTrue(app.buttons["Start short break"].waitQuickly(timeout: 10),
                       "a tap on the lower part of Finish must finish the focus, not cancel it")
         assertControlsApart(["Start short break", "Skip to Focus"], state: "idle-tabs", in: app)
     }

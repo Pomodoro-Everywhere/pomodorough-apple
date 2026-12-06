@@ -31,7 +31,7 @@ final class PomodoroughTaskDeletionUndoUITests: XCTestCase {
 
         deleteNow.tap()
         waitForAbsence(of: undo)
-        XCTAssertFalse(row.waitForExistence(timeout: 2), "Delete now must finish the deletion")
+        XCTAssertFalse(row.waitQuickly(timeout: 2), "Delete now must finish the deletion")
     }
 
     func testUndoRestoresTaskAfterFormerTimeout() {
@@ -45,7 +45,7 @@ final class PomodoroughTaskDeletionUndoUITests: XCTestCase {
         XCTAssertTrue(undo.exists, "Undo must still be offered after the former timeout")
         undo.tap()
         waitForAbsence(of: undo)
-        XCTAssertTrue(row.waitForExistence(timeout: 5), "Undo must restore the row")
+        XCTAssertTrue(row.waitQuickly(timeout: 5), "Undo must restore the row")
     }
 
     func testLeavingTasksScreenEndsUndoWindow() {
@@ -55,9 +55,9 @@ final class PomodoroughTaskDeletionUndoUITests: XCTestCase {
         let row = deleteNewTask(named: "R2 leave me", in: app)
 
         app.tabBars.buttons["Timer"].tap()
-        XCTAssertTrue(app.buttons["Start focus"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Start focus"].waitQuickly(timeout: 10))
         app.tabBars.buttons["Tasks"].tap()
-        XCTAssertTrue(composerField(in: app).waitForExistence(timeout: 10))
+        XCTAssertTrue(composerField(in: app).waitQuickly(timeout: 10))
 
         XCTAssertFalse(undoButton(in: app).exists, "leaving the Tasks screen must end the undo window")
         XCTAssertFalse(row.exists, "leaving the Tasks screen must finish the deletion")
@@ -71,9 +71,9 @@ final class PomodoroughTaskDeletionUndoUITests: XCTestCase {
 
         app.buttons["Account"].firstMatch.tap()
         let done = app.buttons["Done"].firstMatch
-        XCTAssertTrue(done.waitForExistence(timeout: 10), "Account must open")
+        XCTAssertTrue(done.waitQuickly(timeout: 10), "Account must open")
         done.tap()
-        XCTAssertTrue(composerField(in: app).waitForExistence(timeout: 10))
+        XCTAssertTrue(composerField(in: app).waitQuickly(timeout: 10))
 
         XCTAssertFalse(undoButton(in: app).exists, "opening Account must end the undo window")
         XCTAssertFalse(row.exists, "opening Account must finish the deletion")
@@ -89,7 +89,7 @@ final class PomodoroughTaskDeletionUndoUITests: XCTestCase {
         app.launchEnvironment["POMODOROUGH_UI_TEST_RESET"] = nil
         launchUntilTimer(app)
         app.tabBars.buttons["Tasks"].tap()
-        XCTAssertTrue(composerField(in: app).waitForExistence(timeout: 10))
+        XCTAssertTrue(composerField(in: app).waitQuickly(timeout: 10))
 
         XCTAssertFalse(app.staticTexts["R2 killed window"].exists, "a deleted task must not come back")
         XCTAssertFalse(undoButton(in: app).exists)
@@ -101,14 +101,14 @@ final class PomodoroughTaskDeletionUndoUITests: XCTestCase {
         defer { app.terminate() }
         let row = deleteNewTask(named: "R2 undone window", in: app)
         undoButton(in: app).tap()
-        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertTrue(row.waitQuickly(timeout: 5))
 
         app.terminate()
         app.launchEnvironment["POMODOROUGH_UI_TEST_RESET"] = nil
         launchUntilTimer(app)
         app.tabBars.buttons["Tasks"].tap()
 
-        XCTAssertTrue(app.staticTexts["R2 undone window"].waitForExistence(timeout: 10), "Undo must survive a restart")
+        XCTAssertTrue(app.staticTexts["R2 undone window"].waitQuickly(timeout: 10), "Undo must survive a restart")
     }
 
     func testUndoBannerActionsStayReachableAtAccessibilityXXXL() {
@@ -126,7 +126,7 @@ final class PomodoroughTaskDeletionUndoUITests: XCTestCase {
 
         undo.tap()
         waitForAbsence(of: undo)
-        XCTAssertTrue(row.waitForExistence(timeout: 5), "Undo must restore the row")
+        XCTAssertTrue(row.waitQuickly(timeout: 5), "Undo must restore the row")
     }
 
     // MARK: - Steps
@@ -143,17 +143,17 @@ final class PomodoroughTaskDeletionUndoUITests: XCTestCase {
         app.launchEnvironment["POMODOROUGH_UI_TEST_RESET"] = "1"
         launchUntilTimer(app)
         app.tabBars.buttons["Tasks"].tap()
-        XCTAssertTrue(composerField(in: app).waitForExistence(timeout: 10))
+        XCTAssertTrue(composerField(in: app).waitQuickly(timeout: 10))
         return app
     }
 
     private func launchUntilTimer(_ app: XCUIApplication) {
         app.launch()
-        if app.buttons["Start focus"].waitForExistence(timeout: 30) { return }
+        if app.buttons["Start focus"].waitQuickly(timeout: 30) { return }
         // A fresh runtime can refuse the first install and launch.
         app.terminate()
         app.launch()
-        XCTAssertTrue(app.buttons["Start focus"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.buttons["Start focus"].waitQuickly(timeout: 30))
     }
 
     /// Adds a task, deletes it with the row's trash button, and returns the
@@ -164,12 +164,12 @@ final class PomodoroughTaskDeletionUndoUITests: XCTestCase {
         field.typeText(title)
         app.buttons["Add task"].tap()
         let row = app.staticTexts[title]
-        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        XCTAssertTrue(row.waitQuickly(timeout: 10))
         let trash = app.buttons["Delete \(title)"]
         for _ in 0..<4 where !trash.isHittable { app.swipeUp() }
         XCTAssertTrue(trash.isHittable, "the row's Delete button must be reachable")
         trash.tap()
-        XCTAssertTrue(undoButton(in: app).waitForExistence(timeout: 5))
+        XCTAssertTrue(undoButton(in: app).waitQuickly(timeout: 5))
         XCTAssertFalse(row.exists, "a pending deletion must leave the board immediately")
         return row
     }
@@ -207,8 +207,7 @@ final class PomodoroughTaskDeletionUndoUITests: XCTestCase {
     }
 
     private func waitForAbsence(of element: XCUIElement) {
-        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: element)
-        XCTAssertEqual(XCTWaiter().wait(for: [gone], timeout: 5), .completed, "\(element) must leave")
+        XCTAssertTrue(waitUntilAbsent(element, timeout: 5), "\(element) must leave")
     }
 
     private func attachScreenshot(named name: String) {

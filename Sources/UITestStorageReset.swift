@@ -1,6 +1,9 @@
 #if DEBUG
 import Foundation
 import OSLog
+#if os(iOS) && targetEnvironment(simulator)
+import UIKit
+#endif
 
 /// The DEBUG storage reset that iOS UI tests request with
 /// `POMODOROUGH_UI_TEST_RESET=1` in the launch environment.
@@ -15,6 +18,8 @@ import OSLog
 /// with any of them stops before the app builds a store.
 enum UITestStorageReset {
     static let environmentKey = "POMODOROUGH_UI_TEST_RESET"
+    static let disableAnimationsKey = "POMODOROUGH_UI_TEST_DISABLE_ANIMATIONS"
+    static let seedEnvironmentKey = "POMODOROUGH_UI_TEST_SEED"
 
     enum Decision: Equatable {
         case notRequested
@@ -76,10 +81,16 @@ enum UITestStorageReset {
         case .reset:
 #if targetEnvironment(simulator)
             resetDefaultStorage()
+            applySeedIfRequested(environment: environment)
 #else
             preconditionFailure("ui-test reset outside the simulator; it would wipe the real profile.")
 #endif
         }
+#if os(iOS) && targetEnvironment(simulator)
+        if environment[disableAnimationsKey] == "1" {
+            UIView.setAnimationsEnabled(false)
+        }
+#endif
     }
 
 #if targetEnvironment(simulator)
@@ -97,6 +108,63 @@ enum UITestStorageReset {
             PomodoroughApp.uiTestResetFailed(error, step: "room-store-reset")
         }
         AppModel.resetDefaultDurableStorage()
+    }
+
+    private struct SeedPayload: Decodable {
+        struct SeedHistory: Decodable {
+            let taskIndex: Int?
+            let durationMinutes: Int?
+            let elapsedMinutes: Int?
+            let status: String?
+            let completedAgoMinutes: Int?
+        }
+
+        let tasks: [String]?
+        let selectedTaskIndex: Int?
+        let history: [SeedHistory]?
+    }
+
+    @MainActor
+    private static func applySeedIfRequested(environment: [String: String]) {
+        guard let raw = environment[seedEnvironmentKey], let data = raw.data(using: .utf8) else { return }
+        do {
+            let payload = try JSONDecoder().decode(SeedPayload.self, from: data)
+            let state = seededState(from: payload, now: Date())
+            try AppModel.seedDefaultDurableStorage(state)
+        } catch {
+            PomodoroughApp.uiTestResetFailed(error, step: "seed-state")
+        }
+    }
+
+    private static func seededState(from payload: SeedPayload, now: Date) -> PersistedTimerState {
+        var state = PersistedTimerState.fresh()
+        let tasks = (payload.tasks ?? []).compactMap { FocusTask(title: $0) }
+        state.tasks = tasks
+        state.knownTasks = tasks
+        if let index = payload.selectedTaskIndex, tasks.indices.contains(index) {
+            state.selectedTaskID = tasks[index].id
+            state.canonicalSelectedTask = CanonicalSelectedTask(taskID: tasks[index].id)
+        }
+        state.history = (payload.history ?? []).enumerated().map { offset, item in
+            let taskID = item.taskIndex.flatMap { tasks.indices.contains($0) ? tasks[$0].id.uuidString : nil }
+            let plannedMs = Int64((item.durationMinutes ?? 25) * 60_000)
+            let elapsedMs = item.elapsedMinutes.map { Int64($0 * 60_000) }
+            let agoMinutes = item.completedAgoMinutes ?? ((offset + 1) * 5)
+            let completedAt = now.addingTimeInterval(-Double(agoMinutes * 60))
+            return HistoryItem(
+                id: "ui-seed-history-\(offset)",
+                timerId: "ui-seed-timer-\(offset)",
+                commandId: nil,
+                taskId: taskID,
+                phase: .focus,
+                status: item.status ?? CanonicalTimerStatus.completed.rawValue,
+                plannedDurationMs: plannedMs,
+                completedAt: completedAt,
+                endedAt: nil,
+                elapsedMs: elapsedMs
+            )
+        }
+        return state
     }
 #endif
 }

@@ -19,18 +19,56 @@ func launchResetTestApplication(
     app.launchEnvironment["POMODOROUGH_UI_TEST_RESET"] = "1"
     app.launchEnvironment.merge(environment) { _, new in new }
     app.launch()
-    if app.buttons["Start focus"].waitForExistence(timeout: 30) { return app }
+    if app.buttons["Start focus"].waitQuickly(timeout: 30) { return app }
     // A fresh runtime can refuse the first launch after install.
     app.terminate()
     app.launch()
-    XCTAssertTrue(app.buttons["Start focus"].waitForExistence(timeout: 30))
+    XCTAssertTrue(app.buttons["Start focus"].waitQuickly(timeout: 30))
     return app
+}
+
+/// Polls `condition` immediately and then every `pollInterval` until `timeout`.
+/// Unlike `XCTWaiter`/`waitForExistence` (which always wait 1.0s before the
+/// first poll), this returns in milliseconds when the UI is already ready.
+@MainActor
+func waitUntil(
+    timeout: TimeInterval = 10,
+    pollInterval: TimeInterval = 0.05,
+    _ condition: () -> Bool
+) -> Bool {
+    if condition() { return true }
+    let deadline = Date(timeIntervalSinceNow: timeout)
+    while Date() < deadline {
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: pollInterval))
+        if condition() { return true }
+    }
+    return condition()
+}
+
+@MainActor
+func waitUntil(
+    predicate: NSPredicate,
+    object: Any,
+    timeout: TimeInterval = 10
+) -> Bool {
+    waitUntil(timeout: timeout) { predicate.evaluate(with: object) }
+}
+
+extension XCUIElement {
+    @MainActor
+    func waitQuickly(timeout: TimeInterval) -> Bool {
+        waitUntil(timeout: timeout) { self.exists }
+    }
 }
 
 @MainActor
 func waitUntilHittable(_ element: XCUIElement, timeout: TimeInterval = 10) -> Bool {
-    let hittable = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == true"), object: element)
-    return XCTWaiter().wait(for: [hittable], timeout: timeout) == .completed
+    waitUntil(timeout: timeout) { element.exists && element.isHittable }
+}
+
+@MainActor
+func waitUntilAbsent(_ element: XCUIElement, timeout: TimeInterval = 10) -> Bool {
+    waitUntil(timeout: timeout) { !element.exists }
 }
 
 /// Scrolls until the element is hittable and its whole frame lies inside
@@ -73,6 +111,21 @@ enum BarTapPoint {
         case .bottomLeading: return CGPoint(x: near, y: bar.maxY - 3)
         }
     }
+}
+
+/// Builds the JSON payload for `POMODOROUGH_UI_TEST_SEED` to seed tasks,
+/// focus selection, and completed focus history directly into durable storage.
+func uiTestSeedJSON(
+    tasks: [String] = [],
+    selectedTaskIndex: Int? = nil,
+    history: [[String: Any]] = []
+) -> String {
+    var payload: [String: Any] = [:]
+    if !tasks.isEmpty { payload["tasks"] = tasks }
+    if let selectedTaskIndex { payload["selectedTaskIndex"] = selectedTaskIndex }
+    if !history.isEmpty { payload["history"] = history }
+    let data = try! JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])
+    return String(decoding: data, as: UTF8.self)
 }
 
 /// The ticket-gold fill of the app's primary bars, in 0...255 sRGB.

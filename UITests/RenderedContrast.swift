@@ -19,9 +19,10 @@ struct RenderedContrast {
         minimumPixels: Int = 30
     ) throws -> RenderedContrast {
         let frame = element.frame
-        XCTAssertTrue(app.frame.contains(frame), "\(element) is fully on screen")
+        let appFrame = app.frame
+        XCTAssertTrue(appFrame.contains(frame), "\(element) is fully on screen")
         let image = try XCTUnwrap(XCUIScreen.main.screenshot().image.cgImage)
-        let scale = CGFloat(image.width) / app.frame.width
+        let scale = CGFloat(image.width) / appFrame.width
         let crop = CGRect(x: frame.minX * scale, y: frame.minY * scale,
             width: frame.width * scale, height: frame.height * scale).integral
         let sample = crop.insetBy(dx: crop.width * inset, dy: crop.height * inset).integral
@@ -104,8 +105,10 @@ enum RenderedPixels {
         app: XCUIApplication,
         matching predicate: (Int, Int, Int) -> Bool
     ) throws -> [ColumnRun] {
-        let scale = try pixelsPerPoint(screenshot, app: app)
-        let region = try sRGBBytes(in: frame, of: screenshot, app: app)
+        let image = try XCTUnwrap(screenshot.image.cgImage)
+        let appFrame = app.frame
+        let scale = CGFloat(image.width) / appFrame.width
+        let region = try sRGBBytes(in: frame, of: image, scale: scale)
         let rowCount = region.bytes.count / (region.width * 4)
         let origin = (frame.minX * scale).rounded(.down)
         var runs: [ColumnRun] = []
@@ -139,8 +142,10 @@ enum RenderedPixels {
         app: XCUIApplication,
         matching predicate: (Int, Int, Int) -> Bool
     ) throws -> [ClosedRange<CGFloat>] {
-        let scale = try pixelsPerPoint(screenshot, app: app)
-        let region = try sRGBBytes(in: frame, of: screenshot, app: app)
+        let image = try XCTUnwrap(screenshot.image.cgImage)
+        let appFrame = app.frame
+        let scale = CGFloat(image.width) / appFrame.width
+        let region = try sRGBBytes(in: frame, of: image, scale: scale)
         let rowCount = region.bytes.count / (region.width * 4)
         let origin = (frame.minY * scale).rounded(.down)
         var bands: [ClosedRange<CGFloat>] = []
@@ -170,11 +175,19 @@ enum RenderedPixels {
         app: XCUIApplication,
         matching predicate: (Int, Int, Int) -> Bool
     ) throws -> CGRect? {
-        let runs = try rowRuns(atY: y, from: app.frame.minX, to: app.frame.maxX,
-            of: screenshot, app: app, matching: predicate)
+        let image = try XCTUnwrap(screenshot.image.cgImage)
+        let appFrame = app.frame
+        let scale = CGFloat(image.width) / appFrame.width
+        let runs = try rowRuns(
+            atY: y, from: appFrame.minX, to: appFrame.maxX,
+            of: image, scale: scale, matching: predicate
+        )
         guard let minX = runs.first?.lowerBound, let maxX = runs.last?.upperBound else { return nil }
         let column = minX + (maxX - minX) * 0.06
-        guard let rows = try columnRun(atX: column, throughY: y, of: screenshot, app: app, matching: predicate) else {
+        guard let rows = try columnRun(
+            atX: column, throughY: y, in: appFrame,
+            of: image, scale: scale, matching: predicate
+        ) else {
             return nil
         }
         return CGRect(x: minX, y: rows.lowerBound, width: maxX - minX, height: rows.upperBound - rows.lowerBound)
@@ -191,9 +204,21 @@ enum RenderedPixels {
         app: XCUIApplication,
         matching predicate: (Int, Int, Int) -> Bool
     ) throws -> [ClosedRange<CGFloat>] {
-        let scale = try pixelsPerPoint(screenshot, app: app)
+        let image = try XCTUnwrap(screenshot.image.cgImage)
+        let scale = CGFloat(image.width) / app.frame.width
+        return try rowRuns(atY: y, from: minX, to: maxX, of: image, scale: scale, matching: predicate)
+    }
+
+    private static func rowRuns(
+        atY y: CGFloat,
+        from minX: CGFloat,
+        to maxX: CGFloat,
+        of image: CGImage,
+        scale: CGFloat,
+        matching predicate: (Int, Int, Int) -> Bool
+    ) throws -> [ClosedRange<CGFloat>] {
         let strip = CGRect(x: minX, y: y, width: maxX - minX, height: 0.5 / scale)
-        let region = try sRGBBytes(in: strip, of: screenshot, app: app)
+        let region = try sRGBBytes(in: strip, of: image, scale: scale)
         let origin = (minX * scale).rounded(.down)
         var runs: [ClosedRange<CGFloat>] = []
         var start: Int?
@@ -221,11 +246,24 @@ enum RenderedPixels {
         app: XCUIApplication,
         matching predicate: (Int, Int, Int) -> Bool
     ) throws -> ClosedRange<CGFloat>? {
-        let scale = try pixelsPerPoint(screenshot, app: app)
-        let strip = CGRect(x: x, y: app.frame.minY, width: 0.5 / scale, height: app.frame.height)
-        let region = try sRGBBytes(in: strip, of: screenshot, app: app)
+        let image = try XCTUnwrap(screenshot.image.cgImage)
+        let appFrame = app.frame
+        let scale = CGFloat(image.width) / appFrame.width
+        return try columnRun(atX: x, throughY: y, in: appFrame, of: image, scale: scale, matching: predicate)
+    }
+
+    private static func columnRun(
+        atX x: CGFloat,
+        throughY y: CGFloat,
+        in appFrame: CGRect,
+        of image: CGImage,
+        scale: CGFloat,
+        matching predicate: (Int, Int, Int) -> Bool
+    ) throws -> ClosedRange<CGFloat>? {
+        let strip = CGRect(x: x, y: appFrame.minY, width: 0.5 / scale, height: appFrame.height)
+        let region = try sRGBBytes(in: strip, of: image, scale: scale)
         let rowCount = region.bytes.count / (region.width * 4)
-        let origin = (app.frame.minY * scale).rounded(.down)
+        let origin = (appFrame.minY * scale).rounded(.down)
         func hit(_ row: Int) -> Bool {
             guard row >= 0, row < rowCount else { return false }
             let offset = row * region.width * 4
@@ -240,11 +278,6 @@ enum RenderedPixels {
     }
 
     @MainActor
-    private static func pixelsPerPoint(_ screenshot: XCUIScreenshot, app: XCUIApplication) throws -> CGFloat {
-        CGFloat(try XCTUnwrap(screenshot.image.cgImage).width) / app.frame.width
-    }
-
-    @MainActor
     private static func sRGBBytes(
         in frame: CGRect,
         of screenshot: XCUIScreenshot,
@@ -252,6 +285,14 @@ enum RenderedPixels {
     ) throws -> (bytes: [UInt8], width: Int) {
         let image = try XCTUnwrap(screenshot.image.cgImage)
         let scale = CGFloat(image.width) / app.frame.width
+        return try sRGBBytes(in: frame, of: image, scale: scale)
+    }
+
+    private static func sRGBBytes(
+        in frame: CGRect,
+        of image: CGImage,
+        scale: CGFloat
+    ) throws -> (bytes: [UInt8], width: Int) {
         let crop = CGRect(x: frame.minX * scale, y: frame.minY * scale,
             width: frame.width * scale, height: frame.height * scale).integral
         let region = try XCTUnwrap(image.cropping(to: crop))

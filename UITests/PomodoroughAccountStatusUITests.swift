@@ -29,16 +29,16 @@ final class PomodoroughAccountStatusUITests: XCTestCase {
         let app = launchResetTestApplication(contentSize: "UICTContentSizeCategoryL")
         defer { app.terminate() }
         let status = signedOutStatus(in: app)
-        XCTAssertTrue(status.waitForExistence(timeout: 10), "toolbar status names the missing sign-in")
+        XCTAssertTrue(status.waitQuickly(timeout: 10), "toolbar status names the missing sign-in")
         XCTAssertFalse(app.descendants(matching: .any)["Sync status, On device"].exists)
         openAccount(in: app)
         let network = app.buttons["Network"]
-        XCTAssertTrue(network.waitForExistence(timeout: 10))
+        XCTAssertTrue(network.waitQuickly(timeout: 10))
         let summary = network.value as? String ?? ""
         XCTAssertTrue(summary.hasPrefix("Signed out;"), "Account network summary: \(summary)")
         network.tap()
         let cloud = app.buttons["Pomodorough Cloud"]
-        XCTAssertTrue(cloud.waitForExistence(timeout: 10))
+        XCTAssertTrue(cloud.waitQuickly(timeout: 10))
         XCTAssertEqual(cloud.value as? String, "Selected, signed out")
         XCTAssertEqual(app.buttons["On device"].value as? String, "Not selected")
         attachScreenshot(named: "IOS27-12-network-signed-out")
@@ -54,12 +54,12 @@ final class PomodoroughAccountStatusUITests: XCTestCase {
         let app = launchResetTestApplication(contentSize: "UICTContentSizeCategoryL")
         defer { app.terminate() }
         let status = signedOutStatus(in: app)
-        XCTAssertTrue(status.waitForExistence(timeout: 10))
+        XCTAssertTrue(status.waitQuickly(timeout: 10))
         let chip = try RenderedContrast.measure(status, in: app, inset: 0.1, minimumPixels: 10)
         XCTAssertGreaterThanOrEqual(chip.ratio, 4.5, chip.receipt)
         openAccount(in: app)
         let alerts = app.descendants(matching: .any)["account.timer-alerts-status"]
-        XCTAssertTrue(alerts.waitForExistence(timeout: 10))
+        XCTAssertTrue(alerts.waitQuickly(timeout: 10))
         let shot = XCUIScreen.main.screenshot()
         // The value is trailing; the system grey composite is (138, 138, 143)
         // and antialiasing only lightens, so no value pixel was this dark.
@@ -83,9 +83,9 @@ final class PomodoroughAccountStatusUITests: XCTestCase {
         let cancel = app.buttons["Cancel timer"]
         XCTAssertTrue(waitUntilHittable(cancel))
         cancel.tap()
-        XCTAssertTrue(app.buttons["Start focus"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Start focus"].waitQuickly(timeout: 10))
         app.tabBars.buttons["Arrivals"].tap()
-        XCTAssertTrue(app.buttons["View focus breakdown"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["View focus breakdown"].waitQuickly(timeout: 10))
         try assertStatusChipDrawsItsWholeLabel(in: app, shot: "IOS27-08-status-chip-arrivals")
     }
 
@@ -110,7 +110,7 @@ final class PomodoroughAccountStatusUITests: XCTestCase {
     /// fewer runs; ellipsis dots are too short to count as letters.
     private func assertStatusChipDrawsItsWholeLabel(in app: XCUIApplication, shot: String) throws {
         let status = signedOutStatus(in: app)
-        XCTAssertTrue(status.waitForExistence(timeout: 10))
+        XCTAssertTrue(status.waitQuickly(timeout: 10))
         attachScreenshot(named: shot)
         let runs = try RenderedPixels.columnRuns(in: status.frame, of: XCUIScreen.main.screenshot(), app: app) { red, green, blue in
             max(red, green, blue) <= 120 && max(red, green, blue) - min(red, green, blue) <= 24
@@ -134,14 +134,14 @@ final class PomodoroughAccountStatusUITests: XCTestCase {
         let account = app.buttons["Account"]
         XCTAssertTrue(waitUntilHittable(account))
         account.tap()
-        XCTAssertTrue(app.navigationBars["Account"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.navigationBars["Account"].waitQuickly(timeout: 10))
     }
 
     /// The Account list is lazy: a row below the fold is not in the
     /// hierarchy until the list scrolls to it.
     private func reveal(_ element: XCUIElement, in app: XCUIApplication) {
         for _ in 0..<6 where !element.exists { app.swipeUp() }
-        XCTAssertTrue(element.waitForExistence(timeout: 10), "\(element) exists")
+        XCTAssertTrue(element.waitQuickly(timeout: 10), "\(element) exists")
         for _ in 0..<6 where element.frame.maxY > app.frame.height * 0.8 { app.swipeUp() }
         XCTAssertTrue(app.frame.contains(element.frame), "\(element) is on screen")
     }

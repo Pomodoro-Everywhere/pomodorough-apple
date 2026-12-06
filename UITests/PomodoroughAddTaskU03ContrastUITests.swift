@@ -55,7 +55,7 @@ final class PomodoroughAddTaskU03ContrastUITests: XCTestCase {
         defer { app.terminate() }
         launchU03(app)
         let start = app.buttons["Start focus"]
-        XCTAssertTrue(start.waitForExistence(timeout: 10))
+        XCTAssertTrue(start.waitQuickly(timeout: 10))
         XCTAssertTrue(start.isHittable)
         XCTAssertTrue(app.buttons["Skip to Short break"].exists)
         openU03Composer(app)
@@ -78,18 +78,18 @@ final class PomodoroughAddTaskU03ContrastUITests: XCTestCase {
 
     private func launchU03(_ app: XCUIApplication) {
         app.launch()
-        if app.buttons["Start focus"].waitForExistence(timeout: 30) { return }
+        if app.buttons["Start focus"].waitQuickly(timeout: 30) { return }
         app.terminate()
         app.launch()
-        XCTAssertTrue(app.buttons["Start focus"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.buttons["Start focus"].waitQuickly(timeout: 30))
     }
 
     private func openU03Composer(_ app: XCUIApplication) {
         app.buttons["Tasks"].tap()
         let field = u03Elements(labelled: "New task", in: app).firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        XCTAssertTrue(field.waitQuickly(timeout: 10))
         let add = app.buttons["Add task"]
-        XCTAssertTrue(add.waitForExistence(timeout: 10))
+        XCTAssertTrue(add.waitQuickly(timeout: 10))
         // The Add button sits below the field; at accessibility sizes the
         // field can be on screen while Add is still under the tab bar. Short
         // drags keep the field below the floating header, where taps reach it.
@@ -117,20 +117,20 @@ final class PomodoroughAddTaskU03ContrastUITests: XCTestCase {
 
     private func assertU03AddDisabled(_ app: XCUIApplication) {
         let add = app.buttons["Add task"]
-        XCTAssertTrue(add.waitForExistence(timeout: 10))
+        XCTAssertTrue(add.waitQuickly(timeout: 10))
         XCTAssertFalse(add.isEnabled, "Empty title keeps Add disabled")
     }
 
     private func fillU03Title(_ title: String, app: XCUIApplication) {
         let field = u03Elements(labelled: "New task", in: app).firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        XCTAssertTrue(field.waitQuickly(timeout: 10))
         field.tap()
         field.typeText(title)
         let add = app.buttons["Add task"]
-        XCTAssertTrue(add.waitForExistence(timeout: 10))
+        XCTAssertTrue(add.waitQuickly(timeout: 10))
         XCTAssertTrue(add.isEnabled)
         let keyboard = app.keyboards.element
-        XCTAssertTrue(keyboard.waitForExistence(timeout: 10))
+        XCTAssertTrue(keyboard.waitQuickly(timeout: 10))
         // At XXXL the keyboard can cover Add, which sits below the field.
         // The content scrolls above the keyboard; the measurement needs all
         // of Add on screen, so lift it within the band the keyboard leaves
@@ -161,7 +161,7 @@ final class PomodoroughAddTaskU03ContrastUITests: XCTestCase {
     @discardableResult
     private func measureU03Contrast(state: String, app: XCUIApplication) throws -> UInt32 {
         let button = app.buttons["Add task"]
-        XCTAssertTrue(button.waitForExistence(timeout: 10))
+        XCTAssertTrue(button.waitQuickly(timeout: 10))
         XCTAssertTrue(button.isEnabled)
         let frame = button.frame
         XCTAssertGreaterThan(frame.width, 0)
@@ -204,10 +204,10 @@ final class PomodoroughAddTaskU03ContrastUITests: XCTestCase {
     private func submitU03Title(_ title: String, app: XCUIApplication) {
         app.buttons["Add task"].tap()
         let matches = app.staticTexts.matching(NSPredicate(format: "label == %@", title))
-        XCTAssertTrue(matches.firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(matches.firstMatch.waitQuickly(timeout: 10))
         XCTAssertEqual(matches.count, 1, "Add creates exactly one task")
         let field = u03Elements(labelled: "New task", in: app).firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        XCTAssertTrue(field.waitQuickly(timeout: 10))
         let cleared = field.value as? String ?? ""
         XCTAssertTrue(cleared == "" || cleared == "Task name")
         XCTAssertFalse(app.buttons["Add task"].isEnabled)
@@ -224,11 +224,13 @@ final class PomodoroughAddTaskU03ContrastUITests: XCTestCase {
             context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
         }
         var histogram: [UInt32: Int] = [:]
+        var allOpaque = true
         for offset in stride(from: 0, to: bytes.count, by: 4) {
-            XCTAssertEqual(bytes[offset + 3], 255)
+            if bytes[offset + 3] != 255 { allOpaque = false }
             let rgb = UInt32(bytes[offset]) << 16 | UInt32(bytes[offset + 1]) << 8 | UInt32(bytes[offset + 2])
             histogram[rgb, default: 0] += 1
         }
+        XCTAssertTrue(allOpaque, "Expected fully opaque sRGB screenshot pixels")
         return histogram
     }
 

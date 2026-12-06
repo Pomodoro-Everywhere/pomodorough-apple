@@ -16,24 +16,24 @@ final class PomodoroughTimerAlertsRecoveryUITests: XCTestCase {
 
         // Regression scenario: user chose "Not now" on first launch. Before
         // the fix there was no in-app route back to the authorization prompt.
-        XCTAssertTrue(app.buttons["Not now"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Not now"].waitQuickly(timeout: 10))
         app.buttons["Not now"].tap()
 
-        XCTAssertTrue(app.buttons["Start focus"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Start focus"].waitQuickly(timeout: 10))
         app.buttons["Account"].tap()
-        XCTAssertTrue(app.navigationBars["Account"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Account"].waitQuickly(timeout: 5))
 
         // Fresh sim install: notification authorization is undetermined, so
         // the status row and the Enable action must be present.
         let status = app.descendants(matching: .any)["account.timer-alerts-status"].firstMatch
-        XCTAssertTrue(status.waitForExistence(timeout: 5))
+        XCTAssertTrue(status.waitQuickly(timeout: 5))
         let enable = app.descendants(matching: .any)["account.timer-alerts-enable"].firstMatch
-        XCTAssertTrue(enable.waitForExistence(timeout: 5))
+        XCTAssertTrue(enable.waitQuickly(timeout: 5))
 
         // Do not tap Enable: it raises a system permission prompt that
         // XCUITest cannot reliably dismiss. Presence is the regression guard.
         app.buttons["Done"].tap()
-        XCTAssertTrue(app.buttons["Start focus"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Start focus"].waitQuickly(timeout: 5))
     }
 
     // R55-AU03: the whole yellow bar of "Allow timer alerts" answers a tap,
@@ -66,7 +66,7 @@ final class PomodoroughTimerAlertsRecoveryUITests: XCTestCase {
         let allow = app.buttons["Allow timer alerts"]
         // A short screen puts the button below the fold; read and tap it
         // only once all of it is on screen.
-        guard allow.waitForExistence(timeout: 10), revealWholly(allow, in: app) else {
+        guard allow.waitQuickly(timeout: 10), revealWholly(allow, in: app) else {
             return XCTFail("Allow timer alerts is not on screen: \(allow.frame)")
         }
         // The yellow bar is measured where it is drawn, independently of
@@ -117,7 +117,7 @@ final class PomodoroughTimerAlertsRecoveryUITests: XCTestCase {
         app.launch()
 
         let skip = app.buttons["Not now"]
-        guard skip.waitForExistence(timeout: 10), revealWholly(skip, in: app) else {
+        guard skip.waitQuickly(timeout: 10), revealWholly(skip, in: app) else {
             return XCTFail("Not now is not on screen: \(skip.frame)")
         }
         let button = skip.frame
@@ -132,14 +132,14 @@ final class PomodoroughTimerAlertsRecoveryUITests: XCTestCase {
         tap(skip, atAppPoint: target)
 
         XCTAssertTrue(
-            app.buttons["Start focus"].waitForExistence(timeout: 5),
+            app.buttons["Start focus"].waitQuickly(timeout: 5),
             "tap at \(target) on Not now \(button) did nothing"
         )
     }
 
     private func introductionAnswered(_ app: XCUIApplication, allow: XCUIElement) -> Bool {
         for _ in 0..<10 {
-            if app.buttons["Start focus"].waitForExistence(timeout: 0.5) { return true }
+            if app.buttons["Start focus"].waitQuickly(timeout: 0.5) { return true }
             if allow.exists && !allow.isEnabled { return true }
         }
         return false

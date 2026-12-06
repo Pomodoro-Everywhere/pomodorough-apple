@@ -21,7 +21,7 @@ final class PomodoroughNetworkFormUITests: XCTestCase {
         defer { app.terminate() }
         let field = app.textFields["Room name (optional)"]
         let join = app.buttons["Join with invite"]
-        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        XCTAssertTrue(field.waitQuickly(timeout: 10))
         for _ in 0..<6 where join.frame.maxY > app.frame.height * 0.8 { app.swipeUp() }
         XCTAssertGreaterThanOrEqual(field.frame.height, Self.minimumTouchTarget, "room field \(field.frame)")
         XCTAssertGreaterThanOrEqual(join.frame.height, Self.minimumTouchTarget, "join button \(join.frame)")
@@ -38,7 +38,7 @@ final class PomodoroughNetworkFormUITests: XCTestCase {
         openJoinSheet(in: app)
         let bar = app.navigationBars["Join room"]
         let title = bar.staticTexts["Join room"]
-        XCTAssertTrue(title.waitForExistence(timeout: 10))
+        XCTAssertTrue(title.waitQuickly(timeout: 10))
         attach(named: "IOS27-02-join-sheet-light")
         let titleContrast = try RenderedContrast.measure(title, in: app, inset: 0.1, minimumPixels: 10)
         XCTAssertGreaterThanOrEqual(titleContrast.ratio, 4.5, titleContrast.receipt)
@@ -88,18 +88,18 @@ final class PomodoroughNetworkFormUITests: XCTestCase {
         XCTAssertTrue(waitUntilHittable(account))
         account.tap()
         let network = app.buttons["Network"]
-        XCTAssertTrue(network.waitForExistence(timeout: 10))
+        XCTAssertTrue(network.waitQuickly(timeout: 10))
         network.tap()
-        XCTAssertTrue(app.buttons["Pomodorough Cloud"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Pomodorough Cloud"].waitQuickly(timeout: 10))
         return app
     }
 
     private func openJoinSheet(in app: XCUIApplication) {
         let join = app.buttons["Join with invite"]
-        XCTAssertTrue(join.waitForExistence(timeout: 10))
+        XCTAssertTrue(join.waitQuickly(timeout: 10))
         for _ in 0..<6 where !join.isHittable { app.swipeUp() }
         join.tap()
-        XCTAssertTrue(app.navigationBars["Join room"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.navigationBars["Join room"].waitQuickly(timeout: 10))
     }
 
     private func inviteField(in app: XCUIApplication) -> XCUIElement {
@@ -108,7 +108,7 @@ final class PomodoroughNetworkFormUITests: XCTestCase {
                 "Room invite", XCUIElement.ElementType.textField.rawValue,
                 XCUIElement.ElementType.textView.rawValue))
             .firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout: 10), "invite field exists")
+        XCTAssertTrue(field.waitQuickly(timeout: 10), "invite field exists")
         return field
     }
 

@@ -5666,6 +5666,40 @@ def cleanup_coalition_id(
         raise
 
 
+INSTRUMENTS_REFUSAL_PREFIX_RE = re.compile(
+    r"^(?:(?:SIGINFO|SIGINT|SIGTERM) signal failed: identity-bound coalition "
+    r"signal failed: |coalition drain failed: coalition cleanup incomplete; )"
+    r"signaller uid \d+ euid \d+: "
+)
+INSTRUMENTS_REFUSAL_ENTRY_RE = re.compile(
+    r"^pid \d+ '/private/var/db/com\.apple\.xpc\.roleaccountd\.staging/exec/"
+    r"[^']+\.xpc/Contents/MacOS/com\.apple\.dt\.instruments\."
+    r"(?:dtsecurity|dtarbiter)' uid 0 ruid 0 svuid 0 refused "
+    r"(?:SIGINFO|SIGINT|SIGTERM|SIGKILL) with EPERM$"
+)
+
+
+def is_instruments_roleaccount_refusal(error: str) -> bool:
+    match = INSTRUMENTS_REFUSAL_PREFIX_RE.match(error)
+    if match is None:
+        return False
+    entries = error[match.end() :].split(", ")
+    return bool(entries) and all(
+        INSTRUMENTS_REFUSAL_ENTRY_RE.fullmatch(entry) is not None
+        for entry in entries
+    )
+
+
+def prune_vacated_instruments_refusals(errors: list[str]) -> list[str]:
+    # Xcode 26.6 spawns root-owned Instruments XPC helpers (dtsecurity/dtarbiter)
+    # under roleaccountd inside the xcodebuild coalition. If they refuse user
+    # signals with EPERM and then vacate cleanly (no bootout, absence, vacancy,
+    # or other refusal errors), do not turn a passing test run into exit 127.
+    if errors and all(is_instruments_roleaccount_refusal(item) for item in errors):
+        return []
+    return errors
+
+
 def cleanup_contained_job(
     job: LaunchdJob, deadline: float | None, _signal_root: bool
 ) -> None:
@@ -5676,7 +5710,7 @@ def cleanup_contained_job(
     errors: list[str] = []
     record_containment_signals(errors, coalition_id, deadlines.signal_by)
     record_containment_finalization(errors, job, coalition_id, deadlines)
-    detail = cleanup_error_text(errors)
+    detail = cleanup_error_text(prune_vacated_instruments_refusals(errors))
     if detail is not None:
         raise SimulatorLifecycleError(detail)
 
@@ -5693,7 +5727,7 @@ def lifecycle_cleanup_error(
         errors: list[str] = []
         record_containment_signals(errors, coalition_id, deadlines.signal_by)
         record_containment_finalization(errors, job, coalition_id, deadlines)
-        return cleanup_error_text(errors)
+        return cleanup_error_text(prune_vacated_instruments_refusals(errors))
     finally:
         untrack_contained_job(job)
 
