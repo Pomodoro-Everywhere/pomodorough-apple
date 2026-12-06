@@ -4,16 +4,11 @@ import XCTest
 final class PomodoroughRoomJoinSafetyUITests: XCTestCase {
     func testFailedJoinKeepsSheetAndLeavesWorkspaceUnchanged() {
         continueAfterFailure = false
-        let app = makeApplication()
-        defer { app.terminate() }
-        app.launch()
-
-        XCTAssertTrue(app.buttons["Start focus"].waitQuickly(timeout: 10))
+        let app = launchJoinApp()
         openJoinSheet(app)
 
         // Empty invite must not start a join.
         XCTAssertFalse(app.buttons["Validate and join"].isEnabled)
-        app.terminate()
 
         // Malformed invite fails fast in local invite decoding, before any
         // networking: deterministic failed join without a slow peer. The
@@ -22,35 +17,28 @@ final class PomodoroughRoomJoinSafetyUITests: XCTestCase {
         // narrow-simulator main threads (requires physical-SE verification
         // and an Apple Feedback filing), while the regression under test
         // (failed join keeps the sheet) needs no keys.
-        app.launchEnvironment["POMODOROUGH_UI_TEST_INVITE"] = "not-a-valid-invite"
-        app.launch()
+        let prefilled = launchJoinApp(environment: ["POMODOROUGH_UI_TEST_INVITE": "not-a-valid-invite"])
+        openJoinSheet(prefilled)
 
-        XCTAssertTrue(app.buttons["Start focus"].waitQuickly(timeout: 10))
-        openJoinSheet(app)
-
-        XCTAssertTrue(app.buttons["Validate and join"].isEnabled)
-        app.buttons["Validate and join"].tap()
+        XCTAssertTrue(prefilled.buttons["Validate and join"].isEnabled)
+        prefilled.buttons["Validate and join"].tap()
 
         // Regression guard for the dismissal race: the sheet must still be
         // here after the failure (no silent workspace switch behind it) and
         // Cancel must be usable again.
-        assertFailedJoinKeepsSheet(app)
+        assertFailedJoinKeepsSheet(prefilled)
 
         // Workspace untouched: back on the idle local timer.
-        XCTAssertTrue(app.buttons["Start focus"].waitQuickly(timeout: 5))
+        XCTAssertTrue(prefilled.buttons["Start focus"].waitQuickly(timeout: 5))
     }
 
     // IOS18-06: a pasted invite grows the field to ten lines, which pushed
     // "Validate and join" under the keyboard until the sheet was scrolled.
     func testValidateAndJoinStaysAboveTheKeyboardWithALongInvite() {
         continueAfterFailure = false
-        let app = makeApplication()
-        defer { app.terminate() }
-        app.launch()
-        XCTAssertTrue(app.buttons["Start focus"].waitQuickly(timeout: 10))
+        let app = launchJoinApp()
         openJoinSheet(app)
-        let field = app.textViews["Room invite"].exists ? app.textViews["Room invite"] : app.textFields["Room invite"]
-        XCTAssertTrue(field.waitQuickly(timeout: 5))
+        let field = roomInviteField(in: app)
         field.tap()
         let keyboard = app.keyboards.firstMatch
         XCTAssertTrue(keyboard.waitQuickly(timeout: 10))
@@ -69,56 +57,35 @@ final class PomodoroughRoomJoinSafetyUITests: XCTestCase {
         )
     }
 
-    // R55-AU03: the whole yellow bar of "Validate and join" answers a tap,
-    // not only its label in the middle. A malformed invite fails in local
-    // decoding, so the visible error proves the action ran without network.
-    func testValidateAndJoinAnswersATapNearTheLeadingEdgeOfItsBar() {
-        assertValidateAndJoinAnswersTap(at: .leadingMiddle)
-    }
-
-    func testValidateAndJoinAnswersATapNearTheTrailingEdgeOfItsBar() {
-        assertValidateAndJoinAnswersTap(at: .trailingMiddle)
-    }
-
-    func testValidateAndJoinAnswersATapNearTheTopEdgeOfItsBar() {
-        assertValidateAndJoinAnswersTap(at: .topTrailing)
-    }
-
-    func testValidateAndJoinAnswersATapNearTheBottomEdgeOfItsBar() {
-        assertValidateAndJoinAnswersTap(at: .bottomLeading)
-    }
-
-    private func assertValidateAndJoinAnswersTap(at point: BarTapPoint) {
+    // R55-AU03: the whole yellow bar of "Validate and join" answers taps near
+    // every edge, not only its label in the middle.
+    func testValidateAndJoinAnswersTapsAcrossAllBarEdges() {
         continueAfterFailure = true
-        let app = makeApplication()
-        app.launchEnvironment["POMODOROUGH_UI_TEST_INVITE"] = "not-a-valid-invite"
-        defer { app.terminate() }
-        app.launch()
-        XCTAssertTrue(app.buttons["Start focus"].waitQuickly(timeout: 10))
+        let app = launchJoinApp(environment: ["POMODOROUGH_UI_TEST_INVITE": "not-a-valid-invite"])
         openJoinSheet(app)
         let join = app.buttons["Validate and join"]
         guard join.waitQuickly(timeout: 5), join.isEnabled, revealWholly(join, in: app) else {
             return XCTFail("join sheet with a prefilled invite did not show its join button: \(join.frame)")
         }
-        // The yellow bar is measured where it is drawn, independently of
-        // the button's own frame.
         guard let bar = try? RenderedPixels.bar(
             throughY: join.frame.midY, of: app.screenshot(), app: app, matching: isTicketGold
         ) else {
             return XCTFail("no yellow bar drawn through \(join.frame)")
         }
-        let target = point.point(in: bar)
         let button = join.frame
-        tap(join, atAppPoint: target)
-        XCTAssertTrue(
-            app.staticTexts["Join room error"].waitQuickly(timeout: 5),
-            "tap at \(target) on bar \(bar) did nothing"
-        )
         XCTAssertGreaterThanOrEqual(button.height, 44, "touch target \(button)")
         XCTAssertTrue(
             button.insetBy(dx: -1, dy: -1).contains(bar.insetBy(dx: 1, dy: 1)),
             "button \(button) covers bar \(bar)"
         )
+        for point in [BarTapPoint.leadingMiddle, .trailingMiddle, .topTrailing, .bottomLeading] {
+            let target = point.point(in: bar)
+            tap(join, atAppPoint: target)
+            XCTAssertTrue(
+                app.staticTexts["Join room error"].waitQuickly(timeout: 5),
+                "tap at \(target) on bar \(bar) did nothing"
+            )
+        }
     }
 
     // R55-AU05: on short phones (iPhone SE) the docked "Validate and join"
@@ -127,13 +94,9 @@ final class PomodoroughRoomJoinSafetyUITests: XCTestCase {
     // field completely.
     func testInviteFieldStaysAboveTheDockWhileTypingAndAfterAFailedJoin() {
         continueAfterFailure = false
-        let app = makeApplication()
-        defer { app.terminate() }
-        app.launch()
-        XCTAssertTrue(app.buttons["Start focus"].waitQuickly(timeout: 10))
+        let app = launchJoinApp()
         openJoinSheet(app)
-        let field = app.textViews["Room invite"].exists ? app.textViews["Room invite"] : app.textFields["Room invite"]
-        XCTAssertTrue(field.waitQuickly(timeout: 5))
+        let field = roomInviteField(in: app)
         field.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitQuickly(timeout: 10))
         // Malformed, so the join fails in local invite decoding.
@@ -151,13 +114,9 @@ final class PomodoroughRoomJoinSafetyUITests: XCTestCase {
     // field's top or centre hides that line.
     func testTypedLineStaysAboveTheDockAtTheLargestTextSize() {
         continueAfterFailure = false
-        let app = makeApplication(contentSize: "UICTContentSizeCategoryAccessibilityXXXL")
-        defer { app.terminate() }
-        app.launch()
-        XCTAssertTrue(app.buttons["Start focus"].waitQuickly(timeout: 30))
+        let app = launchJoinApp(contentSize: "UICTContentSizeCategoryAccessibilityXXXL")
         openJoinSheet(app)
-        let field = app.textViews["Room invite"].exists ? app.textViews["Room invite"] : app.textFields["Room invite"]
-        XCTAssertTrue(field.waitQuickly(timeout: 5))
+        let field = roomInviteField(in: app)
         field.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitQuickly(timeout: 10))
         field.typeText("not-a-valid-invite")
@@ -180,13 +139,9 @@ final class PomodoroughRoomJoinSafetyUITests: XCTestCase {
 
     private func assertSheetOpensAtTheHeading(contentSize: String) {
         continueAfterFailure = false
-        let app = makeApplication(contentSize: contentSize)
-        defer { app.terminate() }
-        app.launch()
-        XCTAssertTrue(app.buttons["Start focus"].waitQuickly(timeout: 30))
+        let app = launchJoinApp(contentSize: contentSize)
         openJoinSheet(app)
-        let field = app.textViews["Room invite"].exists ? app.textViews["Room invite"] : app.textFields["Room invite"]
-        XCTAssertTrue(field.waitQuickly(timeout: 5))
+        let field = roomInviteField(in: app)
         let heading = app.staticTexts["PEER TRANSFER"]
         XCTAssertTrue(heading.waitQuickly(timeout: 5))
         let dock = app.otherElements["join-room-actions"]
@@ -201,70 +156,47 @@ final class PomodoroughRoomJoinSafetyUITests: XCTestCase {
         XCTAssertTrue(visible.contains(heading.frame), "\(contentSize): heading \(heading.frame) outside \(visible)")
     }
 
-    // R55-AU14, R55-AU15: on short phones the keyboard and the docked
-    // actions left no room for the invite field: at the largest text sizes
-    // after a failed join in portrait, and at every size in landscape. The
-    // field must stay reachable and show its typed line while typing and
-    // after a failed join.
-    func testInviteFieldFitsInPortraitAtTheDefaultTextSize() {
-        assertInviteFieldFits(orientation: .portrait, contentSize: nil)
+    // R55-AU14, R55-AU15: check both portrait and landscape inside one launch
+    // per text size instead of eight separate cold launches.
+    func testInviteFieldFitsInBothOrientationsAtTheDefaultTextSize() {
+        assertInviteFieldFitsBothOrientations(contentSize: nil)
     }
 
-    func testInviteFieldFitsInPortraitAtTheLargestStandardTextSize() {
-        assertInviteFieldFits(orientation: .portrait, contentSize: "UICTContentSizeCategoryXXXL")
+    func testInviteFieldFitsInBothOrientationsAtTheLargestStandardTextSize() {
+        assertInviteFieldFitsBothOrientations(contentSize: "UICTContentSizeCategoryXXXL")
     }
 
-    func testInviteFieldFitsInPortraitAtTheThirdAccessibilityTextSize() {
-        assertInviteFieldFits(orientation: .portrait, contentSize: "UICTContentSizeCategoryAccessibilityXL")
+    func testInviteFieldFitsInBothOrientationsAtTheThirdAccessibilityTextSize() {
+        assertInviteFieldFitsBothOrientations(contentSize: "UICTContentSizeCategoryAccessibilityXL")
     }
 
-    func testInviteFieldFitsInPortraitAtTheLargestTextSize() {
-        assertInviteFieldFits(orientation: .portrait, contentSize: "UICTContentSizeCategoryAccessibilityXXXL")
-    }
-
-    func testInviteFieldFitsInLandscapeAtTheDefaultTextSize() {
-        assertInviteFieldFits(orientation: .landscapeLeft, contentSize: nil)
-    }
-
-    func testInviteFieldFitsInLandscapeAtTheLargestStandardTextSize() {
-        assertInviteFieldFits(orientation: .landscapeLeft, contentSize: "UICTContentSizeCategoryXXXL")
-    }
-
-    func testInviteFieldFitsInLandscapeAtTheThirdAccessibilityTextSize() {
-        assertInviteFieldFits(orientation: .landscapeLeft, contentSize: "UICTContentSizeCategoryAccessibilityXL")
-    }
-
-    func testInviteFieldFitsInLandscapeAtTheLargestTextSize() {
-        assertInviteFieldFits(orientation: .landscapeLeft, contentSize: "UICTContentSizeCategoryAccessibilityXXXL")
+    func testInviteFieldFitsInBothOrientationsAtTheLargestTextSize() {
+        assertInviteFieldFitsBothOrientations(contentSize: "UICTContentSizeCategoryAccessibilityXXXL")
     }
 
     private static let malformedInvite = "not-a-valid-invite"
 
-    private func assertInviteFieldFits(orientation: UIDeviceOrientation, contentSize: String?) {
+    private func assertInviteFieldFitsBothOrientations(contentSize: String?) {
         continueAfterFailure = false
-        let app = contentSize.map { makeApplication(contentSize: $0) } ?? makeApplication()
-        defer { app.terminate() }
-        app.launch()
-        XCTAssertTrue(app.buttons["Start focus"].waitQuickly(timeout: 30))
+        let app = launchJoinApp(contentSize: contentSize)
+        defer { XCUIDevice.shared.orientation = .portrait }
         openJoinSheet(app)
-        rotate(to: orientation)
-        let field = app.textViews["Room invite"].exists ? app.textViews["Room invite"] : app.textFields["Room invite"]
-        XCTAssertTrue(field.waitQuickly(timeout: 5))
+        let field = roomInviteField(in: app)
         field.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitQuickly(timeout: 10))
-        // Malformed, so the join fails in local invite decoding.
         field.typeText(Self.malformedInvite)
-        let label = "\(orientation == .portrait ? "portrait" : "landscape")-\(contentSize ?? "default")"
-        let allowTopClip = orientation != .portrait && contentSize == "UICTContentSizeCategoryAccessibilityXXXL"
-        assertInviteFieldReachable(field, in: app, context: "\(label)-typing", allowTopClip: allowTopClip)
-        app.buttons["Validate and join"].tap()
-        XCTAssertTrue(app.staticTexts["Join room error"].waitQuickly(timeout: 10))
-        XCTAssertTrue(app.keyboards.firstMatch.exists, "the keyboard stays up after the failed join")
-        // Actions that do not fit the dock sit below the field, so the tap
-        // on "Validate and join" scrolled the field away, and the error stays
-        // in view. The user scrolls back to the field.
-        scrollBack(to: field, in: app, allowTopClip: allowTopClip)
-        assertInviteFieldReachable(field, in: app, context: "\(label)-failed-join", allowTopClip: allowTopClip)
+        for orientation in [UIDeviceOrientation.portrait, .landscapeLeft] {
+            rotate(to: orientation)
+            let label = "\(orientation == .portrait ? "portrait" : "landscape")-\(contentSize ?? "default")"
+            let allowTopClip = orientation != .portrait && contentSize == "UICTContentSizeCategoryAccessibilityXXXL"
+            scrollBack(to: field, in: app, allowTopClip: allowTopClip)
+            assertInviteFieldReachable(field, in: app, context: "\(label)-typing", allowTopClip: allowTopClip)
+            app.buttons["Validate and join"].tap()
+            XCTAssertTrue(app.staticTexts["Join room error"].waitQuickly(timeout: 10))
+            XCTAssertTrue(app.keyboards.firstMatch.exists, "the keyboard stays up after the failed join")
+            scrollBack(to: field, in: app, allowTopClip: allowTopClip)
+            assertInviteFieldReachable(field, in: app, context: "\(label)-failed-join", allowTopClip: allowTopClip)
+        }
     }
 
     private func rotate(to orientation: UIDeviceOrientation) {
@@ -287,7 +219,7 @@ final class PomodoroughRoomJoinSafetyUITests: XCTestCase {
         var lastRegion = keyboardFreeRegion(in: app)
         var problem = inviteFieldProblem(field, actions: actions, region: lastRegion, allowTopClip: allowTopClip)
         while problem != nil, Date() < deadline {
-            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
             lastRegion = keyboardFreeRegion(in: app)
             problem = inviteFieldProblem(field, actions: actions, region: lastRegion, allowTopClip: allowTopClip)
         }
@@ -374,24 +306,31 @@ final class PomodoroughRoomJoinSafetyUITests: XCTestCase {
         return CGRect(x: window.minX, y: top, width: window.width, height: max(0, bottom - top))
     }
 
-    private func makeApplication(contentSize: String) -> XCUIApplication {
-        let app = makeApplication()
-        app.launchArguments += ["-UIPreferredContentSizeCategoryName", contentSize]
-        return app
+    /// Sheet keyboard avoidance and ScrollViewReader scroll-to-field rely on
+    /// standard keyboard transition animations.
+    private func launchJoinApp(
+        contentSize: String? = nil,
+        environment: [String: String] = [:]
+    ) -> XCUIApplication {
+        XCUIDevice.shared.orientation = .portrait
+        return launchResetTestApplication(
+            contentSize: contentSize,
+            environment: environment,
+            disableAnimations: false
+        )
     }
 
-    private func makeApplication() -> XCUIApplication {
-        let app = silentTestApplication()
-        // Sheet keyboard avoidance and ScrollViewReader scroll-to-field rely on
-        // standard keyboard transition animations.
-        app.launchEnvironment["POMODOROUGH_UI_TEST_DISABLE_ANIMATIONS"] = nil
-        app.launchArguments = [
-            "-permission-introduction-completed-v1", "YES",
-            "-AppleLanguages", "(en)",
-            "-AppleLocale", "en_US",
-        ]
-        app.launchEnvironment["POMODOROUGH_UI_TEST_RESET"] = "1"
-        return app
+    private func roomInviteField(in app: XCUIApplication) -> XCUIElement {
+        let field = app.descendants(matching: .any)
+            .matching(NSPredicate(
+                format: "label == %@ AND (elementType == %d OR elementType == %d)",
+                "Room invite",
+                XCUIElement.ElementType.textView.rawValue,
+                XCUIElement.ElementType.textField.rawValue
+            ))
+            .firstMatch
+        XCTAssertTrue(field.waitQuickly(timeout: 5))
+        return field
     }
 
     private func openJoinSheet(_ app: XCUIApplication) {
@@ -412,7 +351,7 @@ final class PomodoroughRoomJoinSafetyUITests: XCTestCase {
         XCTAssertTrue(dock.waitQuickly(timeout: 5), "Missing the docked join actions")
         let deadline = Date().addingTimeInterval(5)
         while !isInviteFieldVisible(field, dock: dock, in: app), Date() < deadline {
-            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
         }
         let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         shot.name = name

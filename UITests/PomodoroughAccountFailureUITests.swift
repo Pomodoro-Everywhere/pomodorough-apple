@@ -14,7 +14,6 @@ final class PomodoroughAccountFailureUITests: XCTestCase {
     func testCreateRoomFailureShowsAuthoredSentenceAndKeepsAccountSheet() throws {
         continueAfterFailure = false
         let app = launchNetworkSettings()
-        defer { app.terminate() }
         let field = app.textFields["Room name (optional)"]
         let create = app.buttons["Create Iroh room"]
         scroll(to: field, in: app)
@@ -35,7 +34,7 @@ final class PomodoroughAccountFailureUITests: XCTestCase {
         XCTAssertTrue(waitForAbsence(of: alert))
         XCTAssertTrue(create.waitQuickly(timeout: 5), "the Account sheet must stay open after the alert")
         XCTAssertEqual(field.value as? String, Self.roomName, "the typed room name must survive the alert")
-        XCTAssertFalse(app.buttons["Start focus"].isHittable, "the Timer must still be covered by the sheet")
+        XCTAssertFalse(isElementHittable(app.buttons["Start focus"]), "the Timer must still be covered by the sheet")
         attachScreenshot(named: "r2-account-sheet-after-failure")
     }
 
@@ -43,22 +42,10 @@ final class PomodoroughAccountFailureUITests: XCTestCase {
 
     private func launchNetworkSettings() -> XCUIApplication {
         XCUIDevice.shared.orientation = .portrait
-        let app = silentTestApplication()
-        app.launchArguments = [
-            "-permission-introduction-completed-v1", "YES",
-            "-AppleLanguages", "(en)",
-            "-AppleLocale", "en_US",
-            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryL",
-        ]
-        app.launchEnvironment["POMODOROUGH_UI_TEST_RESET"] = "1"
-        app.launchEnvironment["POMODOROUGH_UI_TEST_ROOM_SECRETS"] = "unavailable"
-        app.launch()
-        if !app.buttons["Start focus"].waitQuickly(timeout: 30) {
-            // A fresh runtime can refuse the first install and launch.
-            app.terminate()
-            app.launch()
-            XCTAssertTrue(app.buttons["Start focus"].waitQuickly(timeout: 30))
-        }
+        let app = launchResetTestApplication(
+            contentSize: "UICTContentSizeCategoryL",
+            environment: ["POMODOROUGH_UI_TEST_ROOM_SECRETS": "unavailable"]
+        )
         app.buttons["Account"].tap()
         XCTAssertTrue(app.buttons["Network"].waitQuickly(timeout: 5))
         app.buttons["Network"].tap()

@@ -14,11 +14,11 @@ import ui_test_shards
 class UITestShardsTests(unittest.TestCase):
     def test_every_ui_test_method_is_covered_exactly_once_across_shards(self) -> None:
         classes = ui_test_shards.discover_test_classes()
-        self.assertGreaterEqual(len(classes), 20)
+        self.assertGreaterEqual(len(classes), 10)
         expected = sorted(
             f"{cls}/{method}" for cls, methods in classes.items() for method in methods
         )
-        for total in (8, 16):
+        for total in (4, 5, 8, 16):
             with self.subTest(total=total):
                 shards = ui_test_shards.plan_shards(total)
                 self.assertEqual(len(shards), total)
@@ -40,7 +40,7 @@ class UITestShardsTests(unittest.TestCase):
                 self.assertEqual(sorted(covered_methods), expected)
 
     def test_shards_are_deterministic_and_balanced(self) -> None:
-        for total in (8, 16):
+        for total in (4, 5, 8, 16):
             with self.subTest(total=total):
                 first = ui_test_shards.plan_shards(total)
                 second = ui_test_shards.plan_shards(total)

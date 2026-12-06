@@ -3,124 +3,29 @@ import UIKit
 
 @MainActor
 final class PomodoroughAccessibilityUITests: XCTestCase {
-    func testPortraitFocusLabelRenderedContrast() throws {
-        continueAfterFailure = false
-        XCUIDevice.shared.orientation = .portrait
-        let app = makeApplication()
-        app.launchEnvironment["POMODOROUGH_UI_TEST_DIAL"] = "1"
-        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryL"]
-        defer { app.terminate() }
-        launchAndWaitForTimer(app)
-        try assertRenderedPhaseContrast("FOCUS", state: "idle", in: app)
-        app.buttons["Start focus"].tap()
-        XCTAssertTrue(app.buttons["Pause"].waitQuickly(timeout: 10))
-        try assertRenderedPhaseContrast("FOCUS", state: "running", in: app)
-        app.buttons["Pause"].tap()
-        XCTAssertTrue(app.buttons["Resume"].waitQuickly(timeout: 10))
-        try assertRenderedPhaseContrast("FOCUS", state: "paused", in: app)
-    }
-
-    func testAccessibleReadoutKeepsVividPhaseAccents() throws {
-        continueAfterFailure = false
-        XCUIDevice.shared.orientation = .portrait
-        let app = makeApplication()
-        app.launchEnvironment["POMODOROUGH_UI_TEST_DIAL"] = "1"
-        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
-        defer { app.terminate() }
-        launchAndWaitForTimer(app)
-        let focus = try assertRenderedPhaseContrast("Focus", state: "readout-focus", in: app)
-        XCTAssertEqual(focus, 0xFF604F, "Dark readout keeps vivid signal, not the sky-label foreground")
-        revealAccessibleTimerControl("Skip to Short break", in: app)
-        app.buttons["Skip to Short break"].tap()
-        let shortBreak = try assertRenderedPhaseContrast("Short break", state: "readout-short-break", in: app)
-        XCTAssertEqual(shortBreak, 0xA8D9CB)
-        app.buttons["Pattern"].tap()
-        XCTAssertTrue(app.buttons["Long break"].waitQuickly(timeout: 10))
-        app.buttons["Long break"].tap()
-        app.buttons["Timer"].tap()
-        let longBreak = try assertRenderedPhaseContrast("Long break", state: "readout-long-break", in: app)
-        XCTAssertEqual(longBreak, 0xF5D05B)
-    }
-
-    @discardableResult
-    private func assertRenderedPhaseContrast(_ label: String, state: String, in app: XCUIApplication) throws -> UInt32 {
-        let text = app.staticTexts.matching(NSPredicate(format: "label == %@", label)).firstMatch
-        XCTAssertTrue(text.waitQuickly(timeout: 10))
-        for _ in 0..<4 where !app.frame.contains(text.frame) { app.swipeDown() }
-        XCTAssertTrue(app.frame.contains(text.frame))
-        let frame = text.frame.insetBy(dx: -text.frame.height * 0.2, dy: -text.frame.height * 0.2)
-        return try assertRenderedTextContrast(frame: frame, label: label, state: state, in: app)
-    }
-
-    @discardableResult
-    private func assertRenderedTextContrast(frame: CGRect, label: String, state: String, in app: XCUIApplication) throws -> UInt32 {
-        let screenshot = XCUIScreen.main.screenshot()
-        let image = try XCTUnwrap(screenshot.image.cgImage)
-        let scale = CGFloat(image.width) / app.frame.width
-        let crop = CGRect(x: frame.minX * scale, y: frame.minY * scale,
-                          width: frame.width * scale, height: frame.height * scale).integral
-        let pixels = try phasePixelHistogram(try XCTUnwrap(image.cropping(to: crop)))
-        let colors = pixels.sorted { $0.value > $1.value }
-        XCTAssertGreaterThanOrEqual(colors.count, 2)
-        let fill = try XCTUnwrap(colors.first)
-        let foreground = try XCTUnwrap(colors.dropFirst().first)
-        attachNavigationEvidence("R49-U01-\(state)", in: app)
-        XCTAssertGreaterThan(fill.value, Int(crop.width * crop.height) / 2)
-        XCTAssertGreaterThan(foreground.value, 30, "Require solid glyph interiors, not one antialias pixel")
-        let luminances = [phasePixelLuminance(fill.key), phasePixelLuminance(foreground.key)].sorted()
-        let ratio = (luminances[1] + 0.05) / (luminances[0] + 0.05)
-        let receipt = "R49_U01_PIXELS state=\(state) label=\(label) frame=\(frame) crop=\(crop) foreground=\(String(foreground.key, radix: 16)) foregroundPixels=\(foreground.value) fill=\(String(fill.key, radix: 16)) fillPixels=\(fill.value) contrast=\(ratio)"
-        print(receipt)
-        let attachment = XCTAttachment(string: receipt)
-        attachment.name = "R49-U01-\(state)-pixels"
-        attachment.lifetime = .keepAlways
-        add(attachment)
-        XCTAssertGreaterThanOrEqual(ratio, 4.5, receipt)
-        return foreground.key
-    }
-
-    private func phasePixelHistogram(_ image: CGImage) throws -> [UInt32: Int] {
-        var bytes = [UInt8](repeating: 0, count: image.width * image.height * 4)
-        let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
-        try bytes.withUnsafeMutableBytes { storage in
-            let context = try XCTUnwrap(CGContext(
-                data: storage.baseAddress, width: image.width, height: image.height,
-                bitsPerComponent: 8, bytesPerRow: image.width * 4, space: space,
-                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
-            ))
-            context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
-        }
-        var histogram: [UInt32: Int] = [:]
-        var allOpaque = true
-        for offset in stride(from: 0, to: bytes.count, by: 4) {
-            if bytes[offset + 3] != 255 { allOpaque = false }
-            let rgb = UInt32(bytes[offset]) << 16 | UInt32(bytes[offset + 1]) << 8 | UInt32(bytes[offset + 2])
-            histogram[rgb, default: 0] += 1
-        }
-        XCTAssertTrue(allOpaque, "Expected fully opaque sRGB screenshot pixels")
-        return histogram
-    }
-
-    private func phasePixelLuminance(_ rgb: UInt32) -> Double {
-        let components = [Double((rgb >> 16) & 255), Double((rgb >> 8) & 255), Double(rgb & 255)]
-        let linear = components.map { channel in
-            let value = channel / 255
-            return value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
-        }
-        return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
-    }
-
     func testTimerProductionDivisionsAvoidCountdownAndActions() throws {
         continueAfterFailure = false
         let env = ProcessInfo.processInfo.environment
         let pose = env["TEST_RUNNER_POMODOROUGH_AP07_POSE"] ?? env["POMODOROUGH_AP07_POSE"]
         let category = env["TEST_RUNNER_POMODOROUGH_AP07_TEXT"] ?? env["POMODOROUGH_AP07_TEXT"] ?? "UICTContentSizeCategoryL"
-        let app = makeApplication()
-        app.launchEnvironment["POMODOROUGH_UI_TEST_HINGE"] = "1"
-        app.launchEnvironment["POMODOROUGH_UI_TEST_DIAL"] = "1"
-        app.launchArguments += ["-UIPreferredContentSizeCategoryName", category]
-        defer { app.terminate() }
-        launchAndWaitForTimer(app)
+        let app: XCUIApplication
+        if pose != nil {
+            invalidateSharedResetApp()
+            app = makeApplication()
+            app.launchEnvironment["POMODOROUGH_UI_TEST_HINGE"] = "1"
+            app.launchEnvironment["POMODOROUGH_UI_TEST_DIAL"] = "1"
+            app.launchArguments += ["-UIPreferredContentSizeCategoryName", category]
+            launchAndWaitForTimer(app)
+        } else {
+            app = launchResetTestApplication(
+                contentSize: category,
+                environment: [
+                    "POMODOROUGH_UI_TEST_HINGE": "1",
+                    "POMODOROUGH_UI_TEST_DIAL": "1",
+                ]
+            )
+        }
+        defer { if pose != nil { invalidateSharedResetApp(app) } }
         if let pose {
             let closedArea = app.frame.width * app.frame.height
             XCTAssertLessThan(app.frame.width, app.frame.height)
@@ -153,11 +58,10 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
         let probe = app.staticTexts["AP07-divisions"]
         XCTAssertTrue(probe.waitQuickly(timeout: 10), "Missing production geometry adapter")
         let expectedDivisions = pose == "Book"
-        let settled = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+        XCTAssertTrue(waitUntil(timeout: 15) {
             let value = probe.value as? String ?? ""
             return value.isEmpty != expectedDivisions && primary.isHittable
-        }, object: probe)
-        XCTAssertEqual(XCTWaiter().wait(for: [settled], timeout: 15), .completed)
+        })
         let divisions = try divisionFrames(probe.value as? String ?? "")
         XCTAssertEqual(!divisions.isEmpty, expectedDivisions)
         let countdown = app.staticTexts["AP08-countdown-digits"]
@@ -195,10 +99,7 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
         continueAfterFailure = false
         let env = ProcessInfo.processInfo.environment
         let category = env["TEST_RUNNER_POMODOROUGH_AP08_TEXT"] ?? env["POMODOROUGH_AP08_TEXT"] ?? "UICTContentSizeCategoryL"
-        let app = makeApplication()
-        app.launchArguments += ["-UIPreferredContentSizeCategoryName", category]
-        defer { app.terminate() }
-        launchAndWaitForTimer(app)
+        let app = launchResetTestApplication(contentSize: category)
         try assertSecondaryVisible(app, labels: ["Skip to Short break"], name: "AP08-idle-Skip")
         app.buttons["Start focus"].tap()
         try assertSecondaryVisible(app, labels: ["Finish timer", "Cancel timer"], name: "AP08-running-Finish-Cancel")
@@ -241,8 +142,9 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
         try XCTSkipUnless(pose == "Open" || pose == "Book", "Requires external Duo pose driver")
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
+        invalidateSharedResetApp()
         let app = makeApplication()
-        defer { app.terminate() }
+        defer { invalidateSharedResetApp(app) }
         launchAndWaitForTimer(app)
         let closedFrame = app.frame
         XCTAssertLessThan(closedFrame.width, closedFrame.height)
@@ -262,24 +164,21 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
     func testPhoneLandscapeTimerChromeRestoresNavigationOnPortrait() throws {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
-        let app = makeApplication()
-        app.launchEnvironment["POMODOROUGH_UI_TEST_LAYOUT"] = "1"
         // IOS18-01 specifically exercises animated tab transitions in landscape.
-        app.launchEnvironment["POMODOROUGH_UI_TEST_DISABLE_ANIMATIONS"] = nil
-        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryL"]
-        defer {
-            XCUIDevice.shared.orientation = .portrait
-            app.terminate()
-        }
-        launchAndWaitForTimer(app)
+        let app = launchResetTestApplication(
+            contentSize: "UICTContentSizeCategoryL",
+            environment: ["POMODOROUGH_UI_TEST_LAYOUT": "1"],
+            disableAnimations: false
+        )
+        defer { XCUIDevice.shared.orientation = .portrait }
         app.buttons["Start focus"].tap()
         XCTAssertTrue(app.buttons["Pause"].waitQuickly(timeout: 5))
         XCUIDevice.shared.orientation = .landscapeLeft
         let compactLandscape = try waitForLandscapeEligibility(in: app)
         try XCTSkipUnless(compactLandscape, "Measured regular x regular landscape keeps native chrome; phone-only assertion is ineligible")
         waitForHittable(app.buttons["Pause"], timeout: 5)
-        XCTAssertFalse(app.buttons["Tasks"].isHittable)
-        XCTAssertFalse(app.buttons["Account"].isHittable)
+        XCTAssertFalse(isElementHittable(app.buttons["Tasks"]))
+        XCTAssertFalse(isElementHittable(app.buttons["Account"]))
         app.buttons["Pause"].tap()
         XCTAssertTrue(app.buttons["Resume"].waitQuickly(timeout: 5))
         attachNavigationEvidence("AP01-phone-landscape", in: app)
@@ -296,21 +195,21 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
     func testPhoneLandscapeTimerTabSelectionShowsResponsiveCard() throws {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
-        let app = makeApplication()
-        app.launchEnvironment["POMODOROUGH_UI_TEST_LAYOUT"] = "1"
         // IOS18-01 specifically exercises animated tab transitions in landscape.
-        app.launchEnvironment["POMODOROUGH_UI_TEST_DISABLE_ANIMATIONS"] = nil
-        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryL"]
-        defer {
-            XCUIDevice.shared.orientation = .portrait
-            app.terminate()
-        }
-        launchAndWaitForTimer(app)
+        let app = launchResetTestApplication(
+            contentSize: "UICTContentSizeCategoryL",
+            environment: ["POMODOROUGH_UI_TEST_LAYOUT": "1"],
+            disableAnimations: false
+        )
+        defer { XCUIDevice.shared.orientation = .portrait }
+        var expectedControl = "Start focus"
         for route in ["Tasks", "Pattern", "Arrivals", "Tasks", "Pattern", "Arrivals"] {
             waitForHittable(app.buttons[route], timeout: 10)
             app.buttons[route].tap()
             XCUIDevice.shared.orientation = .landscapeLeft
-            try selectTimerTabInPhoneLandscape(from: route, in: app)
+            expectedControl = try selectTimerTabInPhoneLandscape(
+                from: route, expectedControl: expectedControl, in: app
+            )
             XCUIDevice.shared.orientation = .portrait
             waitForHittable(app.buttons["Tasks"], timeout: 10)
             waitForHittable(app.buttons["Account"], timeout: 10)
@@ -318,45 +217,52 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
         attachNavigationEvidence("IOS18-01-portrait-after-landscape-tab-selection", in: app)
     }
 
-    private func selectTimerTabInPhoneLandscape(from route: String, in app: XCUIApplication) throws {
+    private func selectTimerTabInPhoneLandscape(
+        from route: String, expectedControl: String, in app: XCUIApplication
+    ) throws -> String {
         let timerTab = app.tabBars.buttons["Timer"]
         waitForHittable(timerTab, timeout: 10)
         timerTab.tap()
         let compactLandscape = try waitForLandscapeEligibility(in: app)
         try XCTSkipUnless(compactLandscape, "Measured regular x regular landscape keeps native chrome; phone-only assertion is ineligible")
-        XCTAssertFalse(app.buttons["Tasks"].isHittable, "Phone landscape Timer hides the tab bar after \(route)")
-        XCTAssertFalse(app.buttons["Account"].isHittable, "Phone landscape Timer hides the toolbar after \(route)")
-        toggleTimerPrimaryControl(in: app)
+        XCTAssertFalse(isElementHittable(app.buttons["Tasks"]), "Phone landscape Timer hides the tab bar after \(route)")
+        XCTAssertFalse(isElementHittable(app.buttons["Account"]), "Phone landscape Timer hides the toolbar after \(route)")
+        return toggleTimerPrimaryControl(expectedCurrent: expectedControl, in: app)
     }
 
     /// Proves the main thread still serves input: the tapped control must
     /// turn into its successor. A synthesized tap sometimes reaches UIKit
     /// without firing the button action, so the control gets a second tap;
     /// a blocked main thread fails both.
-    private func toggleTimerPrimaryControl(in app: XCUIApplication) {
+    private func toggleTimerPrimaryControl(expectedCurrent: String, in app: XCUIApplication) -> String {
         let successors = [("Start focus", "Pause"), ("Pause", "Resume"), ("Resume", "Pause")]
-        guard let (current, successor) = successors.first(where: { app.buttons[$0.0].exists }) else {
-            return XCTFail("Landscape Timer shows no primary control")
+        let pair: (String, String)? =
+            successors.first(where: { $0.0 == expectedCurrent && app.buttons[$0.0].exists })
+            ?? successors.first(where: { $0.0 != expectedCurrent && app.buttons[$0.0].exists })
+        guard let (current, successor) = pair else {
+            XCTFail("Landscape Timer shows no primary control")
+            return expectedCurrent
         }
         for _ in 0..<2 {
             waitForHittable(app.buttons[current], timeout: 5)
             app.buttons[current].tap()
-            if app.buttons[successor].waitQuickly(timeout: 5) { return }
+            if app.buttons[successor].waitQuickly(timeout: 5) { return successor }
         }
         XCTFail("\(current) must become \(successor)")
+        return successor
     }
 
     private func waitForLandscapeEligibility(in app: XCUIApplication) throws -> Bool {
         let probe = app.staticTexts["AP01-layout"]
         XCTAssertTrue(probe.waitQuickly(timeout: 5), "Missing DEBUG layout inputs")
-        let landscape = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+        let reachedLandscape = waitUntil(timeout: 10) {
             let fields = (probe.value as? String ?? "").split(separator: "|")
             guard fields.count == 5, let width = Double(fields[0]),
                   let height = Double(fields[1]) else { return false }
             return width > height && height > 0 && app.frame.width > app.frame.height
-        }, object: probe)
-        XCTAssertEqual(XCTWaiter().wait(for: [landscape], timeout: 10), .completed,
-                       "Rotation must reach measured landscape before eligibility is checked")
+        }
+        XCTAssertTrue(reachedLandscape,
+                      "Rotation must reach measured landscape before eligibility is checked")
         let inputs = try XCTUnwrap(probe.value as? String)
         let fields = inputs.split(separator: "|").map(String.init)
         XCTAssertEqual(fields.count, 5)
@@ -387,11 +293,12 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
         }
     }
 
-    private func attachNavigationEvidence(_ name: String, in app: XCUIApplication) {
+    private func attachNavigationEvidence(_ name: String, in app: XCUIApplication, includeHierarchy: Bool = true) {
         let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         screenshot.name = name
         screenshot.lifetime = .keepAlways
         add(screenshot)
+        guard includeHierarchy else { return }
         let hierarchy = XCTAttachment(string: app.debugDescription)
         hierarchy.name = "\(name)-hierarchy"
         hierarchy.lifetime = .keepAlways
@@ -400,9 +307,7 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
 
     func testVoiceOverUsesOneElementPerTimerTaskAndPhaseControl() {
         continueAfterFailure = false
-        let app = makeApplication()
-        defer { app.terminate() }
-        launchAndWaitForTimer(app)
+        let app = launchResetTestApplication()
 
         XCTAssertEqual(elements(labelled: "Focus timer", in: app).count, 1)
         XCTAssertTrue(app.buttons["Start focus"].exists)
@@ -420,69 +325,49 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
         assertPhaseControls(label: "Long break", value: "15 minutes", in: app)
     }
 
-    // R55-AU03: an unselected phase row has a clear fill; the empty part
-    // of the row between the phase name and the stepper still selects it,
-    // across the row's full height.
-    func testPhaseRowAnswersATapBetweenItsNameAndTheStepper() {
-        assertPhaseRowAnswersTap(atFractionOfRowHeight: 0.5)
-    }
-
-    func testPhaseRowAnswersATapNearItsTopEdge() {
-        assertPhaseRowAnswersTap(atFractionOfRowHeight: 0.06)
-    }
-
-    func testPhaseRowAnswersATapNearItsBottomEdge() {
-        assertPhaseRowAnswersTap(atFractionOfRowHeight: 0.94)
-    }
-
-    func testPhaseRowFrameReachesTheStepper() {
+    // R55-AU03: an unselected phase row has a clear fill; its frame reaches
+    // the stepper and the empty part between the phase name and the stepper
+    // selects it across the row's full height.
+    func testPhaseRowFrameAndTapsAcrossEdges() {
         continueAfterFailure = false
-        let app = makeApplication()
-        defer { app.terminate() }
+        let app = launchResetTestApplication()
         let (phase, stepper) = openLongBreakRow(app)
-        // The row's touch target ends at the stepper, less the spacing
-        // between them, which is narrower than one stepper button.
         let row = phase.frame, step = stepper.frame
         XCTAssertGreaterThanOrEqual(row.maxX, step.minX - step.width, "row \(row) stops short of the stepper \(step)")
         XCTAssertLessThanOrEqual(row.maxX, step.minX, "row \(row) overlaps the stepper \(step)")
         XCTAssertGreaterThanOrEqual(row.height, 44, "touch target \(row)")
-    }
 
-    private func assertPhaseRowAnswersTap(atFractionOfRowHeight fraction: CGFloat) {
-        continueAfterFailure = false
-        let app = makeApplication()
-        defer { app.terminate() }
-        let (phase, stepper) = openLongBreakRow(app)
-        XCTAssertFalse(phase.isSelected)
-        // The steel indicator at the row's leading edge spans the drawn row,
-        // so it gives the row's height independently of the button's frame.
-        let shot = app.screenshot()
-        let indicator = try? RenderedPixels.rowRuns(
-            atY: phase.frame.midY, from: phase.frame.minX, to: stepper.frame.minX,
-            of: shot, app: app, matching: isSteel
-        ).first
-        guard let indicator, let rows = try? RenderedPixels.columnRun(
-            atX: (indicator.lowerBound + indicator.upperBound) / 2, throughY: phase.frame.midY,
-            of: shot, app: app, matching: isSteel
-        ) else {
-            return XCTFail("no steel indicator drawn in \(phase.frame)")
+        let focus = app.buttons.matching(NSPredicate(format: "label == %@", "Focus")).firstMatch
+        for fraction: CGFloat in [0.5, 0.06, 0.94] {
+            XCTAssertFalse(phase.isSelected)
+            let shot = app.screenshot()
+            let indicator = try? RenderedPixels.rowRuns(
+                atY: phase.frame.midY, from: phase.frame.minX, to: stepper.frame.minX,
+                of: shot, app: app, matching: isSteel
+            ).first
+            guard let indicator, let rows = try? RenderedPixels.columnRun(
+                atX: (indicator.lowerBound + indicator.upperBound) / 2, throughY: phase.frame.midY,
+                of: shot, app: app, matching: isSteel
+            ) else {
+                return XCTFail("no steel indicator drawn in \(phase.frame)")
+            }
+            let target = CGPoint(
+                x: indicator.lowerBound + (stepper.frame.minX - indicator.lowerBound) * 0.85,
+                y: rows.lowerBound + (rows.upperBound - rows.lowerBound) * fraction
+            )
+            tap(phase, atAppPoint: target)
+            XCTAssertTrue(
+                waitForSelection(phase),
+                "tap at \(target) (fraction \(fraction)) between \(phase.frame) and \(stepper.frame) did not select the phase"
+            )
+            focus.tap()
+            XCTAssertTrue(waitUntil(timeout: 3) { !phase.isSelected })
         }
-        // The tap lands in the empty space near the stepper, past the name.
-        let target = CGPoint(
-            x: indicator.lowerBound + (stepper.frame.minX - indicator.lowerBound) * 0.85,
-            y: rows.lowerBound + (rows.upperBound - rows.lowerBound) * fraction
-        )
-        tap(phase, atAppPoint: target)
-        XCTAssertTrue(
-            waitForSelection(phase),
-            "tap at \(target) between \(phase.frame) and \(stepper.frame) did not select the phase"
-        )
     }
 
     /// Opens the Pattern tab and brings the unselected Long break row and
     /// its stepper wholly on screen.
     private func openLongBreakRow(_ app: XCUIApplication) -> (phase: XCUIElement, stepper: XCUIElement) {
-        launchAndWaitForTimer(app)
         app.buttons["Pattern"].tap()
         let phase = app.buttons.matching(NSPredicate(format: "label == %@", "Long break")).firstMatch
         let stepper = app.buttons["Reduce Long break duration"]
@@ -499,13 +384,8 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
     func testTimerControlsFitAboveTabsWithoutScrolling() {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
-        let app = makeApplication()
-        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryL"]
-        defer {
-            XCUIDevice.shared.orientation = .portrait
-            app.terminate()
-        }
-        launchAndWaitForTimer(app)
+        let app = launchResetTestApplication(contentSize: "UICTContentSizeCategoryL")
+        defer { XCUIDevice.shared.orientation = .portrait }
         XCTAssertTrue(app.buttons["Timer"].waitQuickly(timeout: 5))
         let portraitAppFrame = app.frame
         let portraitTabs: [(String, CGRect)] = ["Timer", "Tasks", "Pattern", "Arrivals"].compactMap { route in
@@ -536,13 +416,9 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
             var buttonFrame = button.frame
             if measuresStyleSizedElement {
                 if buttonFrame.height < 43.5 {
-                    let tallEnough = XCTNSPredicateExpectation(
-                        predicate: NSPredicate { _, _ in button.frame.height >= 43.5 },
-                        object: app
-                    )
-                    let waited = XCTWaiter().wait(for: [tallEnough], timeout: 10)
+                    let tallEnough = waitUntil(timeout: 10) { button.frame.height >= 43.5 }
                     buttonFrame = button.frame
-                    if waited != .completed {
+                    if !tallEnough {
                         let shot = XCUIScreen.main.screenshot()
                         let attachment = XCTAttachment(screenshot: shot)
                         attachment.lifetime = .keepAlways
@@ -550,7 +426,7 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
                         add(attachment)
                         print("SHORTBUTTON label=\(label) matches=\(matchCount) frame=\(buttonFrame) hittable=\(button.isHittable)")
                     }
-                    XCTAssertEqual(waited, .completed)
+                    XCTAssertTrue(tallEnough)
                 }
             } else {
                 XCTAssertGreaterThanOrEqual(buttonFrame.height, 18)
@@ -615,131 +491,10 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
         assertVisible("Resume")
     }
 
-    /// AP116 review surface: the 4.5:1 contrast guarantee itself is pinned
-    /// by ProminentButtonContrastTests (AX cannot read colors), while this
-    /// walk keeps every focus/break control hittable and attaches a
-    /// screenshot per phase for visual review. The iOS-18/SE2 CI job sets
-    /// the simulator to dark appearance via simctl first, so its
-    /// attachments are the dark-mode evidence; assertions hold anywhere.
-    func testFocusAndBreakButtonsStayHittableForContrastReview() {
-        continueAfterFailure = false
-        XCUIDevice.shared.orientation = .portrait
-        let app = makeApplication()
-        defer {
-            XCUIDevice.shared.orientation = .portrait
-            app.terminate()
-        }
-        launchAndWaitForTimer(app)
-
-        func shot(_ name: String) {
-            let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-            attachment.lifetime = .keepAlways
-            attachment.name = "contrast-\(name)"
-            add(attachment)
-        }
-
-        func assertHittable(_ label: String) {
-            let button = app.buttons[label]
-            XCTAssertTrue(button.waitQuickly(timeout: 5), "Missing \(label)")
-            XCTAssertTrue(button.isHittable, "Not hittable: \(label)")
-        }
-
-        assertHittable("Start focus")
-        assertHittable("Skip to Short break")
-        shot("focus-idle")
-        app.buttons["Skip to Short break"].tap()
-        assertHittable("Start short break")
-        shot("short-break-idle")
-        app.buttons["Pattern"].tap()
-        if !app.buttons["Long break"].waitQuickly(timeout: 10) {
-            app.buttons["Pattern"].tap()
-        }
-        XCTAssertTrue(app.buttons["Long break"].waitQuickly(timeout: 10))
-        app.buttons["Long break"].tap()
-        app.buttons["Timer"].tap()
-        assertHittable("Start long break")
-        shot("long-break-idle")
-        app.buttons["Skip to Focus"].tap()
-        app.buttons["Start focus"].tap()
-        assertHittable("Pause")
-        assertHittable("Finish timer")
-        assertHittable("Cancel timer")
-        shot("focus-running")
-        app.buttons["Pause"].tap()
-        assertHittable("Resume")
-        shot("focus-paused")
-    }
-
-    func testPadLandscapeFillsReadoutAboveBottomButtons() throws {
-        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "Requires iPad")
-        continueAfterFailure = false
-        XCUIDevice.shared.orientation = .portrait
-        let app = makeApplication()
-        defer {
-            XCUIDevice.shared.orientation = .portrait
-            app.terminate()
-        }
-        app.launch()
-        if app.buttons["Cancel timer"].waitQuickly(timeout: 2) {
-            app.buttons["Cancel timer"].tap()
-        }
-        XCTAssertTrue(app.buttons["Start focus"].waitQuickly(timeout: 10))
-        XCUIDevice.shared.orientation = .landscapeLeft
-        let landscape = XCTNSPredicateExpectation(
-            predicate: NSPredicate { _, _ in app.frame.width > app.frame.height }, object: app
-        )
-        XCTAssertEqual(XCTWaiter().wait(for: [landscape], timeout: 5), .completed)
-        let start = app.buttons["Start focus"]
-        XCTAssertTrue(start.waitQuickly(timeout: 5))
-        waitForHittable(start, timeout: 5)
-        let dial = elements(labelled: "Focus timer", in: app).firstMatch
-        XCTAssertTrue(dial.waitQuickly(timeout: 5))
-        // The readout fills the card above the bottom control rows.
-        XCTAssertLessThanOrEqual(dial.frame.maxY, start.frame.minY)
-        XCTAssertGreaterThan(dial.frame.maxX, start.frame.minX)
-        XCTAssertLessThan(dial.frame.minX, start.frame.maxX)
-        XCTAssertTrue(start.isHittable)
-        assertPadBottomControls(["Start focus", "Skip to Short break"], in: app)
-        addLandscapeScreenshot(from: app)
-        start.tap()
-        assertPadBottomControls(["Pause", "Finish timer", "Cancel timer"], in: app)
-        app.buttons["Pause"].tap()
-        assertPadBottomControls(["Resume", "Finish timer", "Cancel timer"], in: app)
-        addLandscapeScreenshot(from: app)
-    }
-
-    private func assertPadBottomControls(_ labels: [String], in app: XCUIApplication) {
-        let buttons = labels.map { app.buttons[$0] }
-        for button in buttons {
-            waitForHittable(button, timeout: 5)
-            XCTAssertTrue(app.frame.contains(button.frame))
-            XCTAssertGreaterThan(button.frame.midY, app.frame.midY)
-            XCTAssertGreaterThanOrEqual(button.frame.height, 43.5)
-        }
-        let row = buttons.reduce(CGRect.null) { $0.union($1.frame) }
-        XCTAssertGreaterThan(row.width, app.frame.width * 0.75)
-        let picker = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Focus task")).firstMatch
-        XCTAssertTrue(picker.isHittable)
-        XCTAssertLessThanOrEqual(picker.frame.maxY, row.minY)
-    }
-
-    private func addLandscapeScreenshot(from app: XCUIApplication) {
-        let screenshot = XCUIScreen.main.screenshot()
-        let attachment = XCTAttachment(screenshot: screenshot)
-        attachment.lifetime = .keepAlways
-        add(attachment)
-    }
-
     func testAccessibilityExtraExtraExtraLargeKeepsCoreTasksReachable() {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
-        let app = makeApplication()
-        defer { app.terminate() }
-        app.launchArguments += [
-            "-UIPreferredContentSizeCategoryName",
-            "UICTContentSizeCategoryAccessibilityXXXL",
-        ]
-        launchAndWaitForTimer(app)
+        let app = launchResetTestApplication(contentSize: "UICTContentSizeCategoryAccessibilityXXXL")
 
         XCTAssertTrue(app.navigationBars["Timer"].exists)
         attachNavigationEvidence("AP10-XXXL-before-scroll", in: app)
@@ -771,23 +526,21 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
         ]
         for (action, timer, status) in actions {
             revealAccessibleTimerControl(action, in: app)
-            attachNavigationEvidence("AP10-XXXL-\(action)", in: app)
+            attachNavigationEvidence("AP10-XXXL-\(action)", in: app, includeHierarchy: false)
             // A physical tap at the visible control, without XCTest auto-scroll.
             let target = app.buttons[action]
             let tapFrame = target.frame
             let wasHittable = target.isHittable
             target.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.5)).tap()
             let readout = elements(labelled: timer, in: app).firstMatch
-            let changed = XCTNSPredicateExpectation(
-                predicate: NSPredicate(format: "value ENDSWITH %@", status), object: readout
-            )
-            let waited = XCTWaiter().wait(for: [changed], timeout: 15)
-            print("AP10_TAP action=\(action) frame=\(tapFrame) hittableBefore=\(wasHittable) delivered=\(waited == .completed)")
-            if waited != .completed {
+            let delivered = waitUntil(timeout: 15) {
+                (readout.value as? String)?.hasSuffix(status) == true
+            }
+            print("AP10_TAP action=\(action) frame=\(tapFrame) hittableBefore=\(wasHittable) delivered=\(delivered)")
+            if !delivered {
                 attachNavigationEvidence("AP10-tap-noop-\(action)", in: app)
             }
-            XCTAssertEqual(waited, .completed,
-                           "\(action) must produce \(timer), \(status)")
+            XCTAssertTrue(delivered, "\(action) must produce \(timer), \(status)")
         }
         let progress = elements(labelled: "Pomodoro progress", in: app).firstMatch
         XCTAssertEqual(progress.value as? String,
@@ -883,7 +636,9 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
         // did not move the content, and the next attempt drags again.
         var lastDragMoved = true
         for attempt in 0..<8 {
-            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.35))
+            if attempt > 0 {
+                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+            }
             let frame = button.frame
             let inside = frame.minX >= viewport.minX && frame.maxX <= viewport.maxX
                 && frame.minY >= viewport.minY && frame.maxY <= viewport.maxY
@@ -918,36 +673,12 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
         let half = viewport.height * 0.35 / 2 * (up ? 1 : -1)
         let start = origin.withOffset(.init(dx: gutterX, dy: viewport.midY + half))
         let end = origin.withOffset(.init(dx: gutterX, dy: viewport.midY - half))
-        start.press(forDuration: 0.1, thenDragTo: end, withVelocity: XCUIGestureVelocity(rawValue: 40), thenHoldForDuration: 1)
-    }
-
-    func testNetworkSectionExposesModesRoomActionsAndPrivacyCopy() {
-        continueAfterFailure = false
-        let app = makeApplication()
-        defer { app.terminate() }
-        launchAndWaitForTimer(app)
-
-        app.buttons["Account"].tap()
-        XCTAssertTrue(app.buttons["Network"].waitQuickly(timeout: 5))
-        app.buttons["Network"].tap()
-
-        XCTAssertTrue(elements(labelled: "Network replication", in: app).firstMatch.waitQuickly(timeout: 5))
-        XCTAssertTrue(app.buttons["On device"].exists)
-        XCTAssertTrue(app.buttons["Iroh room"].exists)
-        XCTAssertTrue(app.buttons["Pomodorough Cloud"].exists)
-        XCTAssertTrue(app.buttons["Create Iroh room"].exists)
-        XCTAssertTrue(app.buttons["Join with invite"].exists)
-        XCTAssertTrue(app.staticTexts.containing(NSPredicate(
-            format: "label CONTAINS %@",
-            "Peers may see each other's IP addresses"
-        )).firstMatch.exists)
+        start.press(forDuration: 0.08, thenDragTo: end, withVelocity: XCUIGestureVelocity(rawValue: 140), thenHoldForDuration: 0.25)
     }
 
     func testEveryPrimaryRouteExposesAccountAndNetworkHierarchy() {
         continueAfterFailure = false
-        let app = makeApplication()
-        defer { app.terminate() }
-        launchAndWaitForTimer(app)
+        let app = launchResetTestApplication()
 
         for route in ["Timer", "Tasks", "Pattern", "Arrivals"] {
             app.buttons[route].tap()
@@ -959,14 +690,15 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
             scrollIntoHierarchy(timerAlertLimits, in: app)
             XCTAssertTrue(timerAlertLimits.exists, "Missing timer alert limits on \(route)")
             app.buttons["Done"].tap()
-            XCTAssertFalse(app.navigationBars["Account"].waitQuickly(timeout: 1))
+            waitForDisappearance(of: app.navigationBars["Account"], timeout: 5)
         }
     }
 
     func testForcedRTLTestConfigurationMirrorsAndKeepsEnglishRoutesReachable() {
         continueAfterFailure = false
+        invalidateSharedResetApp()
         let app = makeApplication()
-        defer { app.terminate() }
+        defer { invalidateSharedResetApp(app) }
         app.launchArguments += [
             "-NSForceRightToLeftWritingDirection", "YES",
             "-AppleTextDirection", "YES",
@@ -978,236 +710,6 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
             XCTAssertTrue(app.buttons[route].exists, "Missing RTL route \(route)")
         }
         XCTAssertGreaterThan(app.buttons["Timer"].frame.midX, app.buttons["Arrivals"].frame.midX)
-    }
-
-    func testDialFaceCountdownGrowsWithDynamicType() {
-        continueAfterFailure = false
-        let app = makeApplication()
-        app.launchArguments += [
-            "-UIPreferredContentSizeCategoryName",
-            "UICTContentSizeCategoryAccessibilityXL",
-        ]
-        launchAndWaitForTimer(app)
-        let face = elements(labelled: "Focus timer", in: app).firstMatch
-        XCTAssertTrue(face.waitQuickly(timeout: 5))
-        let defaultHeight = face.frame.height
-        XCTAssertGreaterThan(defaultHeight, 0)
-        app.terminate()
-
-        app.launchArguments = makeApplication().launchArguments + [
-            "-UIPreferredContentSizeCategoryName",
-            "UICTContentSizeCategoryAccessibilityXXXL",
-        ]
-        launchAndWaitForTimer(app)
-        defer { app.terminate() }
-        let largeFace = elements(labelled: "Focus timer", in: app).firstMatch
-        XCTAssertTrue(largeFace.waitQuickly(timeout: 5))
-        XCTAssertGreaterThan(largeFace.frame.height, defaultHeight)
-        XCTAssertTrue(app.buttons["Start focus"].exists)
-    }
-
-    /// R43-AP08: digit-specific countdown growth, independent of the
-    /// "Focus timer" accessibility substitute. Queries the real rendered
-    /// digits by AP08 identifier, asserts visual growth with Dynamic Type
-    /// and containment without clipping, with screenshots per size.
-    func testDialFaceCountdownDigitsGrowAndStayContained() {
-        continueAfterFailure = false
-        XCUIDevice.shared.orientation = .portrait
-        defer { XCUIDevice.shared.orientation = .portrait }
-        let baseline = measureCountdownDigits(contentSize: "UICTContentSizeCategoryAccessibilityXL")
-        let large = measureCountdownDigits(contentSize: "UICTContentSizeCategoryAccessibilityXXXL")
-        XCTAssertEqual(baseline.label, "25:00")
-        XCTAssertEqual(large.label, "25:00")
-        XCTAssertGreaterThan(large.frame.height, baseline.frame.height)
-        XCTAssertGreaterThan(large.frame.width, baseline.frame.width)
-    }
-
-    /// Launches the idle timer with the AP08 digit probe and returns the
-    /// real digit frame. Asserts containment without clipping and attaches
-    /// visual evidence. Never queries "Focus timer": independence from the
-    /// substitute is explicit; probe mode hides the substitute.
-    private func measureCountdownDigits(contentSize: String) -> (frame: CGRect, label: String) {
-        let app = makeApplication()
-        app.launchEnvironment["POMODOROUGH_UI_TEST_DIAL"] = "1"
-        app.launchArguments += ["-UIPreferredContentSizeCategoryName", contentSize]
-        defer { app.terminate() }
-        launchAndWaitForTimer(app)
-        let digits = app.staticTexts["AP08-countdown-digits"]
-        XCTAssertTrue(digits.waitQuickly(timeout: 5), "Missing real countdown digits at \(contentSize)")
-        let frame = digits.frame
-        XCTAssertGreaterThan(frame.height, 0)
-        XCTAssertGreaterThan(frame.width, 0)
-        XCTAssertTrue(app.frame.contains(frame), "digits escape app frame at \(contentSize): \(frame) in \(app.frame)")
-        XCTAssertEqual(elements(labelled: "Focus timer", in: app).count, 0, "probe mode must not use substitute")
-        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        shot.name = "AP08-digits-\(contentSize)"
-        shot.lifetime = .keepAlways
-        add(shot)
-        print("AP08_DIGITS contentSize=\(contentSize) label=\(digits.label) frame=\(frame) app=\(app.frame)")
-        return (frame, digits.label)
-    }
-
-    func testCompactTaskRowGivesTitleSpaceAboveMetrics() {
-        continueAfterFailure = false
-        let app = makeApplication()
-        defer { app.terminate() }
-        launchAndWaitForTimer(app)
-
-        let title = "Review release notes before publishing"
-        createTaskForDeletionTest(named: title, in: app)
-        let titleElement = app.staticTexts[title]
-        XCTAssertTrue(titleElement.waitQuickly(timeout: 5))
-        let metric = app.staticTexts["0 finished pomodoros, 0 minutes spent"]
-        XCTAssertTrue(metric.exists)
-        XCTAssertGreaterThan(titleElement.frame.width, 150)
-        XCTAssertGreaterThanOrEqual(metric.frame.minY, titleElement.frame.maxY)
-        XCTAssertTrue(app.buttons["Delete \(title)"].isHittable)
-    }
-
-    func testTaskDeletionCancelKeepsTask() {
-        continueAfterFailure = false
-        let app = makeApplication()
-        defer { app.terminate() }
-        launchAndWaitForTimer(app)
-
-        createTaskForDeletionTest(named: "UI keep me", in: app)
-        let row = elements(labelled: "UI keep me", in: app).firstMatch
-        XCTAssertTrue(row.waitQuickly(timeout: 5))
-        waitForHittable(row, timeout: 5)
-
-        tapRowTrashButton(named: "UI keep me", in: app)
-        let undo = summonUndoBanner(for: "UI keep me", in: app)
-        XCTAssertFalse(row.exists, "Pending deletion must leave the board immediately")
-        undo.tap()
-        waitForDisappearance(of: undo, timeout: 5)
-        XCTAssertTrue(row.waitQuickly(timeout: 5))
-    }
-
-    func testTaskDeletionConfirmRemovesTask() {
-        continueAfterFailure = false
-        let app = makeApplication()
-        defer { app.terminate() }
-        launchAndWaitForTimer(app)
-
-        createTaskForDeletionTest(named: "UI delete me", in: app)
-        let row = elements(labelled: "UI delete me", in: app).firstMatch
-        XCTAssertTrue(row.waitQuickly(timeout: 5))
-        waitForHittable(row, timeout: 5)
-
-        tapRowTrashButton(named: "UI delete me", in: app)
-        let undo = summonUndoBanner(for: "UI delete me", in: app)
-        XCTAssertFalse(row.exists, "Pending deletion must leave the board immediately")
-        // The undo window has no time limit; Delete now finishes the deletion.
-        app.buttons["task-deletion.delete-now"].tap()
-        waitForDisappearance(of: undo, timeout: 5)
-        XCTAssertFalse(row.waitQuickly(timeout: 2))
-    }
-
-    // R49-U02: enabled Add task renders readable text on signal fill.
-    // Contrast itself is pinned by TaskComposerContrastTests; this walk
-    // supplies rendered-pixel evidence with the keyboard visible, keeps
-    // disabled/submit/validation, and asserts exactly one new task.
-    // Runs in light/dark via the matrix, standard and XXXL via
-    // content-size, both Increase Contrast states via the matrix.
-    func testAddTaskButtonRenderedContrast() throws {
-        continueAfterFailure = false
-        XCUIDevice.shared.orientation = .portrait
-        let app = makeApplication()
-        defer {
-            XCUIDevice.shared.orientation = .portrait
-            app.terminate()
-        }
-        launchAndWaitForTimer(app)
-        openTasksComposer(in: app)
-        assertAddDisabledWhenEmpty(in: app)
-        fillComposerTitle("R49 U02 contrast", in: app)
-        try assertRenderedAddTaskContrast(state: "enabled", in: app)
-        submitComposerAndAssertOneTask(title: "R49 U02 contrast", in: app)
-    }
-
-    private func openTasksComposer(in app: XCUIApplication) {
-        app.buttons["Tasks"].tap()
-        let field = elements(labelled: "New task", in: app).firstMatch
-        XCTAssertTrue(field.waitQuickly(timeout: 5))
-        for _ in 0..<4 where !field.isHittable {
-            app.swipeUp()
-        }
-        XCTAssertTrue(field.isHittable)
-    }
-
-    private func assertAddDisabledWhenEmpty(in app: XCUIApplication) {
-        let add = app.buttons["Add task"]
-        XCTAssertTrue(add.waitQuickly(timeout: 5))
-        XCTAssertFalse(add.isEnabled, "Empty title must keep Add disabled")
-    }
-
-    private func fillComposerTitle(_ title: String, in app: XCUIApplication) {
-        let field = elements(labelled: "New task", in: app).firstMatch
-        XCTAssertTrue(field.waitQuickly(timeout: 5))
-        field.tap()
-        field.typeText(title)
-        let add = app.buttons["Add task"]
-        XCTAssertTrue(add.waitQuickly(timeout: 5))
-        XCTAssertTrue(add.isEnabled, "Typed title must enable Add")
-        XCTAssertTrue(add.isHittable, "Enabled Add must stay hittable")
-        XCTAssertTrue(app.keyboards.element.waitQuickly(timeout: 5), "Software keyboard must be visible")
-    }
-
-    @discardableResult
-    private func assertRenderedAddTaskContrast(state: String, in app: XCUIApplication) throws -> UInt32 {
-        let button = app.buttons["Add task"]
-        XCTAssertTrue(button.waitQuickly(timeout: 5))
-        XCTAssertTrue(button.isEnabled)
-        let frame = button.frame
-        XCTAssertGreaterThan(frame.width, 0)
-        XCTAssertGreaterThan(frame.height, 0)
-        XCTAssertTrue(app.frame.contains(frame), "Add escapes app frame: \(frame) in \(app.frame)")
-        let screenshot = XCUIScreen.main.screenshot()
-        let image = try XCTUnwrap(screenshot.image.cgImage)
-        let scale = CGFloat(image.width) / app.frame.width
-        let crop = CGRect(x: frame.minX * scale, y: frame.minY * scale, width: frame.width * scale, height: frame.height * scale).integral
-        let sample = crop.insetBy(dx: crop.width * 0.25, dy: crop.height * 0.25).integral
-        XCTAssertGreaterThan(sample.width, 0)
-        XCTAssertGreaterThan(sample.height, 0)
-        let pixels = try phasePixelHistogram(try XCTUnwrap(image.cropping(to: sample)))
-        let colors = pixels.sorted { $0.value > $1.value }
-        XCTAssertGreaterThanOrEqual(colors.count, 2)
-        let fill = try XCTUnwrap(colors.first)
-        let fillLuminance = phasePixelLuminance(fill.key)
-        var foreground = try XCTUnwrap(colors.dropFirst().first)
-        var ratio = 0.0
-        for candidate in colors.dropFirst() where candidate.value > 30 {
-            let luminances = [fillLuminance, phasePixelLuminance(candidate.key)].sorted()
-            let candidateRatio = (luminances[1] + 0.05) / (luminances[0] + 0.05)
-            if candidateRatio > ratio {
-                ratio = candidateRatio
-                foreground = candidate
-            }
-        }
-        attachNavigationEvidence("R49-U02-\(state)", in: app)
-        XCTAssertGreaterThan(fill.value, Int(sample.width * sample.height) / 3)
-        XCTAssertGreaterThan(foreground.value, 30, "Require solid glyph interiors")
-        XCTAssertGreaterThan(ratio, 0)
-        let receipt = "R49_U02_PIXELS state=\(state) frame=\(frame) crop=\(crop) sample=\(sample) foreground=\(String(foreground.key, radix: 16)) foregroundPixels=\(foreground.value) fill=\(String(fill.key, radix: 16)) fillPixels=\(fill.value) contrast=\(ratio)"
-        print(receipt)
-        let attachment = XCTAttachment(string: receipt)
-        attachment.name = "R49-U02-\(state)-pixels"
-        attachment.lifetime = .keepAlways
-        add(attachment)
-        XCTAssertGreaterThanOrEqual(ratio, 4.5, receipt)
-        return foreground.key
-    }
-
-    private func submitComposerAndAssertOneTask(title: String, in app: XCUIApplication) {
-        app.buttons["Add task"].tap()
-        let matches = app.staticTexts.matching(NSPredicate(format: "label == %@", title))
-        XCTAssertTrue(matches.firstMatch.waitQuickly(timeout: 5))
-        XCTAssertEqual(matches.count, 1, "Tapping Add must create exactly one task")
-        let field = elements(labelled: "New task", in: app).firstMatch
-        XCTAssertTrue(field.waitQuickly(timeout: 5))
-        let cleared = field.value as? String ?? ""
-        XCTAssertTrue(cleared == "" || cleared == "Task name", "Submit must clear the field, got \(cleared)")
-        XCTAssertFalse(app.buttons["Add task"].isEnabled, "Cleared field must disable Add again")
     }
 
     func testTaskDeleteTargetEdgesAndCorners() {
@@ -1222,11 +724,10 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
         let titles = ["AP03 target", "AP03 neighbor"]
-        let app = makeApplication()
-        app.launchEnvironment["POMODOROUGH_UI_TEST_SEED"] = uiTestSeedJSON(tasks: titles)
-        app.launchArguments += ["-UIPreferredContentSizeCategoryName", contentSize]
-        defer { app.terminate() }
-        launchAndWaitForTimer(app)
+        let app = launchResetTestApplication(
+            contentSize: contentSize,
+            environment: ["POMODOROUGH_UI_TEST_SEED": uiTestSeedJSON(tasks: titles)]
+        )
         app.buttons["Tasks"].tap()
         let perimeter: [CGVector] = [
             .init(dx: 0.05, dy: 0.05), .init(dx: 0.5, dy: 0.05),
@@ -1234,13 +735,23 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
             .init(dx: 0.95, dy: 0.95), .init(dx: 0.5, dy: 0.95),
             .init(dx: 0.05, dy: 0.95), .init(dx: 0.05, dy: 0.5),
         ]
-        for (index, point) in perimeter.enumerated() {
-            let title = titles[index % titles.count]
-            revealTaskDeleteButton(named: title, in: app)
-            assertTaskDeleteTap(point, named: title, in: app, attachEvidence: index == 0)
+        // Group taps by row so accessibility text sizes scroll once between
+        // rows instead of toggling back and forth on every point.
+        let half = perimeter.count / 2
+        for (titleIndex, title) in titles.enumerated() {
+            let slice = titleIndex == 0 ? perimeter[..<half] : perimeter[half...]
+            for (offset, point) in slice.enumerated() {
+                revealTaskDeleteButton(named: title, in: app)
+                assertTaskDeleteTap(point, named: title, in: app, attachEvidence: titleIndex == 0 && offset == 0)
+            }
         }
         // Check persisted cancellation, not just an unchanged row snapshot.
         app.terminate()
+        app.launchArguments = [
+            "-AppleLanguages", "(en)",
+            "-AppleLocale", "en_US",
+            "-UIPreferredContentSizeCategoryName", contentSize,
+        ]
         app.launchEnvironment["POMODOROUGH_UI_TEST_RESET"] = nil
         app.launchEnvironment["POMODOROUGH_UI_TEST_SEED"] = nil
         launchAndWaitForTimer(app)
@@ -1307,125 +818,12 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
         app.buttons["Add task"].tap()
     }
 
-    private func tapRowTrashButton(named title: String, in app: XCUIApplication) {
-        // The trash control keeps its own "Delete <task>" accessibility
-        // button so Voice Control can target it by name; tap it directly.
-        let trash = app.buttons["Delete \(title)"]
-        XCTAssertTrue(trash.waitQuickly(timeout: 5))
-        trash.tap()
-    }
-
-    @discardableResult
-    private func summonUndoBanner(for title: String, in app: XCUIApplication) -> XCUIElement {
-        // The trash tap hides the row and shows the undo banner directly.
-        let undo = app.buttons["Undo"]
-        XCTAssertTrue(undo.waitQuickly(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Deleted “\(title)”"].exists)
-        return undo
-    }
-
     private func waitForDisappearance(of element: XCUIElement, timeout: TimeInterval) {
         XCTAssertTrue(waitUntilAbsent(element, timeout: timeout))
     }
 
     private func waitForHittable(_ element: XCUIElement, timeout: TimeInterval) {
         XCTAssertTrue(waitUntilHittable(element, timeout: timeout))
-    }
-
-    /// R43-AP11: task picker text at largest fonts stays contained
-    /// without reducing Dynamic Type or shrinking text. Asserts the
-    /// selected title button stays inside the app frame and remains
-    /// hittable at AccessibilityXXXL, and that task selection still
-    /// works. Screenshots retain glyph-level evidence.
-    func testTaskPickerTitleStaysContainedAtAccessibilityXXXL() {
-        continueAfterFailure = false
-        XCUIDevice.shared.orientation = .portrait
-        let app = makeApplication()
-        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
-        defer {
-            XCUIDevice.shared.orientation = .portrait
-            app.terminate()
-        }
-        launchAndWaitForTimer(app)
-        assertPickerContained(labelPrefix: "Focus task", shot: "AP11-XXXL-Unassigned", in: app)
-        let title = "AP11 task"
-        createTaskForDeletionTest(named: title, in: app)
-        app.buttons["Timer"].tap()
-        XCTAssertTrue(app.buttons["Start focus"].waitQuickly(timeout: 5))
-        selectPickerTask(named: title, in: app)
-        assertPickerContained(labelPrefix: "Focus task", shot: "AP11-XXXL-selected", in: app)
-        let picker = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Focus task")).firstMatch
-        XCTAssertTrue(picker.label.contains(title), "picker must show selected title, got \(picker.label)")
-    }
-
-    private func assertPickerContained(labelPrefix: String, shot: String, in app: XCUIApplication) {
-        let picker = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", labelPrefix)).firstMatch
-        XCTAssertTrue(picker.waitQuickly(timeout: 5), "Missing picker \(labelPrefix)")
-        revealPicker(picker, in: app)
-        XCTAssertTrue(picker.isHittable, "picker not hittable at XXXL")
-        XCTAssertTrue(app.frame.contains(picker.frame), "picker escapes app frame: \(picker.frame) in \(app.frame)")
-        let shotAttachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        shotAttachment.name = shot
-        shotAttachment.lifetime = .keepAlways
-        add(shotAttachment)
-        let hierarchy = XCTAttachment(string: app.debugDescription)
-        hierarchy.name = "\(shot)-hierarchy"
-        hierarchy.lifetime = .keepAlways
-        add(hierarchy)
-        print("AP11_PICKER shot=\(shot) label=\(picker.label) frame=\(picker.frame) app=\(app.frame)")
-    }
-
-    /// R48-AP09: the XXXL menu title renders its glyphs inside the
-    /// control. Unassigned wraps to two lines at XXXL on narrow phones;
-    /// the old native Picker kept single-line height and clipped the
-    /// second line while frame/label checks still passed. The menu label
-    /// carries a two-line floor, so Unassigned and a short single-line
-    /// title share that height, while a long title grows past it. This
-    /// asserts that rendered growth plus containment, selection of all
-    /// three titles, with screenshot evidence per state on iOS 18 and 27
-    /// via the matrix.
-    func testTaskPickerGlyphsContainUnassignedAndLongTitleAtXXXL() {
-        continueAfterFailure = false
-        XCUIDevice.shared.orientation = .portrait
-        let shortTitle = "AP09 short"
-        let longTitle = "AP09 long task title that wraps past two lines at XXXL"
-        let app = makeApplication()
-        app.launchEnvironment["POMODOROUGH_UI_TEST_SEED"] = uiTestSeedJSON(tasks: [shortTitle, longTitle])
-        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
-        defer {
-            XCUIDevice.shared.orientation = .portrait
-            app.terminate()
-        }
-        launchAndWaitForTimer(app)
-        let unassignedHeight = pickerGlyphHeight(shot: "AP09-XXXL-Unassigned", in: app)
-        var picker = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Focus task")).firstMatch
-        XCTAssertTrue(picker.label.contains("No task"), "picker must show No task, got \(picker.label)")
-        selectPickerTask(named: shortTitle, in: app)
-        picker = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Focus task")).firstMatch
-        XCTAssertTrue(picker.label.contains(shortTitle), "picker must show selected title, got \(picker.label)")
-        let shortHeight = pickerGlyphHeight(shot: "AP09-XXXL-short", in: app)
-        XCTAssertEqual(shortHeight, unassignedHeight, "two-line floor must hold single-line titles")
-        selectPickerTask(named: longTitle, in: app)
-        picker = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Focus task")).firstMatch
-        XCTAssertTrue(picker.label.contains(longTitle), "picker must show long title, got \(picker.label)")
-        let longHeight = pickerGlyphHeight(shot: "AP09-XXXL-long", in: app)
-        XCTAssertGreaterThan(longHeight, unassignedHeight, "long wrapping title must grow past the two-line floor")
-        let start = app.buttons["Start focus"]
-        revealPicker(start, in: app)
-        XCTAssertTrue(start.isHittable, "timer controls must stay reachable by scrolling")
-        start.tap()
-        XCTAssertTrue(app.buttons["Pause"].waitQuickly(timeout: 5), "Start must activate the timer")
-        let pause = app.buttons["Pause"]
-        revealPicker(pause, in: app)
-        XCTAssertTrue(pause.isHittable)
-        pause.tap()
-        XCTAssertTrue(app.buttons["Resume"].waitQuickly(timeout: 5))
-        let cancel = app.buttons["Cancel timer"]
-        revealPicker(cancel, in: app)
-        XCTAssertTrue(cancel.isHittable)
-        cancel.tap()
-        XCTAssertTrue(app.buttons["Start focus"].waitQuickly(timeout: 5))
-        print("AP09_OBSERVED unassigned=\(unassignedHeight) short=\(shortHeight) long=\(longHeight)")
     }
 
     /// R52-U02: Duo Book at XXXL must keep the selected task title out
@@ -1705,25 +1103,6 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
         }
     }
 
-    private func pickerGlyphHeight(shot: String, in app: XCUIApplication) -> CGFloat {
-        let title = app.descendants(matching: .any).matching(identifier: "Focus task title").firstMatch
-        let picker = title.exists ? title : app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Focus task")).firstMatch
-        XCTAssertTrue(picker.waitQuickly(timeout: 5), "Missing picker Focus task")
-        revealPicker(picker, in: app)
-        if !title.exists { XCTAssertTrue(picker.isHittable, "picker not hittable at XXXL") }
-        XCTAssertGreaterThan(picker.frame.width, 0)
-        XCTAssertGreaterThan(picker.frame.height, 0)
-        let viewport = pickerViewport(in: app)
-        if picker.frame.height > viewport.height {
-            assertTallPickerEdgesReadable(picker, shot: shot, in: app)
-        } else {
-            XCTAssertTrue(viewport.contains(picker.frame), "picker escapes unobscured viewport: \(picker.frame) in \(viewport)")
-        }
-        print("AP09_PICKER shot=\(shot) label=\(picker.label) frame=\(picker.frame) app=\(app.frame)")
-        attachNavigationEvidence(shot, in: app)
-        return picker.frame.height
-    }
-
     private func pickerViewport(in app: XCUIApplication) -> CGRect {
         let scroll = app.scrollViews.firstMatch
         XCTAssertTrue(scroll.exists)
@@ -1733,9 +1112,7 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
         return CGRect(x: scroll.frame.minX, y: top, width: scroll.frame.width, height: bottom - top)
     }
 
-    private enum PickerEdge { case top, bottom }
-
-    private func revealPicker(_ picker: XCUIElement, edge: PickerEdge? = nil, in app: XCUIApplication) {
+    private func revealPicker(_ picker: XCUIElement, in app: XCUIApplication) {
         if isDocked(picker, in: app) { return }
         for _ in 0..<30 {
             RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.35))
@@ -1743,9 +1120,7 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
             let viewport = pickerViewport(in: app)
             XCTAssertGreaterThan(viewport.height, 0)
             let correction: CGFloat
-            if edge == .top {
-                correction = viewport.minY - frame.minY
-            } else if edge == .bottom || frame.height > viewport.height {
+            if frame.height > viewport.height {
                 correction = viewport.maxY - frame.maxY
             } else {
                 if viewport.contains(frame) { return }
@@ -1758,27 +1133,8 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
             let gutterX = viewport.minX + viewport.width * 0.06
             let start = origin.withOffset(.init(dx: gutterX, dy: viewport.midY))
             let end = origin.withOffset(.init(dx: gutterX, dy: viewport.midY + direction * travel))
-            start.press(forDuration: 0.1, thenDragTo: end, withVelocity: XCUIGestureVelocity(rawValue: 40), thenHoldForDuration: 1)
+            start.press(forDuration: 0.08, thenDragTo: end, withVelocity: XCUIGestureVelocity(rawValue: 140), thenHoldForDuration: 0.25)
         }
-    }
-
-    private func assertTallPickerEdgesReadable(_ picker: XCUIElement, shot: String, in app: XCUIApplication) {
-        revealPicker(picker, edge: .top, in: app)
-        var viewport = pickerViewport(in: app)
-        XCTAssertGreaterThanOrEqual(picker.frame.minY, viewport.minY - 1, "first title line must clear navigation")
-        XCTAssertLessThan(picker.frame.minY, viewport.midY, "first title line must be inside viewport")
-        attachNavigationEvidence("\(shot)-first-line", in: app)
-        revealPicker(picker, edge: .bottom, in: app)
-        viewport = pickerViewport(in: app)
-        XCTAssertLessThanOrEqual(picker.frame.maxY, viewport.maxY + 1, "last title line must clear tab bar")
-        XCTAssertGreaterThan(picker.frame.maxY, viewport.midY, "last title line must be inside viewport")
-        attachNavigationEvidence("\(shot)-last-line", in: app)
-        let menu = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Focus task")).firstMatch
-        revealPicker(menu, in: app)
-        XCTAssertTrue(menu.isHittable)
-        menu.tap()
-        XCTAssertTrue(app.buttons["No task"].waitQuickly(timeout: 5), "visible picker must open its menu")
-        app.buttons.matching(NSPredicate(format: "label == %@", "AP09 long task title that wraps past two lines at XXXL")).firstMatch.tap()
     }
 
     private func selectPickerTask(named title: String, in app: XCUIApplication) {

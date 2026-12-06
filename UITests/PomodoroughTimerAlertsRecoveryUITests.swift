@@ -4,15 +4,7 @@ import XCTest
 final class PomodoroughTimerAlertsRecoveryUITests: XCTestCase {
     func testSkippingOnboardingStillExposesTimerAlertsRecoveryInAccount() {
         continueAfterFailure = false
-        let app = silentTestApplication()
-        // No permission-introduction-completed flag: the intro must appear.
-        app.launchArguments = [
-            "-AppleLanguages", "(en)",
-            "-AppleLocale", "en_US",
-        ]
-        app.launchEnvironment["POMODOROUGH_UI_TEST_RESET"] = "1"
-        defer { app.terminate() }
-        app.launch()
+        let app = launchResetTestApplication(showOnboarding: true)
 
         // Regression scenario: user chose "Not now" on first launch. Before
         // the fix there was no in-app route back to the authorization prompt.
@@ -57,11 +49,10 @@ final class PomodoroughTimerAlertsRecoveryUITests: XCTestCase {
     private func assertAllowTimerAlertsAnswersTap(at point: BarTapPoint) {
         // Both the tap and the frame are reported, so the red run shows each.
         continueAfterFailure = true
-        let app = silentTestApplication()
-        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
-        app.launchEnvironment["POMODOROUGH_UI_TEST_RESET"] = "1"
-        defer { app.terminate() }
-        app.launch()
+        let app = launchResetTestApplication(showOnboarding: true)
+        // Tapping Allow raises a system permission alert, so invalidate the
+        // warm session afterward to avoid leaving the alert over the next test.
+        defer { invalidateSharedResetApp(app) }
 
         let allow = app.buttons["Allow timer alerts"]
         // A short screen puts the button below the fold; read and tap it
@@ -107,14 +98,7 @@ final class PomodoroughTimerAlertsRecoveryUITests: XCTestCase {
 
     private func assertNotNowAnswersTap(below: Bool, contentSize: String) {
         continueAfterFailure = true
-        let app = silentTestApplication()
-        app.launchArguments = [
-            "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
-            "-UIPreferredContentSizeCategoryName", contentSize,
-        ]
-        app.launchEnvironment["POMODOROUGH_UI_TEST_RESET"] = "1"
-        defer { app.terminate() }
-        app.launch()
+        let app = launchResetTestApplication(contentSize: contentSize, showOnboarding: true)
 
         let skip = app.buttons["Not now"]
         guard skip.waitQuickly(timeout: 10), revealWholly(skip, in: app) else {
@@ -138,10 +122,8 @@ final class PomodoroughTimerAlertsRecoveryUITests: XCTestCase {
     }
 
     private func introductionAnswered(_ app: XCUIApplication, allow: XCUIElement) -> Bool {
-        for _ in 0..<10 {
-            if app.buttons["Start focus"].waitQuickly(timeout: 0.5) { return true }
-            if allow.exists && !allow.isEnabled { return true }
+        waitUntil(timeout: 5) {
+            (allow.exists && !allow.isEnabled) || app.buttons["Start focus"].exists
         }
-        return false
     }
 }

@@ -4,17 +4,7 @@ import XCTest
 final class PomodoroughHistoryRefreshUITests: XCTestCase {
     func testEmptyHistoryExposesRefreshableScrollAndSurvivesPull() {
         continueAfterFailure = false
-        let app = silentTestApplication()
-        app.launchArguments = [
-            "-permission-introduction-completed-v1", "YES",
-            "-AppleLanguages", "(en)",
-            "-AppleLocale", "en_US",
-        ]
-        app.launchEnvironment["POMODOROUGH_UI_TEST_RESET"] = "1"
-        defer { app.terminate() }
-        app.launch()
-
-        XCTAssertTrue(app.buttons["Start focus"].waitQuickly(timeout: 10))
+        let app = launchResetTestApplication()
         app.buttons["Arrivals"].tap()
 
         let emptyLabel = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "No arrivals yet")).firstMatch

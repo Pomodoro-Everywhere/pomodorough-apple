@@ -8,48 +8,18 @@ final class PomodoroughLandscapeChromeUITests: XCTestCase {
     /// System minimum touch target, in points.
     private static let minimumTouchTarget: CGFloat = 44
 
-    func testShowTabsRestoresTabBarAndToolbarInPhoneLandscape() throws {
-        try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .pad, "regular landscape keeps its chrome")
-        continueAfterFailure = false
-        XCUIDevice.shared.orientation = .portrait
-        let app = launchResetTestApplication(contentSize: "UICTContentSizeCategoryL")
-        defer {
-            XCUIDevice.shared.orientation = .portrait
-            app.terminate()
-        }
-        XCUIDevice.shared.orientation = .landscapeLeft
-        let show = app.buttons["timer.show-tabs"]
-        XCTAssertTrue(waitUntilHittable(show), "the landscape Timer offers a way back to the tabs")
-        XCTAssertFalse(app.tabBars.buttons["Tasks"].isHittable, "the landscape card still hides the tab bar")
-        XCTAssertEqual(show.label, "Show tabs")
-        XCTAssertGreaterThanOrEqual(show.frame.width, Self.minimumTouchTarget)
-        XCTAssertGreaterThanOrEqual(show.frame.height, Self.minimumTouchTarget)
-
-        show.tap()
-        XCTAssertTrue(waitUntilHittable(app.tabBars.buttons["Tasks"]), "Show tabs restores the tab bar")
-        XCTAssertTrue(waitUntilHittable(app.buttons["Account"]), "Show tabs restores the toolbar")
-        XCTAssertFalse(show.exists, "the control goes away once the tabs are shown")
-        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        shot.name = "IOS27-19-landscape-tabs-shown"
-        shot.lifetime = .keepAlways
-        add(shot)
-
-        app.tabBars.buttons["Tasks"].tap()
-        XCTAssertTrue(app.descendants(matching: .any)["New task"].waitQuickly(timeout: 10))
-    }
-
-    // R55-AU01: on the smallest phones the landscape control column was
-    // taller than the card. Finish and Cancel overlapped, the tap in the
-    // overlap band cancelled the timer, and the tab bar covered the rows.
-    func testLandscapeTimerControlsStayApartAndInsideWindow() throws {
-        try assertLandscapeTimerControlsFit(contentSize: "UICTContentSizeCategoryL")
+    // R55-AU01 & IOS27-19: on the smallest phones the landscape control column
+    // was taller than the card, and Show tabs restores the tab bar and toolbar
+    // without rotating back to portrait.
+    func testLandscapeTimerControlsStayApartAndShowTabsRestoresChrome() throws {
+        try assertLandscapeTimerControlsFit(contentSize: "UICTContentSizeCategoryL", checkTasksRoute: true)
     }
 
     func testLandscapeTimerControlsStayApartAndInsideWindowAtXXXL() throws {
-        try assertLandscapeTimerControlsFit(contentSize: "UICTContentSizeCategoryXXXL")
+        try assertLandscapeTimerControlsFit(contentSize: "UICTContentSizeCategoryXXXL", checkTasksRoute: false)
     }
 
-    private func assertLandscapeTimerControlsFit(contentSize: String) throws {
+    private func assertLandscapeTimerControlsFit(contentSize: String, checkTasksRoute: Bool) throws {
         try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .pad, "regular landscape stacks the card")
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
@@ -57,21 +27,24 @@ final class PomodoroughLandscapeChromeUITests: XCTestCase {
             contentSize: contentSize,
             environment: ["POMODOROUGH_UI_TEST_LAYOUT": "1"]
         )
-        defer {
-            XCUIDevice.shared.orientation = .portrait
-            app.terminate()
-        }
+        defer { XCUIDevice.shared.orientation = .portrait }
         app.buttons["Start focus"].tap()
         XCTAssertTrue(app.buttons["Pause"].waitQuickly(timeout: 10))
         XCUIDevice.shared.orientation = .landscapeLeft
         let show = app.buttons["timer.show-tabs"]
         XCTAssertTrue(waitUntilHittable(show), "phone landscape shows the side-column card")
+        XCTAssertFalse(isElementHittable(app.tabBars.buttons["Tasks"]), "the landscape card hides the tab bar")
+        XCTAssertEqual(show.label, "Show tabs")
+        XCTAssertGreaterThanOrEqual(show.frame.width, Self.minimumTouchTarget)
+        XCTAssertGreaterThanOrEqual(show.frame.height, Self.minimumTouchTarget)
         assertControlsApart(["Pause", "Finish timer", "Cancel timer"], state: "running", in: app)
         app.buttons["Pause"].tap()
         XCTAssertTrue(app.buttons["Resume"].waitQuickly(timeout: 10))
         assertControlsApart(["Resume", "Finish timer", "Cancel timer"], state: "paused", in: app)
         show.tap()
         XCTAssertTrue(waitUntilHittable(app.tabBars.buttons["Tasks"]), "Show tabs restores the tab bar")
+        XCTAssertTrue(waitUntilHittable(app.buttons["Account"]), "Show tabs restores the toolbar")
+        XCTAssertFalse(show.exists, "the control goes away once the tabs are shown")
         assertControlsApart(["Resume", "Finish timer", "Cancel timer"], state: "paused-tabs", in: app)
         app.buttons["Resume"].tap()
         XCTAssertTrue(app.buttons["Pause"].waitQuickly(timeout: 10))
@@ -81,6 +54,10 @@ final class PomodoroughLandscapeChromeUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Start short break"].waitQuickly(timeout: 10),
                       "a tap on the lower part of Finish must finish the focus, not cancel it")
         assertControlsApart(["Start short break", "Skip to Focus"], state: "idle-tabs", in: app)
+        if checkTasksRoute {
+            app.tabBars.buttons["Tasks"].tap()
+            XCTAssertTrue(app.descendants(matching: .any)["New task"].waitQuickly(timeout: 10))
+        }
     }
 
     /// Each control exists once, meets the touch target, lies inside the
@@ -88,7 +65,7 @@ final class PomodoroughLandscapeChromeUITests: XCTestCase {
     /// control nor the task picker. The picker obeys the same bounds.
     private func assertControlsApart(_ labels: [String], state: String, in app: XCUIApplication) {
         let window = app.frame
-        let tabsShown = app.tabBars.buttons["Tasks"].isHittable
+        let tabsShown = isElementHittable(app.tabBars.buttons["Tasks"])
         let floor = tabsShown ? app.tabBars.firstMatch.frame.minY : window.maxY
         let pickers = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Focus task"))
         let controls = labels.map { label in

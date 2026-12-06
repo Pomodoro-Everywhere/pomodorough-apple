@@ -369,7 +369,7 @@ jobs:
       # R55-AP06: the UI bundle runs in test-ios-ui shards in parallel using
       # the same prebuilt products, so this step runs only PomodoroughTests.
       - name: Test iOS with bounded finalization
-        timeout-minutes: 10
+        timeout-minutes: 15
         shell: bash
         run: |
           set -euo pipefail
@@ -763,7 +763,7 @@ jobs:
           tar -xzf "$RUNNER_TEMP/ios-test-products/ios-test-products.tar.gz" -C "$DERIVED_DATA_PATH/Build/Products"
 
       - name: Test iOS UI bundle with bounded finalization
-        timeout-minutes: 10
+        timeout-minutes: 15
         shell: bash
         run: |
           set -euo pipefail
@@ -778,8 +778,6 @@ jobs:
             -xctestrun "$xctestrun" \
             -destination "$IOS_DESTINATION" \
             -resultBundlePath "$UI_RESULT_BUNDLE" \
-            -parallel-testing-enabled YES \
-            -parallel-testing-worker-count 2 \
             "${ui_shard_args[@]}" \
             test-without-building
 

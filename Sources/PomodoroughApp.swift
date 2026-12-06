@@ -8,6 +8,11 @@ import UIKit
 struct PomodoroughApp: App {
     @Environment(\.scenePhase) private var scenePhase
     @State private var model: AppModel
+#if DEBUG && os(iOS) && targetEnvironment(simulator)
+    @State private var uiTestResetGeneration = 0
+    @State private var uiTestDynamicTypeSize: DynamicTypeSize?
+    @State private var uiTestPendingResetToken: String?
+#endif
 #if os(macOS)
     @StateObject private var menuBarClock = MenuBarTimerClock()
     @AppStorage(MenuBarTimerDisplay.defaultsKey, store: DefaultStorageLocation.defaults)
@@ -33,38 +38,7 @@ struct PomodoroughApp: App {
 
     var body: some Scene {
         WindowGroup(id: "main") {
-            RootView(model: model)
-#if os(iOS)
-                .modifier(TimerLiveActivityModifier(model: model))
-#else
-                .environment(sectionRequests)
-#endif
-                .task {
-                    model.setSceneActive(scenePhase == .active)
-                    await model.restore()
-                }
-                .onOpenURL { Self.handleGoogleSignInURL($0, model: model) }
-                .onChange(of: scenePhase) { _, phase in
-                    let isActive = phase == .active
-                    if phase == .background {
-                        model.completeTaskDeletionLeavingForeground()
-                    }
-                    model.setSceneActive(isActive)
-                    if isActive {
-                        Task { await model.refreshAfterForeground() }
-                    }
-                }
-#if os(iOS)
-                .onReceive(
-                    NotificationCenter.default.publisher(
-                        for: UIApplication.didReceiveMemoryWarningNotification
-                    )
-                ) { _ in
-                    // S1 OOM relief: drop cached WasmKit runtimes under
-                    // pressure; next sync lazily reloads them.
-                    model.releaseMemoryPressure()
-                }
-#endif
+            rootContent
         }
 #if os(macOS)
         .defaultSize(width: 920, height: 760)
@@ -82,6 +56,72 @@ struct PomodoroughApp: App {
 #endif
     }
 
+    private var rootContent: some View {
+        RootView(model: model)
+#if DEBUG && os(iOS) && targetEnvironment(simulator)
+            .id(uiTestResetGeneration)
+            .modifier(OptionalDynamicTypeSizeModifier(size: uiTestDynamicTypeSize))
+#endif
+#if os(iOS)
+            .modifier(TimerLiveActivityModifier(model: model))
+#else
+            .environment(sectionRequests)
+#endif
+            .task(id: taskResetID) {
+                model.setSceneActive(scenePhase == .active)
+                await model.restore()
+#if DEBUG && os(iOS) && targetEnvironment(simulator)
+                UITestStorageReset.publishResetAck(token: uiTestPendingResetToken)
+#endif
+            }
+            .onOpenURL { handleIncomingURL($0) }
+            .onChange(of: scenePhase) { _, phase in
+                handleScenePhaseChange(phase)
+            }
+#if os(iOS)
+            .onReceive(
+                NotificationCenter.default.publisher(
+                    for: UIApplication.didReceiveMemoryWarningNotification
+                )
+            ) { _ in
+                // S1 OOM relief: drop cached WasmKit runtimes under
+                // pressure; next sync lazily reloads them.
+                model.releaseMemoryPressure()
+            }
+#endif
+    }
+
+    private var taskResetID: Int {
+#if DEBUG && os(iOS) && targetEnvironment(simulator)
+        uiTestResetGeneration
+#else
+        0
+#endif
+    }
+
+    @MainActor
+    private func handleIncomingURL(_ url: URL) {
+#if DEBUG && os(iOS) && targetEnvironment(simulator)
+        if let request = UITestStorageReset.parseRuntimeResetURL(url) {
+            performUITestRuntimeReset(request)
+            return
+        }
+#endif
+        Self.handleGoogleSignInURL(url, model: model)
+    }
+
+    @MainActor
+    private func handleScenePhaseChange(_ phase: ScenePhase) {
+        let isActive = phase == .active
+        if phase == .background {
+            model.completeTaskDeletionLeavingForeground()
+        }
+        model.setSceneActive(isActive)
+        if isActive {
+            Task { await model.refreshAfterForeground() }
+        }
+    }
+
     @MainActor
     @discardableResult
     static func handleGoogleSignInURL(_ url: URL, model: AppModel) -> Bool {
@@ -95,4 +135,32 @@ struct PomodoroughApp: App {
             .error("ui-test reset \(step, privacy: .public) failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
         SentryCapture.capture(error)
     }
+
+#if DEBUG && os(iOS) && targetEnvironment(simulator)
+    @MainActor
+    private func performUITestRuntimeReset(_ request: UITestStorageReset.RuntimeResetRequest) {
+        uiTestDynamicTypeSize = UITestStorageReset.applyRuntimeReset(request)
+        uiTestPendingResetToken = request.resetToken
+        let env = ProcessInfo.processInfo.environment
+        let roomStore = UITestUnavailableRoomSecretStore.roomStore(environment: env)
+        let fresh = AppModel(roomStore: roomStore)
+        fresh.presentUITestConflictIfRequested(environment: env)
+        model = fresh
+        uiTestResetGeneration += 1
+    }
+#endif
 }
+
+#if DEBUG && os(iOS) && targetEnvironment(simulator)
+private struct OptionalDynamicTypeSizeModifier: ViewModifier {
+    let size: DynamicTypeSize?
+
+    func body(content: Content) -> some View {
+        if let size {
+            content.environment(\.dynamicTypeSize, size)
+        } else {
+            content
+        }
+    }
+}
+#endif

@@ -7,10 +7,15 @@ import XCTest
 // planned; unit tests pin that branch (InputRulesTests, HistoryElapsedTests).
 @MainActor
 final class PomodoroughInputRulesUITests: XCTestCase {
-    func testWhitespaceDraftKeepsAddTaskDisabled() {
+    func testInputRulesAcrossComposerPatternAndCancelledHistory() {
         continueAfterFailure = false
         let app = launchResetTestApplication()
-        defer { app.terminate() }
+        assertCancelledFocusRowSpeaksRecordedMinutes(in: app)
+        assertReduceStopsAtMinimumDuration(in: app)
+        assertWhitespaceDraftKeepsAddTaskDisabled(in: app)
+    }
+
+    private func assertWhitespaceDraftKeepsAddTaskDisabled(in app: XCUIApplication) {
         app.tabBars.buttons["Tasks"].tap()
         let field = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "New task")).firstMatch
         XCTAssertTrue(field.waitQuickly(timeout: 10))
@@ -24,37 +29,27 @@ final class PomodoroughInputRulesUITests: XCTestCase {
         XCTAssertTrue(add.isEnabled, "a draft with one letter can be added; nothing else is trimmed")
     }
 
-    func testReduceStopsAtTheMinimumDuration() {
-        continueAfterFailure = false
-        let app = launchResetTestApplication()
-        defer { app.terminate() }
+    private func assertReduceStopsAtMinimumDuration(in app: XCUIApplication) {
         app.tabBars.buttons["Pattern"].tap()
         let reduce = app.buttons["Reduce Short break duration"]
         let minutes = app.staticTexts["Short break duration"]
         XCTAssertTrue(reduce.waitQuickly(timeout: 10))
         for _ in 0..<4 where !reduce.isHittable { app.swipeUp() }
-        // The reset profile starts at 5 minutes; ten taps reach the floor.
         for _ in 0..<10 where reduce.isEnabled {
             reduce.tap()
         }
-        // The catalog plural rule speaks the floor in the singular.
         XCTAssertEqual(minutes.value as? String, "1 minute")
         XCTAssertFalse(reduce.isEnabled, "minus is disabled at the 1 minute minimum")
         XCTAssertTrue(app.buttons["Increase Short break duration"].isEnabled)
     }
 
-    func testCancelledFocusRowSpeaksRecordedMinutes() {
-        continueAfterFailure = false
-        let app = launchResetTestApplication()
-        defer { app.terminate() }
+    private func assertCancelledFocusRowSpeaksRecordedMinutes(in app: XCUIApplication) {
         app.buttons["Start focus"].tap()
         let cancel = app.buttons["Cancel timer"]
         XCTAssertTrue(waitUntilHittable(cancel))
         cancel.tap()
         XCTAssertTrue(app.buttons["Start focus"].waitQuickly(timeout: 10))
         app.tabBars.buttons["Arrivals"].tap()
-        // Core fills elapsedMs on every projected row, so the row speaks the
-        // recorded time ("0 minutes" or "1 minute"), never the 25 minute plan.
         let row = app.descendants(matching: .any)
             .matching(NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS %@", "Focus, ", ", Cancelled, "))
             .firstMatch

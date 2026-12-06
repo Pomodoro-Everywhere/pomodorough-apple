@@ -1,30 +1,98 @@
 import XCTest
 
+@MainActor
+private var sharedResetApp: XCUIApplication?
+
 /// A silent app on a reset profile in US English, optionally at a forced
-/// text size, launched and waiting on the Timer screen.
+/// text size, launched and waiting on the Timer screen (or onboarding when
+/// `showOnboarding` is true). Reuses the running simulator process via
+/// `pomodorough://ui-test-reset` when possible to avoid ~10s per-test cold
+/// launches. Callers that reuse the shared app should not terminate it on exit.
 @MainActor
 func launchResetTestApplication(
     contentSize: String? = nil,
-    environment: [String: String] = [:]
+    environment: [String: String] = [:],
+    showOnboarding: Bool = false,
+    disableAnimations: Bool = true
+) -> XCUIApplication {
+    var resolvedEnv: [String: String] = [
+        "POMODOROUGH_UI_TEST_RESET": "1",
+        "POMODOROUGH_UI_TEST_DISABLE_ANIMATIONS": disableAnimations ? "1" : "0",
+    ]
+    if !showOnboarding {
+        resolvedEnv["POMODOROUGH_UI_TEST_SKIP_ONBOARDING"] = "1"
+    }
+    resolvedEnv.merge(environment) { _, new in new }
+    let readyButton = showOnboarding ? "Not now" : "Start focus"
+    if let app = sharedResetApp, app.state == .runningForeground {
+        let token = UUID().uuidString
+        let targetSize = contentSize ?? "UICTContentSizeCategoryL"
+        if let url = uiTestResetURL(contentSize: targetSize, environment: resolvedEnv, resetToken: token) {
+            app.open(url)
+            if app.windows["pomodorough-reset-\(token)"].waitQuickly(timeout: 10),
+               app.buttons[readyButton].waitQuickly(timeout: 15) {
+                return app
+            }
+        }
+        invalidateSharedResetApp(app)
+    }
+    return coldLaunchResetApplication(
+        contentSize: contentSize,
+        environment: resolvedEnv,
+        readyButton: readyButton
+    )
+}
+
+@MainActor
+private func coldLaunchResetApplication(
+    contentSize: String?,
+    environment: [String: String],
+    readyButton: String
 ) -> XCUIApplication {
     let app = silentTestApplication()
     app.launchArguments = [
-        "-permission-introduction-completed-v1", "YES",
         "-AppleLanguages", "(en)",
         "-AppleLocale", "en_US",
     ]
     if let contentSize {
         app.launchArguments += ["-UIPreferredContentSizeCategoryName", contentSize]
     }
-    app.launchEnvironment["POMODOROUGH_UI_TEST_RESET"] = "1"
     app.launchEnvironment.merge(environment) { _, new in new }
     app.launch()
-    if app.buttons["Start focus"].waitQuickly(timeout: 30) { return app }
+    sharedResetApp = app
+    if app.buttons[readyButton].waitQuickly(timeout: 30) { return app }
     // A fresh runtime can refuse the first launch after install.
     app.terminate()
     app.launch()
-    XCTAssertTrue(app.buttons["Start focus"].waitQuickly(timeout: 30))
+    XCTAssertTrue(app.buttons[readyButton].waitQuickly(timeout: 30))
     return app
+}
+
+/// Terminates `app` and clears the warm-reuse cache. Use after tests that
+/// launch with non-resettable process arguments (such as forced RTL), raise
+/// system alerts, or explicitly kill and relaunch the app.
+@MainActor
+func invalidateSharedResetApp(_ app: XCUIApplication? = nil) {
+    app?.terminate()
+    if let shared = sharedResetApp, shared !== app {
+        shared.terminate()
+    }
+    sharedResetApp = nil
+}
+
+private func uiTestResetURL(
+    contentSize: String?,
+    environment: [String: String],
+    resetToken: String
+) -> URL? {
+    var payload: [String: Any] = ["environment": environment, "resetToken": resetToken]
+    if let contentSize { payload["contentSize"] = contentSize }
+    guard let data = try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]) else { return nil }
+    let encoded = data.base64EncodedString()
+        .replacingOccurrences(of: "+", with: "-")
+        .replacingOccurrences(of: "/", with: "_")
+        .replacingOccurrences(of: "=", with: "")
+    return URL(string: "pomodorough://ui-test-reset?payload=\(encoded)")
 }
 
 /// Polls `condition` immediately and then every `pollInterval` until `timeout`.
@@ -69,6 +137,14 @@ func waitUntilHittable(_ element: XCUIElement, timeout: TimeInterval = 10) -> Bo
 @MainActor
 func waitUntilAbsent(_ element: XCUIElement, timeout: TimeInterval = 10) -> Bool {
     waitUntil(timeout: timeout) { !element.exists }
+}
+
+/// Returns true only when `element` currently exists and is hittable.
+/// Checking `exists` first avoids XCUITest's multi-second implicit wait on
+/// absent controls when asserting a bar or button is hidden.
+@MainActor
+func isElementHittable(_ element: XCUIElement) -> Bool {
+    element.exists && element.isHittable
 }
 
 /// Scrolls until the element is hittable and its whole frame lies inside

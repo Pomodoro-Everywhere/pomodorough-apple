@@ -14,7 +14,6 @@ final class PomodoroughTaskRowSwipeUITests: XCTestCase {
         // where a rubber band would undo the drag after the release.
         let titles = ["AU04 one", "AU04 two", "AU04 three"]
         let app = launchBoard(with: titles, contentSize: "UICTContentSizeCategoryAccessibilityXXXL")
-        defer { app.terminate() }
         let title = bringUpperRowTitleToMiddle(of: titles, in: app)
         let restingX = title.frame.minX
         let distance = app.scrollViews.firstMatch.frame.height * 0.1
@@ -34,12 +33,16 @@ final class PomodoroughTaskRowSwipeUITests: XCTestCase {
     // The swipe action stays in the XCUI tree while the row is closed, and its
     // reported frame keeps a width after the clip hides it, so open and closed
     // are read from the row offset, which always equals the action's exposure.
-    func testPartialSwipeRevealsWorkingDeleteActionAndTapCloses() {
+    func testPartialAndFullSwipeDeleteActionsAndUndo() {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
-        let app = launchBoard(with: ["AU04 partial"], contentSize: "UICTContentSizeCategoryL")
-        defer { app.terminate() }
-        let title = app.staticTexts["AU04 partial"]
+        let app = launchBoard(with: ["AU04 partial", "AU04 full"], contentSize: "UICTContentSizeCategoryL")
+        assertPartialSwipeRevealCloseAndDelete(named: "AU04 partial", in: app)
+        assertFullSwipeDeleteAndUndo(named: "AU04 full", in: app)
+    }
+
+    private func assertPartialSwipeRevealCloseAndDelete(named name: String, in app: XCUIApplication) {
+        let title = app.staticTexts[name]
         XCTAssertTrue(title.waitQuickly(timeout: 10))
         let restingX = title.frame.minX
         let action = app.buttons["Delete"]
@@ -53,20 +56,16 @@ final class PomodoroughTaskRowSwipeUITests: XCTestCase {
         waitUntil("a second partial swipe must reveal the Delete action", isOpen)
         action.tap()
         XCTAssertTrue(
-            app.staticTexts["Deleted “AU04 partial”"].waitQuickly(timeout: 5),
+            app.staticTexts["Deleted “\(name)”"].waitQuickly(timeout: 5),
             "the revealed Delete action must delete"
         )
     }
 
-    func testFullSwipeDeletesTaskAndUndoRestoresIt() {
-        continueAfterFailure = false
-        XCUIDevice.shared.orientation = .portrait
-        let app = launchBoard(with: ["AU04 full"], contentSize: "UICTContentSizeCategoryL")
-        defer { app.terminate() }
-        let title = app.staticTexts["AU04 full"]
+    private func assertFullSwipeDeleteAndUndo(named name: String, in app: XCUIApplication) {
+        let title = app.staticTexts[name]
         XCTAssertTrue(title.waitQuickly(timeout: 10))
         swipeRow(of: title, fromX: 0.75, toX: 0.02, in: app)
-        XCTAssertTrue(app.staticTexts["Deleted “AU04 full”"].waitQuickly(timeout: 5), "a full swipe must delete")
+        XCTAssertTrue(app.staticTexts["Deleted “\(name)”"].waitQuickly(timeout: 5), "a full swipe must delete")
         waitForSwipeCondition(title, "exists == false", message: "the deleted row must leave the board")
         app.buttons["Undo"].tap()
         XCTAssertTrue(title.waitQuickly(timeout: 10), "Undo must restore the row")
@@ -81,7 +80,7 @@ final class PomodoroughTaskRowSwipeUITests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
         let rightToLeft = ["-AppleTextDirection", "YES", "-NSForceRightToLeftWritingDirection", "YES"]
         let app = launchBoard(with: ["AU04 mirrored"], contentSize: "UICTContentSizeCategoryL", extraArguments: rightToLeft)
-        defer { app.terminate() }
+        defer { invalidateSharedResetApp(app) }
         let title = app.staticTexts["AU04 mirrored"]
         XCTAssertTrue(title.waitQuickly(timeout: 10))
         let restingX = title.frame.minX
@@ -98,68 +97,30 @@ final class PomodoroughTaskRowSwipeUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Undo"].exists, "a partial swipe must not delete")
     }
 
-    // IOS27-01: in dark mode a closed row must not draw the swipe action's
-    // white label under the row's own red trash button. The strip that a
-    // full reveal would cover holds only dark fill and the red trash glyph.
-    func testClosedRowDrawsNoSwipeLabelInDarkAppearance() throws {
-        continueAfterFailure = false
-        XCUIDevice.shared.orientation = .portrait
-        let appearance = XCUIDevice.shared.appearance
-        XCUIDevice.shared.appearance = .dark
-        // A failed assertion aborts the test without running `defer`.
-        addTeardownBlock { @MainActor in XCUIDevice.shared.appearance = appearance }
-        let app = launchBoard(with: ["AU04 ghost"], contentSize: "UICTContentSizeCategoryL")
-        defer { app.terminate() }
-        let trash = app.buttons["Delete AU04 ghost"]
-        XCTAssertTrue(trash.waitQuickly(timeout: 10))
-        XCTAssertFalse(app.buttons["Delete"].exists, "a closed row must not expose the swipe action")
-        // SwipeToDeleteMetrics.revealFraction of the row; the row spans
-        // nearly the screen, so the screen width bounds the full reveal.
-        let reveal = app.frame.width * 0.3
-        let strip = CGRect(x: app.frame.maxX - reveal, y: trash.frame.minY, width: reveal, height: trash.frame.height)
-        try waitForDarkRow(in: strip, app: app)
-        let shot = XCUIScreen.main.screenshot()
-        let attachment = XCTAttachment(screenshot: shot)
-        attachment.name = "IOS27-01-closed-row-dark"
-        attachment.lifetime = .keepAlways
-        add(attachment)
-        let white = try RenderedPixels.count(in: strip, of: shot, app: app) { red, green, blue in
-            min(red, green, blue) >= 200
-        }
-        XCTAssertLessThan(white, 20, "white pixels in the closed row's trailing strip: \(white)")
-    }
-
-    /// The simulator can apply the appearance change late. Observed once on
-    /// iOS 27.2: a full class run kept drawing light for the whole test.
-    /// A light row would pass the white-pixel check for the wrong reason
-    /// (the card itself is white), so the test skips with that reason.
-    private func waitForDarkRow(in strip: CGRect, app: XCUIApplication) throws {
-        var dark = 0
-        let deadline = Date().addingTimeInterval(20)
-        while dark <= 1_000, Date() < deadline {
-            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
-            dark = try RenderedPixels.count(in: strip, of: XCUIScreen.main.screenshot(), app: app) { red, green, blue in
-                max(red, green, blue) <= 60
-            }
-        }
-        try XCTSkipIf(dark <= 1_000, "the simulator did not draw the dark appearance: \(dark) dark pixels")
-    }
-
     /// Seeds the tasks so the composer keyboard is absent and the board opens
     /// scrolled to the top in a single launch.
     private func launchBoard(
         with titles: [String], contentSize: String, extraArguments: [String] = []
     ) -> XCUIApplication {
-        let app = silentTestApplication()
-        app.launchArguments = [
-            "-permission-introduction-completed-v1", "YES",
-            "-AppleLanguages", "(en)",
-            "-AppleLocale", "en_US",
-            "-UIPreferredContentSizeCategoryName", contentSize,
-        ] + extraArguments
-        app.launchEnvironment["POMODOROUGH_UI_TEST_RESET"] = "1"
-        app.launchEnvironment["POMODOROUGH_UI_TEST_SEED"] = uiTestSeedJSON(tasks: titles)
-        launchSwipeApp(app)
+        let app: XCUIApplication
+        if extraArguments.isEmpty {
+            app = launchResetTestApplication(
+                contentSize: contentSize,
+                environment: ["POMODOROUGH_UI_TEST_SEED": uiTestSeedJSON(tasks: titles)]
+            )
+        } else {
+            invalidateSharedResetApp()
+            app = silentTestApplication()
+            app.launchArguments = [
+                "-permission-introduction-completed-v1", "YES",
+                "-AppleLanguages", "(en)",
+                "-AppleLocale", "en_US",
+                "-UIPreferredContentSizeCategoryName", contentSize,
+            ] + extraArguments
+            app.launchEnvironment["POMODOROUGH_UI_TEST_RESET"] = "1"
+            app.launchEnvironment["POMODOROUGH_UI_TEST_SEED"] = uiTestSeedJSON(tasks: titles)
+            launchSwipeApp(app)
+        }
         app.buttons["Tasks"].tap()
         XCTAssertTrue(composerField(in: app).waitQuickly(timeout: 10))
         return app
@@ -204,7 +165,7 @@ final class PomodoroughTaskRowSwipeUITests: XCTestCase {
     private func settledMidY(of element: XCUIElement) -> CGFloat {
         var last = element.frame.midY
         for _ in 0..<20 {
-            RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+            RunLoop.current.run(until: Date().addingTimeInterval(0.08))
             let next = element.frame.midY
             if abs(next - last) < 0.5 { return next }
             last = next

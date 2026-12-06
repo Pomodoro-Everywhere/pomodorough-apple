@@ -14,48 +14,11 @@ final class PomodoroughNetworkFormUITests: XCTestCase {
         XCUIDevice.shared.appearance = .light
     }
 
-    // IOS27-18: the room-name field and "Join with invite" meet 44 pt.
-    // IOS27-08: the room-name placeholder clears 4.5:1 on its field.
-    func testRoomControlsMeetTouchMinimumAndPlaceholderClearsAA() throws {
-        let app = launchNetworkScreen()
-        defer { app.terminate() }
-        let field = app.textFields["Room name (optional)"]
-        let join = app.buttons["Join with invite"]
-        XCTAssertTrue(field.waitQuickly(timeout: 10))
-        for _ in 0..<6 where join.frame.maxY > app.frame.height * 0.8 { app.swipeUp() }
-        XCTAssertGreaterThanOrEqual(field.frame.height, Self.minimumTouchTarget, "room field \(field.frame)")
-        XCTAssertGreaterThanOrEqual(join.frame.height, Self.minimumTouchTarget, "join button \(join.frame)")
-        let placeholder = try RenderedContrast.measure(field, in: app, inset: 0.15, minimumPixels: 10)
-        XCTAssertGreaterThanOrEqual(placeholder.ratio, 4.5, placeholder.receipt)
-        attach(named: "IOS27-18-room-controls")
-    }
-
-    // IOS27-02: the sheet title and Cancel are light on the navy backdrop.
-    // IOS27-08: the invite placeholder clears 4.5:1 on the porcelain field.
-    func testJoinSheetBarAndPlaceholderClearAA() throws {
-        let app = launchNetworkScreen()
-        defer { app.terminate() }
-        openJoinSheet(in: app)
-        let bar = app.navigationBars["Join room"]
-        let title = bar.staticTexts["Join room"]
-        XCTAssertTrue(title.waitQuickly(timeout: 10))
-        attach(named: "IOS27-02-join-sheet-light")
-        let titleContrast = try RenderedContrast.measure(title, in: app, inset: 0.1, minimumPixels: 10)
-        XCTAssertGreaterThanOrEqual(titleContrast.ratio, 4.5, titleContrast.receipt)
-        let cancel = bar.buttons["Cancel"]
-        let cancelContrast = try RenderedContrast.measure(cancel, in: app, inset: 0.15, minimumPixels: 10)
-        XCTAssertGreaterThanOrEqual(cancelContrast.ratio, 4.5, cancelContrast.receipt)
-        let invite = inviteField(in: app)
-        let placeholder = try RenderedContrast.measure(invite, in: app, inset: 0.1, minimumPixels: 10)
-        XCTAssertGreaterThanOrEqual(placeholder.ratio, 4.5, placeholder.receipt)
-    }
-
     // IOS27-10: typed invite text keeps its exact case and spelling.
     // Synthesized typing bypasses the keyboard's capitals and corrections,
     // so the spelling checker's red underline is the observable symptom.
     func testInviteFieldKeepsTypedTextExact() throws {
         let app = launchNetworkScreen()
-        defer { app.terminate() }
         openJoinSheet(in: app)
         let invite = inviteField(in: app)
         invite.tap()

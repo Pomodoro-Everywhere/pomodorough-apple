@@ -12,110 +12,91 @@ final class PomodoroughTaskDeletionUndoUITests: XCTestCase {
     /// System minimum touch target, in points.
     private static let minimumTouchTarget: CGFloat = 44
 
-    func testUndoBannerOutlastsFormerTimeoutAndDeleteNowCommits() {
+    func testUndoBannerOutlastsFormerTimeoutAndCommitsOnBoundaries() {
         continueAfterFailure = false
-        let app = launchTasks(contentSize: "UICTContentSizeCategoryL")
-        defer { app.terminate() }
-        let row = deleteNewTask(named: "R2 dismiss me", in: app)
+        let app = launchTasks(
+            contentSize: "UICTContentSizeCategoryL",
+            seededTasks: ["R2 keep me", "R2 dismiss me", "R2 leave me", "R2 account fence"]
+        )
 
+        // Outlasts former 5s timeout, stays reachable above tab bar, and Undo restores.
+        let keepRow = deleteSeededTask(named: "R2 keep me", in: app)
         Thread.sleep(forTimeInterval: Self.formerTimeout)
         let undo = undoButton(in: app)
         let deleteNow = deleteNowButton(in: app)
         XCTAssertTrue(undo.exists, "the undo window must not end on a timer")
-        XCTAssertTrue(app.staticTexts["Deleted “R2 dismiss me”"].exists)
+        XCTAssertTrue(app.staticTexts["Deleted “R2 keep me”"].exists)
         XCTAssertEqual(deleteNow.label, "Delete now", "the second button says what it does")
         assertReachable(undo, in: app)
         assertReachable(deleteNow, in: app)
         assertBannerClearsComposer(undo: undo, dismiss: deleteNow, in: app)
         attachScreenshot(named: "r2-undo-banner-after-former-timeout")
-
-        deleteNow.tap()
-        waitForAbsence(of: undo)
-        XCTAssertFalse(row.waitQuickly(timeout: 2), "Delete now must finish the deletion")
-    }
-
-    func testUndoRestoresTaskAfterFormerTimeout() {
-        continueAfterFailure = false
-        let app = launchTasks(contentSize: "UICTContentSizeCategoryL")
-        defer { app.terminate() }
-        let row = deleteNewTask(named: "R2 keep me", in: app)
-
-        Thread.sleep(forTimeInterval: Self.formerTimeout)
-        let undo = undoButton(in: app)
-        XCTAssertTrue(undo.exists, "Undo must still be offered after the former timeout")
         undo.tap()
         waitForAbsence(of: undo)
-        XCTAssertTrue(row.waitQuickly(timeout: 5), "Undo must restore the row")
-    }
+        XCTAssertTrue(keepRow.waitQuickly(timeout: 5), "Undo must restore the row")
 
-    func testLeavingTasksScreenEndsUndoWindow() {
-        continueAfterFailure = false
-        let app = launchTasks(contentSize: "UICTContentSizeCategoryL")
-        defer { app.terminate() }
-        let row = deleteNewTask(named: "R2 leave me", in: app)
+        // Delete now commits immediately.
+        let dismissRow = deleteSeededTask(named: "R2 dismiss me", in: app)
+        deleteNowButton(in: app).tap()
+        waitForAbsence(of: undo)
+        XCTAssertTrue(waitUntilAbsent(dismissRow, timeout: 2), "Delete now must finish the deletion")
 
+        // Leaving Tasks screen ends the undo window and commits.
+        let leaveRow = deleteSeededTask(named: "R2 leave me", in: app)
         app.tabBars.buttons["Timer"].tap()
         XCTAssertTrue(app.buttons["Start focus"].waitQuickly(timeout: 10))
         app.tabBars.buttons["Tasks"].tap()
         XCTAssertTrue(composerField(in: app).waitQuickly(timeout: 10))
-
         XCTAssertFalse(undoButton(in: app).exists, "leaving the Tasks screen must end the undo window")
-        XCTAssertFalse(row.exists, "leaving the Tasks screen must finish the deletion")
-    }
+        XCTAssertFalse(leaveRow.exists, "leaving the Tasks screen must finish the deletion")
 
-    func testOpeningAccountEndsUndoWindow() {
-        continueAfterFailure = false
-        let app = launchTasks(contentSize: "UICTContentSizeCategoryL")
-        defer { app.terminate() }
-        let row = deleteNewTask(named: "R2 account fence", in: app)
-
+        // Opening Account ends the undo window and commits.
+        let accountRow = deleteSeededTask(named: "R2 account fence", in: app)
         app.buttons["Account"].firstMatch.tap()
         let done = app.buttons["Done"].firstMatch
         XCTAssertTrue(done.waitQuickly(timeout: 10), "Account must open")
         done.tap()
         XCTAssertTrue(composerField(in: app).waitQuickly(timeout: 10))
-
         XCTAssertFalse(undoButton(in: app).exists, "opening Account must end the undo window")
-        XCTAssertFalse(row.exists, "opening Account must finish the deletion")
+        XCTAssertFalse(accountRow.exists, "opening Account must finish the deletion")
     }
 
-    func testKillDuringUndoWindowKeepsTheTaskDeletedAfterRelaunch() {
+    func testKillDuringUndoWindowCommitsPendingAndKeepsUndoneTask() {
         continueAfterFailure = false
-        let app = launchTasks(contentSize: "UICTContentSizeCategoryL")
-        defer { app.terminate() }
-        _ = deleteNewTask(named: "R2 killed window", in: app)
+        let app = launchTasks(
+            contentSize: "UICTContentSizeCategoryL",
+            seededTasks: ["R2 undone window", "R2 killed window"]
+        )
 
+        let undoneRow = deleteSeededTask(named: "R2 undone window", in: app)
+        undoButton(in: app).tap()
+        XCTAssertTrue(undoneRow.waitQuickly(timeout: 5))
+
+        _ = deleteSeededTask(named: "R2 killed window", in: app)
         app.terminate()
+        app.launchArguments = [
+            "-AppleLanguages", "(en)",
+            "-AppleLocale", "en_US",
+            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryL",
+        ]
         app.launchEnvironment["POMODOROUGH_UI_TEST_RESET"] = nil
+        app.launchEnvironment["POMODOROUGH_UI_TEST_SEED"] = nil
         launchUntilTimer(app)
         app.tabBars.buttons["Tasks"].tap()
         XCTAssertTrue(composerField(in: app).waitQuickly(timeout: 10))
 
+        XCTAssertTrue(app.staticTexts["R2 undone window"].waitQuickly(timeout: 10), "Undo must survive a restart")
         XCTAssertFalse(app.staticTexts["R2 killed window"].exists, "a deleted task must not come back")
         XCTAssertFalse(undoButton(in: app).exists)
     }
 
-    func testUndoThenKillKeepsTheTaskAfterRelaunch() {
-        continueAfterFailure = false
-        let app = launchTasks(contentSize: "UICTContentSizeCategoryL")
-        defer { app.terminate() }
-        let row = deleteNewTask(named: "R2 undone window", in: app)
-        undoButton(in: app).tap()
-        XCTAssertTrue(row.waitQuickly(timeout: 5))
-
-        app.terminate()
-        app.launchEnvironment["POMODOROUGH_UI_TEST_RESET"] = nil
-        launchUntilTimer(app)
-        app.tabBars.buttons["Tasks"].tap()
-
-        XCTAssertTrue(app.staticTexts["R2 undone window"].waitQuickly(timeout: 10), "Undo must survive a restart")
-    }
-
     func testUndoBannerActionsStayReachableAtAccessibilityXXXL() {
         continueAfterFailure = false
-        let app = launchTasks(contentSize: "UICTContentSizeCategoryAccessibilityXXXL")
-        defer { app.terminate() }
-        let row = deleteNewTask(named: "R2 large text", in: app)
+        let app = launchTasks(
+            contentSize: "UICTContentSizeCategoryAccessibilityXXXL",
+            seededTasks: ["R2 large text"]
+        )
+        let row = deleteSeededTask(named: "R2 large text", in: app)
 
         let undo = undoButton(in: app)
         let deleteNow = deleteNowButton(in: app)
@@ -131,17 +112,12 @@ final class PomodoroughTaskDeletionUndoUITests: XCTestCase {
 
     // MARK: - Steps
 
-    private func launchTasks(contentSize: String) -> XCUIApplication {
+    private func launchTasks(contentSize: String, seededTasks: [String]) -> XCUIApplication {
         XCUIDevice.shared.orientation = .portrait
-        let app = silentTestApplication()
-        app.launchArguments = [
-            "-permission-introduction-completed-v1", "YES",
-            "-AppleLanguages", "(en)",
-            "-AppleLocale", "en_US",
-            "-UIPreferredContentSizeCategoryName", contentSize,
-        ]
-        app.launchEnvironment["POMODOROUGH_UI_TEST_RESET"] = "1"
-        launchUntilTimer(app)
+        let app = launchResetTestApplication(
+            contentSize: contentSize,
+            environment: ["POMODOROUGH_UI_TEST_SEED": uiTestSeedJSON(tasks: seededTasks)]
+        )
         app.tabBars.buttons["Tasks"].tap()
         XCTAssertTrue(composerField(in: app).waitQuickly(timeout: 10))
         return app
@@ -156,13 +132,9 @@ final class PomodoroughTaskDeletionUndoUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Start focus"].waitQuickly(timeout: 30))
     }
 
-    /// Adds a task, deletes it with the row's trash button, and returns the
+    /// Deletes a seeded task with its row trash button, and returns the
     /// row title element, which the open undo window hides.
-    private func deleteNewTask(named title: String, in app: XCUIApplication) -> XCUIElement {
-        let field = composerField(in: app)
-        field.tap()
-        field.typeText(title)
-        app.buttons["Add task"].tap()
+    private func deleteSeededTask(named title: String, in app: XCUIApplication) -> XCUIElement {
         let row = app.staticTexts[title]
         XCTAssertTrue(row.waitQuickly(timeout: 10))
         let trash = app.buttons["Delete \(title)"]

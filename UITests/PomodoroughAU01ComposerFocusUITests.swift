@@ -10,32 +10,21 @@ import XCTest
 // the input the keyboard still holds before it stores the title.
 @MainActor
 final class PomodoroughAU01ComposerFocusUITests: XCTestCase {
-    func testAU01TapFocusesAndFullStringPersists() {
+    func testAU01FocusSubmitAndUnfocusPreserveFullTitle() {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
-        let app = makeAU01App()
-        defer { app.terminate() }
-        launchAU01(app)
+        let app = launchResetTestApplication(contentSize: "UICTContentSizeCategoryL")
+        assertFocusAndSubmit(in: app)
+        assertUnfocusPreservesDraftForAdd(in: app)
+    }
+
+    private func assertFocusAndSubmit(in app: XCUIApplication) {
         let field = au01Field(in: app)
         field.tap()
         let focused = NSPredicate(format: "hasKeyboardFocus == true")
-        expectation(for: focused, evaluatedWith: field)
-        waitForExpectations(timeout: 10)
-        field.typeText("AU01 focus T5")
-        XCTAssertTrue(app.buttons["Add task"].isEnabled)
-        let value = field.value as? String ?? ""
-        XCTAssertTrue(value.contains("AU01 focus T5"), "value=\(value)")
-    }
-
-    func testAU01SubmitCommitsFullTitleAndClears() {
-        continueAfterFailure = false
-        XCUIDevice.shared.orientation = .portrait
-        let app = makeAU01App()
-        defer { app.terminate() }
-        launchAU01(app)
-        let field = au01Field(in: app)
-        field.tap()
+        XCTAssertTrue(waitUntil(predicate: focused, object: field, timeout: 10))
         field.typeText("AU01 resign T4")
+        XCTAssertTrue(app.buttons["Add task"].isEnabled)
         au01Wait(field, "value == %@", "AU01 resign T4", message: "typed text must reach the field before Add")
         app.buttons["Add task"].tap()
         let matches = app.staticTexts.matching(NSPredicate(format: "label == %@", "AU01 resign T4"))
@@ -45,50 +34,11 @@ final class PomodoroughAU01ComposerFocusUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Add task"].isEnabled)
     }
 
-    // The keyboard's lag is timing that XCUITest cannot force, so the
-    // composer's POMODOROUGH_UI_TEST_HELD_INPUT stand-in holds "robe" and
-    // delivers it, as a composition that is then committed, only inside
-    // the field's first resign. An Add that stores the title before it
-    // resigns keeps "AU03 held p".
-    func testAU03AddCollectsHeldInputBeforeStoringTitle() {
-        continueAfterFailure = false
-        XCUIDevice.shared.orientation = .portrait
-        let app = makeAU01App()
-        app.launchEnvironment["POMODOROUGH_UI_TEST_HELD_INPUT"] = "robe"
-        defer { app.terminate() }
-        launchAU01(app)
-        let field = au01Field(in: app)
-        field.tap()
-        field.typeText("AU03 held p")
-        au01Wait(field, "value == %@", "AU03 held p", message: "typed text must reach the field before Add")
-        app.buttons["Add task"].tap()
-        let full = app.staticTexts.matching(NSPredicate(format: "label == %@", "AU03 held probe"))
-        XCTAssertTrue(full.firstMatch.waitQuickly(timeout: 10), "Add must store the held input")
-        XCTAssertEqual(full.count, 1, "Add creates exactly one task")
-        let short = app.staticTexts.matching(NSPredicate(format: "label == %@", "AU03 held p"))
-        XCTAssertEqual(short.count, 0, "Add must not store the title without the held input")
-        au01WaitForClearedComposer(in: app)
-        XCTAssertFalse(app.buttons["Add task"].isEnabled)
-    }
-
-    func testAU01UnfocusCommitsFullTitleForAdd() {
-        continueAfterFailure = false
-        XCUIDevice.shared.orientation = .portrait
-        let app = makeAU01App()
-        defer { app.terminate() }
-        launchAU01(app)
-        let field = au01Field(in: app)
+    private func assertUnfocusPreservesDraftForAdd(in app: XCUIApplication) {
+        let field = au01FieldValue(in: app)
         field.tap()
         field.typeText("AU01 unfocus T4b")
         au01Wait(field, "value == %@", "AU01 unfocus T4b", message: "typed text must reach the field before leaving Tasks")
-        // Resign by navigating away: leaving the Tasks view resigns the
-        // field, and the true->false pass must commit the ahead-of-binding
-        // text instead of dropping it. Leave through the system URL route
-        // that the Live Activity and StandBy links use. On hosted iPhone 17
-        // runners the Timer tab has no hit point while the composer edits,
-        // the Account sheet hands first responder back when it closes, and
-        // scrolling the board keeps the keyboard. XCUIApplication.open would
-        // relaunch the app and lose the text.
         XCUIDevice.shared.system.open(URL(string: "pomodorough://timer")!)
         XCTAssertTrue(app.buttons["Start focus"].waitQuickly(timeout: 15))
         XCTAssertEqual(app.state, .runningForeground, "system URL must reach the running app")
@@ -105,6 +55,32 @@ final class PomodoroughAU01ComposerFocusUITests: XCTestCase {
         XCTAssertEqual(matches.count, 1, "Add creates exactly one task")
     }
 
+    // The keyboard's lag is timing that XCUITest cannot force, so the
+    // composer's POMODOROUGH_UI_TEST_HELD_INPUT stand-in holds "robe" and
+    // delivers it, as a composition that is then committed, only inside
+    // the field's first resign. An Add that stores the title before it
+    // resigns keeps "AU03 held p".
+    func testAU03AddCollectsHeldInputBeforeStoringTitle() {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        let app = launchResetTestApplication(
+            contentSize: "UICTContentSizeCategoryL",
+            environment: ["POMODOROUGH_UI_TEST_HELD_INPUT": "robe"]
+        )
+        let field = au01Field(in: app)
+        field.tap()
+        field.typeText("AU03 held p")
+        au01Wait(field, "value == %@", "AU03 held p", message: "typed text must reach the field before Add")
+        app.buttons["Add task"].tap()
+        let full = app.staticTexts.matching(NSPredicate(format: "label == %@", "AU03 held probe"))
+        XCTAssertTrue(full.firstMatch.waitQuickly(timeout: 10), "Add must store the held input")
+        XCTAssertEqual(full.count, 1, "Add creates exactly one task")
+        let short = app.staticTexts.matching(NSPredicate(format: "label == %@", "AU03 held p"))
+        XCTAssertEqual(short.count, 0, "Add must not store the title without the held input")
+        au01WaitForClearedComposer(in: app)
+        XCTAssertFalse(app.buttons["Add task"].isEnabled)
+    }
+
     private func au01Wait(_ element: XCUIElement, _ format: String, _ args: Any..., message: String) {
         let predicate = NSPredicate(format: format, argumentArray: args)
         XCTAssertTrue(waitUntil(predicate: predicate, object: element, timeout: 15), message)
@@ -118,29 +94,9 @@ final class PomodoroughAU01ComposerFocusUITests: XCTestCase {
         repeat {
             cleared = (au01FieldValue(in: app).value as? String) ?? ""
             if cleared == "" || cleared == "Task name" { break }
-            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.2))
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
         } while Date() < deadline
         XCTAssertTrue(cleared == "" || cleared == "Task name", "value=\(cleared)")
-    }
-
-    private func makeAU01App() -> XCUIApplication {
-        let app = silentTestApplication()
-        app.launchArguments = [
-            "-permission-introduction-completed-v1", "YES",
-            "-AppleLanguages", "(en)",
-            "-AppleLocale", "en_US",
-            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryL",
-        ]
-        app.launchEnvironment["POMODOROUGH_UI_TEST_RESET"] = "1"
-        return app
-    }
-
-    private func launchAU01(_ app: XCUIApplication) {
-        app.launch()
-        if app.buttons["Start focus"].waitQuickly(timeout: 30) { return }
-        app.terminate()
-        app.launch()
-        XCTAssertTrue(app.buttons["Start focus"].waitQuickly(timeout: 30))
     }
 
     private func au01Field(in app: XCUIApplication) -> XCUIElement {

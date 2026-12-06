@@ -2,6 +2,7 @@
 import Foundation
 import OSLog
 #if os(iOS) && targetEnvironment(simulator)
+import SwiftUI
 import UIKit
 #endif
 
@@ -20,6 +21,7 @@ enum UITestStorageReset {
     static let environmentKey = "POMODOROUGH_UI_TEST_RESET"
     static let disableAnimationsKey = "POMODOROUGH_UI_TEST_DISABLE_ANIMATIONS"
     static let seedEnvironmentKey = "POMODOROUGH_UI_TEST_SEED"
+    static let skipOnboardingKey = "POMODOROUGH_UI_TEST_SKIP_ONBOARDING"
 
     enum Decision: Equatable {
         case notRequested
@@ -81,15 +83,16 @@ enum UITestStorageReset {
         case .reset:
 #if targetEnvironment(simulator)
             resetDefaultStorage()
+            if environment[skipOnboardingKey] == "1" {
+                DefaultStorageLocation.defaults.set(true, forKey: "permission-introduction-completed-v1")
+            }
             applySeedIfRequested(environment: environment)
 #else
             preconditionFailure("ui-test reset outside the simulator; it would wipe the real profile.")
 #endif
         }
 #if os(iOS) && targetEnvironment(simulator)
-        if environment[disableAnimationsKey] == "1" {
-            UIView.setAnimationsEnabled(false)
-        }
+        UIView.setAnimationsEnabled(environment[disableAnimationsKey] != "1")
 #endif
     }
 
@@ -165,6 +168,77 @@ enum UITestStorageReset {
             )
         }
         return state
+    }
+#endif
+
+#if os(iOS) && targetEnvironment(simulator)
+    struct RuntimeResetRequest: Decodable {
+        let environment: [String: String]
+        let contentSize: String?
+        let resetToken: String?
+    }
+
+    static func parseRuntimeResetURL(_ url: URL) -> RuntimeResetRequest? {
+        guard url.scheme == "pomodorough", url.host == "ui-test-reset",
+              let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
+              let encoded = items.first(where: { $0.name == "payload" })?.value else {
+            return nil
+        }
+        var base64 = encoded.replacingOccurrences(of: "-", with: "+")
+            .replacingOccurrences(of: "_", with: "/")
+        let remainder = base64.count % 4
+        if remainder != 0 { base64 += String(repeating: "=", count: 4 - remainder) }
+        guard let data = Data(base64Encoded: base64) else { return nil }
+        return try? JSONDecoder().decode(RuntimeResetRequest.self, from: data)
+    }
+
+    @MainActor
+    static func applyRuntimeReset(_ request: RuntimeResetRequest) -> DynamicTypeSize? {
+        for key in ProcessInfo.processInfo.environment.keys
+        where key.hasPrefix(uiTestEnvironmentPrefix) && key != IrohEndpointNetworkDefault.uiTestEnvironmentKey {
+            unsetenv(key)
+        }
+        for (key, value) in request.environment {
+            setenv(key, value, 1)
+        }
+        applyIfRequested(environment: ProcessInfo.processInfo.environment)
+        let override = contentSizeOverride(for: request.contentSize)
+        for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
+            for window in scene.windows {
+                window.endEditing(true)
+                window.rootViewController?.dismiss(animated: false)
+                window.traitOverrides.preferredContentSizeCategory = override?.0 ?? .unspecified
+            }
+        }
+        return override?.1
+    }
+
+    @MainActor
+    static func publishResetAck(token: String?) {
+        guard let token, !token.isEmpty else { return }
+        for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
+            for window in scene.windows {
+                window.accessibilityIdentifier = "pomodorough-reset-\(token)"
+            }
+        }
+    }
+
+    private static func contentSizeOverride(for raw: String?) -> (UIContentSizeCategory, DynamicTypeSize)? {
+        switch raw {
+        case "UICTContentSizeCategoryXS": return (.extraSmall, .xSmall)
+        case "UICTContentSizeCategoryS": return (.small, .small)
+        case "UICTContentSizeCategoryM": return (.medium, .medium)
+        case "UICTContentSizeCategoryL": return (.large, .large)
+        case "UICTContentSizeCategoryXL": return (.extraLarge, .xLarge)
+        case "UICTContentSizeCategoryXXL": return (.extraExtraLarge, .xxLarge)
+        case "UICTContentSizeCategoryXXXL": return (.extraExtraExtraLarge, .xxxLarge)
+        case "UICTContentSizeCategoryAccessibilityM": return (.accessibilityMedium, .accessibility1)
+        case "UICTContentSizeCategoryAccessibilityL": return (.accessibilityLarge, .accessibility2)
+        case "UICTContentSizeCategoryAccessibilityXL": return (.accessibilityExtraLarge, .accessibility3)
+        case "UICTContentSizeCategoryAccessibilityXXL": return (.accessibilityExtraExtraLarge, .accessibility4)
+        case "UICTContentSizeCategoryAccessibilityXXXL": return (.accessibilityExtraExtraExtraLarge, .accessibility5)
+        default: return nil
+        }
     }
 #endif
 }
