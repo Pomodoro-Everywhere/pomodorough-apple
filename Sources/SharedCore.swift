@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import WasmKit
 
@@ -7,6 +8,34 @@ final class SharedCore: @unchecked Sendable {
     // and record provenance into Resources/SharedCore (see
     // scripts/fetch_shared_core.sh).
     private static let maxTransferBytes = 16 * 1024 * 1024
+    private static let moduleCache = ParsedModuleCache()
+
+    private final class ParsedModuleCache: @unchecked Sendable {
+        private let lock = NSLock()
+        private var entries: [Data: Module] = [:]
+
+        func module(for moduleData: Data) throws -> Module {
+            let digest = Data(SHA256.hash(data: moduleData))
+            lock.lock()
+            if let cached = entries[digest] {
+                lock.unlock()
+                return cached
+            }
+            lock.unlock()
+            let parsed = try parseWasm(bytes: Array(moduleData))
+            lock.lock()
+            defer { lock.unlock() }
+            if let cached = entries[digest] {
+                return cached
+            }
+            entries[digest] = parsed
+            return parsed
+        }
+    }
+
+    private static func parsedModule(for moduleData: Data) throws -> Module {
+        try moduleCache.module(for: moduleData)
+    }
 
     private struct Runtime {
         let store: Store
@@ -289,7 +318,7 @@ final class SharedCore: @unchecked Sendable {
 
         do {
             let moduleData = try Data(contentsOf: moduleURL, options: [.mappedIfSafe])
-            let module = try parseWasm(bytes: Array(moduleData))
+            let module = try Self.parsedModule(for: moduleData)
             let store = Store(engine: Engine(configuration: EngineConfiguration(threadingModel: .token)))
             let instance = try module.instantiate(store: store)
             guard let memory = instance.exports[memory: "memory"] else {
