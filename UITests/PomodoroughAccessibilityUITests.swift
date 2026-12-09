@@ -403,31 +403,40 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
             // match, which is the tappable control.
             let query = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", label))
             XCTAssertTrue(query.firstMatch.waitQuickly(timeout: 5))
-            let matchCount = query.count
-            let button: XCUIElement = matchCount <= 1
-                ? query.firstMatch
-                : ((0..<matchCount).map { query.element(boundBy: $0) }.max(by: {
-                    $0.frame.height < $1.frame.height
-                }) ?? query.firstMatch)
-            waitForHittable(button, timeout: 5)
-            XCTAssertTrue(button.isHittable)
+            let candidates = query.allElementsBoundByIndex
+            let button: XCUIElement
+            var buttonFrame: CGRect
+            if candidates.count <= 1 {
+                button = query.firstMatch
+                buttonFrame = button.frame
+            } else {
+                let measured = candidates.map { ($0, $0.frame) }
+                let best = measured.max(by: { $0.1.height < $1.1.height })
+                button = best?.0 ?? query.firstMatch
+                buttonFrame = best?.1 ?? button.frame
+            }
+            if !button.isHittable || buttonFrame.width <= 0 || buttonFrame.height <= 0 {
+                waitForHittable(button, timeout: 5)
+                buttonFrame = button.frame
+            }
             let measuresStyleSizedElement: Bool = {
                 if #available(iOS 27, *) { return true }
                 if #available(iOS 26, *) { return false }
                 return true
             }()
-            var buttonFrame = button.frame
             if measuresStyleSizedElement {
                 if buttonFrame.height < 43.5 {
-                    let tallEnough = waitUntil(timeout: 10) { button.frame.height >= 43.5 }
-                    buttonFrame = button.frame
+                    let tallEnough = waitUntil(timeout: 10) {
+                        buttonFrame = button.frame
+                        return buttonFrame.height >= 43.5
+                    }
                     if !tallEnough {
                         let shot = XCUIScreen.main.screenshot()
                         let attachment = XCTAttachment(screenshot: shot)
                         attachment.lifetime = .keepAlways
                         attachment.name = "short-button-\(label)"
                         add(attachment)
-                        print("SHORTBUTTON label=\(label) matches=\(matchCount) frame=\(buttonFrame) hittable=\(button.isHittable)")
+                        print("SHORTBUTTON label=\(label) matches=\(candidates.count) frame=\(buttonFrame) hittable=\(button.isHittable)")
                     }
                     XCTAssertTrue(tallEnough)
                 }
@@ -751,12 +760,18 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
         ]
         // Group taps by row so accessibility text sizes scroll once between
         // rows instead of toggling back and forth on every point.
+        let visibleBottom = app.buttons["Tasks"].frame.minY
+        let visibleTop = app.navigationBars.firstMatch.frame.maxY
         let half = perimeter.count / 2
         for (titleIndex, title) in titles.enumerated() {
             let slice = titleIndex == 0 ? perimeter[..<half] : perimeter[half...]
+            var buttonFrame = revealTaskDeleteButton(named: title, visibleTop: visibleTop, visibleBottom: visibleBottom, in: app)
+            XCTAssertEqual(app.buttons.matching(identifier: "Delete \(title)").count, 1)
             for (offset, point) in slice.enumerated() {
-                revealTaskDeleteButton(named: title, in: app)
-                assertTaskDeleteTap(point, named: title, in: app, attachEvidence: titleIndex == 0 && offset == 0)
+                if offset > 0 {
+                    buttonFrame = revealTaskDeleteButton(named: title, visibleTop: visibleTop, visibleBottom: visibleBottom, in: app)
+                }
+                assertTaskDeleteTap(point, named: title, frame: buttonFrame, in: app, attachEvidence: titleIndex == 0 && offset == 0)
             }
         }
         // Check persisted cancellation, not just an unchanged row snapshot.
@@ -771,20 +786,22 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
         launchAndWaitForTimer(app)
         app.buttons["Tasks"].tap()
         for title in titles {
-            revealTaskDeleteButton(named: title, in: app)
+            _ = revealTaskDeleteButton(named: title, visibleTop: visibleTop, visibleBottom: visibleBottom, in: app)
             XCTAssertTrue(app.staticTexts[title].exists)
         }
     }
 
-    private func revealTaskDeleteButton(named title: String, in app: XCUIApplication) {
+    @discardableResult
+    private func revealTaskDeleteButton(
+        named title: String, visibleTop: CGFloat, visibleBottom: CGFloat, in app: XCUIApplication
+    ) -> CGRect {
         let button = app.buttons["Delete \(title)"]
         let scroll = app.scrollViews.firstMatch
-        let visibleBottom = app.buttons["Tasks"].frame.minY
-        let visibleTop = app.navigationBars.firstMatch.frame.maxY
         for _ in 0..<12 {
             let frame = button.exists ? button.frame : .zero
-            if button.isHittable && frame.minY > visibleTop
-                && frame.maxY < visibleBottom { return }
+            if frame.minY > visibleTop && frame.maxY < visibleBottom && button.isHittable {
+                return frame
+            }
             let start = scroll.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.5))
             let direction: CGFloat = frame != .zero && frame.minY <= visibleTop ? 1 : -1
             start.press(forDuration: 0.01, thenDragTo: start.withOffset(
@@ -792,14 +809,13 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
             ))
         }
         XCTFail("Task delete button not fully visible: \(title)")
+        return .zero
     }
 
     private func assertTaskDeleteTap(
-        _ point: CGVector, named title: String, in app: XCUIApplication, attachEvidence: Bool = false
+        _ point: CGVector, named title: String, frame: CGRect, in app: XCUIApplication, attachEvidence: Bool = false
     ) {
         let button = app.buttons["Delete \(title)"]
-        XCTAssertEqual(app.buttons.matching(identifier: "Delete \(title)").count, 1)
-        let frame = button.frame
         // Derive the intended minimum target around the measured control, even
         // when the broken baseline exposes only the 19x21-point icon.
         let width = max(44, frame.width)

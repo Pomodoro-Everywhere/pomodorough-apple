@@ -237,16 +237,19 @@ jobs:
           restore-keys: |
             ci-spm-v3-macos-26-xcode-26.6-
 
-      - name: Cache DerivedData module caches
+      - name: Cache DerivedData compilation and module caches
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
+            ${{ env.DERIVED_DATA_PATH }}/CompilationCache.noindex
             ${{ env.DERIVED_DATA_PATH }}/ModuleCache.noindex
             ${{ env.DERIVED_DATA_PATH }}/SDKStatCaches.noindex
             ${{ env.DERIVED_DATA_PATH }}/SDKExplicitPrecompiledModules
-          key: ci-dd-v2-ios-macos-26-xcode-26.6-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Supporting/OptimizedTests.xcconfig') }}
+            ~/Library/Caches/org.swift.swiftpm/manifests
+          key: ci-cas-v1-ios-macos-26-xcode-26.6-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Supporting/OptimizedTests.xcconfig') }}-${{ hashFiles('Sources/**/*.swift', 'Shared/**/*.swift', 'LiveActivity/**/*.swift', 'Watch/**/*.swift', 'Tests/**/*.swift', 'UITests/**/*.swift') }}
           restore-keys: |
-            ci-dd-v2-ios-macos-26-xcode-26.6-
+            ci-cas-v1-ios-macos-26-xcode-26.6-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Supporting/OptimizedTests.xcconfig') }}-
+            ci-cas-v1-ios-macos-26-xcode-26.6-
 
       - name: Resolve Swift packages without trusting a broken sandbox
         run: >-
@@ -370,31 +373,41 @@ jobs:
         run: |
           set -euo pipefail
           sudo xcode-select --switch "$DEVELOPER_DIR"
-          udid=""
+          info=""
           for _ in $(seq 1 30); do
-            udid="$(xcrun simctl list devices available --json | python3 -c '
-          import json, sys
-          for runtime, devices in sorted(json.load(sys.stdin)["devices"].items(), reverse=True):
+            info="$(python3 - <<'PY' || true
+          import json, subprocess, sys
+          runtimes = {
+              r["identifier"]: r.get("buildversion", r.get("version", "unknown"))
+              for r in json.loads(subprocess.check_output(["xcrun", "simctl", "list", "runtimes", "--json"]))["runtimes"]
+              if r.get("isAvailable", True)
+          }
+          devices = json.loads(subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "--json"]))["devices"]
+          for runtime, devs in sorted(devices.items(), reverse=True):
               if "iOS-" not in runtime:
                   continue
-              for device in devices:
+              for device in devs:
                   if device["name"] == "iPhone 17" and device.get("isAvailable", True):
-                      print(device["udid"])
+                      print(device["udid"] + "\t" + runtimes.get(runtime, runtime.rsplit(".", 1)[-1]))
                       sys.exit(0)
-          ' || true)"
-            if [[ -n "$udid" ]]; then
+          PY
+          )"
+            if [[ -n "$info" ]]; then
               break
             fi
             sleep 2
           done
-          test -n "$udid"
+          test -n "$info"
+          IFS=$'\t' read -r udid runtime_build <<< "$info"
+          echo "Resolved iPhone 17 ($udid) runtime_build=$runtime_build"
           echo "udid=$udid" >> "$GITHUB_OUTPUT"
+          echo "runtime_build=$runtime_build" >> "$GITHUB_OUTPUT"
 
       - name: Cache pre-migrated iOS simulator data
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: /tmp/ios-sim-cache
-          key: ci-ios-sim-data-v1-macos-26-xcode-26.6-${{ steps.ios-sim.outputs.udid }}
+          key: ci-ios-sim-data-v2-macos-26-xcode-26.6-iphone17-${{ steps.ios-sim.outputs.runtime_build }}
 
       - name: Boot iOS simulator
         shell: bash
@@ -481,16 +494,19 @@ jobs:
           restore-keys: |
             ci-spm-v3-macos-26-xcode-26.6-
 
-      - name: Cache DerivedData module caches
+      - name: Cache DerivedData compilation and module caches
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
+            ${{ env.DERIVED_DATA_PATH }}/CompilationCache.noindex
             ${{ env.DERIVED_DATA_PATH }}/ModuleCache.noindex
             ${{ env.DERIVED_DATA_PATH }}/SDKStatCaches.noindex
             ${{ env.DERIVED_DATA_PATH }}/SDKExplicitPrecompiledModules
-          key: ci-dd-v2-macos-macos-26-xcode-26.6-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Supporting/OptimizedTests.xcconfig') }}
+            ~/Library/Caches/org.swift.swiftpm/manifests
+          key: ci-cas-v1-macos-macos-26-xcode-26.6-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Supporting/OptimizedTests.xcconfig') }}-${{ hashFiles('Sources/**/*.swift', 'Tests/**/*.swift', 'MacCommandTests/**/*.swift') }}
           restore-keys: |
-            ci-dd-v2-macos-macos-26-xcode-26.6-
+            ci-cas-v1-macos-macos-26-xcode-26.6-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Supporting/OptimizedTests.xcconfig') }}-
+            ci-cas-v1-macos-macos-26-xcode-26.6-
 
       - name: Resolve Swift packages without trusting a broken sandbox
         run: >-
@@ -625,16 +641,19 @@ jobs:
           restore-keys: |
             ci-spm-v3-macos-26-xcode-26.6-
 
-      - name: Cache DerivedData module caches
+      - name: Cache DerivedData compilation and module caches
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
+            ${{ env.DERIVED_DATA_PATH }}/CompilationCache.noindex
             ${{ env.DERIVED_DATA_PATH }}/ModuleCache.noindex
             ${{ env.DERIVED_DATA_PATH }}/SDKStatCaches.noindex
             ${{ env.DERIVED_DATA_PATH }}/SDKExplicitPrecompiledModules
-          key: ci-dd-v2-watchos-macos-26-xcode-26.6-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Supporting/OptimizedTests.xcconfig') }}
+            ~/Library/Caches/org.swift.swiftpm/manifests
+          key: ci-cas-v1-watchos-macos-26-xcode-26.6-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Supporting/OptimizedTests.xcconfig') }}-${{ hashFiles('Watch/**/*.swift', 'Sources/WatchSyncPayload.swift', 'Sources/WatchCommandRefusal.swift', 'WatchTests/**/*.swift', 'WatchUITests/**/*.swift') }}
           restore-keys: |
-            ci-dd-v2-watchos-macos-26-xcode-26.6-
+            ci-cas-v1-watchos-macos-26-xcode-26.6-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Supporting/OptimizedTests.xcconfig') }}-
+            ci-cas-v1-watchos-macos-26-xcode-26.6-
 
       - name: Resolve Swift packages without trusting a broken sandbox
         run: >-
@@ -798,31 +817,41 @@ jobs:
         run: |
           set -euo pipefail
           sudo xcode-select --switch "$DEVELOPER_DIR"
-          udid=""
+          info=""
           for _ in $(seq 1 30); do
-            udid="$(xcrun simctl list devices available --json | python3 -c '
-          import json, sys
-          for runtime, devices in sorted(json.load(sys.stdin)["devices"].items(), reverse=True):
+            info="$(python3 - <<'PY' || true
+          import json, subprocess, sys
+          runtimes = {
+              r["identifier"]: r.get("buildversion", r.get("version", "unknown"))
+              for r in json.loads(subprocess.check_output(["xcrun", "simctl", "list", "runtimes", "--json"]))["runtimes"]
+              if r.get("isAvailable", True)
+          }
+          devices = json.loads(subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "--json"]))["devices"]
+          for runtime, devs in sorted(devices.items(), reverse=True):
               if "iOS-" not in runtime:
                   continue
-              for device in devices:
+              for device in devs:
                   if device["name"] == "iPhone 17" and device.get("isAvailable", True):
-                      print(device["udid"])
+                      print(device["udid"] + "\t" + runtimes.get(runtime, runtime.rsplit(".", 1)[-1]))
                       sys.exit(0)
-          ' || true)"
-            if [[ -n "$udid" ]]; then
+          PY
+          )"
+            if [[ -n "$info" ]]; then
               break
             fi
             sleep 2
           done
-          test -n "$udid"
+          test -n "$info"
+          IFS=$'\t' read -r udid runtime_build <<< "$info"
+          echo "Resolved iPhone 17 ($udid) runtime_build=$runtime_build"
           echo "udid=$udid" >> "$GITHUB_OUTPUT"
+          echo "runtime_build=$runtime_build" >> "$GITHUB_OUTPUT"
 
       - name: Cache pre-migrated iOS simulator data
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: /tmp/ios-sim-cache
-          key: ci-ios-sim-data-v1-macos-26-xcode-26.6-${{ steps.ios-sim.outputs.udid }}
+          key: ci-ios-sim-data-v2-macos-26-xcode-26.6-iphone17-${{ steps.ios-sim.outputs.runtime_build }}
 
       - name: Boot iOS simulator
         shell: bash
