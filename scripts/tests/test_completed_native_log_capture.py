@@ -40,7 +40,7 @@ SUCCESSOR_BOUNDARY = "\n  retain-completed-native-log:\n"
 # OptimizedTests (COMPILATION_CACHE_ENABLE_CACHING=YES, WasmKit -O WMO, -gnone,
 # ENABLE_DEBUG_DYLIB=NO, watchsimulator arm64-only), parallel contracts runner,
 # nightly iOS 18 SE.
-WORKFLOW_PREFIX_SHA256 = "7f6d80b1fd2114d336e13fbd609a72f39854f534cbff4a60959585735795ac7e"
+WORKFLOW_PREFIX_SHA256 = "085fb662a114d49b8d951addde89fb70402ce86a493079bc721472978cb7850a"
 SUCCESSOR_SOURCE = '''    name: <name>
     if: <condition>
     needs: <needs>
