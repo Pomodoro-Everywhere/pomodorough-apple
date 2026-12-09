@@ -176,11 +176,10 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
         XCUIDevice.shared.orientation = .landscapeLeft
         let compactLandscape = try waitForLandscapeEligibility(in: app)
         try XCTSkipUnless(compactLandscape, "Measured regular x regular landscape keeps native chrome; phone-only assertion is ineligible")
-        waitForHittable(app.buttons["Pause"], timeout: 5)
+        waitForHittable(app.buttons["Pause"], in: app, timeout: 5)
         XCTAssertFalse(isElementHittable(app.buttons["Tasks"]))
         XCTAssertFalse(isElementHittable(app.buttons["Account"]))
-        app.buttons["Pause"].tap()
-        XCTAssertTrue(app.buttons["Resume"].waitQuickly(timeout: 5))
+        _ = toggleTimerPrimaryControl(expectedCurrent: "Pause", in: app)
         attachNavigationEvidence("AP01-phone-landscape", in: app)
         XCUIDevice.shared.orientation = .portrait
         assertPrimaryNavigationReachable(in: app)
