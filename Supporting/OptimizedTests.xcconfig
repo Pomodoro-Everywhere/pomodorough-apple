@@ -1,13 +1,18 @@
-// Optimize only WasmKit targets with -O during test runs so the WASM
-// interpreter runs at native speed while all targets compile in parallel
-// singlefile mode with indexing and debug symbols disabled.
+// Optimize only WasmKit targets with -O WMO during test runs so the WASM
+// interpreter runs at native speed while app targets, other packages, and
+// test bundles compile fast at -Onone singlefile with indexing and debug
+// symbols disabled.
 SWIFT_OPT_WasmKit = -O
 SWIFT_OPT_WasmParser = -O
 SWIFT_OPT_WasmTypes = -O
 SWIFT_OPT_SystemExtras = -O
 SWIFT_OPTIMIZATION_LEVEL = $(SWIFT_OPT_$(TARGET_NAME):default=-Onone)
 
-SWIFT_COMPILATION_MODE = singlefile
+SWIFT_MODE_WasmKit = wholemodule
+SWIFT_MODE_WasmParser = wholemodule
+SWIFT_MODE_WasmTypes = wholemodule
+SWIFT_MODE_SystemExtras = wholemodule
+SWIFT_COMPILATION_MODE = $(SWIFT_MODE_$(TARGET_NAME):default=singlefile)
 
 GCC_OPT__CWasmKit = 3
 GCC_OPTIMIZATION_LEVEL = $(GCC_OPT_$(TARGET_NAME):default=0)
