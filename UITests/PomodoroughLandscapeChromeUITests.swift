@@ -31,8 +31,19 @@ final class PomodoroughLandscapeChromeUITests: XCTestCase {
         app.buttons["Start focus"].tap()
         XCTAssertTrue(app.buttons["Pause"].waitQuickly(timeout: 10))
         XCUIDevice.shared.orientation = .landscapeLeft
+        XCTAssertTrue(
+            waitUntil(timeout: 5) { app.frame.width > app.frame.height },
+            "phone landscape rotation must complete"
+        )
         let show = app.buttons["timer.show-tabs"]
-        XCTAssertTrue(waitUntilHittable(show), "phone landscape shows the side-column card")
+        XCTAssertTrue(waitUntilHittable(show, in: app), "phone landscape shows the side-column card")
+        XCTAssertTrue(
+            waitUntil(timeout: 5) {
+                let frame = app.buttons["Pause"].frame
+                return frame.height >= Self.minimumTouchTarget && app.frame.contains(frame)
+            },
+            "landscape Pause control must settle inside the rotated window"
+        )
         XCTAssertFalse(isElementHittable(app.tabBars.buttons["Tasks"]), "the landscape card hides the tab bar")
         XCTAssertEqual(show.label, "Show tabs")
         XCTAssertGreaterThanOrEqual(show.frame.width, Self.minimumTouchTarget)

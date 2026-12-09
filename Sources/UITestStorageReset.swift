@@ -207,7 +207,9 @@ enum UITestStorageReset {
             for window in scene.windows {
                 window.endEditing(true)
                 window.rootViewController?.dismiss(animated: false)
-                window.traitOverrides.preferredContentSizeCategory = override?.0 ?? .unspecified
+                if let category = override?.0 {
+                    window.traitOverrides.preferredContentSizeCategory = category
+                }
             }
         }
         return override?.1

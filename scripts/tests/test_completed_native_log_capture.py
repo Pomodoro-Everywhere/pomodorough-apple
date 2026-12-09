@@ -33,11 +33,13 @@ SUCCESSOR_BOUNDARY = "\n  retain-completed-native-log:\n"
 # OptimizedTests.xcconfig (-O WMO for WasmKit/app, -Onone for test targets),
 # SwiftPM/DerivedData caching, and 8-shard UI test matrix via scripts/ui_test_shards.py.
 # Build-once iOS test products, parallel CI jobs (contracts/iOS/macOS/watchOS),
-# Split build-ios from build-and-test so iOS unit tests + 4 UI shards run in
-# parallel (1 macOS wave), per-platform DerivedData/Products/explicit-module
-# caches on a shared DERIVED_DATA_PATH, fast minimal ios-test-products archive,
-# OptimizedTests on Build macOS, parallel contracts runner, nightly iOS 18 SE.
-WORKFLOW_PREFIX_SHA256 = "73a09770acaa39f5e78faaaed61ed84d0fe514132b13b586b36a0feea366510a"
+# Split build-ios from build-and-test so iOS unit tests + 3 UI shards run in
+# parallel (fits remaining 4 of 5 macOS slots while test-macos finishes),
+# full SourcePackages cache (v3) + slim module-only DD cache (v2), async
+# iOS/watchOS simulator pre-boot with bootstatus -bd, OptimizedTests (-gnone,
+# ENABLE_DEBUG_DYLIB=NO, watchsimulator arm64-only), parallel contracts runner,
+# nightly iOS 18 SE.
+WORKFLOW_PREFIX_SHA256 = "f848cc2abd78825887539f43ecde7a5fa9339af096d05668b02fbee5cd40ee18"
 SUCCESSOR_SOURCE = '''    name: <name>
     if: <condition>
     needs: <needs>

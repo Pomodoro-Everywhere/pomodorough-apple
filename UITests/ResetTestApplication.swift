@@ -2,12 +2,17 @@ import XCTest
 
 @MainActor
 private var sharedResetApp: XCUIApplication?
+@MainActor
+private var sharedResetContentSize: String?
+@MainActor
+private var sharedResetDisableAnimations: Bool?
 
 /// A silent app on a reset profile in US English, optionally at a forced
 /// text size, launched and waiting on the Timer screen (or onboarding when
 /// `showOnboarding` is true). Reuses the running simulator process via
-/// `pomodorough://ui-test-reset` when possible to avoid ~10s per-test cold
-/// launches. Callers that reuse the shared app should not terminate it on exit.
+/// `pomodorough://ui-test-reset` when both text size and animation mode match,
+/// avoiding ~10s per-test cold launches while preserving authentic UIKit
+/// Dynamic Type safe areas and animation quiescence.
 @MainActor
 func launchResetTestApplication(
     contentSize: String? = nil,
@@ -24,20 +29,29 @@ func launchResetTestApplication(
     }
     resolvedEnv.merge(environment) { _, new in new }
     let readyButton = showOnboarding ? "Not now" : "Start focus"
-    if let app = sharedResetApp, app.state == .runningForeground {
+    let targetSize = contentSize ?? "UICTContentSizeCategoryL"
+    if XCUIDevice.shared.orientation != .portrait {
+        XCUIDevice.shared.orientation = .portrait
+    }
+    if let app = sharedResetApp, app.state == .runningForeground,
+       sharedResetContentSize == targetSize,
+       sharedResetDisableAnimations == disableAnimations {
         let token = UUID().uuidString
-        let targetSize = contentSize ?? "UICTContentSizeCategoryL"
-        if let url = uiTestResetURL(contentSize: targetSize, environment: resolvedEnv, resetToken: token) {
-            app.open(url)
+        if let url = uiTestResetURL(contentSize: nil, environment: resolvedEnv, resetToken: token) {
+            XCUIDevice.shared.system.open(url)
             if app.windows["pomodorough-reset-\(token)"].waitQuickly(timeout: 10),
                app.buttons[readyButton].waitQuickly(timeout: 15) {
                 return app
             }
         }
         invalidateSharedResetApp(app)
+    } else if let app = sharedResetApp {
+        invalidateSharedResetApp(app)
     }
     return coldLaunchResetApplication(
         contentSize: contentSize,
+        targetSize: targetSize,
+        disableAnimations: disableAnimations,
         environment: resolvedEnv,
         readyButton: readyButton
     )
@@ -46,6 +60,8 @@ func launchResetTestApplication(
 @MainActor
 private func coldLaunchResetApplication(
     contentSize: String?,
+    targetSize: String,
+    disableAnimations: Bool,
     environment: [String: String],
     readyButton: String
 ) -> XCUIApplication {
@@ -60,6 +76,8 @@ private func coldLaunchResetApplication(
     app.launchEnvironment.merge(environment) { _, new in new }
     app.launch()
     sharedResetApp = app
+    sharedResetContentSize = targetSize
+    sharedResetDisableAnimations = disableAnimations
     if app.buttons[readyButton].waitQuickly(timeout: 30) { return app }
     // A fresh runtime can refuse the first launch after install.
     app.terminate()
@@ -78,6 +96,8 @@ func invalidateSharedResetApp(_ app: XCUIApplication? = nil) {
         shared.terminate()
     }
     sharedResetApp = nil
+    sharedResetContentSize = nil
+    sharedResetDisableAnimations = nil
 }
 
 private func uiTestResetURL(
@@ -130,8 +150,18 @@ extension XCUIElement {
 }
 
 @MainActor
-func waitUntilHittable(_ element: XCUIElement, timeout: TimeInterval = 10) -> Bool {
-    waitUntil(timeout: timeout) { element.exists && element.isHittable }
+func waitUntilHittable(
+    _ element: XCUIElement,
+    in app: XCUIApplication? = nil,
+    timeout: TimeInterval = 10
+) -> Bool {
+    waitUntil(timeout: timeout) {
+        guard element.exists else { return false }
+        let frame = element.frame
+        guard frame.width > 0, frame.height > 0 else { return false }
+        if let app, !app.windows.firstMatch.frame.intersects(frame) { return false }
+        return element.isHittable
+    }
 }
 
 @MainActor
@@ -144,7 +174,10 @@ func waitUntilAbsent(_ element: XCUIElement, timeout: TimeInterval = 10) -> Bool
 /// absent controls when asserting a bar or button is hidden.
 @MainActor
 func isElementHittable(_ element: XCUIElement) -> Bool {
-    element.exists && element.isHittable
+    guard element.exists else { return false }
+    let frame = element.frame
+    guard frame.width > 0, frame.height > 0 else { return false }
+    return element.isHittable
 }
 
 /// Scrolls until the element is hittable and its whole frame lies inside

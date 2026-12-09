@@ -1,12 +1,11 @@
 // Optimize only WasmKit targets with -O WMO during test runs so the WASM
 // interpreter runs at native speed while app targets, other packages, and
-// test bundles compile fast at -Onone singlefile with indexing disabled.
+// test bundles compile fast at -Onone singlefile with indexing and debug
+// symbols disabled.
 SWIFT_OPT_WasmKit = -O
 SWIFT_OPT_WasmParser = -O
 SWIFT_OPT_WasmTypes = -O
 SWIFT_OPT_SystemExtras = -O
-SWIFT_OPT_PomodoroughUITests = -O
-SWIFT_OPT_PomodoroughWatchUITests = -O
 SWIFT_OPTIMIZATION_LEVEL = $(SWIFT_OPT_$(TARGET_NAME):default=-Onone)
 
 SWIFT_MODE_WasmKit = wholemodule
@@ -22,3 +21,7 @@ COMPILER_INDEX_STORE_ENABLE = NO
 ONLY_ACTIVE_ARCH = YES
 SWIFT_EMIT_LOC_STRINGS = NO
 ENABLE_TESTABILITY = YES
+ENABLE_DEBUG_DYLIB = NO
+GCC_GENERATE_DEBUGGING_SYMBOLS = NO
+OTHER_SWIFT_FLAGS = $(inherited) -gnone
+EXCLUDED_ARCHS[sdk=watchsimulator*] = x86_64

@@ -241,9 +241,10 @@ final class PomodoroughRoomJoinSafetyUITests: XCTestCase {
         _ field: XCUIElement, actions: XCUIElement, region: CGRect, allowTopClip: Bool
     ) -> String? {
         let frame = field.frame
-        let covered = frame.intersection(actions.frame).height
+        let actionsFrame = actions.frame
+        let covered = frame.intersection(actionsFrame).height
         if !field.isHittable { return "field \(frame) takes no taps" }
-        if covered > Self.frameRoundingError { return "actions \(actions.frame) cover \(covered) pt of field \(frame)" }
+        if covered > Self.frameRoundingError { return "actions \(actionsFrame) cover \(covered) pt of field \(frame)" }
         let tolerance = region.insetBy(dx: -Self.frameRoundingError, dy: -Self.frameRoundingError)
         if !allowTopClip {
             return tolerance.contains(frame) ? nil : "field \(frame) outside \(region)"
@@ -260,10 +261,10 @@ final class PomodoroughRoomJoinSafetyUITests: XCTestCase {
 
     private static let minimumTouchTarget: CGFloat = 44
 
-    /// Drags the sheet content in the margin beside the field, in short
-    /// strokes that stay inside the free region, until the field is in
-    /// reach. Each stroke stays shorter than the slack the field has in the
-    /// region, so a stroke cannot carry the field past it.
+    /// Drags the sheet content in the margin beside the field, in bounded
+    /// strokes that stay inside the free region, until the field is in reach.
+    /// Each stroke aims directly for the target alignment inside `region` so
+    /// small adjustments converge in one stroke instead of oscillating.
     private func scrollBack(to field: XCUIElement, in app: XCUIApplication, allowTopClip: Bool) {
         let actions = app.otherElements["join-room-actions"]
         waitUntilFrameSettles(field)
@@ -273,15 +274,22 @@ final class PomodoroughRoomJoinSafetyUITests: XCTestCase {
                 break
             }
             let frame = field.frame
-            let slack = frame.minY > 0 && frame.height < region.height ? region.height - frame.height : region.height
-            let step = min(region.height / 3, max(region.height / 6, slack * 0.75))
-            let dragDown = frame.minY < region.minY
+            let targetDelta: CGFloat
+            if allowTopClip && frame.height >= region.height {
+                targetDelta = (region.maxY - 8) - frame.maxY
+            } else {
+                targetDelta = region.midY - frame.midY
+            }
+            let dragDown = targetDelta > 0
+            let maxStroke = max(24, region.height * 0.7)
+            let step = min(maxStroke, max(12, abs(targetDelta)))
             let origin = app.coordinate(withNormalizedOffset: .zero)
             let marginX = max(region.minX + 4, frame.minX - 18)
-            let startY = dragDown ? region.minY + region.height / 10 : region.maxY - region.height / 10
+            let inset = min(12, region.height * 0.1)
+            let startY = dragDown ? region.minY + inset : region.maxY - inset
             let start = origin.withOffset(CGVector(dx: marginX, dy: startY))
             let end = start.withOffset(CGVector(dx: 0, dy: dragDown ? step : -step))
-            start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
+            start.press(forDuration: 0.08, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
             waitUntilFrameSettles(field)
         }
     }
@@ -389,16 +397,14 @@ final class PomodoroughRoomJoinSafetyUITests: XCTestCase {
         )
     }
 
-    /// Returns once the frame has held still for two consecutive samples, or
-    /// after ten seconds.
+    /// Returns once two consecutive samples match, or after ten seconds.
     private func waitUntilFrameSettles(_ element: XCUIElement) {
         let deadline = Date().addingTimeInterval(10)
         var last = element.frame
-        var stillSamples = 0
-        while stillSamples < 2, Date() < deadline {
+        while Date() < deadline {
             RunLoop.current.run(until: Date().addingTimeInterval(0.05))
             let frame = element.frame
-            stillSamples = frame == last ? stillSamples + 1 : 0
+            if frame == last { return }
             last = frame
         }
     }

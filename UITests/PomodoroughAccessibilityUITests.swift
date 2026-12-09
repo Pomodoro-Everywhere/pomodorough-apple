@@ -220,8 +220,12 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
     private func selectTimerTabInPhoneLandscape(
         from route: String, expectedControl: String, in app: XCUIApplication
     ) throws -> String {
+        XCTAssertTrue(
+            waitUntil(timeout: 10) { app.frame.width > app.frame.height },
+            "Rotation must reach landscape before tapping Timer tab"
+        )
         let timerTab = app.tabBars.buttons["Timer"]
-        waitForHittable(timerTab, timeout: 10)
+        waitForHittable(timerTab, in: app, timeout: 10)
         timerTab.tap()
         let compactLandscape = try waitForLandscapeEligibility(in: app)
         try XCTSkipUnless(compactLandscape, "Measured regular x regular landscape keeps native chrome; phone-only assertion is ineligible")
@@ -482,11 +486,14 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
         assertVisible("Cancel timer")
 
         XCUIDevice.shared.orientation = .landscapeLeft
+        XCTAssertTrue(waitUntil(timeout: 5) { app.frame.width > app.frame.height })
+        waitForHittable(app.buttons["Resume"], in: app, timeout: 5)
         let landscapeFrame = app.frame
         assertVisible("Resume", aboveTabs: false, containerFrame: landscapeFrame)
         assertVisible("Finish timer", aboveTabs: false, containerFrame: landscapeFrame)
         assertVisible("Cancel timer", aboveTabs: false, containerFrame: landscapeFrame)
         XCUIDevice.shared.orientation = .portrait
+        XCTAssertTrue(waitUntil(timeout: 5) { app.frame.height > app.frame.width })
         XCTAssertTrue(app.buttons["Timer"].waitQuickly(timeout: 5))
         assertVisible("Resume")
     }
@@ -526,7 +533,6 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
         ]
         for (action, timer, status) in actions {
             revealAccessibleTimerControl(action, in: app)
-            attachNavigationEvidence("AP10-XXXL-\(action)", in: app, includeHierarchy: false)
             // A physical tap at the visible control, without XCTest auto-scroll.
             let target = app.buttons[action]
             let tapFrame = target.frame
@@ -559,10 +565,11 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
     private func accessibleTimerViewport(in app: XCUIApplication) -> CGRect {
         let scroll = app.scrollViews.firstMatch
         XCTAssertTrue(scroll.exists)
-        let navMaxY = app.navigationBars.firstMatch.exists
-            ? app.navigationBars.firstMatch.frame.maxY : scroll.frame.minY
-        var bottom = scroll.frame.maxY
-        var right = scroll.frame.maxX
+        let scrollFrame = scroll.frame
+        let navBar = app.navigationBars.firstMatch
+        let navMaxY = navBar.exists ? navBar.frame.maxY : scrollFrame.minY
+        var bottom = scrollFrame.maxY
+        var right = scrollFrame.maxX
         var chrome = ""
         var seen: [CGRect] = []
         for route in ["Timer", "Tasks", "Pattern", "Arrivals"] {
@@ -592,10 +599,10 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
             bottom = min(bottom, dock.minY)
             chrome += "dock=\(dock) "
         }
-        let top = max(scroll.frame.minY, navMaxY)
-        let viewport = CGRect(x: scroll.frame.minX, y: top,
-                              width: right - scroll.frame.minX, height: bottom - top)
-        print("AP10_VIEWPORT scroll=\(scroll.frame) chrome=[\(chrome)] viewport=\(viewport) app=\(app.frame)")
+        let top = max(scrollFrame.minY, navMaxY)
+        let viewport = CGRect(x: scrollFrame.minX, y: top,
+                              width: right - scrollFrame.minX, height: bottom - top)
+        print("AP10_VIEWPORT scroll=\(scrollFrame) chrome=[\(chrome)] viewport=\(viewport)")
         return viewport
     }
 
@@ -618,14 +625,19 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
             .matching(NSPredicate(format: "label == %@", control.label)).firstMatch.exists
     }
 
+    private func isDockedButton(labelled label: String, in app: XCUIApplication) -> Bool {
+        let dock = app.otherElements["timer-primary-control-dock"]
+        return dock.exists && dock.buttons[label].exists
+    }
+
     private func revealAccessibleTimerControl(_ label: String, in app: XCUIApplication) {
         let button = app.buttons[label]
         XCTAssertTrue(button.waitQuickly(timeout: 5), "Missing \(label)")
-        if isDocked(button, in: app) { return }
+        if isDockedButton(labelled: label, in: app) { return }
         // XXXL needs scrolling on short phones and unfolded Duo. Gestures
         // stay inside measured content, clear of navigation and tab/rail
         // chrome; never shrink the user's text.
-        let viewport = accessibleTimerViewport(in: app)
+        var viewport = accessibleTimerViewport(in: app)
         XCTAssertGreaterThan(viewport.height, 0)
         XCTAssertGreaterThan(viewport.width, 0)
         var moved = false
@@ -650,6 +662,9 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
             } else if below { scroll.swipeUp() } else { scroll.swipeDown() }
             let after = button.frame
             let didMove = abs(after.minX - before.minX) > 0.5 || abs(after.minY - before.minY) > 0.5
+            if !didMove {
+                viewport = accessibleTimerViewport(in: app)
+            }
             lastDragMoved = method == "drag" ? didMove : true
             moved = moved || didMove
             print("AP10_GESTURE label=\(label) attempt=\(attempt) method=\(method) before=\(before) after=\(after) moved=\(didMove) viewport=\(viewport)")
@@ -822,8 +837,8 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
         XCTAssertTrue(waitUntilAbsent(element, timeout: timeout))
     }
 
-    private func waitForHittable(_ element: XCUIElement, timeout: TimeInterval) {
-        XCTAssertTrue(waitUntilHittable(element, timeout: timeout))
+    private func waitForHittable(_ element: XCUIElement, in app: XCUIApplication? = nil, timeout: TimeInterval) {
+        XCTAssertTrue(waitUntilHittable(element, in: app, timeout: timeout))
     }
 
     /// R52-U02: Duo Book at XXXL must keep the selected task title out
@@ -1181,7 +1196,8 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
     }
 
     private func scrollIntoHierarchy(_ element: XCUIElement, in app: XCUIApplication) {
-        for _ in 0..<4 where !element.exists {
+        for _ in 0..<4 {
+            if element.exists { return }
             app.swipeUp()
         }
     }

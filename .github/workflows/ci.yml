@@ -229,26 +229,24 @@ jobs:
       - name: Show Xcode version
         run: xcodebuild -version
 
-      - name: Cache SwiftPM checkouts
+      - name: Cache SwiftPM packages
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
-          path: ${{ env.DERIVED_DATA_PATH }}/SourcePackages/checkouts
-          key: ci-spm-v2-macos-26-xcode-26.6-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          path: ${{ env.DERIVED_DATA_PATH }}/SourcePackages
+          key: ci-spm-v3-macos-26-xcode-26.6-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
           restore-keys: |
-            ci-spm-v2-macos-26-xcode-26.6-
+            ci-spm-v3-macos-26-xcode-26.6-
 
-      - name: Cache DerivedData build intermediates
+      - name: Cache DerivedData module caches
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
             ${{ env.DERIVED_DATA_PATH }}/ModuleCache.noindex
-            ${{ env.DERIVED_DATA_PATH }}/Build/Intermediates.noindex
-            ${{ env.DERIVED_DATA_PATH }}/Build/Products
             ${{ env.DERIVED_DATA_PATH }}/SDKStatCaches.noindex
             ${{ env.DERIVED_DATA_PATH }}/SDKExplicitPrecompiledModules
-          key: ci-dd-ios-macos-26-xcode-26.6-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Supporting/OptimizedTests.xcconfig') }}
+          key: ci-dd-v2-ios-macos-26-xcode-26.6-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Supporting/OptimizedTests.xcconfig') }}
           restore-keys: |
-            ci-dd-ios-macos-26-xcode-26.6-
+            ci-dd-v2-ios-macos-26-xcode-26.6-
 
       - name: Resolve Swift packages without trusting a broken sandbox
         run: >-
@@ -328,7 +326,7 @@ jobs:
   build-and-test:
     needs: build-ios
     runs-on: macos-26
-    timeout-minutes: 15
+    timeout-minutes: 20
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
       DERIVED_DATA_PATH: /tmp/PomodoroughDerivedData
@@ -337,6 +335,35 @@ jobs:
       IOS_TEST_DIAGNOSTICS: /tmp/PomodoroughTestResults/diagnostics
       IOS_TEST_LOG: /tmp/PomodoroughTestResults/xcodebuild.log
     steps:
+      - name: Start iOS simulator boot
+        id: ios-sim
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo xcode-select --switch "$DEVELOPER_DIR"
+          udid=""
+          for _ in $(seq 1 30); do
+            udid="$(xcrun simctl list devices available --json | python3 -c '
+          import json, sys
+          for runtime, devices in sorted(json.load(sys.stdin)["devices"].items(), reverse=True):
+              if "iOS-" not in runtime:
+                  continue
+              for device in devices:
+                  if device["name"] == "iPhone 17" and device.get("isAvailable", True):
+                      print(device["udid"])
+                      sys.exit(0)
+          ' || true)"
+            if [[ -n "$udid" ]]; then
+              break
+            fi
+            sleep 2
+          done
+          test -n "$udid"
+          echo "Pre-booting iPhone 17 ($udid) in background"
+          nohup xcrun simctl boot "$udid" --arch=arm64 </dev/null >/tmp/ios-sim-boot.log 2>&1 &
+          sleep 2
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+
       - name: Check out repository
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -366,10 +393,16 @@ jobs:
           mkdir -p "$DERIVED_DATA_PATH/Build/Products"
           tar -xzf "$RUNNER_TEMP/ios-test-products/ios-test-products.tar.gz" -C "$DERIVED_DATA_PATH/Build/Products"
 
+      - name: Wait for iOS simulator boot
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcrun simctl bootstatus "${{ steps.ios-sim.outputs.udid }}" -bd
+
       # R55-AP06: the UI bundle runs in test-ios-ui shards in parallel using
       # the same prebuilt products, so this step runs only PomodoroughTests.
       - name: Test iOS with bounded finalization
-        timeout-minutes: 15
+        timeout-minutes: 18
         shell: bash
         run: |
           set -euo pipefail
@@ -439,26 +472,24 @@ jobs:
       - name: Show Xcode version
         run: xcodebuild -version
 
-      - name: Cache SwiftPM checkouts
+      - name: Cache SwiftPM packages
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
-          path: ${{ env.DERIVED_DATA_PATH }}/SourcePackages/checkouts
-          key: ci-spm-v2-macos-26-xcode-26.6-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          path: ${{ env.DERIVED_DATA_PATH }}/SourcePackages
+          key: ci-spm-v3-macos-26-xcode-26.6-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
           restore-keys: |
-            ci-spm-v2-macos-26-xcode-26.6-
+            ci-spm-v3-macos-26-xcode-26.6-
 
-      - name: Cache DerivedData build intermediates
+      - name: Cache DerivedData module caches
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
             ${{ env.DERIVED_DATA_PATH }}/ModuleCache.noindex
-            ${{ env.DERIVED_DATA_PATH }}/Build/Intermediates.noindex
-            ${{ env.DERIVED_DATA_PATH }}/Build/Products
             ${{ env.DERIVED_DATA_PATH }}/SDKStatCaches.noindex
             ${{ env.DERIVED_DATA_PATH }}/SDKExplicitPrecompiledModules
-          key: ci-dd-macos-macos-26-xcode-26.6-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Supporting/OptimizedTests.xcconfig') }}
+          key: ci-dd-v2-macos-macos-26-xcode-26.6-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Supporting/OptimizedTests.xcconfig') }}
           restore-keys: |
-            ci-dd-macos-macos-26-xcode-26.6-
+            ci-dd-v2-macos-macos-26-xcode-26.6-
 
       - name: Resolve Swift packages without trusting a broken sandbox
         run: >-
@@ -569,62 +600,16 @@ jobs:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
       DERIVED_DATA_PATH: /tmp/PomodoroughDerivedData
     steps:
-      - name: Check out repository
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          persist-credentials: false
-
-      - name: Verify checked out source
-        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-
-      - name: Resolve latest shared core release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bash scripts/fetch_shared_core.sh
-
-      - name: Show Xcode version
-        run: xcodebuild -version
-
-      - name: Cache SwiftPM checkouts
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: ${{ env.DERIVED_DATA_PATH }}/SourcePackages/checkouts
-          key: ci-spm-v2-macos-26-xcode-26.6-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
-          restore-keys: |
-            ci-spm-v2-macos-26-xcode-26.6-
-
-      - name: Cache DerivedData build intermediates
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: |
-            ${{ env.DERIVED_DATA_PATH }}/ModuleCache.noindex
-            ${{ env.DERIVED_DATA_PATH }}/Build/Intermediates.noindex
-            ${{ env.DERIVED_DATA_PATH }}/Build/Products
-            ${{ env.DERIVED_DATA_PATH }}/SDKStatCaches.noindex
-            ${{ env.DERIVED_DATA_PATH }}/SDKExplicitPrecompiledModules
-          key: ci-dd-watchos-macos-26-xcode-26.6-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Supporting/OptimizedTests.xcconfig') }}
-          restore-keys: |
-            ci-dd-watchos-macos-26-xcode-26.6-
-
-      - name: Resolve Swift packages without trusting a broken sandbox
-        run: >-
-          python3 scripts/resolve_swift_packages.py
-          --checkouts-dir "$DERIVED_DATA_PATH/SourcePackages/checkouts"
-          --
-          xcodebuild
-          -project Pomodorough.xcodeproj
-          -scheme Pomodorough-watchOS
-          -derivedDataPath "$DERIVED_DATA_PATH"
-          -resolvePackageDependencies
-
       # R55-AP05: the watch UI tests (WCH-02 to WCH-04) assume the 40 mm
       # watch with no paired iPhone, so the job creates a fresh, unpaired
-      # 40 mm simulator on the newest installed watchOS runtime.
+      # 40 mm simulator on the newest installed watchOS runtime and starts
+      # booting it while caches restore.
       - name: Provision 40 mm watchOS simulator
         id: watch-sim
         timeout-minutes: 15
         run: |
           set -euo pipefail
+          sudo xcode-select --switch "$DEVELOPER_DIR"
           pick_watch() {
             xcrun simctl list runtimes --json | python3 -c '
           import json
@@ -650,7 +635,6 @@ jobs:
           choice="$(pick_watch)"
           if [[ -z "$choice" ]]; then
             # Hosted images may ship without a watchOS runtime for this Xcode.
-            sudo xcode-select --switch "$DEVELOPER_DIR"
             sudo xcodebuild -downloadPlatform watchOS
             choice="$(pick_watch)"
           fi
@@ -661,9 +645,61 @@ jobs:
           IFS=$'\t' read -r runtime_id device_type <<< "$choice"
           echo "Using $device_type on $runtime_id"
           udid="$(xcrun simctl create "Pomodorough-Watch-40mm" "$device_type" "$runtime_id")"
-          xcrun simctl boot "$udid"
-          xcrun simctl bootstatus "$udid" -b
+          nohup xcrun simctl boot "$udid" </dev/null >/tmp/watch-sim-boot.log 2>&1 &
+          sleep 2
           echo "udid=$udid" >> "$GITHUB_OUTPUT"
+
+      - name: Check out repository
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - name: Verify checked out source
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+
+      - name: Resolve latest shared core release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/fetch_shared_core.sh
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Cache SwiftPM packages
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ env.DERIVED_DATA_PATH }}/SourcePackages
+          key: ci-spm-v3-macos-26-xcode-26.6-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          restore-keys: |
+            ci-spm-v3-macos-26-xcode-26.6-
+
+      - name: Cache DerivedData module caches
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            ${{ env.DERIVED_DATA_PATH }}/ModuleCache.noindex
+            ${{ env.DERIVED_DATA_PATH }}/SDKStatCaches.noindex
+            ${{ env.DERIVED_DATA_PATH }}/SDKExplicitPrecompiledModules
+          key: ci-dd-v2-watchos-macos-26-xcode-26.6-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Supporting/OptimizedTests.xcconfig') }}
+          restore-keys: |
+            ci-dd-v2-watchos-macos-26-xcode-26.6-
+
+      - name: Resolve Swift packages without trusting a broken sandbox
+        run: >-
+          python3 scripts/resolve_swift_packages.py
+          --checkouts-dir "$DERIVED_DATA_PATH/SourcePackages/checkouts"
+          --
+          xcodebuild
+          -project Pomodorough.xcodeproj
+          -scheme Pomodorough-watchOS
+          -derivedDataPath "$DERIVED_DATA_PATH"
+          -resolvePackageDependencies
+
+      - name: Wait for watchOS simulator boot
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcrun simctl bootstatus "${{ steps.watch-sim.outputs.udid }}" -bd
 
       - name: Test watchOS
         timeout-minutes: 15
@@ -720,11 +756,11 @@ jobs:
   test-ios-ui:
     needs: build-ios
     runs-on: macos-26
-    timeout-minutes: 15
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3]
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
       DERIVED_DATA_PATH: /tmp/PomodoroughDerivedDataUI
@@ -733,6 +769,35 @@ jobs:
       UI_TEST_DIAGNOSTICS: /tmp/PomodoroughTestResultsUI/diagnostics
       UI_TEST_LOG: /tmp/PomodoroughTestResultsUI/xcodebuild.log
     steps:
+      - name: Start iOS simulator boot
+        id: ios-sim
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo xcode-select --switch "$DEVELOPER_DIR"
+          udid=""
+          for _ in $(seq 1 30); do
+            udid="$(xcrun simctl list devices available --json | python3 -c '
+          import json, sys
+          for runtime, devices in sorted(json.load(sys.stdin)["devices"].items(), reverse=True):
+              if "iOS-" not in runtime:
+                  continue
+              for device in devices:
+                  if device["name"] == "iPhone 17" and device.get("isAvailable", True):
+                      print(device["udid"])
+                      sys.exit(0)
+          ' || true)"
+            if [[ -n "$udid" ]]; then
+              break
+            fi
+            sleep 2
+          done
+          test -n "$udid"
+          echo "Pre-booting iPhone 17 ($udid) in background"
+          nohup xcrun simctl boot "$udid" --arch=arm64 </dev/null >/tmp/ios-sim-boot.log 2>&1 &
+          sleep 2
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+
       - name: Check out repository
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -762,8 +827,14 @@ jobs:
           mkdir -p "$DERIVED_DATA_PATH/Build/Products"
           tar -xzf "$RUNNER_TEMP/ios-test-products/ios-test-products.tar.gz" -C "$DERIVED_DATA_PATH/Build/Products"
 
+      - name: Wait for iOS simulator boot
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcrun simctl bootstatus "${{ steps.ios-sim.outputs.udid }}" -bd
+
       - name: Test iOS UI bundle with bounded finalization
-        timeout-minutes: 15
+        timeout-minutes: 18
         shell: bash
         run: |
           set -euo pipefail
@@ -773,7 +844,7 @@ jobs:
           ui_shard_args=()
           while IFS= read -r arg; do
             ui_shard_args+=("$arg")
-          done < <(python3 scripts/ui_test_shards.py --shard "${{ matrix.shard }}" --total 4)
+          done < <(python3 scripts/ui_test_shards.py --shard "${{ matrix.shard }}" --total 3)
           xcodebuild \
             -xctestrun "$xctestrun" \
             -destination "$IOS_DESTINATION" \
