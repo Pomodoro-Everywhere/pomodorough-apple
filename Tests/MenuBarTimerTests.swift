@@ -1,4 +1,5 @@
 #if os(macOS)
+import Combine
 import Foundation
 import Testing
 @testable import Pomodorough
@@ -26,6 +27,42 @@ struct MenuBarTimerTests {
         #expect(status(.shortBreak, .running).symbol == "cup.and.saucer")
         #expect(status(.longBreak, .running).symbol == "cup.and.saucer")
         #expect(status(.focus, .paused).symbol == "pause.circle")
+    }
+
+    @Test
+    @MainActor
+    func calendarDayChangeFromBackgroundUpdatesDateOnMainActor() async {
+        let center = NotificationCenter()
+        let dayOne = Date(timeIntervalSince1970: 1_760_000_000)
+        let dayTwo = dayOne.addingTimeInterval(86_400)
+        var currentDate = dayOne
+        let clock = MenuBarTimerClock(notificationCenter: center) { currentDate }
+
+        #expect(clock.date == dayOne)
+        currentDate = dayTwo
+
+        var subscription: AnyCancellable?
+        let observed: (onMainThread: Bool, date: Date) = await withCheckedContinuation { continuation in
+            var resumed = false
+            subscription = clock.$date
+                .dropFirst()
+                .sink { newDate in
+                    guard !resumed else { return }
+                    resumed = true
+                    MainActor.assertIsolated()
+                    continuation.resume(returning: (Thread.isMainThread, newDate))
+                }
+
+            DispatchQueue.global(qos: .userInitiated).async {
+                precondition(!Thread.isMainThread)
+                center.post(name: .NSCalendarDayChanged, object: nil)
+            }
+        }
+        subscription?.cancel()
+
+        #expect(observed.onMainThread)
+        #expect(observed.date == dayTwo)
+        #expect(clock.date == dayTwo)
     }
 
     private func status(_ phase: TimerPhase, _ status: CanonicalTimer.Status) -> MenuBarTimerStatus {

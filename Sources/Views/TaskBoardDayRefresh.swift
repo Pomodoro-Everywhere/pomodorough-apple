@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 
 #if os(iOS)
@@ -22,15 +23,23 @@ struct TaskBoardDayRefresh: ViewModifier {
                 guard !Task.isCancelled else { return }
                 today = Date.now
             }
-            .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
+            .onReceive(Self.mainThreadPublisher(for: .NSCalendarDayChanged)) { _ in
                 today = Date.now
             }
-            .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)) { _ in
+            .onReceive(Self.mainThreadPublisher(for: .NSSystemTimeZoneDidChange)) { _ in
                 today = Date.now
             }
-            .onReceive(NotificationCenter.default.publisher(for: Self.clockChange)) { _ in
+            .onReceive(Self.mainThreadPublisher(for: Self.clockChange)) { _ in
                 today = Date.now
             }
+    }
+
+    private static func mainThreadPublisher(
+        for name: Notification.Name
+    ) -> Publishers.ReceiveOn<NotificationCenter.Publisher, DispatchQueue> {
+        NotificationCenter.default
+            .publisher(for: name)
+            .receive(on: DispatchQueue.main)
     }
 
 #if os(iOS)
