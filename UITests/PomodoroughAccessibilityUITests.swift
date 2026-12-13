@@ -458,7 +458,7 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
         app.buttons["Skip to Focus"].tap()
         assertButtonsFit(["Start focus", "Skip to Short break"], portraitAppFrame: portraitAppFrame, portraitTabs: portraitTabs, in: app)
         app.buttons["Start focus"].tap()
-        assertButtonsFit(["Pause", "Finish timer", "Cancel timer"], portraitAppFrame: portraitAppFrame, portraitTabs: portraitTabs, in: app)
+        assertButtonsFit(["Pause", "Finish timer", "Cancel timer"], allowHiddenTabs: true, portraitAppFrame: portraitAppFrame, portraitTabs: portraitTabs, in: app)
         let focusTaskPicker = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Focus task")).firstMatch
         XCTAssertTrue(focusTaskPicker.waitQuickly(timeout: 5))
         XCTAssertTrue(focusTaskPicker.isHittable)
@@ -485,6 +485,7 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
     private func assertButtonsFit(
         _ labels: [String],
         aboveTabs: Bool = true,
+        allowHiddenTabs: Bool = false,
         portraitAppFrame: CGRect,
         portraitTabs: [(String, CGRect)],
         in app: XCUIApplication
@@ -494,7 +495,7 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
             if #available(iOS 26, *) { return 18 }
             return 43.5
         }()
-        let matched = waitForSnapshot(timeout: 10, in: app) { snap -> (CGRect, [(String, CGRect)])? in
+        let matched = waitForSnapshot(timeout: 10, in: app) { snap -> (CGRect, [(String, CGRect)], Bool)? in
             var pairs: [(String, CGRect)] = []
             for label in labels {
                 // CONTAINS, not ==: the iOS 26 glass container can expose the
@@ -505,9 +506,10 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
                       best.frame.width > 0, best.frame.height >= minHeight else { return nil }
                 pairs.append((label, best.frame))
             }
-            return (snap.frame, pairs)
+            let tabsHidden = allowHiddenTabs && snap.button(matching: "timer.show-tabs") != nil
+            return (snap.frame, pairs, tabsHidden)
         }
-        guard let (bounds, pairs) = matched else {
+        guard let (bounds, pairs, tabsHidden) = matched else {
             attachNavigationEvidence("short-buttons-\(labels.joined(separator: "-"))", in: app, includeHierarchy: false, force: true)
             return XCTFail("Buttons did not settle with height >= \(minHeight): \(labels)")
         }
@@ -517,7 +519,7 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
             XCTAssertGreaterThanOrEqual(buttonFrame.minX, 0)
             XCTAssertLessThanOrEqual(buttonFrame.maxX, frameBounds.width)
             XCTAssertTrue(frameBounds.contains(buttonFrame), "\(label) escapes app frame: \(buttonFrame) in \(frameBounds)")
-            if aboveTabs {
+            if aboveTabs && !tabsHidden {
                 for (route, tabFrame) in portraitTabs {
                     XCTAssertFalse(buttonFrame.intersects(tabFrame), "\(label) overlaps \(route): \(buttonFrame) vs \(tabFrame)")
                 }
