@@ -5,6 +5,7 @@ import SwiftUI
 struct ModernTabs: View {
     let model: AppModel
     @Binding var selection: MainTab
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         TabView(selection: $selection) {
@@ -21,7 +22,7 @@ struct ModernTabs: View {
                 NavigationStack { HistoryScreen(model: model) }
             }
         }
-        .animation(.default, value: selection)
+        .animation(reduceMotion ? nil : .default, value: selection)
     }
 }
 

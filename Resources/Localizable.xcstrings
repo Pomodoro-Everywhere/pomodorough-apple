@@ -2044,6 +2044,16 @@
         }
       }
     },
+    "Loading workspace": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loading workspace"
+          }
+        }
+      }
+    },
     "Local account and timer data will be removed from this device.": {
       "localizations": {
         "en": {

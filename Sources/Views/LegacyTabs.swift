@@ -4,6 +4,7 @@ import SwiftUI
 struct LegacyTabs: View {
     let model: AppModel
     @Binding var selection: MainTab
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         TabView(selection: $selection) {
@@ -20,7 +21,7 @@ struct LegacyTabs: View {
                 .tabItem { Label("Arrivals", systemImage: "clock.arrow.circlepath") }
                 .tag(MainTab.history)
         }
-        .animation(.default, value: selection)
+        .animation(reduceMotion ? nil : .default, value: selection)
     }
 }
 

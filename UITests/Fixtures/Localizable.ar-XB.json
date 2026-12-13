@@ -1682,6 +1682,12 @@
         "value": "‏⟦Line status⟧"
       }
     },
+    "Loading workspace": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Loading workspace⟧"
+      }
+    },
     "Local account and timer data will be removed from this device.": {
       "stringUnit": {
         "state": "translated",

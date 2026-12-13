@@ -110,4 +110,49 @@ struct TimerWidgetAccessibilityTests {
         #expect(source.components(separatedBy: ".accessibilityLabel(display.accessibility.actionLabel)").count - 1 == 3)
         #expect(source.components(separatedBy: ".accessibilityElement(children: .contain)").count - 1 == 4)
     }
+
+    // R56-AP14: inverted snapshot timestamps must clamp to a valid zero-width
+    // range rather than trapping on ClosedRange formation in the widget.
+    @Test func countdownIntervalGuardsInvertedEqualAndInactiveTimers() {
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        let later = start.addingTimeInterval(1_500)
+        let earlier = start.addingTimeInterval(-30)
+
+        #expect(
+            TimerWidgetAccessibility.countdownInterval(
+                startedAt: start, endsAt: later, isPaused: false, isComplete: false
+            ) == start...later
+        )
+        #expect(
+            TimerWidgetAccessibility.countdownInterval(
+                startedAt: start, endsAt: start, isPaused: false, isComplete: false
+            ) == start...start
+        )
+        let inverted = TimerWidgetAccessibility.countdownInterval(
+            startedAt: start, endsAt: earlier, isPaused: false, isComplete: false
+        )
+        #expect(inverted == start...start)
+        #expect(
+            TimerWidgetAccessibility.countdownInterval(
+                startedAt: start, endsAt: earlier, isPaused: true, isComplete: false
+            ) == nil
+        )
+        #expect(
+            TimerWidgetAccessibility.countdownInterval(
+                startedAt: start, endsAt: earlier, isPaused: false, isComplete: true
+            ) == nil
+        )
+    }
+
+    @Test func standbyWidgetUsesSafeCountdownIntervalHelper() throws {
+        let root = URL(filePath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let widgetPath = root.appending(path: "LiveActivity/TimerStandByWidget.swift")
+        let source = try String(contentsOf: widgetPath, encoding: .utf8)
+        let code = CompactSwiftCode(source: source)
+
+        #expect(!source.contains("timer.startedAt...timer.endsAt"))
+        #expect(code.calls(to: "TimerWidgetAccessibility.countdownInterval(").count == 1)
+    }
 }

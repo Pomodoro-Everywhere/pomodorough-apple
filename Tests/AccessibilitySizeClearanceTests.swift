@@ -1,8 +1,10 @@
-#if os(iOS)
+import Foundation
 import SwiftUI
 import Testing
-import UIKit
 @testable import Pomodorough
+
+#if os(iOS)
+import UIKit
 
 // IOS27-18: at accessibility sizes the stepper symbols and the launch
 // caption must keep clear of their neighbours and the screen edge.
@@ -71,3 +73,82 @@ struct AccessibilitySizeClearanceTests {
     }
 }
 #endif
+
+// R56-AP14: LaunchView labels its ProgressView for VoiceOver, and tab/join
+// transitions respect @Environment(\.accessibilityReduceMotion).
+@Suite("R56-AP14 launch accessibility and reduce motion")
+struct R56AP14AccessibilityAndReduceMotionTests {
+    private static var viewsDirectory: URL {
+        URL(filePath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appending(path: "Sources/Views")
+    }
+
+    @MainActor
+    @Test func launchViewProgressExposesLocalizedAccessibilityLabel() throws {
+        #expect(LaunchView.loadingAccessibilityLabel == "Loading workspace")
+        let source = try String(
+            contentsOf: Self.viewsDirectory.appending(path: "LaunchView.swift"),
+            encoding: .utf8
+        )
+        let code = CompactSwiftCode(source: source)
+        #expect(code.calls(to: "ProgressView(").count == 1)
+        let labels = code.calls(to: "accessibilityLabel(")
+        #expect(labels.count == 1)
+        #expect(labels.first?.arguments == ["Self.loadingAccessibilityLabel"])
+
+        let renderer = ImageRenderer(content: LaunchView().frame(width: 320, height: 480))
+        renderer.scale = 1
+        #expect(renderer.cgImage != nil)
+    }
+
+    @Test(arguments: ["ModernTabs.swift", "LegacyTabs.swift"])
+    func tabContainersGuardSelectionAnimationWithReduceMotion(fileName: String) throws {
+        let source = try String(
+            contentsOf: Self.viewsDirectory.appending(path: fileName),
+            encoding: .utf8
+        )
+        let code = CompactSwiftCode(source: source)
+        let reduceMotionEnv = code.calls(to: "Environment(")
+            .filter { $0.arguments == ["\\.accessibilityReduceMotion"] }
+        #expect(!reduceMotionEnv.isEmpty, "\(fileName) must read @Environment(\\.accessibilityReduceMotion)")
+
+        let animations = code.calls(to: "animation(")
+        #expect(!animations.isEmpty, "\(fileName) should keep its tab selection animation")
+        for call in animations {
+            let firstArg = try #require(call.arguments.first)
+            #expect(
+                firstArg.hasPrefix("reduceMotion?nil:"),
+                "\(fileName):\(call.line) must guard .animation with reduceMotion"
+            )
+        }
+    }
+
+    @MainActor
+    @Test func joinIrohRoomViewGuardsRevealAnimationWithReduceMotion() throws {
+        let source = try String(
+            contentsOf: Self.viewsDirectory.appending(path: "JoinIrohRoomView.swift"),
+            encoding: .utf8
+        )
+        let code = CompactSwiftCode(source: source)
+        let reduceMotionEnv = code.calls(to: "Environment(")
+            .filter { $0.arguments == ["\\.accessibilityReduceMotion"] }
+        #expect(!reduceMotionEnv.isEmpty, "JoinIrohRoomView must read @Environment(\\.accessibilityReduceMotion)")
+        #expect(
+            code.lines(ofIdentifiersStartingWith: "withAnimation{").isEmpty,
+            "JoinIrohRoomView must not use unguarded withAnimation { ... }"
+        )
+
+        let withAnimations = code.calls(to: "withAnimation(")
+        #expect(withAnimations.count == 1)
+        let firstArg = try #require(withAnimations.first?.arguments.first)
+        #expect(firstArg.hasPrefix("reduceMotion?nil:"))
+
+        let view = JoinIrohRoomView(model: AppModel.preview(.local))
+            .frame(width: 520, height: 460)
+        let renderer = ImageRenderer(content: view)
+        renderer.scale = 1
+        #expect(renderer.cgImage != nil)
+    }
+}

@@ -2,6 +2,7 @@ import SwiftUI
 
 struct JoinIrohRoomView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     // Test seam: DEBUG UI tests prefill the invite without focusing the
     // field. Unresolved hypothesis: focusing a field may hang the main
     // thread in a layout loop on narrow (SE-width) simulators; requires
@@ -155,7 +156,9 @@ struct JoinIrohRoomView: View {
     /// content, because the field already fits.
     private func revealInviteField(with scroller: ScrollViewProxy) {
         guard isInviteFocused || joinError != nil else { return }
-        withAnimation { scroller.scrollTo(Self.inviteFieldAnchor, anchor: .bottom) }
+        withAnimation(reduceMotion ? nil : .default) {
+            scroller.scrollTo(Self.inviteFieldAnchor, anchor: .bottom)
+        }
     }
 
     private var dockedJoinActions: some View {

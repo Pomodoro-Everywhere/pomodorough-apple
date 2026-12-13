@@ -89,7 +89,12 @@ private struct WidgetTimerDisplay {
                 remaining = max(0, min(duration, timer.endsAt.timeIntervalSince(date)))
             }
             progress = duration > 0 ? 1 - remaining / duration : 0
-            countdownInterval = !timer.isPaused && !complete ? timer.startedAt...timer.endsAt : nil
+            countdownInterval = TimerWidgetAccessibility.countdownInterval(
+                startedAt: timer.startedAt,
+                endsAt: timer.endsAt,
+                isPaused: timer.isPaused,
+                isComplete: complete
+            )
         } else {
             duration = 0
             remaining = 0
