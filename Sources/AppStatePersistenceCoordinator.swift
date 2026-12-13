@@ -5,9 +5,12 @@ import Darwin
 #endif
 
 struct AtomicDurableFileStore: Sendable {
-    struct ReplacementFailure: LocalizedError {
+    struct ReplacementFailure: LocalizedError, FixedTaxonomyDiagnostic {
         let reason: String
         var errorDescription: String? { reason }
+        // Never forward `reason` (OS error text / paths) across the capture boundary.
+        var diagnosticIdentity: String { "AtomicDurableFileStore.replacementFailure" }
+        var diagnosticDescription: String { "replacement-failed" }
     }
 
     let fileURL: URL

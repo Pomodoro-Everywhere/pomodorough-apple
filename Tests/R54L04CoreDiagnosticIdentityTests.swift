@@ -306,16 +306,25 @@ func envelopeTag(_ sent: OfflineSDKCapture, _ key: String) -> String {
     (sent.event["tags"] as? [String: Any])?[key] as? String ?? ""
 }
 
-func expectEnvelope(_ sent: OfflineSDKCapture, operation: String, identity: String, code: Int) {
+func expectEnvelope(
+    _ sent: OfflineSDKCapture,
+    operation: String,
+    identity: String,
+    code: Int,
+    reason: String? = nil
+) {
     #expect(envelopeTag(sent, "operation") == operation)
     #expect(envelopeTag(sent, "error_identity") == identity)
     #expect(envelopeTag(sent, "error_code") == String(code))
     let values = (sent.event["exception"] as? [String: Any])?["values"] as? [[String: Any]]
     #expect(values?.count == 1)
     #expect(values?.first?["type"] as? String == identity)
-    #expect(values?.first?["value"] as? String == "\(identity) (\(code))")
+    let expectedValue = reason ?? "\(identity) (\(code))"
+    let expectedMessage = reason.map { "\(operation): \(identity): \($0)" }
+        ?? "\(operation): \(identity) (\(code))"
+    #expect(values?.first?["value"] as? String == expectedValue)
     let message = sent.event["message"] as? [String: Any]
-    #expect(message?["formatted"] as? String == "\(operation): \(identity) (\(code))")
+    #expect(message?["formatted"] as? String == expectedMessage)
     assertNoPayload(in: sent.text)
 }
 

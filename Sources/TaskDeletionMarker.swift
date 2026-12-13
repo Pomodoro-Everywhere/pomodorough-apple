@@ -35,24 +35,45 @@ struct TaskDeletionMarkerStore {
     private static let logger = Logger(subsystem: "me.egigoka.pomodorough", category: "TaskDeletionMarker")
 
     let defaults: UserDefaults
+    private let encodeMarker: @Sendable (TaskDeletionMarker) throws -> Data
+
+    init(
+        defaults: UserDefaults,
+        encodeMarker: @escaping @Sendable (TaskDeletionMarker) throws -> Data = { try JSONEncoder().encode($0) }
+    ) {
+        self.defaults = defaults
+        self.encodeMarker = encodeMarker
+    }
 
     func save(_ marker: TaskDeletionMarker) {
         do {
-            defaults.set(try JSONEncoder().encode(marker), forKey: Self.key)
+            defaults.set(try encodeMarker(marker), forKey: Self.key)
         } catch {
             // A two-field Codable value cannot fail to encode; if it ever
             // does, the deletion keeps its in-memory window only.
             Self.logger.error("task deletion marker encode failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
+            SentryCapture.captureOnce(
+                key: "task-deletion-marker-encode",
+                error: error,
+                operation: .persistence
+            )
         }
     }
 
     func load() -> TaskDeletionMarker? {
         guard let bytes = defaults.data(forKey: Self.key) else { return nil }
-        guard let marker = try? JSONDecoder().decode(TaskDeletionMarker.self, from: bytes) else {
+        do {
+            return try JSONDecoder().decode(TaskDeletionMarker.self, from: bytes)
+        } catch {
+            Self.logger.error("task deletion marker decode failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
+            SentryCapture.captureOnce(
+                key: "task-deletion-marker-decode",
+                error: error,
+                operation: .persistence
+            )
             clear()
             return nil
         }
-        return marker
     }
 
     func clear() {

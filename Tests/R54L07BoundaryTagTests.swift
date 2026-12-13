@@ -165,12 +165,12 @@ struct BoundaryTagTests {
 
     // Each refused key fails one durable write in the offline reset tail.
     @Test(arguments: [
-        ("replication-mode-v1", "continue recovery-state cleanup"),
-        ("account-deletion-room-ids-v1", "continue room cleanup"),
-        ("account-deletion-state-v1", "continue recovery-state cleanup")
+        ("replication-mode-v1", "continue recovery-state cleanup", "replication-mode"),
+        ("account-deletion-room-ids-v1", "continue room cleanup", "room-ids"),
+        ("account-deletion-state-v1", "continue recovery-state cleanup", "deletion-state")
     ]) @MainActor
     func offlineResetWriteFailureKeepsPersistenceBoundaryThroughTransport(
-        refusedKey: String, message: String
+        refusedKey: String, message: String, step: String
     ) async throws {
         let workspace = try TagWorkspace("OfflineReset") { RefusingDefaults(suiteName: $0) }
         defer { workspace.remove() }
@@ -187,9 +187,11 @@ struct BoundaryTagTests {
         // Only the deletion-state row gets past the room-ID clear.
         #expect((defaults.object(forKey: "account-deletion-room-ids-v1") == nil)
             == (refusedKey == "account-deletion-state-v1"))
-        // The step error type is private to AppModel; a local struct witnesses its bridged code.
         let witness = DurableWriteWitness() as NSError
-        try expectSingle(captures, operation: "persistence.failure", identity: "OtherError", code: witness.code)
+        try expectSingle(
+            captures, operation: "persistence.failure",
+            identity: "AccountDeletion.durableWrite", code: witness.code, reason: step
+        )
     }
 
     @Test @MainActor
@@ -265,7 +267,10 @@ struct BoundaryTagTests {
             error: SyncBatchPlanError.invalidResponse("witness"), stage: .preSend,
             rollback: .notEligible, state: .fresh()
         ) as NSError
-        try expectSingle(captures, operation: "sync.failure", identity: "Sync.boundary", code: witness.code)
+        try expectSingle(
+            captures, operation: "sync.failure", identity: "Sync.boundary",
+            code: witness.code, reason: description
+        )
     }
 
     @Test(.exclusiveScenarios("bootstrap-legacy-ownership-remote")) @MainActor
@@ -286,7 +291,10 @@ struct BoundaryTagTests {
         let witness = BootstrapInstallDiagnostics(outcome: .uncertain, quarantined: true, pendingOperations: 0)
             as NSError
         let sent = try captureThroughOfflineSDK { $0.capture(error: installs[0], scope: Scope()) }
-        expectEnvelope(sent, operation: "bootstrap.failure", identity: "Bootstrap.install", code: witness.code)
+        expectEnvelope(
+            sent, operation: "bootstrap.failure", identity: "Bootstrap.install",
+            code: witness.code, reason: installs[0].localizedDescription
+        )
     }
 
     @Test @MainActor
@@ -316,7 +324,10 @@ struct BoundaryTagTests {
         #expect(coordinator.containsCommittedLegacyRecords(fixture.migrated, in: fixture.stored) == false)
         // The receipt is committed, so the failure is the missing second record.
         let witness = IrohProtocolError.notFound as NSError
-        try expectSingle(captures, operation: "persistence.failure", identity: "OtherError", code: witness.code)
+        try expectSingle(
+            captures, operation: "persistence.failure",
+            identity: "IrohProtocolError.notFound", code: witness.code, reason: "not-found"
+        )
     }
 
     @Test
@@ -337,14 +348,14 @@ struct BoundaryTagTests {
             #expect(DiagnosticPrivacy.identity(error) == identity)
             let diagnostic = DiagnosticPrivacy.diagnostic(error, operation: .mutation)
             // The log line and the hook input carry counts and the static category only.
-            #expect(diagnostic.localizedDescription
-                == "\(identity) category=taskUpsert pending=1/2/3/4/5 queued=6 applied=7")
+            let expectedReason = "\(identity) category=taskUpsert pending=1/2/3/4/5 queued=6 applied=7"
+            #expect(diagnostic.localizedDescription == expectedReason)
             assertNoPayload(in: DiagnosticPrivacy.publicSummary(error))
             let sent = try captureThroughOfflineSDK { $0.capture(error: diagnostic, scope: Scope()) }
-            expectEnvelope(sent, operation: "mutation.failure", identity: identity, code: code)
-            // An automatic event built from the raw error keeps the same identity.
+            expectEnvelope(sent, operation: "mutation.failure", identity: identity, code: code, reason: expectedReason)
+            // An automatic event built from the raw error keeps the same identity and bounded reason.
             let raw = try captureThroughOfflineSDK { $0.capture(error: error, scope: Scope()) }
-            expectEnvelope(raw, operation: "application.failure", identity: identity, code: code)
+            expectEnvelope(raw, operation: "application.failure", identity: identity, code: code, reason: expectedReason)
         }
     }
 
@@ -420,7 +431,10 @@ struct FixedTaxonomyBoundaryTagTests {
         var unknown = WatchTimerCommand.start()
         unknown.name = "l09-unknown-command"
         #expect(model.applyWatchCommand(unknown) == false)
-        try expectSingle(captures, operation: "watch.failure", identity: "WatchCommand.unknown", code: 1)
+        try expectSingle(
+            captures, operation: "watch.failure", identity: "WatchCommand.unknown",
+            code: 1, reason: "unknown_command len=19"
+        )
     }
 
     @Test @MainActor
@@ -435,7 +449,10 @@ struct FixedTaxonomyBoundaryTagTests {
             phase: TimerPhase.shortBreak.rawValue, sentAt: TestFixtures.anchor
         )
         #expect(model.applyWatchCommand(stale) == false)
-        try expectSingle(captures, operation: "watch.failure", identity: "WatchCommand.staleWorkspace", code: 1)
+        try expectSingle(
+            captures, operation: "watch.failure", identity: "WatchCommand.staleWorkspace",
+            code: 1, reason: "stale_workspace"
+        )
     }
 
     @Test(arguments: FixedTaxonomyBoundaryTagTests.watchRefusals) @MainActor
@@ -453,7 +470,10 @@ struct FixedTaxonomyBoundaryTagTests {
         let captures = RecordedCaptures()
         #expect(model.applyWatchCommand(command) == false)
         #expect(model.canonicalTimer?.status == refusal.status)
-        try expectSingle(captures, operation: "watch.failure", identity: refusal.identity, code: 1)
+        try expectSingle(
+            captures, operation: "watch.failure", identity: refusal.identity,
+            code: 1, reason: refusal.command
+        )
     }
 
     // Pins the identity, the allowlist entry, and the public summary. Since
@@ -468,7 +488,10 @@ struct FixedTaxonomyBoundaryTagTests {
         let sent = try captureThroughOfflineSDK {
             $0.capture(error: DiagnosticPrivacy.diagnostic(diagnostic, operation: .room), scope: Scope())
         }
-        expectEnvelope(sent, operation: "room.failure", identity: "Iroh.foregroundRefresh", code: 1)
+        expectEnvelope(
+            sent, operation: "room.failure", identity: "Iroh.foregroundRefresh",
+            code: 1, reason: "foreground backend=iroh outcome=retained"
+        )
     }
 
     @MainActor
@@ -517,7 +540,8 @@ func expectTransportedBoundary(_ error: any Error, operation: String, identity: 
     let diagnostic = error as NSError
     let sent = try captureThroughOfflineSDK { $0.capture(error: diagnostic, scope: Scope()) }
     let expected = identity ?? diagnostic.userInfo["identity"] as? String ?? ""
-    expectEnvelope(sent, operation: operation, identity: expected, code: diagnostic.code)
+    let expectedReason = diagnostic.userInfo[DiagnosticPrivacy.fixedReasonKey] as? String
+    expectEnvelope(sent, operation: operation, identity: expected, code: diagnostic.code, reason: expectedReason)
 }
 
 // Collects what SentryCapture hands SentrySDK.capture(error:).
@@ -533,10 +557,16 @@ private final class RecordedCaptures: Sendable {
     var errors: [any Error] { recorded.value }
 }
 
-private func expectSingle(_ captures: RecordedCaptures, operation: String, identity: String, code: Int) throws {
+private func expectSingle(
+    _ captures: RecordedCaptures,
+    operation: String,
+    identity: String,
+    code: Int,
+    reason: String? = nil
+) throws {
     try #require(captures.errors.count == 1, "expected one capture, got \(captures.errors.count)")
     let sent = try captureThroughOfflineSDK { $0.capture(error: captures.errors[0], scope: Scope()) }
-    expectEnvelope(sent, operation: operation, identity: identity, code: code)
+    expectEnvelope(sent, operation: operation, identity: identity, code: code, reason: reason)
 }
 
 private func temporaryDirectory(_ name: String) throws -> URL {

@@ -1,4 +1,5 @@
 import Foundation
+import Sentry
 import Testing
 @testable import Pomodorough
 
@@ -340,10 +341,10 @@ struct R55AP14ProjectionCheckpointTests {
             keptIDs: valid.keptIDs,
             itemsSHA256: valid.itemsSHA256
         )
-        let captured = LockedTestValue<[String]>([])
+        let captured = LockedTestValue<[NSError]>([])
         SentryCapture.setTestBackend { error in
             var current = captured.value
-            current.append(String(describing: error))
+            current.append(error as NSError)
             captured.value = current
         }
         defer { SentryCapture.resetForTesting() }
@@ -352,8 +353,17 @@ struct R55AP14ProjectionCheckpointTests {
         var fullState = state
         fullState.projectionCheckpoint = nil
         assertSnapshotParity(cpOut, try controller.project(fullState, replicationMode: .centralized, physicalNow: built.now))
-        #expect(captured.value.count == 1)
-        #expect(captured.value.allSatisfy { !$0.contains("Deep Work") })
+        try #require(captured.value.count == 1)
+        let diagnostic = captured.value[0]
+        #expect(!String(describing: diagnostic).contains("Deep Work"))
+        #expect(diagnostic.userInfo["identity"] as? String == "ProjectionCheckpointError.staleCheckpoint")
+        #expect(diagnostic.localizedDescription == "projection-checkpoint-stale")
+        let clean = try #require(DiagnosticPrivacy.scrub(Event(error: diagnostic)))
+        #expect(clean.tags?["operation"] == "timer.failure")
+        #expect(clean.tags?["error_identity"] == "ProjectionCheckpointError.staleCheckpoint")
+        #expect(clean.exceptions?.first?.type == "ProjectionCheckpointError.staleCheckpoint")
+        #expect(clean.exceptions?.first?.value == "projection-checkpoint-stale")
+        #expect(clean.message?.formatted == "timer.failure: ProjectionCheckpointError.staleCheckpoint: projection-checkpoint-stale")
         #expect(!ProjectionCheckpointError.staleCheckpoint.description.contains("Deep Work"))
         #expect(!ProjectionCheckpointError.foldFailed.description.contains("Deep Work"))
     }

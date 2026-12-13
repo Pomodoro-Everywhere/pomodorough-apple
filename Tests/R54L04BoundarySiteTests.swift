@@ -23,9 +23,15 @@ struct BoundarySiteTests {
         assertNoPayload(in: run.rejected[0].localizedDescription)
         assertNoPayload(in: run.retarget[0].localizedDescription)
         let rejected = try captureThroughOfflineSDK { $0.capture(error: run.rejected[0], scope: Scope()) }
-        expectEnvelope(rejected, operation: "mutation.failure", identity: "WorkspaceIntent.coreRejected", code: 0)
+        expectEnvelope(
+            rejected, operation: "mutation.failure", identity: "WorkspaceIntent.coreRejected",
+            code: 0, reason: run.rejected[0].localizedDescription
+        )
         let retarget = try captureThroughOfflineSDK { $0.capture(error: run.retarget[0], scope: Scope()) }
-        expectEnvelope(retarget, operation: "mutation.failure", identity: "WorkspaceIntent.ignoredRetarget", code: 2)
+        expectEnvelope(
+            retarget, operation: "mutation.failure", identity: "WorkspaceIntent.ignoredRetarget",
+            code: 2, reason: run.retarget[0].localizedDescription
+        )
     }
 
     @Test
@@ -74,7 +80,10 @@ struct BoundarySiteTests {
         try #require(captures.count == 3, "captureRecurring limit is 3, got \(captures.count)")
         for capture in captures {
             let sent = try captureThroughOfflineSDK { $0.capture(error: capture, scope: Scope()) }
-            expectEnvelope(sent, operation: "bootstrap.failure", identity: "Bootstrap.batchPlan", code: 1)
+            expectEnvelope(
+                sent, operation: "bootstrap.failure", identity: "Bootstrap.batchPlan",
+                code: 1, reason: capture.localizedDescription
+            )
         }
     }
 

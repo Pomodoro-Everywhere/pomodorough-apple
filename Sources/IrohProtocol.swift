@@ -114,6 +114,40 @@ enum IrohProtocolError: Error, LocalizedError, Sendable {
     }
 }
 
+extension IrohProtocolError: FixedTaxonomyDiagnostic {
+    // Static case names only: associated reasons may carry peer, path, or
+    // invite detail and never cross the diagnostic capture boundary.
+    var diagnosticIdentity: String {
+        switch self {
+        case .invalidInvite: "IrohProtocolError.invalidInvite"
+        case .invalidFrame: "IrohProtocolError.invalidFrame"
+        case .authenticationFailed: "IrohProtocolError.authenticationFailed"
+        case .wrongRoom: "IrohProtocolError.wrongRoom"
+        case .invalidMessage: "IrohProtocolError.invalidMessage"
+        case .immutableConflict: "IrohProtocolError.immutableConflict"
+        case .limit: "IrohProtocolError.limit"
+        case .notFound: "IrohProtocolError.notFound"
+        case .unavailable: "IrohProtocolError.unavailable"
+        case .roomAlreadyActive: "IrohProtocolError.roomAlreadyActive"
+        }
+    }
+
+    var diagnosticDescription: String {
+        switch self {
+        case .invalidInvite: "invalid-invite"
+        case .invalidFrame: "invalid-frame"
+        case .authenticationFailed: "authentication-failed"
+        case .wrongRoom: "wrong-room"
+        case .invalidMessage: "invalid-message"
+        case .immutableConflict: "immutable-conflict"
+        case .limit: "limit"
+        case .notFound: "not-found"
+        case .unavailable: "unavailable"
+        case .roomAlreadyActive: "room-already-active"
+        }
+    }
+}
+
 typealias IrohFrameCodec = IrohAuthenticatedFrameCodec
 typealias IrohMessageCodec = IrohRPCMessageCodec
 typealias JSONCanonicalizer = IrohCanonicalRecordCodec

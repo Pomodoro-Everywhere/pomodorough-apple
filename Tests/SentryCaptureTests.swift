@@ -1,5 +1,6 @@
 import Foundation
 import IrohLib
+import Sentry
 import Testing
 @testable import Pomodorough
 
@@ -1977,9 +1978,9 @@ struct SentryCaptureTests {
     @Test @MainActor
     func persistReplacementFailureReportsUncertaintyAndCapturesOnce() throws {
         SentryCapture.resetForTesting()
-        let recorded = LockedTestValue<[String]>([])
+        let recorded = LockedTestValue<[NSError]>([])
         SentryCapture.setTestBackend { error in
-            var c = recorded.value; c.append(error.localizedDescription); recorded.value = c
+            var c = recorded.value; c.append(error as NSError); recorded.value = c
         }
         defer { SentryCapture.resetForTesting() }
         let suite = "PomodoroughTests.SentryReplacement.\(UUID().uuidString)"
@@ -2001,11 +2002,17 @@ struct SentryCaptureTests {
         }
         #expect(coordinator.snapshotLoadFailure != nil)
         try #require(recorded.value.count == 1)
-        // R53-L01: replacement wrapper arrives collapsed; the count and
-        // the absence of device and queue content are the contract now.
-        #expect(recorded.value[0] == "OtherError (1)")
-        #expect(!recorded.value[0].contains(proposed.deviceId))
-        #expect(!recorded.value[0].contains("pendingCommands"))
+        let diagnostic = recorded.value[0]
+        #expect(diagnostic.userInfo["identity"] as? String == "AtomicDurableFileStore.replacementFailure")
+        #expect(diagnostic.localizedDescription == "replacement-failed")
+        #expect(!diagnostic.localizedDescription.contains(proposed.deviceId))
+        #expect(!diagnostic.localizedDescription.contains("pendingCommands"))
+        let clean = try #require(DiagnosticPrivacy.scrub(Event(error: diagnostic)))
+        #expect(clean.tags?["operation"] == "persistence.failure")
+        #expect(clean.tags?["error_identity"] == "AtomicDurableFileStore.replacementFailure")
+        #expect(clean.exceptions?.first?.type == "AtomicDurableFileStore.replacementFailure")
+        #expect(clean.exceptions?.first?.value == "replacement-failed")
+        #expect(clean.message?.formatted == "persistence.failure: AtomicDurableFileStore.replacementFailure: replacement-failed")
         let application = coordinator.application(for: result, current: .fresh(), rebuildsOnFailure: true)
         #expect(!application.succeeded)
         #expect(application.conflictMessage != nil)

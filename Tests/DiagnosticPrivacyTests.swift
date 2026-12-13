@@ -332,22 +332,227 @@ struct DiagnosticPrivacyTests {
     }
 
     @Test
-    func fixedTaxonomyReasonsSurviveCaptureBoundary() {
-        // R53 regression pin: ca24aad collapsed every fixed literal to
-        // OtherError. Operation names are static taxonomy, not user data.
-        let cases: [(Error, String, String)] = [
-            (WatchPauseRefusedError(), "WatchRefusal.pause", "pause"),
-            (WatchStartRefusedError(), "WatchRefusal.start", "start"),
-            (WatchResumeRefusedError(), "WatchRefusal.resume", "resume"),
-            (WatchFinishRefusedError(), "WatchRefusal.finish", "finish"),
-            (WatchUnknownCommandError(nameLength: 6), "WatchCommand.unknown", "unknown_command len=6"),
-            (WatchStaleWorkspaceError(), "WatchCommand.staleWorkspace", "stale_workspace"),
-            (IrohForegroundSyncDiagnostics(), "Iroh.foregroundSync", "foreground backend=iroh outcome=sync-false"),
+    func fixedTaxonomyReasonsSurviveCaptureBoundary() throws {
+        // R53/Stage 3 regression pin: fixed-taxonomy identities AND their bounded
+        // diagnosticDescription reasons must survive both DiagnosticPrivacy.diagnostic(_:)
+        // and DiagnosticPrivacy.scrub(_:) without leaking associated strings.
+        let canary = Self.canaries.joined(separator: " ")
+        let syncDiagnostic = SyncFailureDiagnostics(
+            error: SharedCoreError.core(canary),
+            stage: .reconciliation,
+            rollback: .restored,
+            state: .fresh()
+        )
+        let batchDiagnostic = BootstrapBatchPlanDiagnostics(stage: .submission)
+        let admissionDiagnostics = WorkspaceMutationDiagnostics(
+            category: .taskUpsert, coreReason: canary,
+            pendingCommands: 1, pendingTasks: 2, pendingDurations: 3,
+            pendingAutoStart: 4, pendingSelected: 5, queued: 6, applied: 7,
+            isIgnoredRetarget: false, provenance: canary
+        )
+        var cases: [(Error, String, String, DiagnosticOperation)] = [
+            (WatchPauseRefusedError(), "WatchRefusal.pause", "pause", .watch),
+            (WatchStartRefusedError(), "WatchRefusal.start", "start", .watch),
+            (WatchResumeRefusedError(), "WatchRefusal.resume", "resume", .watch),
+            (WatchFinishRefusedError(), "WatchRefusal.finish", "finish", .watch),
+            (WatchUnknownCommandError(nameLength: 6), "WatchCommand.unknown", "unknown_command len=6", .watch),
+            (WatchStaleWorkspaceError(), "WatchCommand.staleWorkspace", "stale_workspace", .watch),
+            (WatchSnapshotUnavailableError(), "WatchSnapshot.unavailable", "snapshot_unavailable", .watch),
+            (IrohForegroundSyncDiagnostics(), "Iroh.foregroundSync", "foreground backend=iroh outcome=sync-false", .room),
+            (IrohForegroundRefreshDiagnostics(outcome: .released), "Iroh.foregroundRefresh", "foreground backend=iroh outcome=released", .room),
+            (SignOutDiagnostics(stage: .credentials, outcome: .failed, quarantined: false, pendingOperations: 2),
+             "SignOut.stage", "sign-out stage=credentials outcome=failed quarantined=false pending=2", .account),
+            (SignOutMutationRefusedDiagnostics(pendingOperations: 3),
+             "SignOut.mutationRefused", "sign-out stage=mutation outcome=refused pending=3", .account),
+            (batchDiagnostic, "Bootstrap.batchPlan", batchDiagnostic.diagnosticDescription, .bootstrap),
+            (BootstrapInstallDiagnostics(outcome: .uncertain, quarantined: true, pendingOperations: 4),
+             "Bootstrap.install", "bootstrap stage=install outcome=uncertain quarantined=true pending=4", .bootstrap),
+            (syncDiagnostic, "Sync.boundary", syncDiagnostic.diagnosticDescription, .sync),
+            (WorkspaceIntentAdmissionError.coreRejected(admissionDiagnostics),
+             "WorkspaceIntent.coreRejected",
+             "WorkspaceIntent.coreRejected category=taskUpsert pending=1/2/3/4/5 queued=6 applied=7", .mutation),
+            (AccountSwitchConfirmDiagnostics(outcome: .failed, quarantined: false, pendingOperations: 1),
+             "AccountSwitch.confirm", "account-switch stage=confirm outcome=failed quarantined=false pending=1", .account),
+            (AccountSwitchCancelDiagnostics(stage: .persist, outcome: .uncertain, quarantined: true, pendingOperations: 2),
+             "AccountSwitch.cancel", "account-switch stage=cancel phase=persist outcome=uncertain quarantined=true pending=2", .account),
+            (ProjectionCheckpointError.staleCheckpoint, "ProjectionCheckpointError.staleCheckpoint", "projection-checkpoint-stale", .timer),
+            (ProjectionCheckpointError.foldFailed, "ProjectionCheckpointError.foldFailed", "projection-checkpoint-fold-failed", .timer),
+            (PersistedStateCorruptionError.skippedCorruptElements,
+             "PersistedStateCorruptionError.skippedCorruptElements", "skipped-corrupt-elements", .persistence),
+            (AccountDeletionDurableWriteError(step: .replicationMode), "AccountDeletion.durableWrite", "replication-mode", .persistence),
+            (AccountDeletionDurableWriteError(step: .roomIDs), "AccountDeletion.durableWrite", "room-ids", .persistence),
+            (AccountDeletionDurableWriteError(step: .deletionState), "AccountDeletion.durableWrite", "deletion-state", .persistence),
+            (CompletionChimeFailure.resourceMissing, "CompletionChimeFailure.resourceMissing", "resourceMissing", .timer),
+            (CompletionChimeFailure.sessionActivationFailed, "CompletionChimeFailure.sessionActivationFailed", "sessionActivationFailed", .timer),
+            (CompletionChimeFailure.playerCreationFailed, "CompletionChimeFailure.playerCreationFailed", "playerCreationFailed", .timer),
+            (CompletionChimeFailure.playbackRejected, "CompletionChimeFailure.playbackRejected", "playbackRejected", .timer),
+            (AtomicDurableFileStore.ReplacementFailure(reason: canary),
+             "AtomicDurableFileStore.replacementFailure", "replacement-failed", .persistence),
+            (IrohProtocolError.invalidInvite(canary), "IrohProtocolError.invalidInvite", "invalid-invite", .room),
+            (IrohProtocolError.invalidFrame, "IrohProtocolError.invalidFrame", "invalid-frame", .room),
+            (IrohProtocolError.authenticationFailed, "IrohProtocolError.authenticationFailed", "authentication-failed", .room),
+            (IrohProtocolError.wrongRoom, "IrohProtocolError.wrongRoom", "wrong-room", .room),
+            (IrohProtocolError.invalidMessage(canary), "IrohProtocolError.invalidMessage", "invalid-message", .room),
+            (IrohProtocolError.immutableConflict, "IrohProtocolError.immutableConflict", "immutable-conflict", .room),
+            (IrohProtocolError.limit(canary), "IrohProtocolError.limit", "limit", .room),
+            (IrohProtocolError.notFound, "IrohProtocolError.notFound", "not-found", .room),
+            (IrohProtocolError.unavailable(canary), "IrohProtocolError.unavailable", "unavailable", .room),
+            (IrohProtocolError.roomAlreadyActive, "IrohProtocolError.roomAlreadyActive", "room-already-active", .room),
         ]
-        for (error, identity, reason) in cases {
+#if os(iOS)
+        cases.append((
+            WidgetDecodeCountDiagnostics(count: 5),
+            "Widget.decodeFailures",
+            "widget snapshot decode failures=5",
+            .application
+        ))
+#endif
+        #expect(
+            DiagnosticPrivacy.validatedFixedReason(
+                "widget snapshot decode failures=5", for: "Widget.decodeFailures"
+            ) == "widget snapshot decode failures=5"
+        )
+        for (error, identity, reason, operation) in cases {
             #expect(DiagnosticPrivacy.identities.contains(identity))
+            #expect(DiagnosticPrivacy.fixedTaxonomyIdentities.contains(identity))
             #expect(DiagnosticPrivacy.identity(error) == identity)
-            #expect(DiagnosticPrivacy.diagnostic(error).localizedDescription == reason)
+            let diagnostic = DiagnosticPrivacy.diagnostic(error, operation: operation)
+            #expect(diagnostic.localizedDescription == reason)
+            #expect(diagnostic.userInfo[DiagnosticPrivacy.fixedReasonKey] as? String == reason)
+
+            let clean = try #require(DiagnosticPrivacy.scrub(Event(error: diagnostic)))
+            try assertNoCanaries(clean)
+            #expect(clean.tags?["operation"] == operation.rawValue)
+            #expect(clean.tags?["error_identity"] == identity)
+            #expect(clean.exceptions?.count == 1)
+            #expect(clean.exceptions?.first?.type == identity)
+            #expect(clean.exceptions?.first?.value == reason)
+            #expect(clean.message?.formatted == "\(operation.rawValue): \(identity): \(reason)")
+
+            let rawClean = try #require(DiagnosticPrivacy.scrub(Event(error: error)))
+            try assertNoCanaries(rawClean)
+            #expect(rawClean.tags?["error_identity"] == identity)
+            #expect(rawClean.exceptions?.first?.type == identity)
+            #expect(rawClean.exceptions?.first?.value == reason)
+            #expect(rawClean.message?.formatted == "application.failure: \(identity): \(reason)")
+        }
+    }
+
+    @Test
+    func forgedOrUntrustedFixedReasonsNeverSurviveScrub() throws {
+        // Arbitrary NSError carrying fixed_reason on an untrusted or non-fixed domain drops it.
+        for domain in [NSURLErrorDomain, Self.canaries[0], "Sync.boundary"] {
+            let error = NSError(domain: domain, code: 7, userInfo: [
+                NSLocalizedDescriptionKey: Self.canaries.joined(separator: " "),
+                DiagnosticPrivacy.fixedReasonKey: "pause"
+            ])
+            let clean = try #require(DiagnosticPrivacy.scrub(Event(error: error)))
+            try assertNoCanaries(clean)
+            let expectedIdentity = domain == NSURLErrorDomain ? NSURLErrorDomain : "OtherError"
+            #expect(clean.tags?["error_identity"] == expectedIdentity)
+            #expect(clean.exceptions?.first?.value == "\(expectedIdentity) (7)")
+            #expect(clean.message?.formatted == "application.failure: \(expectedIdentity) (7)")
+        }
+
+        // Non-fixed allowlisted identities never honor fixed_reason even on DiagnosticPrivacy.domain.
+        for nonFixed in ["AppError.server", "SharedCoreError.core", "NSURLErrorDomain", "OtherError"] {
+            let error = NSError(domain: DiagnosticPrivacy.domain, code: 3, userInfo: [
+                "identity": nonFixed,
+                "operation": "sync.failure",
+                DiagnosticPrivacy.fixedReasonKey: "pause"
+            ])
+            let clean = try #require(DiagnosticPrivacy.scrub(Event(error: error)))
+            try assertNoCanaries(clean)
+            #expect(clean.exceptions?.first?.value == "\(nonFixed) (3)")
+            #expect(clean.message?.formatted == "sync.failure: \(nonFixed) (3)")
+        }
+
+        // Fixed-taxonomy identity with forged PII, control chars, oversized text, or wrong grammar drops it.
+        let forgedReasons: [Any] = Self.canaries + [
+            "pause\nsecret",
+            "pause\0",
+            "pause ",
+            " pause",
+            "pause  extra",
+            "start", // mismatched valid literal for WatchRefusal.pause
+            String(repeating: "a", count: DiagnosticPrivacy.maxFixedReasonLength + 1),
+            ["pause"]
+        ]
+        for forged in forgedReasons {
+            let error = NSError(domain: DiagnosticPrivacy.domain, code: 1, userInfo: [
+                "identity": "WatchRefusal.pause",
+                "operation": "watch.failure",
+                NSLocalizedDescriptionKey: Self.canaries.joined(separator: " "),
+                DiagnosticPrivacy.fixedReasonKey: forged
+            ])
+            let clean = try #require(DiagnosticPrivacy.scrub(Event(error: error)))
+            try assertNoCanaries(clean)
+            #expect(clean.tags?["error_identity"] == "WatchRefusal.pause")
+            #expect(clean.exceptions?.first?.value == "WatchRefusal.pause (1)")
+            #expect(clean.message?.formatted == "watch.failure: WatchRefusal.pause (1)")
+        }
+
+        // Unallowlisted or canary-bearing FixedTaxonomyDiagnostic implementations fail closed.
+        struct RogueFixedError: Error, FixedTaxonomyDiagnostic {
+            let diagnosticIdentity: String
+            let diagnosticDescription: String
+        }
+        let unallowlisted = RogueFixedError(
+            diagnosticIdentity: Self.canaries[0],
+            diagnosticDescription: Self.canaries[5]
+        )
+        let unallowlistedDiagnostic = DiagnosticPrivacy.diagnostic(unallowlisted)
+        #expect(unallowlistedDiagnostic.userInfo[DiagnosticPrivacy.fixedReasonKey] == nil)
+        let unallowlistedClean = try #require(DiagnosticPrivacy.scrub(Event(error: unallowlistedDiagnostic)))
+        try assertNoCanaries(unallowlistedClean)
+        #expect(unallowlistedClean.tags?["error_identity"] == "OtherError")
+        #expect(unallowlistedClean.exceptions?.first?.value == "OtherError (1)")
+
+        let poisoned = RogueFixedError(
+            diagnosticIdentity: "WatchRefusal.pause",
+            diagnosticDescription: Self.canaries[5]
+        )
+        let poisonedDiagnostic = DiagnosticPrivacy.diagnostic(poisoned)
+        #expect(poisonedDiagnostic.userInfo[DiagnosticPrivacy.fixedReasonKey] == nil)
+        let poisonedClean = try #require(DiagnosticPrivacy.scrub(Event(error: poisonedDiagnostic)))
+        try assertNoCanaries(poisonedClean)
+        #expect(poisonedClean.tags?["error_identity"] == "WatchRefusal.pause")
+        #expect(poisonedClean.exceptions?.first?.value == "WatchRefusal.pause (1)")
+    }
+
+    @Test
+    func irohRoomProjectionPreservesSharedCoreErrorIdentity() throws {
+        let secret = Data(repeating: 7, count: 32)
+        let roomID = try IrohProtocolV1.roomID(for: secret)
+        let genesis = IrohGenesis(
+            canonicalTimer: nil, history: [], tasks: [], durationsMs: .defaults,
+            autoStartBreaks: false, hlcWallMs: 0, hlcCounter: 0
+        )
+        let genesisRecord = IrohOperationRecord(domain: .genesis, deviceId: "device-1", payload: .genesis(genesis))
+        let storedGenesis = try IrohStoredRecord(
+            record: genesisRecord,
+            digest: try genesisRecord.digest(),
+            canonicalData: try genesisRecord.canonicalBytes()
+        )
+        let workspace = IrohRoomWorkspace(
+            roomID: roomID, roomSecret: secret, roomName: "Test Room",
+            returnState: .fresh(), roomState: .fresh(), peers: [],
+            records: [storedGenesis], conflict: nil, createdAt: .now
+        )
+        let canary = Self.canaries.joined(separator: " ")
+        do {
+            _ = try IrohRoomProjection.project(workspace, sharedCoreProvider: {
+                throw SharedCoreError.core(canary)
+            })
+            Issue.record("Expected SharedCoreError to propagate out of IrohRoomProjection.project")
+        } catch let error as SharedCoreError {
+            let diagnostic = DiagnosticPrivacy.diagnostic(error, operation: .room)
+            let clean = try #require(DiagnosticPrivacy.scrub(Event(error: diagnostic)))
+            try assertNoCanaries(clean)
+            #expect(clean.tags?["operation"] == "room.failure")
+            #expect(clean.tags?["error_identity"] == "SharedCoreError.core")
+            #expect(clean.exceptions?.first?.type == "SharedCoreError.core")
+            #expect(clean.exceptions?.first?.value == "SharedCoreError.core (9)")
         }
     }
 

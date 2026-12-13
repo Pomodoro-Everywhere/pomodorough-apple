@@ -11,14 +11,23 @@ private enum AccountDeletionPurgeState: String {
 }
 
 /// Durable-write step that failed without a thrown error (UserDefaults
-/// read-back mismatch during account-deletion cleanup). Bare step name:
-/// Sentry groups one issue per failed write.
-private struct AccountDeletionDurableWriteError: Error, Sendable {
-    let step: String
+/// read-back mismatch during account-deletion cleanup). Closed step taxonomy:
+/// Sentry groups one issue per failed write without carrying raw text.
+struct AccountDeletionDurableWriteError: Error, Sendable, FixedTaxonomyDiagnostic {
+    enum Step: String, Sendable, CaseIterable {
+        case replicationMode = "replication-mode"
+        case roomIDs = "room-ids"
+        case deletionState = "deletion-state"
+    }
+
+    let step: Step
+
+    var diagnosticIdentity: String { "AccountDeletion.durableWrite" }
+    var diagnosticDescription: String { step.rawValue }
 }
 
 extension AccountDeletionDurableWriteError: LocalizedError {
-    var errorDescription: String? { step }
+    var errorDescription: String? { step.rawValue }
 }
 
 private struct InitialAppState {
@@ -2055,7 +2064,7 @@ final class AppModel {
             Self.logger.error("completeAccountDeletionOfflineReset replication-mode write failed")
             SentryCapture.captureOnce(
                 key: "account-deletion-offline-mode",
-                error: AccountDeletionDurableWriteError(step: "replication-mode"), operation: .persistence
+                error: AccountDeletionDurableWriteError(step: .replicationMode), operation: .persistence
             )
             errorMessage = String(localized: "Local cleanup completed; use Retry account deletion to continue recovery-state cleanup.")
             return false
@@ -2064,7 +2073,7 @@ final class AppModel {
             Self.logger.error("completeAccountDeletionOfflineReset room-ids clear failed")
             SentryCapture.captureOnce(
                 key: "account-deletion-room-ids",
-                error: AccountDeletionDurableWriteError(step: "room-ids"), operation: .persistence
+                error: AccountDeletionDurableWriteError(step: .roomIDs), operation: .persistence
             )
             errorMessage = String(localized: "Account data was removed; use Retry account deletion to continue room cleanup.")
             return false
@@ -2079,7 +2088,7 @@ final class AppModel {
             Self.logger.error("completeAccountDeletionOfflineReset deletion-state clear failed")
             SentryCapture.captureOnce(
                 key: "account-deletion-state",
-                error: AccountDeletionDurableWriteError(step: "deletion-state"), operation: .persistence
+                error: AccountDeletionDurableWriteError(step: .deletionState), operation: .persistence
             )
             errorMessage = String(localized: "Local cleanup completed; use Retry account deletion to continue recovery-state cleanup.")
             return false
@@ -2960,6 +2969,7 @@ final class AppModel {
             return true
         } catch {
             Self.logger.error("recoverOversizedSavedSyncClaim failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
+            SentryCapture.capture(error, operation: .sync)
             errorMessage = UserFacingFailure.sentence(for: error, during: .recoverSavedSyncRequest)
             return false
         }

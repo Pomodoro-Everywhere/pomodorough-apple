@@ -3,7 +3,7 @@ import Foundation
 
 /// Fixed-message diagnostic errors for R55-AP14 projection checkpointing.
 /// Never embeds raw JSON or user task titles in descriptions.
-enum ProjectionCheckpointError: Error, CustomStringConvertible, Equatable, Sendable {
+enum ProjectionCheckpointError: Error, CustomStringConvertible, Equatable, Sendable, FixedTaxonomyDiagnostic {
     case staleCheckpoint
     case foldFailed
 
@@ -15,6 +15,15 @@ enum ProjectionCheckpointError: Error, CustomStringConvertible, Equatable, Senda
             "projection-checkpoint-fold-failed"
         }
     }
+
+    var diagnosticIdentity: String {
+        switch self {
+        case .staleCheckpoint: "ProjectionCheckpointError.staleCheckpoint"
+        case .foldFailed: "ProjectionCheckpointError.foldFailed"
+        }
+    }
+
+    var diagnosticDescription: String { description }
 }
 
 struct PersistedCheckpointIDs: Codable, Equatable, Sendable {

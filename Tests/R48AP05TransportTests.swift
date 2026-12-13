@@ -1,4 +1,5 @@
 import Foundation
+import Sentry
 import Testing
 @testable import Pomodorough
 
@@ -92,6 +93,37 @@ struct R48AP05TransportTests {
             #expect(try fixture.readState().outgoingSyncClaim == seed.outgoingSyncClaim)
         }
     }
+
+    @Test(.sentryCaptureScope) @MainActor
+    func recoverOversizedSavedSyncClaimCapturesFailureAtSyncBoundary() async throws {
+        try await R48AP05TransportFixture().withCleanUp { fixture in
+            var seed = R48AP05BatchPlanTests().mixedState(count: 0)
+            seed.pendingTaskOperations = R48AP05BatchPlanTests().makeTasks(
+                count: 257, baseWallMs: 1_710_000_100_000
+            )
+            seed.outgoingSyncClaim = R48AP05BatchPlanTests().requestForAll(seed)
+            try fixture.store.write(JSONEncoder.api.encode(seed))
+            let shouldFailCore = LockedTestValue(false)
+            let model = fixture.model(sharedCoreProvider: {
+                if shouldFailCore.value {
+                    throw SharedCoreError.core("secret-task-canary")
+                }
+                return try SharedCore.bundled()
+            })
+            let recorded = LockedTestValue<[NSError]>([])
+            SentryCapture.setTestBackend { recorded.value = recorded.value + [$0 as NSError] }
+            defer { SentryCapture.resetForTesting() }
+
+            shouldFailCore.value = true
+            #expect(!model.recoverOversizedSavedSyncClaim(confirmed: true))
+            try #require(recorded.value.count == 1)
+            let clean = try #require(DiagnosticPrivacy.scrub(Event(error: recorded.value[0])))
+            #expect(clean.tags?["operation"] == "sync.failure")
+            #expect(clean.tags?["error_identity"] == "SharedCoreError.core")
+            #expect(clean.exceptions?.first?.value == "SharedCoreError.core (9)")
+            #expect(!(clean.message?.formatted.contains("secret-task-canary") ?? false))
+        }
+    }
 }
 
 @MainActor
@@ -112,11 +144,14 @@ private struct R48AP05TransportFixture {
         session = URLSession(configuration: configuration)
     }
 
-    func model() -> AppModel {
+    func model(
+        sharedCoreProvider: @escaping @MainActor () throws -> SharedCore = { try SharedCore.bundled() }
+    ) -> AppModel {
         built.track(AppModel(api: APIClient(session: session, keychain: StaticTokenStore()), defaults: defaults,
                              durableLocalStore: store, roomStore: TestFixtures.emptyIrohRoomStore(in: directory),
                              alarmScheduler: RecordingAlarmScheduler(), retryDelay: .seconds(3600),
-                             now: { Date(timeIntervalSince1970: 1_710_100_000) }, uptime: { 100 }))
+                             now: { Date(timeIntervalSince1970: 1_710_100_000) }, uptime: { 100 },
+                             sharedCoreProvider: sharedCoreProvider))
     }
 
     func readState() throws -> PersistedTimerState {
