@@ -788,6 +788,7 @@
 		DA4A39504FF57E9ACB4251CC /* SentryCapture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41DAEF25DD519EA966E58700 /* SentryCapture.swift */; };
 		DADA938E27395E929E680C4A /* ConflictBannerAccessibilityLabelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2EFA34AFDD4912B88E75A1C9 /* ConflictBannerAccessibilityLabelTests.swift */; };
 		DB19963644C157B8BB0FCF51 /* TimerWidgetAccessibility.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D3A94ACCDFA1117367DE1F7 /* TimerWidgetAccessibility.swift */; };
+		DB759E289358ECE02FED6A72 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 4643BFF347477A2FCDE31755 /* Localizable.xcstrings */; };
 		DBB267154624433E12FF3B25 /* R50AP02BootstrapCommitOrderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7CC71EE02630D6B7DD32C86E /* R50AP02BootstrapCommitOrderTests.swift */; };
 		DBC69D471125D6F4AAF1A130 /* RouteClockMark.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2455C8C8ECE4B1401FA78CC8 /* RouteClockMark.swift */; };
 		DBE062F45B36BEB21BF35F20 /* WasmKit in Frameworks */ = {isa = PBXBuildFile; productRef = 0A2F56FE27D4AA634729FFC7 /* WasmKit */; };
@@ -827,6 +828,7 @@
 		E5EFD9409E4D548C06AD15BB /* R51AP03WatchUnknownCommandTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 876C3064ECD5734695B56041 /* R51AP03WatchUnknownCommandTests.swift */; };
 		E64FE55A22C48C369FBBD4DF /* TaskRenameDialog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83EA597BBD72B41E8EF883F3 /* TaskRenameDialog.swift */; };
 		E69872180D2D0D3FD5C134E1 /* SecondaryValueLabeledContentStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27960C557FA760220D7754CB /* SecondaryValueLabeledContentStyle.swift */; };
+		E6B4708D834BDD1B1E47A5C0 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 4643BFF347477A2FCDE31755 /* Localizable.xcstrings */; };
 		E7768E51AB6B4DB9ACF6986F /* TaskBoardHero.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC3E9897B5BCD498F85742F6 /* TaskBoardHero.swift */; };
 		E78F2B865BCED08134FA93EF /* InProcessTimerAndPolishLayoutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 96B546275235466262954FB8 /* InProcessTimerAndPolishLayoutTests.swift */; };
 		E7D37C4B7FC42BC9FB459843 /* CoreCapabilities.swift in Sources */ = {isa = PBXBuildFile; fileRef = FABB4525804B0C7C5C5FAE19 /* CoreCapabilities.swift */; };
@@ -1950,6 +1952,7 @@
 			buildConfigurationList = 6053664DFC0ADA11CF13C9A4 /* Build configuration list for PBXNativeTarget "PomodoroughLiveActivity" */;
 			buildPhases = (
 				64F8E3755E4DE4A3A57E7D33 /* Sources */,
+				0D4729C68AD761A74573F56B /* Resources */,
 			);
 			buildRules = (
 			);
@@ -2065,6 +2068,7 @@
 			buildConfigurationList = BD8EE74A21A341BE1FE21E99 /* Build configuration list for PBXNativeTarget "Pomodorough-watchOS" */;
 			buildPhases = (
 				621EA3B1556180FAD3394D1D /* Sources */,
+				D15EF1BA319A59773F276043 /* Resources */,
 			);
 			buildRules = (
 			);
@@ -2280,6 +2284,14 @@
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
+		0D4729C68AD761A74573F56B /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				DB759E289358ECE02FED6A72 /* Localizable.xcstrings in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		13819FCBF3BAB7EDE08D9ABC /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -2355,6 +2367,14 @@
 				A57B33DD61AE790852ADDADD /* Localizable.xcstrings in Resources */,
 				309C3F5682C241ECDE0F2B18 /* WatchAssets.xcassets in Resources */,
 				E07F159A47806F5FD2494D5A /* pomodorough_core.wasm in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D15EF1BA319A59773F276043 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				E6B4708D834BDD1B1E47A5C0 /* Localizable.xcstrings in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

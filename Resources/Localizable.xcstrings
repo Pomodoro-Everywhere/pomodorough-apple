@@ -61,6 +61,16 @@
         }
       }
     },
+    "%@ remaining": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ remaining"
+          }
+        }
+      }
+    },
     "%@ remaining, %@": {
       "localizations": {
         "en": {
@@ -87,6 +97,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ timer, %@"
+          }
+        }
+      }
+    },
+    "%@, %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@, %@"
           }
         }
       }
@@ -450,6 +470,28 @@
         }
       }
     },
+    "%lld minutes remaining": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld minute remaining"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld minutes remaining"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld of 4 pomodoros today": {
       "extractionState": "stale",
       "localizations": {
@@ -602,6 +644,26 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "%lldm": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lldm"
+          }
+        }
+      }
+    },
+    "<1m": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "<1m"
           }
         }
       }
@@ -1076,6 +1138,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Choose synchronized state"
+          }
+        }
+      }
+    },
+    "Complete": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Complete"
           }
         }
       }
@@ -1563,6 +1635,16 @@
         }
       }
     },
+    "Finish this timer?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finish this timer?"
+          }
+        }
+      }
+    },
     "Finish timer": {
       "localizations": {
         "en": {
@@ -2024,6 +2106,16 @@
         }
       }
     },
+    "Less than 1 minute remaining": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Less than 1 minute remaining"
+          }
+        }
+      }
+    },
     "Limited": {
       "localizations": {
         "en": {
@@ -2376,6 +2468,16 @@
         }
       }
     },
+    "Open Pomodorough on iPhone": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Pomodorough on iPhone"
+          }
+        }
+      }
+    },
     "Open Pomodorough on iPhone to connect": {
       "extractionState": "stale",
       "localizations": {
@@ -2393,6 +2495,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Open Settings"
+          }
+        }
+      }
+    },
+    "Open timer": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open timer"
           }
         }
       }
@@ -2647,6 +2759,16 @@
         }
       }
     },
+    "Pomodorough Timer": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pomodorough Timer"
+          }
+        }
+      }
+    },
     "Pomodorough requests an operating-system notification for timer completion. Delivery requires your authorization and remains subject to the operating system's delivery policy.": {
       "localizations": {
         "en": {
@@ -2743,6 +2865,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "ROOM INVITE"
+          }
+        }
+      }
+    },
+    "Ready": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ready"
           }
         }
       }
@@ -3577,6 +3709,16 @@
         }
       }
     },
+    "Skip": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skip"
+          }
+        }
+      }
+    },
     "Skip to %arg": {
       "localizations": {
         "en": {
@@ -4074,6 +4216,26 @@
         }
       }
     },
+    "Time remaining": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Time remaining"
+          }
+        }
+      }
+    },
+    "Time remaining, paused": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Time remaining, paused"
+          }
+        }
+      }
+    },
     "Timer": {
       "localizations": {
         "en": {
@@ -4126,6 +4288,16 @@
         }
       }
     },
+    "Timer control": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Timer control"
+          }
+        }
+      }
+    },
     "Timer stays usable and saved on this device in every mode.": {
       "localizations": {
         "en": {
@@ -4172,6 +4344,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Touch and hold a task to rename it."
+          }
+        }
+      }
+    },
+    "Try again": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Try again"
           }
         }
       }
@@ -4386,6 +4568,16 @@
         }
       }
     },
+    "Your current focus or break timer, on your Home Screen or in StandBy.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your current focus or break timer, on your Home Screen or in StandBy."
+          }
+        }
+      }
+    },
     "Your first run appears here.": {
       "localizations": {
         "en": {
@@ -4578,6 +4770,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "iPhone connection is not ready. Try again shortly."
+          }
+        }
+      }
+    },
+    "iPhone unreachable, showing last synced timer": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iPhone unreachable, showing last synced timer"
           }
         }
       }
@@ -4948,6 +5150,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sign-out did not finish. Try again."
+          }
+        }
+      }
+    },
+    "watch.phone_unavailable.three_line": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open\nPomodorough\non iPhone"
+          }
+        }
+      }
+    },
+    "watch.phone_unavailable.two_line": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Pomodorough\non iPhone"
           }
         }
       }

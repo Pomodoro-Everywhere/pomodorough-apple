@@ -38,7 +38,7 @@ enum WatchTimerFormatting {
             let text = "\(seconds / 60):\(String(format: "%02d", seconds % 60))"
             return Readout(
                 displayText: text,
-                accessibilityValue: "\(text) remaining"
+                accessibilityValue: String(localized: "\(text) remaining")
             )
         case .minute:
             return minuteReadout(seconds: seconds)
@@ -54,16 +54,21 @@ enum WatchTimerFormatting {
 
     private static func minuteReadout(seconds: Int) -> Readout {
         guard seconds > 0 else {
-            return Readout(displayText: "0m", accessibilityValue: "0 minutes remaining")
+            return Readout(
+                displayText: String(localized: "\(0)m"),
+                accessibilityValue: String(localized: "\(0) minutes remaining")
+            )
         }
         guard seconds >= 60 else {
-            return Readout(displayText: "<1m", accessibilityValue: "Less than 1 minute remaining")
+            return Readout(
+                displayText: String(localized: "<1m"),
+                accessibilityValue: String(localized: "Less than 1 minute remaining")
+            )
         }
         let minutes = seconds / 60
-        let unit = minutes == 1 ? "minute" : "minutes"
         return Readout(
-            displayText: "\(minutes)m",
-            accessibilityValue: "\(minutes) \(unit) remaining"
+            displayText: String(localized: "\(minutes)m"),
+            accessibilityValue: String(localized: "\(minutes) minutes remaining")
         )
     }
 }
