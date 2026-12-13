@@ -191,6 +191,72 @@ struct IrohRoomStorePeerLastSeenPersistenceTests {
         #expect(try fixture.reopen().peers(roomID: roomID).first?.lastSeenAt == seenAt)
     }
 
+    @Test
+    func thresholdCrossingWriteFailureRollsBackAndPreservesBaseline() throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        let roomID = try fixture.seedRoom()
+        try fixture.store.upsertPeer(Self.peer(lastSeenAt: Self.baseDate), roomID: roomID)
+        let throttledTick = Self.baseDate.addingTimeInterval(285)
+        try fixture.store.upsertPeer(Self.peer(lastSeenAt: throttledTick), roomID: roomID)
+        #expect(fixture.writes.value == 2)
+
+        try fixture.setWritable(false)
+        let failedTick = Self.baseDate.addingTimeInterval(300)
+        #expect {
+            try fixture.store.upsertPeer(Self.peer(lastSeenAt: failedTick), roomID: roomID)
+        } throws: { error in
+            Self.isUnavailableError(error)
+        }
+        #expect(fixture.writes.value == 2)
+        #expect(try fixture.store.peers(roomID: roomID) == [Self.peer(lastSeenAt: throttledTick)])
+        #expect(try fixture.reopen().peers(roomID: roomID) == [Self.peer(lastSeenAt: Self.baseDate)])
+
+        try fixture.setWritable(true)
+        let retryTick = Self.baseDate.addingTimeInterval(315)
+        try fixture.store.upsertPeer(Self.peer(lastSeenAt: retryTick), roomID: roomID)
+        #expect(fixture.writes.value == 3)
+        #expect(try fixture.store.peers(roomID: roomID) == [Self.peer(lastSeenAt: retryTick)])
+        #expect(try fixture.reopen().peers(roomID: roomID) == [Self.peer(lastSeenAt: retryTick)])
+    }
+
+    @Test
+    func metadataChangeWriteFailureRollsBackAndPreservesBaseline() throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        let roomID = try fixture.seedRoom()
+        let initialPeer = Self.peer(lastSeenAt: Self.baseDate)
+        try fixture.store.upsertPeer(initialPeer, roomID: roomID)
+        #expect(fixture.writes.value == 2)
+
+        try fixture.setWritable(false)
+        let failedRenameAt = Self.baseDate.addingTimeInterval(120)
+        #expect {
+            try fixture.store.upsertPeer(
+                Self.peer(displayName: "Renamed Peer", lastSeenAt: failedRenameAt),
+                roomID: roomID
+            )
+        } throws: { error in
+            Self.isUnavailableError(error)
+        }
+        #expect(fixture.writes.value == 2)
+        #expect(try fixture.store.peers(roomID: roomID) == [initialPeer])
+        #expect(try fixture.reopen().peers(roomID: roomID) == [initialPeer])
+
+        try fixture.setWritable(true)
+        let thresholdTick = Self.baseDate.addingTimeInterval(300)
+        try fixture.store.upsertPeer(Self.peer(lastSeenAt: thresholdTick), roomID: roomID)
+        #expect(fixture.writes.value == 3)
+        #expect(try fixture.reopen().peers(roomID: roomID) == [Self.peer(lastSeenAt: thresholdTick)])
+
+        let retryRenameAt = Self.baseDate.addingTimeInterval(315)
+        let renamedPeer = Self.peer(displayName: "Renamed Peer", lastSeenAt: retryRenameAt)
+        try fixture.store.upsertPeer(renamedPeer, roomID: roomID)
+        #expect(fixture.writes.value == 4)
+        #expect(try fixture.store.peers(roomID: roomID) == [renamedPeer])
+        #expect(try fixture.reopen().peers(roomID: roomID) == [renamedPeer])
+    }
+
     private struct Fixture {
         let directory: URL
         let fileURL: URL
@@ -241,9 +307,24 @@ struct IrohRoomStorePeerLastSeenPersistenceTests {
             return IrohRoomStore(fileURL: fileURL, secretStore: secrets, durableStore: durableStore)
         }
 
+        func setWritable(_ writable: Bool) throws {
+            try FileManager.default.setAttributes(
+                [.posixPermissions: writable ? 0o700 : 0o500],
+                ofItemAtPath: directory.path
+            )
+        }
+
         func cleanup() {
+            try? setWritable(true)
             try? FileManager.default.removeItem(at: directory)
         }
+    }
+
+    private static func isUnavailableError(_ error: any Error) -> Bool {
+        if case .unavailable = error as? IrohProtocolError {
+            return true
+        }
+        return false
     }
 
     private static func peer(
