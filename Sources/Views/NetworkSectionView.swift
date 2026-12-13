@@ -3,6 +3,9 @@ import SwiftUI
 struct NetworkSectionView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// R56-AP10: badge padding scales with the title2 symbol so the circular
+    /// container grows cleanly at accessibility text sizes without clipping.
+    @ScaledMetric(relativeTo: .title2) private var headerBadgePadding: CGFloat = 10
     @State private var localRoomName = ""
     @State private var localIsCreating = false
     /// Width of the widest mode icon at the current text size; zero until
@@ -81,14 +84,7 @@ struct NetworkSectionView: View {
 
     @ViewBuilder
     private var headerContent: some View {
-        ZStack {
-            Circle().fill(PomodoroughTheme.ticket)
-            Image(systemName: "point.3.connected.trianglepath.dotted")
-                .font(.title2.bold())
-                .foregroundStyle(PomodoroughTheme.platformDeep)
-        }
-        .frame(width: 52, height: 52)
-        .accessibilityHidden(true)
+        headerBadge
         VStack(alignment: .leading, spacing: 3) {
             Text("NETWORK SWITCHBOARD")
                 .font(.caption.monospaced().bold())
@@ -100,6 +96,16 @@ struct NetworkSectionView: View {
                 .font(.subheadline)
                 .foregroundStyle(PomodoroughTheme.sky)
         }
+    }
+
+    private var headerBadge: some View {
+        Image(systemName: "point.3.connected.trianglepath.dotted")
+            .font(.title2.bold())
+            .foregroundStyle(PomodoroughTheme.platformDeep)
+            .padding(headerBadgePadding)
+            .frame(minWidth: 44, minHeight: 44)
+            .background(PomodoroughTheme.ticket, in: .circle)
+            .accessibilityHidden(true)
     }
 
     private var modeBoard: some View {
@@ -186,66 +192,108 @@ struct NetworkSectionView: View {
     @ViewBuilder
     private var roomControls: some View {
         if let room = model.preferredRoom {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(alignment: .firstTextBaseline) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(room.roomName ?? String(localized: "Unnamed room"))
-                            .font(.headline)
-                        Text(String(localized: "Room \(room.roomID.prefix(8))").localizedUppercase)
-                            .font(.caption2.monospaced().bold())
-                            .foregroundStyle(PomodoroughTheme.steel)
-                    }
-                    Spacer()
-                    Text(model.replicationMode == .iroh ? model.irohStatusLabel : String(localized: "Saved"))
-                        .font(.caption.monospaced().bold())
-                        .foregroundStyle(room.conflict == nil ? PomodoroughTheme.mint : PomodoroughTheme.signal)
-                }
-                HStack(spacing: 18) {
-                    Label("\(room.peerCount) peers", systemImage: "person.2")
-                    Label("\(room.operationCount) records", systemImage: "tray.full")
-                }
-                .font(.caption)
-                .foregroundStyle(PomodoroughTheme.sky)
-                if room.conflict != nil {
-                    Label("Immutable-ID conflict. Iroh sync is stopped; rotate to a new room to repair.", systemImage: "exclamationmark.octagon.fill")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(PomodoroughTheme.signal)
-                    roomCreationForm(replacingConflict: true)
-                } else if model.replicationMode == .iroh {
-                    createInviteButton
-                }
-                if let invite = model.roomInvite {
-                    invitePanel(invite)
-                }
-                if room.conflict == nil {
-                    DisclosureGroup(String(localized: "Create another room")) {
-                        roomCreationForm()
-                    }
-                    .tint(PomodoroughTheme.ticket)
-                }
-                RoomMembershipActions(
-                    canLeave: model.replicationMode == .iroh,
-                    isLeaving: model.isLeavingIrohRoom,
-                    join: { join() },
-                    leave: { model.requestIrohRoomLeave() }
-                )
-            }
+            activeRoomControls(room)
         } else {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("OPEN A PEER ROUTE")
-                    .font(.caption.monospaced().bold())
-                    .foregroundStyle(PomodoroughTheme.ticket)
-                roomCreationForm()
-                Button { join() } label: {
-                    // IOS27-18: the label fills the 44 pt touch minimum;
-                    // the bordered capsule alone was 36 pt tall.
-                    Label("Join with invite", systemImage: "rectangle.and.text.magnifyingglass")
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .contentShape(.rect)
+            emptyRoomControls
+        }
+    }
+
+    private func activeRoomControls(_ room: IrohRoomSnapshot) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            roomSummaryHeader(room)
+            roomMetrics(room)
+            if room.conflict != nil {
+                Label("Immutable-ID conflict. Iroh sync is stopped; rotate to a new room to repair.", systemImage: "exclamationmark.octagon.fill")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(PomodoroughTheme.signal)
+                roomCreationForm(replacingConflict: true)
+            } else if model.replicationMode == .iroh {
+                createInviteButton
+            }
+            if let invite = model.roomInvite {
+                invitePanel(invite)
+            }
+            if room.conflict == nil {
+                DisclosureGroup(String(localized: "Create another room")) {
+                    roomCreationForm()
                 }
-                .buttonStyle(.bordered)
+                .tint(PomodoroughTheme.ticket)
+            }
+            RoomMembershipActions(
+                canLeave: model.replicationMode == .iroh,
+                isLeaving: model.isLeavingIrohRoom,
+                join: { join() },
+                leave: { model.requestIrohRoomLeave() }
+            )
+        }
+    }
+
+    private var emptyRoomControls: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("OPEN A PEER ROUTE")
+                .font(.caption.monospaced().bold())
+                .foregroundStyle(PomodoroughTheme.ticket)
+            roomCreationForm()
+            Button { join() } label: {
+                // IOS27-18: the label fills the 44 pt touch minimum;
+                // the bordered capsule alone was 36 pt tall.
+                Label("Join with invite", systemImage: "rectangle.and.text.magnifyingglass")
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.bordered)
+        }
+    }
+
+    private func roomSummaryHeader(_ room: IrohRoomSnapshot) -> some View {
+        Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 6) {
+                    roomIdentity(room)
+                    roomStatusLabel(room)
+                }
+            } else {
+                HStack(alignment: .firstTextBaseline) {
+                    roomIdentity(room)
+                    Spacer()
+                    roomStatusLabel(room)
+                }
             }
         }
+    }
+
+    private func roomIdentity(_ room: IrohRoomSnapshot) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(room.roomName ?? String(localized: "Unnamed room"))
+                .font(.headline)
+            Text(String(localized: "Room \(room.roomID.prefix(8))").localizedUppercase)
+                .font(.caption2.monospaced().bold())
+                .foregroundStyle(PomodoroughTheme.steel)
+        }
+    }
+
+    private func roomStatusLabel(_ room: IrohRoomSnapshot) -> some View {
+        Text(model.replicationMode == .iroh ? model.irohStatusLabel : String(localized: "Saved"))
+            .font(.caption.monospaced().bold())
+            .foregroundStyle(room.conflict == nil ? PomodoroughTheme.mint : PomodoroughTheme.signal)
+    }
+
+    private func roomMetrics(_ room: IrohRoomSnapshot) -> some View {
+        Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 6) { roomMetricLabels(room) }
+            } else {
+                HStack(spacing: 18) { roomMetricLabels(room) }
+            }
+        }
+        .font(.caption)
+        .foregroundStyle(PomodoroughTheme.sky)
+    }
+
+    @ViewBuilder
+    private func roomMetricLabels(_ room: IrohRoomSnapshot) -> some View {
+        Label("\(room.peerCount) peers", systemImage: "person.2")
+        Label("\(room.operationCount) records", systemImage: "tray.full")
     }
 
     private var createInviteButton: some View {
