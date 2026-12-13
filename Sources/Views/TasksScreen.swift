@@ -5,6 +5,42 @@ import UIKit
 #endif
 
 struct TasksScreen: View {
+    @Environment(\.mainTabSelection) private var mainTabSelection
+    @Environment(\.portraitTimerFocus) private var focusedTimer
+    @AppStorage("taskBoardOrder", store: DefaultStorageLocation.defaults) private var order = ""
+    @AppStorage("taskBoardDone", store: DefaultStorageLocation.defaults) private var completed = ""
+    @State private var showsCompleted = false
+
+    private var done: Set<UUID> { Set(ids(completed)) }
+
+    private func ids(_ list: String) -> [UUID] {
+        list.split(separator: ",").compactMap { UUID(uuidString: String($0)) }
+    }
+
+    private func move(_ items: [String], to target: UUID) -> Bool {
+        var sorted = summaries.map(\.id)
+        guard let item = items.first, let id = UUID(uuidString: item), id != target,
+              done.contains(id) == done.contains(target),
+              let from = sorted.firstIndex(of: id), let to = sorted.firstIndex(of: target) else { return false }
+        sorted.insert(sorted.remove(at: from), at: to)
+        order = sorted.map(\.uuidString).joined(separator: ",")
+        return true
+    }
+
+    private func toggleDone(_ id: UUID) {
+        completed = done.symmetricDifference([id]).map(\.uuidString).joined(separator: ",")
+        if done.contains(id) { showsCompleted = false }
+    }
+
+    private func startFocus(_ id: UUID) {
+        guard !model.isTimerActive,
+              model.selectedTaskID == id || model.selectFocusTask(id, from: .tasksScreen),
+              model.selectedPhase == .focus || model.selectPhase(.focus, from: .tasksScreen),
+              model.selectedTaskID == id, model.selectedPhase == .focus, model.start() else { return }
+        focusedTimer.wrappedValue = true
+        mainTabSelection.wrappedValue = .timer
+    }
+
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @Bindable var model: AppModel
@@ -64,12 +100,16 @@ struct TasksScreen: View {
             if visibleSummaries.isEmpty {
                 TaskBoardEmptyState()
             } else {
-                ForEach(visibleSummaries) { summary in
-                    Divider().overlay(PomodoroughTheme.steel.opacity(0.45))
-                    taskRow(for: summary)
-                        .contextMenu {
-                            taskRowMenu(for: summary)
-                        }
+                let finished = done
+                rows(visibleSummaries.filter { !finished.contains($0.id) })
+                let folded = visibleSummaries.filter { finished.contains($0.id) }
+                if !folded.isEmpty {
+                    DisclosureGroup(isExpanded: $showsCompleted) {
+                        rows(folded)
+                    } label: {
+                        Label("Completed (\(folded.count))", systemImage: "checkmark.circle")
+                    }
+                    .padding()
                 }
             }
         }
@@ -83,12 +123,23 @@ struct TasksScreen: View {
     }
 
     @ViewBuilder
+    private func rows(_ summaries: [TaskDailySummary]) -> some View {
+        ForEach(summaries) { summary in
+            Divider().overlay(PomodoroughTheme.steel.opacity(0.45))
+            taskRow(for: summary)
+                .contextMenu { taskRowMenu(for: summary) }
+                .dropDestination(for: String.self) { items, _ in move(items, to: summary.id) }
+        }
+    }
+
+    @ViewBuilder
     private func taskRow(for summary: TaskDailySummary) -> some View {
         let row = TaskSummaryRow(
             summary: summary,
             isFocusTask: model.selectedTaskID == summary.id,
             selectFocus: { model.selectFocusTask(summary.id, from: .tasksScreen) },
-            rename: coreCapabilities.supportsTaskRename ? { beginRename(summary) } : nil,
+            start: model.isTimerActive || done.contains(summary.id) ? nil : { startFocus(summary.id) },
+            inlineRename: coreCapabilities.supportsTaskRename ? { commitRename(id: summary.id, title: $0) } : nil,
             delete: { requestDelete(summary) }
         )
 #if os(iOS)
@@ -100,6 +151,11 @@ struct TasksScreen: View {
 
     @ViewBuilder
     private func taskRowMenu(for summary: TaskDailySummary) -> some View {
+        if done.contains(summary.id) {
+            Button("Reopen", systemImage: "arrow.uturn.backward") { toggleDone(summary.id) }
+        } else {
+            Button("Mark complete", systemImage: "checkmark.circle.fill") { toggleDone(summary.id) }
+        }
         Button("Set as focus task", systemImage: "checkmark.circle") {
             model.selectFocusTask(summary.id, from: .tasksScreen)
         }
@@ -118,7 +174,10 @@ struct TasksScreen: View {
     /// the undo window ends.
     private var summaries: [TaskDailySummary] {
         let hidden = pendingDeletion.entry?.id
-        let all = model.taskSummaries(for: today)
+        let rank = Dictionary(ids(order).enumerated().map { ($1, $0) }, uniquingKeysWith: min)
+        let all = model.taskSummaries(for: today).sorted {
+            rank[$0.id, default: .max] < rank[$1.id, default: .max]
+        }
         guard let hidden else { return all }
         return all.filter { $0.id != hidden }
     }

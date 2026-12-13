@@ -159,6 +159,8 @@ private struct TimerMachineCardContent: View {
 }
 
 private struct TimerMachineDialSection: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var sunrise = false
     let model: AppModel
     let layout: TimerLayout
     var usesCompactDial = false
@@ -167,21 +169,55 @@ private struct TimerMachineDialSection: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            if usesCompactDial, let compactHeight {
-                dialContent
-                    .frame(height: compactHeight)
-            } else if usesCompactDial {
-                dialContent
-                    .aspectRatio(TimerMachineCard.compactDialAspectRatio, contentMode: .fit)
-            } else {
-                dialContent
-            }
+            sizedDial
+                .overlay { sunriseOverlay }
+                .sensoryFeedback(.success, trigger: model.completionAlertTimerID) { _, id in id != nil }
+                .task(id: model.completionAlertTimerID) { await animateCompletionSunrise() }
         }
         .contentShape(.rect)
         .gesture(
             TapGesture().onEnded { onTap?() },
             isEnabled: onTap != nil
         )
+    }
+
+    @ViewBuilder
+    private var sizedDial: some View {
+        if usesCompactDial, let compactHeight {
+            dialContent
+                .frame(height: compactHeight)
+        } else if usesCompactDial {
+            dialContent
+                .aspectRatio(TimerMachineCard.compactDialAspectRatio, contentMode: .fit)
+        } else {
+            dialContent
+        }
+    }
+
+    @ViewBuilder
+    private var sunriseOverlay: some View {
+        if sunrise {
+            GeometryReader { proxy in
+                RadialGradient(
+                    colors: [.white, .orange.opacity(0.7), .clear],
+                    center: UnitPoint(x: 0.5, y: 0.78),
+                    startRadius: 0,
+                    endRadius: min(proxy.size.width, proxy.size.height) * 0.22
+                )
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .transition(.opacity)
+        }
+    }
+
+    private func animateCompletionSunrise() async {
+        sunrise = false
+        guard !reduceMotion, model.hasActiveCompletionAlert else { return }
+        withAnimation(.easeOut(duration: 0.45)) { sunrise = true }
+        try? await Task.sleep(for: .milliseconds(650))
+        guard !Task.isCancelled else { return }
+        withAnimation(.easeIn(duration: 0.85)) { sunrise = false }
     }
 
     @ViewBuilder

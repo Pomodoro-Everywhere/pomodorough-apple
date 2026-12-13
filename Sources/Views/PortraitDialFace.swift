@@ -1,7 +1,16 @@
 import SwiftUI
 
+private struct DialLabelBounds: PreferenceKey {
+    static var defaultValue: [Anchor<CGRect>] { [] }
+
+    static func reduce(value: inout [Anchor<CGRect>], nextValue: () -> [Anchor<CGRect>]) {
+        value.append(contentsOf: nextValue())
+    }
+}
+
 struct PortraitDialFace: View {
     @ScaledMetric(relativeTo: .caption) private var captionSize: CGFloat = 12
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let progress: Double
     let phase: TimerPhase
     let status: String
@@ -11,8 +20,10 @@ struct PortraitDialFace: View {
     var completedFocusCount = 0
     var isIdle = false
 
+    @Environment(\.portraitTimerFocus) private var immersive
     private var focus: Bool { phase == .focus }
     private var labelInk: Color { focus ? PomodoroughTheme.platformDeep : PomodoroughTheme.porcelain }
+    private var halo: Color { focus ? .white : PomodoroughTheme.platformDeep }
     private var digitInk: Color { focus ? PomodoroughTheme.platformDeep : PomodoroughTheme.ticket }
 
     var body: some View {
@@ -37,30 +48,43 @@ struct PortraitDialFace: View {
             TickMarks(count: minutes)
                 .stroke(labelInk.opacity(0.72), style: StrokeStyle(lineWidth: diameter * 0.004, lineCap: .round))
                 .padding(diameter * 0.024)
-            VStack(spacing: labelSize * 0.35) {
-                readout(diameter: diameter, labelFont: labelFont, spacing: labelSize * 0.35)
+            let gap = labelSize * 0.5
+            VStack(spacing: gap) {
+                readout(diameter: diameter, labelFont: labelFont, spacing: gap)
                 LongBreakProgressIndicator(completedToday: completedFocusCount, color: digitInk, font: labelFont)
-                    .background(labelBackdrop(diameter: diameter))
+                    .anchorPreference(key: DialLabelBounds.self, value: .bounds) { [$0] }
             }
-            .frame(width: diameter * 0.76)
+            .compositingGroup()
+            .shadow(color: halo.opacity(0.5), radius: diameter * 0.035)
+            .backgroundPreferenceValue(DialLabelBounds.self) { anchors in
+                labelHalos(anchors, diameter: diameter)
+            }
+            .frame(width: diameter * (immersive.wrappedValue ? 0.84 : 0.76))
         }
-        .coordinateSpace(name: "portraitDial")
         .aspectRatio(1, contentMode: .fit)
     }
 
-    // The sky stays light during focus and dark during breaks in this central area.
-    // Wider translations and larger type can reach the stars or the snowy ridges.
-    private func labelBackdrop(diameter: CGFloat) -> some View {
-        GeometryReader { geometry in
-            let bounds = geometry.frame(in: .named("portraitDial"))
-            let bottom = bounds.maxY / diameter
-            let safeWidth: CGFloat = bottom <= 0.54 ? 0.76 : (bottom <= 0.62 ? 0.55 : 0.22)
-            if bounds.minY < diameter * 0.26 || bottom > 0.75 || bounds.width > diameter * safeWidth {
-                RoundedRectangle(cornerRadius: geometry.size.height * 0.25)
-                    .fill((focus ? Color.white : PomodoroughTheme.platformDeep).opacity(0.9))
-                    .padding(-diameter * 0.008)
+    // Draw all halos behind the entire stack. A blur on each label can wash out
+    // the text next to it, particularly at large accessibility sizes.
+    private func labelHalos(_ anchors: [Anchor<CGRect>], diameter: CGFloat) -> some View {
+        let blur = diameter * 0.035
+        return GeometryReader { geometry in
+            let top = (diameter - geometry.size.height) / 2
+            Path { path in
+                for anchor in anchors {
+                    let bounds = geometry[anchor]
+                    let bottom = (top + bounds.maxY) / diameter
+                    let safeWidth: CGFloat = bottom <= 0.54 ? 0.76 : (bottom <= 0.60 ? 0.62 : 0.22)
+                    if top + bounds.minY < diameter * 0.26 || bottom > 0.75 || bounds.width > diameter * safeWidth {
+                        path.addRoundedRect(in: bounds.insetBy(dx: -blur, dy: -blur),
+                                            cornerSize: CGSize(width: blur, height: blur))
+                    }
+                }
             }
+            .fill(halo.opacity(0.72))
+            .blur(radius: blur)
         }
+        .allowsHitTesting(false)
     }
 
     private func readout(diameter: CGFloat, labelFont: Font, spacing: CGFloat) -> some View {
@@ -70,14 +94,16 @@ struct PortraitDialFace: View {
                 .foregroundStyle(labelInk)
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
-                .background(labelBackdrop(diameter: diameter))
+                .anchorPreference(key: DialLabelBounds.self, value: .bounds) { [$0] }
             Text(timeText)
-                .font(.system(size: diameter * 0.28, weight: .bold, design: .rounded))
+                .contentTransition(reduceMotion ? .identity : .numericText(countsDown: true))
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: timeText)
+                .font(.system(size: diameter * (immersive.wrappedValue ? 0.31 : 0.28), weight: .bold, design: .rounded))
                 .monospacedDigit()
                 .minimumScaleFactor(0.48)
                 .lineLimit(1)
                 .foregroundStyle(digitInk)
-                .background(labelBackdrop(diameter: diameter))
+                .anchorPreference(key: DialLabelBounds.self, value: .bounds) { [$0] }
                 .accessibilityIdentifier("AP08-countdown-digits")
             if !isIdle {
                 Text(status)
@@ -85,7 +111,7 @@ struct PortraitDialFace: View {
                     .foregroundStyle(labelInk)
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
-                    .background(labelBackdrop(diameter: diameter))
+                    .anchorPreference(key: DialLabelBounds.self, value: .bounds) { [$0] }
             }
         }
         .timerAccessibilityElement(phase: phase, status: status, timeText: timeText)

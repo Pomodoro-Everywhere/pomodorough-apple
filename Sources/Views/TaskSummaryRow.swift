@@ -9,8 +9,11 @@ struct TaskSummaryRow: View {
     let summary: TaskDailySummary
     var isFocusTask = false
     var selectFocus: () -> Void = {}
-    /// macOS double-click rename; nil hides the affordance.
-    var rename: (() -> Void)? = nil
+    var start: (() -> Void)?
+    var inlineRename: ((String) -> Void)?
+    @State private var editing = false
+    @State private var draft = ""
+    @FocusState private var focused: Bool
     let delete: () -> Void
 
     var body: some View {
@@ -91,15 +94,48 @@ struct TaskSummaryRow: View {
         }
     }
 
+    @ViewBuilder
     private var taskTitle: some View {
-        Text(summary.task.title)
-            .font(.body.weight(.semibold))
-#if os(macOS)
-            .onTapGesture(count: 2) { rename?() }
-#endif
+        if editing {
+            HStack {
+                TextField("Task title", text: $draft)
+                    .focused($focused)
+                    .onAppear { focused = true }
+                    .onSubmit(save)
+                Button("Rename", systemImage: "checkmark", action: save)
+                    .disabled(!FocusTask.acceptsDraft(draft))
+                Button("Cancel", systemImage: "xmark") { editing = false }
+            }
+            .labelStyle(.iconOnly)
+        } else {
+            Text(summary.task.title)
+                .font(.body.weight(.semibold))
+                .onTapGesture(count: 2) {
+                    guard inlineRename != nil else { return }
+                    draft = summary.task.title
+                    editing = true
+                }
+                .draggable(summary.id.uuidString)
+        }
     }
 
+    private func save() {
+        guard FocusTask.acceptsDraft(draft) else { return }
+        editing = false
+        if draft != summary.task.title { inlineRename?(draft) }
+    }
+
+    @ViewBuilder
     private var focusControl: some View {
+        if let start, !editing {
+            Button(action: start) {
+                Image(systemName: "play.circle.fill")
+                    .font(.title2)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(.rect)
+            }
+            .accessibilityLabel("Start focus, \(summary.task.title)")
+        }
         Button(action: selectFocus) {
             VStack(spacing: 0) {
                 Image(systemName: isFocusTask ? "checkmark.circle.fill" : "timer")

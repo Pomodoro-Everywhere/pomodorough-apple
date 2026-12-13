@@ -67,48 +67,44 @@ struct JoinIrohRoomView: View {
         ZStack {
             RailwayBackdrop()
             ScrollViewReader { scroller in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 20) {
-                        heading
-                        Text("Joining saves your current workspace, downloads the room's fixed genesis and operations, then switches views. Leaving restores your previous workspace unchanged.")
-                            .foregroundStyle(PomodoroughTheme.sky)
-                            .fixedSize(horizontal: false, vertical: true)
-                        inviteField
-                            .background(alignment: .top) { minimumInviteFieldProbe }
-                            .id(Self.inviteFieldAnchor)
-                            .onGeometryChange(for: CGFloat.self, of: \.size.height) { _ in
-                                revealInviteField(with: scroller)
-                            }
-                        if !isJoinActionsDocked { joinActions }
-                        Text("Invite contains room secret and peer addresses. Treat it as sensitive. Endpoint secret key never leaves this device.")
-                            .font(.footnote)
-                            .foregroundStyle(PomodoroughTheme.steel)
-                            .fixedSize(horizontal: false, vertical: true)
+                // Keep the action bar outside the scroll view. Its error text
+                // changes the viewport itself, so scrolling to the field uses
+                // the new bottom edge even while the keyboard is moving.
+                VStack(spacing: 0) {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 20) {
+                            heading
+                            Text("Joining saves your current workspace, downloads the room's fixed genesis and operations, then switches views. Leaving restores your previous workspace unchanged.")
+                                .foregroundStyle(PomodoroughTheme.sky)
+                                .fixedSize(horizontal: false, vertical: true)
+                            inviteField
+                                .background(alignment: .top) { minimumInviteFieldProbe }
+                                .id(Self.inviteFieldAnchor)
+                                .onGeometryChange(for: CGFloat.self, of: \.size.height) { _ in
+                                    revealInviteField(with: scroller)
+                                }
+                            if !isJoinActionsDocked { joinActions }
+                            Text("Invite contains room secret and peer addresses. Treat it as sensitive. Endpoint secret key never leaves this device.")
+                                .font(.footnote)
+                                .foregroundStyle(PomodoroughTheme.steel)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding(24)
+                        .frame(maxWidth: 620)
+                        .frame(maxWidth: .infinity)
                     }
-                    .padding(24)
-                    .frame(maxWidth: 620)
-                    .frame(maxWidth: .infinity)
-                }
-                .scrollDismissesKeyboard(.interactively)
-                // IOS18-06: the invite field grows to ten lines, which pushed
-                // "Validate and join" under the keyboard. A bottom inset rides
-                // the keyboard's safe area, so the action stays visible.
-                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    .scrollDismissesKeyboard(.interactively)
+                    .onGeometryChange(for: CGFloat.self, of: \.size.height) { _ in
+                        revealInviteField(with: scroller)
+                    }
                     if isJoinActionsDocked { dockedJoinActions }
-                }
-                .onScrollGeometryChange(for: CGFloat.self, of: \.contentInsets.bottom) { _, _ in
-                    revealInviteField(with: scroller)
-                }
-                // An error that undocks the actions stays in view instead.
-                .onChange(of: isJoinActionsDocked) {
-                    if joinError == nil { revealInviteField(with: scroller) }
                 }
             }
         }
         // The stack sits inside the safe area, so its height runs from the
         // navigation bar to the keyboard (or the bottom of the sheet). The
-        // dock is an inset of the scroll view inside it, so docking does not
-        // change this measure.
+        // dock shares that height with the scroll view, so docking does
+        // not change this measure.
         .onGeometryChange(for: CGFloat.self, of: \.size.height) { unobscuredHeight = $0 }
     }
 
@@ -148,16 +144,22 @@ struct JoinIrohRoomView: View {
             .onGeometryChange(for: CGFloat.self, of: \.size.height) { minimumInviteFieldHeight = $0 }
     }
 
-    /// R55-AU05: the keyboard, the docked action and its error all raise
-    /// the bottom inset, but the system only scrolls the caret line into
+    /// R55-AU05: the keyboard, the docked action and its error shrink
+    /// the viewport, but the system only scrolls the caret line into
     /// view. On short phones (iPhone SE) the dock then covered the field.
     /// Aligning the field's bottom with the top of the dock leaves taller
     /// phones still: there the target offset clamps to the top of the
     /// content, because the field already fits.
     private func revealInviteField(with scroller: ScrollViewProxy) {
         guard isInviteFocused || joinError != nil else { return }
-        withAnimation(reduceMotion ? nil : .default) {
+        // Keep inline errors in view when the dock no longer fits.
+        if joinError != nil {
+            guard isJoinActionsDocked else { return }
             scroller.scrollTo(Self.inviteFieldAnchor, anchor: .bottom)
+        } else {
+            withAnimation(reduceMotion ? nil : .default) {
+                scroller.scrollTo(Self.inviteFieldAnchor, anchor: .bottom)
+            }
         }
     }
 

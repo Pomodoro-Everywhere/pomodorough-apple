@@ -1,7 +1,12 @@
 import SwiftUI
 
+extension EnvironmentValues {
+    @Entry var mainTabSelection: Binding<MainTab> = .constant(.timer)
+}
+
 struct MainContainer: View {
     let model: AppModel
+    @State private var focusedTimer = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 #if os(iOS)
     @State private var selectedTab = MainTab.timer
@@ -12,6 +17,12 @@ struct MainContainer: View {
 
     var body: some View {
         platformContent
+            .environment(\.portraitTimerFocus, $focusedTimer)
+#if os(iOS)
+            .environment(\.mainTabSelection, $selectedTab)
+#else
+            .environment(\.mainTabSelection, destinationBinding(\.selectedTab))
+#endif
 #if os(iOS)
             .onOpenURL { url in
                 if Self.handleTimerURL(url, model: model) {
@@ -79,6 +90,8 @@ struct MainContainer: View {
             .toolbar {
                 ToolbarItem(placement: .principal) {
                     macOSNavigation
+                        .opacity(focusedTimer ? 0.8 : 1)
+                        .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: focusedTimer)
                 }
                 ToolbarItem(placement: .primaryAction) {
                     AccountSyncToolbarButton(model: model, showsAccount: $showsAccount)

@@ -7,11 +7,22 @@ import UIKit
 struct TimerTaskPicker: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
+    @Environment(\.portraitTimerFocus) private var portraitTimerFocus
     @Bindable var model: AppModel
     let layout: TimerLayout
 
     var body: some View {
-        pickerBody(for: dynamicTypeSize)
+        if portraitTimerFocus.wrappedValue && model.activeTimer?.status == .running {
+            if model.selectedTaskID != nil {
+                Text(selectedTitle)
+                    .font(.headline)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(PomodoroughTheme.porcelain)
+            }
+        } else {
+            pickerBody(for: dynamicTypeSize)
+        }
     }
 
     @ViewBuilder
