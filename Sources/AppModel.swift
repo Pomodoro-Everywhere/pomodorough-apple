@@ -285,6 +285,8 @@ final class AppModel {
 
     private(set) var sessionState: SessionState = .restoring
     private(set) var canonicalTimer: CanonicalTimer?
+    private(set) var taskBoardOrder: [UUID] = []
+    private(set) var taskBoardDone: Set<UUID> = []
     /// IOS27-23: the person used a timer control in this process, from the
     /// Timer screen, the menu bar, a widget link or the Watch. A timer change
     /// that sync or automatic completion delivers leaves it false. It never
@@ -599,9 +601,11 @@ final class AppModel {
         // error instead of dropping silently.
         if let message = transition.bootstrapCaptureError { errorMessage = message }
         guard accountDeletionPurgeState == nil else {
+            clearTaskBoardPreferences()
             quarantineAccountDeletion()
             return
         }
+        loadTaskBoardPreferences()
         applyCoordinatorPublication(accountSessionCoordinator.publication)
         let projectionSucceeded = rebuildOptimisticState()
         applyCoordinatorEffects(accountSessionCoordinator.loadCompletionEffects(
@@ -962,6 +966,60 @@ final class AppModel {
         let created = UUID()
         defaults.set(created.uuidString, forKey: Self.watchWorkspaceGenerationKey)
         cachedWatchWorkspaceGeneration = created
+        clearTaskBoardPreferences()
+    }
+
+    func setTaskBoardOrder(_ ids: [UUID]) {
+        let liveIDs = Set(tasks.map(\.id))
+        let filtered = ids.filter { liveIDs.contains($0) }
+        guard filtered != taskBoardOrder else { return }
+        taskBoardOrder = filtered
+        saveTaskBoardPreferences()
+    }
+
+    func toggleTaskBoardDone(_ id: UUID) {
+        let liveIDs = Set(tasks.map(\.id))
+        var updated = taskBoardDone.intersection(liveIDs)
+        if liveIDs.contains(id) {
+            updated.formSymmetricDifference([id])
+        }
+        taskBoardDone = updated
+        saveTaskBoardPreferences()
+    }
+
+    func clearTaskBoardPreferences() {
+        taskBoardOrder = []
+        taskBoardDone = []
+        defaults.removeObject(forKey: Self.taskBoardOrderKey)
+        defaults.removeObject(forKey: Self.taskBoardDoneKey)
+    }
+
+    private func loadTaskBoardPreferences() {
+        let rawOrder = defaults.string(forKey: Self.taskBoardOrderKey) ?? ""
+        let rawDone = defaults.string(forKey: Self.taskBoardDoneKey) ?? ""
+        taskBoardOrder = Self.parseTaskBoardUUIDs(rawOrder)
+        taskBoardDone = Set(Self.parseTaskBoardUUIDs(rawDone))
+    }
+
+    private func pruneTaskBoardPreferences() {
+        let liveIDs = Set(tasks.map(\.id))
+        let prunedOrder = taskBoardOrder.filter { liveIDs.contains($0) }
+        let prunedDone = taskBoardDone.intersection(liveIDs)
+        guard prunedOrder != taskBoardOrder || prunedDone != taskBoardDone else { return }
+        taskBoardOrder = prunedOrder
+        taskBoardDone = prunedDone
+        saveTaskBoardPreferences()
+    }
+
+    private func saveTaskBoardPreferences() {
+        let orderValue = taskBoardOrder.map(\.uuidString).joined(separator: ",")
+        let doneValue = taskBoardDone.map(\.uuidString).sorted().joined(separator: ",")
+        defaults.set(orderValue, forKey: Self.taskBoardOrderKey)
+        defaults.set(doneValue, forKey: Self.taskBoardDoneKey)
+    }
+
+    private static func parseTaskBoardUUIDs(_ raw: String) -> [UUID] {
+        raw.split(separator: ",").compactMap { UUID(uuidString: String($0)) }
     }
 
     func makeWatchSnapshot() -> WatchTimerSnapshot {
@@ -3544,7 +3602,10 @@ final class AppModel {
         guard let publication else { return }
         if canonicalTimer != publication.canonicalTimer { canonicalTimer = publication.canonicalTimer }
         if history != publication.history { history = publication.history }
-        if tasks != publication.tasks { tasks = publication.tasks }
+        if tasks != publication.tasks {
+            tasks = publication.tasks
+            pruneTaskBoardPreferences()
+        }
         if projectedAutoStartBreaks != publication.autoStartBreaks { projectedAutoStartBreaks = publication.autoStartBreaks }
         if projectedSelectedTaskID != publication.selectedTaskID { projectedSelectedTaskID = publication.selectedTaskID }
         if completionAlertTimerID != publication.completionAlertTimerID { completionAlertTimerID = publication.completionAlertTimerID }
@@ -3887,7 +3948,10 @@ final class AppModel {
         )
         if canonicalTimer != publication.canonicalTimer { canonicalTimer = publication.canonicalTimer }
         if history != publication.history { history = publication.history }
-        if tasks != publication.tasks { tasks = publication.tasks }
+        if tasks != publication.tasks {
+            tasks = publication.tasks
+            pruneTaskBoardPreferences()
+        }
         if timerState != publication.state { timerState = publication.state }
         if projectedAutoStartBreaks != publication.autoStartBreaks { projectedAutoStartBreaks = publication.autoStartBreaks }
         if projectedSelectedTaskID != publication.selectedTaskID { projectedSelectedTaskID = publication.selectedTaskID }
@@ -3907,7 +3971,10 @@ final class AppModel {
         let publication = statePublisher.fallbackPublication(from: timerState)
         if canonicalTimer != publication.canonicalTimer { canonicalTimer = publication.canonicalTimer }
         if history != publication.history { history = publication.history }
-        if tasks != publication.tasks { tasks = publication.tasks }
+        if tasks != publication.tasks {
+            tasks = publication.tasks
+            pruneTaskBoardPreferences()
+        }
         if projectedAutoStartBreaks != publication.autoStartBreaks { projectedAutoStartBreaks = publication.autoStartBreaks }
         if projectedSelectedTaskID != publication.selectedTaskID { projectedSelectedTaskID = publication.selectedTaskID }
         watchSync.push()
@@ -4474,6 +4541,8 @@ final class AppModel {
     // to the workspace that was current when the watch built them. Rotated
     // at account and room ownership changes; persisted across restarts.
     private static let watchWorkspaceGenerationKey = "watch-workspace-generation-v1"
+    private static let taskBoardOrderKey = "taskBoardOrder"
+    private static let taskBoardDoneKey = "taskBoardDone"
 
     private static var platform: String {
 #if os(iOS)
