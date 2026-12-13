@@ -8,6 +8,7 @@ struct TaskSummaryRow: View {
 
     let summary: TaskDailySummary
     var isFocusTask = false
+    var selectFocus: () -> Void = {}
     /// macOS double-click rename; nil hides the affordance.
     var rename: (() -> Void)? = nil
     let delete: () -> Void
@@ -30,8 +31,9 @@ struct TaskSummaryRow: View {
 
     private var stackedRow: some View {
         HStack(spacing: TaskBoardColumns.spacing) {
+            focusControl
             VStack(alignment: .leading, spacing: 6) {
-                titleRow
+                taskTitle
                 Text("\(summary.finishedPomodoros) pomodoros · \(TaskTimeText.shortMinutes(spentMinutes))")
                     .accessibilityLabel(summaryAccessibilityLabel)
             }
@@ -41,21 +43,15 @@ struct TaskSummaryRow: View {
     }
 
     /// IOS27-13: at accessibility sizes the title takes the full row width.
-    /// The badge, the summary and the trash button follow it on their own
+    /// The summary and the controls follow it on their own
     /// lines, so the trash button sits at the end of the row, not halfway
     /// down a long title.
     private var accessibilityRow: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(summary.task.title)
-                .font(.body.weight(.semibold))
-#if os(macOS)
-                .onTapGesture(count: 2) { rename?() }
-#endif
-            if isFocusTask {
-                focusBadge
-            }
+            taskTitle
             Text("\(summary.finishedPomodoros) pomodoros · \(TaskTimeText.shortMinutes(spentMinutes))")
                 .accessibilityLabel(summaryAccessibilityLabel)
+            focusControl
             deleteControl
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -66,8 +62,11 @@ struct TaskSummaryRow: View {
             // IOS27-21: no line limit. A two-line cap cut long titles off
             // on the open Duo and iPad, the only places this layout shows,
             // and no other screen there shows the whole title.
-            titleRow
-                .frame(maxWidth: .infinity, alignment: .leading)
+            HStack {
+                focusControl
+                taskTitle
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: TaskBoardColumns.spacing) {
                 Text("\(summary.finishedPomodoros)")
                     .containerRelativeFrame(
@@ -92,25 +91,31 @@ struct TaskSummaryRow: View {
         }
     }
 
-    private var titleRow: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(summary.task.title)
-                .font(.body.weight(.semibold))
+    private var taskTitle: some View {
+        Text(summary.task.title)
+            .font(.body.weight(.semibold))
 #if os(macOS)
-                .onTapGesture(count: 2) { rename?() }
+            .onTapGesture(count: 2) { rename?() }
 #endif
-            if isFocusTask {
-                focusBadge
-            }
-        }
     }
 
-    /// Marks the task the timer attributes focus runs to.
-    private var focusBadge: some View {
-        Label("Focus", systemImage: "checkmark.circle.fill")
-            .font(.caption2.weight(.bold))
-            .foregroundStyle(PomodoroughTheme.signalText)
-            .accessibilityLabel("Focus task")
+    private var focusControl: some View {
+        Button(action: selectFocus) {
+            VStack(spacing: 0) {
+                Image(systemName: isFocusTask ? "checkmark.circle.fill" : "timer")
+                Text("Focus")
+                    .font(.caption.weight(.semibold))
+            }
+            .foregroundStyle(isFocusTask ? PomodoroughTheme.signalText : PomodoroughTheme.secondaryText)
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(String(localized: "Focus task, \(summary.task.title)"))
+        .accessibilityAddTraits(isFocusTask ? .isSelected : [])
+        .accessibilityHint("Applies to the current running focus timer and the next timer.")
+        .help("Set as focus task")
+        .disabled(isFocusTask)
     }
 
     private var spentMinutes: Int {

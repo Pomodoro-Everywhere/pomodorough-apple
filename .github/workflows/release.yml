@@ -260,24 +260,27 @@ jobs:
       # never silently build wrong bits. DerivedData keys are unified across
       # the gating jobs so Debug/Release and iOS/macOS intermediates share
       # hits instead of recompiling per shard.
-      - name: Cache SwiftPM checkouts
+      - name: Cache SwiftPM packages
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
-          path: ${{ env.DERIVED_DATA_PATH }}/SourcePackages/checkouts
-          key: release-spm-macos-26-xcode-26.6-rust-1.97.1-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          path: ${{ env.DERIVED_DATA_PATH }}/SourcePackages
+          key: release-spm-v2-macos-26-xcode-26.6-rust-1.97.1-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
           restore-keys: |
-            release-spm-macos-26-xcode-26.6-rust-1.97.1-
+            release-spm-v2-macos-26-xcode-26.6-rust-1.97.1-
 
       - name: Cache DerivedData build intermediates
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
+            ${{ env.DERIVED_DATA_PATH }}/CompilationCache.noindex
             ${{ env.DERIVED_DATA_PATH }}/ModuleCache.noindex
             ${{ env.DERIVED_DATA_PATH }}/Build/Intermediates.noindex
             ${{ env.DERIVED_DATA_PATH }}/SDKStatCaches.noindex
-          key: release-deriveddata-macos-26-xcode-26.6-rust-1.97.1-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+            ${{ env.DERIVED_DATA_PATH }}/SDKExplicitPrecompiledModules
+            ~/Library/Caches/org.swift.swiftpm/manifests
+          key: release-deriveddata-macos-26-xcode-26.6-rust-1.97.1-cas-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Supporting/OptimizedTests.xcconfig') }}
           restore-keys: |
-            release-deriveddata-macos-26-xcode-26.6-rust-1.97.1-
+            release-deriveddata-macos-26-xcode-26.6-rust-1.97.1-cas-
 
       - name: Resolve Swift packages without trusting a broken sandbox
         run: >-
@@ -307,7 +310,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          tar -czf "$RUNNER_TEMP/ios-test-products.tar.gz" -C "$DERIVED_DATA_PATH/Build/Products" .
+          GZIP=-1 tar -czf "$RUNNER_TEMP/ios-test-products.tar.gz" -C "$DERIVED_DATA_PATH/Build/Products" .
 
       - name: Upload iOS test products for UI shards
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -489,24 +492,27 @@ jobs:
       - name: Show Xcode version
         run: xcodebuild -version
 
-      - name: Cache SwiftPM checkouts
+      - name: Cache SwiftPM packages
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
-          path: ${{ env.DERIVED_DATA_PATH }}/SourcePackages/checkouts
-          key: release-spm-macos-26-xcode-26.6-rust-1.97.1-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          path: ${{ env.DERIVED_DATA_PATH }}/SourcePackages
+          key: release-spm-v2-macos-26-xcode-26.6-rust-1.97.1-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
           restore-keys: |
-            release-spm-macos-26-xcode-26.6-rust-1.97.1-
+            release-spm-v2-macos-26-xcode-26.6-rust-1.97.1-
 
       - name: Cache DerivedData build intermediates
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
+            ${{ env.DERIVED_DATA_PATH }}/CompilationCache.noindex
             ${{ env.DERIVED_DATA_PATH }}/ModuleCache.noindex
             ${{ env.DERIVED_DATA_PATH }}/Build/Intermediates.noindex
             ${{ env.DERIVED_DATA_PATH }}/SDKStatCaches.noindex
-          key: release-deriveddata-macos-26-xcode-26.6-rust-1.97.1-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+            ${{ env.DERIVED_DATA_PATH }}/SDKExplicitPrecompiledModules
+            ~/Library/Caches/org.swift.swiftpm/manifests
+          key: release-deriveddata-macos-26-xcode-26.6-rust-1.97.1-cas-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Supporting/OptimizedTests.xcconfig') }}
           restore-keys: |
-            release-deriveddata-macos-26-xcode-26.6-rust-1.97.1-
+            release-deriveddata-macos-26-xcode-26.6-rust-1.97.1-cas-
 
       - name: Resolve Swift packages without trusting a broken sandbox
         run: >-
@@ -647,24 +653,27 @@ jobs:
       # never silently build wrong bits. DerivedData keys are unified across
       # the gating jobs so Debug/Release and iOS/macOS intermediates share
       # hits instead of recompiling per shard.
-      - name: Cache SwiftPM checkouts
+      - name: Cache SwiftPM packages
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
-          path: ${{ env.DERIVED_DATA_PATH }}/SourcePackages/checkouts
-          key: release-spm-macos-26-xcode-26.6-rust-1.97.1-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          path: ${{ env.DERIVED_DATA_PATH }}/SourcePackages
+          key: release-spm-v2-macos-26-xcode-26.6-rust-1.97.1-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
           restore-keys: |
-            release-spm-macos-26-xcode-26.6-rust-1.97.1-
+            release-spm-v2-macos-26-xcode-26.6-rust-1.97.1-
 
       - name: Cache DerivedData build intermediates
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
+            ${{ env.DERIVED_DATA_PATH }}/CompilationCache.noindex
             ${{ env.DERIVED_DATA_PATH }}/ModuleCache.noindex
             ${{ env.DERIVED_DATA_PATH }}/Build/Intermediates.noindex
             ${{ env.DERIVED_DATA_PATH }}/SDKStatCaches.noindex
-          key: release-deriveddata-macos-26-xcode-26.6-rust-1.97.1-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+            ${{ env.DERIVED_DATA_PATH }}/SDKExplicitPrecompiledModules
+            ~/Library/Caches/org.swift.swiftpm/manifests
+          key: release-deriveddata-macos-26-xcode-26.6-rust-1.97.1-cas-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Supporting/OptimizedTests.xcconfig') }}
           restore-keys: |
-            release-deriveddata-macos-26-xcode-26.6-rust-1.97.1-
+            release-deriveddata-macos-26-xcode-26.6-rust-1.97.1-cas-
 
       - name: Resolve Swift packages without trusting a broken sandbox
         run: >-
@@ -843,13 +852,13 @@ jobs:
           xcrun simctl ui "$udid" appearance dark
           echo "udid=$udid" >> "$GITHUB_OUTPUT"
 
-      - name: Cache SwiftPM checkouts
+      - name: Cache SwiftPM packages
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
-          path: ${{ env.DERIVED_DATA_PATH }}/SourcePackages/checkouts
-          key: release-spm-macos-26-xcode-26.6-rust-1.97.1-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          path: ${{ env.DERIVED_DATA_PATH }}/SourcePackages
+          key: release-spm-v2-macos-26-xcode-26.6-rust-1.97.1-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
           restore-keys: |
-            release-spm-macos-26-xcode-26.6-rust-1.97.1-
+            release-spm-v2-macos-26-xcode-26.6-rust-1.97.1-
 
       - name: Resolve Swift packages without trusting a broken sandbox
         run: >-
@@ -978,24 +987,27 @@ jobs:
       # never silently build wrong bits. DerivedData keys are unified across
       # the gating jobs so Debug/Release and iOS/macOS intermediates share
       # hits instead of recompiling per shard.
-      - name: Cache SwiftPM checkouts
+      - name: Cache SwiftPM packages
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
-          path: ${{ env.DERIVED_DATA_PATH }}/SourcePackages/checkouts
-          key: release-spm-macos-26-xcode-26.6-rust-1.97.1-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          path: ${{ env.DERIVED_DATA_PATH }}/SourcePackages
+          key: release-spm-v2-macos-26-xcode-26.6-rust-1.97.1-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
           restore-keys: |
-            release-spm-macos-26-xcode-26.6-rust-1.97.1-
+            release-spm-v2-macos-26-xcode-26.6-rust-1.97.1-
 
       - name: Cache DerivedData build intermediates
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
+            ${{ env.DERIVED_DATA_PATH }}/CompilationCache.noindex
             ${{ env.DERIVED_DATA_PATH }}/ModuleCache.noindex
             ${{ env.DERIVED_DATA_PATH }}/Build/Intermediates.noindex
             ${{ env.DERIVED_DATA_PATH }}/SDKStatCaches.noindex
-          key: release-deriveddata-macos-26-xcode-26.6-rust-1.97.1-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+            ${{ env.DERIVED_DATA_PATH }}/SDKExplicitPrecompiledModules
+            ~/Library/Caches/org.swift.swiftpm/manifests
+          key: release-deriveddata-macos-26-xcode-26.6-rust-1.97.1-cas-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Supporting/OptimizedTests.xcconfig') }}
           restore-keys: |
-            release-deriveddata-macos-26-xcode-26.6-rust-1.97.1-
+            release-deriveddata-macos-26-xcode-26.6-rust-1.97.1-cas-
 
       - name: Resolve Swift packages without trusting a broken sandbox
         run: >-
@@ -1117,24 +1129,27 @@ jobs:
       # never silently build wrong bits. DerivedData keys are unified across
       # the gating jobs so Debug/Release and iOS/macOS intermediates share
       # hits instead of recompiling per shard.
-      - name: Cache SwiftPM checkouts
+      - name: Cache SwiftPM packages
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
-          path: ${{ env.DERIVED_DATA_PATH }}/SourcePackages/checkouts
-          key: release-spm-macos-26-xcode-26.6-rust-1.97.1-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          path: ${{ env.DERIVED_DATA_PATH }}/SourcePackages
+          key: release-spm-v2-macos-26-xcode-26.6-rust-1.97.1-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
           restore-keys: |
-            release-spm-macos-26-xcode-26.6-rust-1.97.1-
+            release-spm-v2-macos-26-xcode-26.6-rust-1.97.1-
 
       - name: Cache DerivedData build intermediates
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
+            ${{ env.DERIVED_DATA_PATH }}/CompilationCache.noindex
             ${{ env.DERIVED_DATA_PATH }}/ModuleCache.noindex
             ${{ env.DERIVED_DATA_PATH }}/Build/Intermediates.noindex
             ${{ env.DERIVED_DATA_PATH }}/SDKStatCaches.noindex
-          key: release-deriveddata-macos-26-xcode-26.6-rust-1.97.1-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+            ${{ env.DERIVED_DATA_PATH }}/SDKExplicitPrecompiledModules
+            ~/Library/Caches/org.swift.swiftpm/manifests
+          key: release-deriveddata-macos-26-xcode-26.6-rust-1.97.1-cas-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Supporting/OptimizedTests.xcconfig') }}
           restore-keys: |
-            release-deriveddata-macos-26-xcode-26.6-rust-1.97.1-
+            release-deriveddata-macos-26-xcode-26.6-rust-1.97.1-cas-
 
       - name: Resolve Swift packages without trusting a broken sandbox
         run: >-
@@ -1256,24 +1271,27 @@ jobs:
       # never silently build wrong bits. DerivedData keys are unified across
       # the gating jobs so Debug/Release and iOS/macOS intermediates share
       # hits instead of recompiling per shard.
-      - name: Cache SwiftPM checkouts
+      - name: Cache SwiftPM packages
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
-          path: ${{ env.DERIVED_DATA_PATH }}/SourcePackages/checkouts
-          key: release-spm-macos-26-xcode-26.6-rust-1.97.1-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          path: ${{ env.DERIVED_DATA_PATH }}/SourcePackages
+          key: release-spm-v2-macos-26-xcode-26.6-rust-1.97.1-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
           restore-keys: |
-            release-spm-macos-26-xcode-26.6-rust-1.97.1-
+            release-spm-v2-macos-26-xcode-26.6-rust-1.97.1-
 
       - name: Cache DerivedData build intermediates
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
+            ${{ env.DERIVED_DATA_PATH }}/CompilationCache.noindex
             ${{ env.DERIVED_DATA_PATH }}/ModuleCache.noindex
             ${{ env.DERIVED_DATA_PATH }}/Build/Intermediates.noindex
             ${{ env.DERIVED_DATA_PATH }}/SDKStatCaches.noindex
-          key: release-deriveddata-macos-26-xcode-26.6-rust-1.97.1-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+            ${{ env.DERIVED_DATA_PATH }}/SDKExplicitPrecompiledModules
+            ~/Library/Caches/org.swift.swiftpm/manifests
+          key: release-deriveddata-macos-26-xcode-26.6-rust-1.97.1-cas-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Supporting/OptimizedTests.xcconfig') }}
           restore-keys: |
-            release-deriveddata-macos-26-xcode-26.6-rust-1.97.1-
+            release-deriveddata-macos-26-xcode-26.6-rust-1.97.1-cas-
 
       - name: Resolve Swift packages without trusting a broken sandbox
         run: >-

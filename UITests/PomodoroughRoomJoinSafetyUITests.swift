@@ -46,10 +46,9 @@ final class PomodoroughRoomJoinSafetyUITests: XCTestCase {
         let join = app.buttons["Validate and join"]
         XCTAssertTrue(join.waitQuickly(timeout: 5))
         XCTAssertTrue(join.isEnabled)
-        let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        screenshot.name = "ios18-06-join-keyboard"
-        screenshot.lifetime = .keepAlways
-        add(screenshot)
+        if isUITestEvidenceRequested() {
+            attachScreenshot(named: "ios18-06-join-keyboard")
+        }
         XCTAssertTrue(join.isHittable, "the join action is visible while typing")
         XCTAssertLessThanOrEqual(
             join.frame.maxY, keyboard.frame.minY + 1,
@@ -67,12 +66,13 @@ final class PomodoroughRoomJoinSafetyUITests: XCTestCase {
         guard join.waitQuickly(timeout: 5), join.isEnabled, revealWholly(join, in: app) else {
             return XCTFail("join sheet with a prefilled invite did not show its join button: \(join.frame)")
         }
-        guard let bar = try? RenderedPixels.bar(
-            throughY: join.frame.midY, of: app.screenshot(), app: app, matching: isTicketGold
-        ) else {
-            return XCTFail("no yellow bar drawn through \(join.frame)")
-        }
+        waitUntilFrameSettles(join)
         let button = join.frame
+        guard let bar = try? RenderedPixels.bar(
+            throughY: button.midY, of: app.screenshot(), app: app, matching: isTicketGold
+        ) else {
+            return XCTFail("no yellow bar drawn through \(button)")
+        }
         XCTAssertGreaterThanOrEqual(button.height, 44, "touch target \(button)")
         XCTAssertTrue(
             button.insetBy(dx: -1, dy: -1).contains(bar.insetBy(dx: 1, dy: 1)),
@@ -147,13 +147,16 @@ final class PomodoroughRoomJoinSafetyUITests: XCTestCase {
         let dock = app.otherElements["join-room-actions"]
         XCTAssertTrue(dock.waitQuickly(timeout: 5), "Missing the docked join actions")
         waitUntilFrameSettles(field)
-        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        shot.name = "R55-AU05-open-\(contentSize)"
-        shot.lifetime = .keepAlways
-        add(shot)
-        XCTAssertFalse(app.keyboards.firstMatch.exists, "nothing is focused on open")
-        let visible = unobscuredRegion(dock: dock, in: app)
-        XCTAssertTrue(visible.contains(heading.frame), "\(contentSize): heading \(heading.frame) outside \(visible)")
+        guard let snap = UITestSnapshot.capture(app) else { return XCTFail("Missing snapshot") }
+        let headingFrame = snap.staticText(matching: "PEER TRANSFER")?.frame ?? .zero
+        let hasKeyboard = app.keyboards.firstMatch.exists
+        let visible = unobscuredRegion(in: snap, app: app, hasKeyboard: hasKeyboard)
+        let passed = !hasKeyboard && visible.contains(headingFrame)
+        if !passed || isUITestEvidenceRequested() {
+            attachScreenshot(named: "R55-AU05-open-\(contentSize)")
+        }
+        XCTAssertFalse(hasKeyboard, "nothing is focused on open")
+        XCTAssertTrue(visible.contains(headingFrame), "\(contentSize): heading \(headingFrame) outside \(visible)")
     }
 
     // R55-AU14, R55-AU15: check both portrait and landscape inside one launch
@@ -176,6 +179,14 @@ final class PomodoroughRoomJoinSafetyUITests: XCTestCase {
 
     private static let malformedInvite = "not-a-valid-invite"
 
+    private struct InviteFieldMeasurement {
+        let field: CGRect
+        let actions: CGRect
+        let region: CGRect
+        let value: String?
+        let problem: String?
+    }
+
     private func assertInviteFieldFitsBothOrientations(contentSize: String?) {
         continueAfterFailure = false
         let app = launchJoinApp(contentSize: contentSize)
@@ -189,20 +200,23 @@ final class PomodoroughRoomJoinSafetyUITests: XCTestCase {
             rotate(to: orientation)
             let label = "\(orientation == .portrait ? "portrait" : "landscape")-\(contentSize ?? "default")"
             let allowTopClip = orientation != .portrait && contentSize == "UICTContentSizeCategoryAccessibilityXXXL"
-            scrollBack(to: field, in: app, allowTopClip: allowTopClip)
-            assertInviteFieldReachable(field, in: app, context: "\(label)-typing", allowTopClip: allowTopClip)
+            let typing = scrollBack(to: field, in: app, allowTopClip: allowTopClip)
+            assertInviteFieldReachable(
+                field, in: app, context: "\(label)-typing", allowTopClip: allowTopClip, premeasured: typing
+            )
             app.buttons["Validate and join"].tap()
             XCTAssertTrue(app.staticTexts["Join room error"].waitQuickly(timeout: 10))
             XCTAssertTrue(app.keyboards.firstMatch.exists, "the keyboard stays up after the failed join")
-            scrollBack(to: field, in: app, allowTopClip: allowTopClip)
-            assertInviteFieldReachable(field, in: app, context: "\(label)-failed-join", allowTopClip: allowTopClip)
+            let failed = scrollBack(to: field, in: app, allowTopClip: allowTopClip)
+            assertInviteFieldReachable(
+                field, in: app, context: "\(label)-failed-join", allowTopClip: allowTopClip, premeasured: failed
+            )
         }
     }
 
     private func rotate(to orientation: UIDeviceOrientation) {
         guard XCUIDevice.shared.orientation != orientation else { return }
         XCUIDevice.shared.orientation = orientation
-        addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
     }
 
     /// Waits for the sheet to finish scrolling, then asserts that the field
@@ -211,51 +225,90 @@ final class PomodoroughRoomJoinSafetyUITests: XCTestCase {
     /// padding is taller than the landscape slot, its bottom (the typed line
     /// and caret) must stay above the keyboard.
     private func assertInviteFieldReachable(
-        _ field: XCUIElement, in app: XCUIApplication, context: String, allowTopClip: Bool
+        _ field: XCUIElement,
+        in app: XCUIApplication,
+        context: String,
+        allowTopClip: Bool,
+        premeasured: InviteFieldMeasurement? = nil
     ) {
-        let actions = app.otherElements["join-room-actions"]
-        XCTAssertTrue(actions.waitQuickly(timeout: 5), "Missing the join actions")
-        let deadline = Date().addingTimeInterval(6)
-        var lastRegion = keyboardFreeRegion(in: app)
-        var problem = inviteFieldProblem(field, actions: actions, region: lastRegion, allowTopClip: allowTopClip)
-        while problem != nil, Date() < deadline {
-            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
-            lastRegion = keyboardFreeRegion(in: app)
-            problem = inviteFieldProblem(field, actions: actions, region: lastRegion, allowTopClip: allowTopClip)
+        var snapshot: InviteFieldMeasurement
+        if let premeasured, premeasured.problem == nil {
+            snapshot = premeasured
+        } else {
+            let deadline = Date().addingTimeInterval(6)
+            snapshot = measureInviteField(field, in: app, allowTopClip: allowTopClip, checkHittable: true)
+            var waited = false
+            while snapshot.problem != nil, Date() < deadline {
+                waited = true
+                RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+                snapshot = measureInviteField(field, in: app, allowTopClip: allowTopClip, checkHittable: true)
+            }
+            if waited {
+                waitUntilFrameSettles(field)
+                snapshot = measureInviteField(field, in: app, allowTopClip: allowTopClip, checkHittable: true)
+            }
         }
-        waitUntilFrameSettles(field)
-        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        shot.name = "R55-AU14AU15-\(context)"
-        shot.lifetime = .keepAlways
-        add(shot)
-        let finalRegion = keyboardFreeRegion(in: app)
-        print("FIT|\(context)|field=\(field.frame)|actions=\(actions.frame)|region=\(finalRegion)")
-        if let finalProblem = inviteFieldProblem(field, actions: actions, region: finalRegion, allowTopClip: allowTopClip) {
+        if snapshot.problem != nil || isUITestEvidenceRequested() {
+            attachScreenshot(named: "R55-AU14AU15-\(context)")
+        }
+        print("FIT|\(context)|field=\(snapshot.field)|actions=\(snapshot.actions)|region=\(snapshot.region)")
+        if let finalProblem = snapshot.problem {
             XCTFail("\(context): \(finalProblem)")
         }
-        XCTAssertEqual(field.value as? String, Self.malformedInvite, "\(context): the field shows the typed invite")
+        XCTAssertEqual(snapshot.value, Self.malformedInvite, "\(context): the field shows the typed invite")
+    }
+
+    private func measureInviteField(
+        _ field: XCUIElement,
+        in app: XCUIApplication,
+        allowTopClip: Bool,
+        checkHittable: Bool
+    ) -> InviteFieldMeasurement {
+        guard let snap = UITestSnapshot.capture(app) else {
+            return InviteFieldMeasurement(field: .zero, actions: .zero, region: .zero, value: nil, problem: "missing snapshot")
+        }
+        let region = keyboardFreeRegion(in: snap, app: app)
+        let fieldSnap = roomInviteSnapshot(in: snap)
+        let actionsSnap = snap.other(matching: "join-room-actions")
+        let frame = fieldSnap?.frame ?? (field.exists ? field.frame : .zero)
+        let actionsFrame = actionsSnap?.frame ?? .zero
+        let value = (fieldSnap?.value as? String) ?? (field.exists ? field.value as? String : nil)
+        let problem = inviteFieldProblem(
+            field, frame: frame, actionsFrame: actionsFrame, region: region,
+            allowTopClip: allowTopClip, checkHittable: checkHittable
+        )
+        return InviteFieldMeasurement(
+            field: frame, actions: actionsFrame, region: region,
+            value: value, problem: problem
+        )
     }
 
     /// Says why the field is out of reach, or returns nil when it is not.
     private func inviteFieldProblem(
-        _ field: XCUIElement, actions: XCUIElement, region: CGRect, allowTopClip: Bool
+        _ field: XCUIElement,
+        frame: CGRect,
+        actionsFrame: CGRect,
+        region: CGRect,
+        allowTopClip: Bool,
+        checkHittable: Bool
     ) -> String? {
-        let frame = field.frame
-        let actionsFrame = actions.frame
+        if frame.isEmpty { return "field missing" }
+        if actionsFrame.isEmpty { return "join actions missing" }
         let covered = frame.intersection(actionsFrame).height
-        if !field.isHittable { return "field \(frame) takes no taps" }
         if covered > Self.frameRoundingError { return "actions \(actionsFrame) cover \(covered) pt of field \(frame)" }
         let tolerance = region.insetBy(dx: -Self.frameRoundingError, dy: -Self.frameRoundingError)
         if !allowTopClip {
-            return tolerance.contains(frame) ? nil : "field \(frame) outside \(region)"
+            if !tolerance.contains(frame) { return "field \(frame) outside \(region)" }
+        } else {
+            // Wrapped AX5 text plus field padding exceeds the short landscape slot:
+            // at least a touch target of its bottom, where the typed line sits,
+            // shows between the navigation bar and the keyboard.
+            let shown = frame.maxY - max(frame.minY, region.minY)
+            if frame.maxY > tolerance.maxY || shown < Self.minimumTouchTarget {
+                return "typed line of field \(frame) hidden, region \(region)"
+            }
         }
-        // Wrapped AX5 text plus field padding exceeds the short landscape slot:
-        // at least a touch target of its bottom, where the typed line sits,
-        // shows between the navigation bar and the keyboard.
-        let shown = frame.maxY - max(frame.minY, region.minY)
-        if frame.maxY > tolerance.maxY || shown < Self.minimumTouchTarget {
-            return "typed line of field \(frame) hidden, region \(region)"
-        }
+        if checkHittable && !field.isHittable { return "field \(frame) takes no taps" }
         return nil
     }
 
@@ -265,15 +318,25 @@ final class PomodoroughRoomJoinSafetyUITests: XCTestCase {
     /// strokes that stay inside the free region, until the field is in reach.
     /// Each stroke aims directly for the target alignment inside `region` so
     /// small adjustments converge in one stroke instead of oscillating.
-    private func scrollBack(to field: XCUIElement, in app: XCUIApplication, allowTopClip: Bool) {
-        let actions = app.otherElements["join-room-actions"]
-        waitUntilFrameSettles(field)
-        for _ in 0..<Self.maximumScrollBackStrokes {
-            let region = keyboardFreeRegion(in: app)
-            guard inviteFieldProblem(field, actions: actions, region: region, allowTopClip: allowTopClip) != nil else {
-                break
+    private func scrollBack(
+        to field: XCUIElement, in app: XCUIApplication, allowTopClip: Bool
+    ) -> InviteFieldMeasurement? {
+        for attempt in 0..<Self.maximumScrollBackStrokes {
+            let snapshot = measureInviteField(field, in: app, allowTopClip: allowTopClip, checkHittable: false)
+            if snapshot.problem == nil {
+                RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+                let confirmed = measureInviteField(field, in: app, allowTopClip: allowTopClip, checkHittable: true)
+                if confirmed.problem == nil && confirmed.field == snapshot.field {
+                    return confirmed
+                }
+                if attempt == 0 { continue }
             }
-            let frame = field.frame
+            let frame = snapshot.field
+            let region = snapshot.region
+            guard !frame.isEmpty, region.height > 0 else {
+                RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+                continue
+            }
             let targetDelta: CGFloat
             if allowTopClip && frame.height >= region.height {
                 targetDelta = (region.maxY - 8) - frame.maxY
@@ -292,26 +355,49 @@ final class PomodoroughRoomJoinSafetyUITests: XCTestCase {
             start.press(forDuration: 0.08, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
             waitUntilFrameSettles(field)
         }
+        return nil
     }
 
     private static let maximumScrollBackStrokes = 16
 
     /// From the bottom of the navigation bar to the top of the keyboard
     /// (including its input assistant bar when shown), or to the bottom of
-    /// the window when no keyboard shows.
-    private func keyboardFreeRegion(in app: XCUIApplication) -> CGRect {
-        let window = app.windows.firstMatch.frame
-        let top = app.navigationBars["Join room"].frame.maxY
-        let keyboard = app.keyboards.firstMatch
-        let hasKeyboard = keyboard.exists
-        var bottom = hasKeyboard ? keyboard.frame.minY : window.maxY
+    /// the window when no keyboard shows. Keyboard windows can live out of
+    /// process (InputUI), so read keyboard geometry via `app.keyboards` when
+    /// absent from the in-process snapshot.
+    private func keyboardFreeRegion(in snap: UITestSnapshot, app: XCUIApplication) -> CGRect {
+        let window = snap.windowFrame
+        let top = snap.navigationBar(matching: "Join room")?.frame.maxY ?? window.minY
+        var bottom = window.maxY
+        let hasKeyboard: Bool
+        if let keyboard = snap.first(type: .keyboard, where: { $0.frame.height > 0 && $0.frame.minY > top }) {
+            hasKeyboard = true
+            bottom = keyboard.frame.minY
+        } else {
+            let keyboard = app.keyboards.firstMatch
+            let frame = keyboard.exists ? keyboard.frame : .zero
+            hasKeyboard = frame.height > 0 && frame.minY > top
+            if hasKeyboard { bottom = frame.minY }
+        }
         if hasKeyboard {
-            let assistant = app.otherElements["SystemInputAssistantView"]
-            if assistant.exists {
+            if let assistant = snap.first(type: .other, where: {
+                ($0.identifier == "SystemInputAssistantView" || $0.label == "SystemInputAssistantView")
+                    && $0.frame.height > 0 && $0.frame.minY > top
+            }) {
                 bottom = min(bottom, assistant.frame.minY)
+            } else {
+                let assistant = app.otherElements["SystemInputAssistantView"]
+                let frame = assistant.exists ? assistant.frame : .zero
+                if frame.height > 0 && frame.minY > top { bottom = min(bottom, frame.minY) }
             }
         }
         return CGRect(x: window.minX, y: top, width: window.width, height: max(0, bottom - top))
+    }
+
+    private func roomInviteSnapshot(in snap: UITestSnapshot) -> (any XCUIElementSnapshot)? {
+        snap.first {
+            $0.label == "Room invite" && ($0.elementType == .textView || $0.elementType == .textField)
+        }
     }
 
     /// Sheet keyboard avoidance and ScrollViewReader scroll-to-field rely on
@@ -355,23 +441,21 @@ final class PomodoroughRoomJoinSafetyUITests: XCTestCase {
     private func assertInviteFieldVisible(
         _ field: XCUIElement, in app: XCUIApplication, context: String, screenshot name: String
     ) {
-        let dock = app.otherElements["join-room-actions"]
-        XCTAssertTrue(dock.waitQuickly(timeout: 5), "Missing the docked join actions")
-        let deadline = Date().addingTimeInterval(5)
-        while !isInviteFieldVisible(field, dock: dock, in: app), Date() < deadline {
-            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+        let result = waitForSnapshot(timeout: 5, in: app) { snap -> (CGRect, CGRect)? in
+            guard let fieldFrame = roomInviteSnapshot(in: snap)?.frame,
+                  snap.other(matching: "join-room-actions") != nil else { return nil }
+            let visible = unobscuredRegion(in: snap, app: app)
+            return visible.contains(fieldFrame) ? (fieldFrame, visible) : nil
         }
-        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        shot.name = name
-        shot.lifetime = .keepAlways
-        add(shot)
-        let visible = unobscuredRegion(dock: dock, in: app)
-        XCTAssertTrue(visible.contains(field.frame), "\(context): field \(field.frame) outside \(visible)")
-        XCTAssertTrue(field.isHittable, "\(context): the field takes taps")
-    }
-
-    private func isInviteFieldVisible(_ field: XCUIElement, dock: XCUIElement, in app: XCUIApplication) -> Bool {
-        unobscuredRegion(dock: dock, in: app).contains(field.frame) && field.isHittable
+        let finalSnap = result == nil ? UITestSnapshot.capture(app) : nil
+        let fieldFrame = result?.0 ?? finalSnap.flatMap { roomInviteSnapshot(in: $0)?.frame } ?? .zero
+        let visible = result?.1 ?? finalSnap.map { unobscuredRegion(in: $0, app: app) } ?? .zero
+        let hittable = field.isHittable
+        if !visible.contains(fieldFrame) || !hittable || isUITestEvidenceRequested() {
+            attachScreenshot(named: name)
+        }
+        XCTAssertTrue(visible.contains(fieldFrame), "\(context): field \(fieldFrame) outside \(visible)")
+        XCTAssertTrue(hittable, "\(context): the field takes taps")
     }
 
     /// The field's bottom edge lies between the navigation bar and the
@@ -381,20 +465,28 @@ final class PomodoroughRoomJoinSafetyUITests: XCTestCase {
     private func assertTypedLineVisible(
         _ field: XCUIElement, in app: XCUIApplication, context: String, screenshot name: String
     ) {
-        let dock = app.otherElements["join-room-actions"]
-        XCTAssertTrue(dock.waitQuickly(timeout: 5), "Missing the docked join actions")
         waitUntilFrameSettles(field)
+        guard let snap = UITestSnapshot.capture(app) else { return XCTFail("Missing snapshot") }
+        XCTAssertNotNil(snap.other(matching: "join-room-actions"), "Missing the docked join actions")
+        let fieldFrame = roomInviteSnapshot(in: snap)?.frame ?? .zero
+        let visible = unobscuredRegion(in: snap, app: app)
+        let bottom = fieldFrame.maxY
+        let passed = bottom > visible.minY && bottom <= visible.maxY + Self.frameRoundingError
+        if !passed || isUITestEvidenceRequested() {
+            attachScreenshot(named: name)
+        }
+        XCTAssertGreaterThan(bottom, visible.minY, "\(context): field \(fieldFrame) bottom under the bar, \(visible)")
+        XCTAssertLessThanOrEqual(
+            bottom, visible.maxY + Self.frameRoundingError,
+            "\(context): field \(fieldFrame) bottom under the dock, \(visible)"
+        )
+    }
+
+    private func attachScreenshot(named name: String) {
         let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         shot.name = name
         shot.lifetime = .keepAlways
         add(shot)
-        let visible = unobscuredRegion(dock: dock, in: app)
-        let bottom = field.frame.maxY
-        XCTAssertGreaterThan(bottom, visible.minY, "\(context): field \(field.frame) bottom under the bar, \(visible)")
-        XCTAssertLessThanOrEqual(
-            bottom, visible.maxY + Self.frameRoundingError,
-            "\(context): field \(field.frame) bottom under the dock, \(visible)"
-        )
     }
 
     /// Returns once two consecutive samples match, or after ten seconds.
@@ -414,12 +506,21 @@ final class PomodoroughRoomJoinSafetyUITests: XCTestCase {
 
     /// From the bottom of the navigation bar to the top of the docked
     /// actions or the keyboard, whichever is higher.
-    private func unobscuredRegion(dock: XCUIElement, in app: XCUIApplication) -> CGRect {
-        let window = app.windows.firstMatch.frame
-        let top = app.navigationBars["Join room"].frame.maxY
-        var bottom = dock.frame.minY
-        let keyboard = app.keyboards.firstMatch
-        if keyboard.exists { bottom = min(bottom, keyboard.frame.minY) }
+    private func unobscuredRegion(
+        in snap: UITestSnapshot, app: XCUIApplication, hasKeyboard: Bool? = nil
+    ) -> CGRect {
+        let window = snap.windowFrame
+        let top = snap.navigationBar(matching: "Join room")?.frame.maxY ?? window.minY
+        var bottom = snap.other(matching: "join-room-actions")?.frame.minY ?? window.maxY
+        if hasKeyboard != false {
+            if let keyboard = snap.first(type: .keyboard, where: { $0.frame.height > 0 && $0.frame.minY > top }) {
+                bottom = min(bottom, keyboard.frame.minY)
+            } else {
+                let keyboard = app.keyboards.firstMatch
+                let frame = keyboard.exists ? keyboard.frame : .zero
+                if frame.height > 0 && frame.minY > top { bottom = min(bottom, frame.minY) }
+            }
+        }
         return CGRect(x: window.minX, y: top, width: window.width, height: max(0, bottom - top))
     }
 

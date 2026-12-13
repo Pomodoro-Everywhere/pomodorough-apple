@@ -34,13 +34,18 @@ SUCCESSOR_BOUNDARY = "\n  retain-completed-native-log:\n"
 # SwiftPM/DerivedData caching, and 8-shard UI test matrix via scripts/ui_test_shards.py.
 # Build-once iOS test products, parallel CI jobs (contracts/iOS/macOS/watchOS),
 # Split build-ios from build-and-test so iOS unit tests + 4 UI shards run in
-# parallel, full SourcePackages cache (v3) + Xcode CompilationCache.noindex
-# CAS & SwiftPM manifest cache (ci-cas-v1), cached post-migration iOS
-# simulator data + trimmed background daemons via scripts/boot_ios_simulator.sh,
-# OptimizedTests (COMPILATION_CACHE_ENABLE_CACHING=YES, WasmKit -O WMO, -gnone,
+# parallel, pruned SourcePackages + SwiftPM manifests cache (ci-spm-v4) + slim
+# Xcode CompilationCache.noindex CAS cache (ci-cas-v2), zstd test product
+# archive, cached post-migration iOS simulator data + trimmed background daemons
+# via scripts/boot_ios_simulator.sh, OptimizedTests (COMPILATION_CACHE_ENABLE_CACHING=YES,
+# WasmKit -O WMO, -gnone, -driver-batch-size-limit 10, PNG crush & const-values off,
 # ENABLE_DEBUG_DYLIB=NO, watchsimulator arm64-only), parallel contracts runner,
-# nightly iOS 18 SE.
-WORKFLOW_PREFIX_SHA256 = "085fb662a114d49b8d951addde89fb70402ce86a493079bc721472978cb7850a"
+# parallel build-macos job (splitting Pomodorough-macOS build out of test-macos),
+# cached post-migration watchOS simulator boot in test-watchos, nightly iOS 18 SE;
+# pack verified SharedCore into ios-test-products (fail-closed install without
+# refetching in build-and-test/test-ios-ui), overlap simulator boot (--no-wait)
+# with product download/extract, and target exact booted simulator UDID.
+WORKFLOW_PREFIX_SHA256 = "89276a0457e9a6ffbfe195f01b843a54a8f90116ab9771d0c6b20bb86e0af241"
 SUCCESSOR_SOURCE = '''    name: <name>
     if: <condition>
     needs: <needs>

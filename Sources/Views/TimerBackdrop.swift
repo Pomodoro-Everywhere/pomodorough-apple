@@ -47,7 +47,7 @@ struct TimerBackdrop: View {
 
     private func glow(in size: CGSize) -> some View {
         Circle()
-            .fill(PomodoroughTheme.ticket.opacity(colorScheme == .dark ? 0.16 : 0.3))
+            .fill(PomodoroughTheme.ticket.opacity(colorScheme == .dark ? 0.06 : 0.14))
             .frame(width: Self.glowDiameter(for: size), height: Self.glowDiameter(for: size))
             .blur(radius: 18)
             .offset(Self.glowOffset(for: size))
@@ -55,7 +55,7 @@ struct TimerBackdrop: View {
 
     private func band(in size: CGSize) -> some View {
         RoundedRectangle(cornerRadius: 80)
-            .fill(PomodoroughTheme.signal.opacity(colorScheme == .dark ? 0.14 : 0.2))
+            .fill(PomodoroughTheme.signal.opacity(colorScheme == .dark ? 0.06 : 0.08))
             .frame(width: Self.bandSize(for: size).width, height: Self.bandSize(for: size).height)
             .rotationEffect(.degrees(-14))
             .blur(radius: 20)
@@ -66,7 +66,7 @@ struct TimerBackdrop: View {
         if colorScheme == .dark {
             [PomodoroughTheme.night, PomodoroughTheme.platformDeep, PomodoroughTheme.nightSurface]
         } else {
-            [PomodoroughTheme.sky, PomodoroughTheme.mint.opacity(0.82), PomodoroughTheme.sky]
+            [PomodoroughTheme.sky, PomodoroughTheme.porcelain, PomodoroughTheme.sky]
         }
     }
 }

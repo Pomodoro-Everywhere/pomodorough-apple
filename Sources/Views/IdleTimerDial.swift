@@ -15,7 +15,8 @@ struct IdleTimerDial: View {
             timeText: String(format: "%02d:00", minutes),
             layout: layout,
             minutes: minutes,
-            completedFocusCount: completedFocusCount
+            completedFocusCount: completedFocusCount,
+            isIdle: true
         )
     }
 }

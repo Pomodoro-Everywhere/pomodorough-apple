@@ -11,12 +11,20 @@ struct AtomicDurableFileStore: Sendable {
     }
 
     let fileURL: URL
+    let hasVerificationHooks: Bool
     private let afterReplacement: @Sendable () throws -> Void
     private let beforeSynchronization: @Sendable () throws -> Void
 
+    init(fileURL: URL) {
+        self.fileURL = fileURL
+        self.hasVerificationHooks = false
+        self.beforeSynchronization = {}
+        self.afterReplacement = {}
+    }
+
     init(
         fileURL: URL,
-        afterReplacement: @escaping @Sendable () throws -> Void = {}
+        afterReplacement: @escaping @Sendable () throws -> Void
     ) {
         self.init(fileURL: fileURL, beforeSynchronization: {}, afterReplacement: afterReplacement)
     }
@@ -27,6 +35,7 @@ struct AtomicDurableFileStore: Sendable {
         afterReplacement: @escaping @Sendable () throws -> Void
     ) {
         self.fileURL = fileURL
+        self.hasVerificationHooks = true
         self.afterReplacement = afterReplacement
         self.beforeSynchronization = beforeSynchronization
     }
@@ -43,7 +52,8 @@ struct AtomicDurableFileStore: Sendable {
         let directory = fileURL.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let replacement = directory.appendingPathComponent(".snapshot-\(UUID().uuidString).tmp")
-        defer { try? FileManager.default.removeItem(at: replacement) }
+        var renamed = false
+        defer { if !renamed { try? FileManager.default.removeItem(at: replacement) } }
 #if os(iOS)
         // Timer snapshots must remain writable while the device is locked:
         // completions and ticks persist from the background. Complete
@@ -62,9 +72,14 @@ struct AtomicDurableFileStore: Sendable {
         guard rename(replacement.path, fileURL.path) == 0 else {
             throw POSIXError(.init(rawValue: errno) ?? .EIO)
         }
+        renamed = true
         do {
-            try afterReplacement()
-            try synchronize(expectedContents: data)
+            if hasVerificationHooks {
+                try afterReplacement()
+                try synchronize(expectedContents: data)
+            } else {
+                try synchronizeDirectory(directory)
+            }
         } catch {
             throw ReplacementFailure(reason: error.localizedDescription)
         }
@@ -350,11 +365,13 @@ final class AppStatePersistenceCoordinator {
             throw snapshotLoadFailure
         }
         if let durableData {
-            do {
-                try durableLocalStore?.synchronize(expectedContents: durableData)
-            } catch {
-                snapshotRecoveryState = loaded.decodedState
-                throw SnapshotLoadFailure.durabilityUncertain(error.localizedDescription)
+            if let durableLocalStore, durableLocalStore.hasVerificationHooks || snapshotLoadFailure != nil {
+                do {
+                    try durableLocalStore.synchronize(expectedContents: durableData)
+                } catch {
+                    snapshotRecoveryState = loaded.decodedState
+                    throw SnapshotLoadFailure.durabilityUncertain(error.localizedDescription)
+                }
             }
             if defaults.data(forKey: PersistedStateLoader.storageKey) != durableData {
                 defaults.set(durableData, forKey: PersistedStateLoader.storageKey)

@@ -34,7 +34,9 @@ struct LargeTextWordBreakTests {
         // and at AX3 a title broken as "Pomodor|ough Cloud" breaks at the
         // same offset as "OPEN A |PEER ROUTE". So only texts drawn in the
         // titles' headline font count as titles.
-        let headline = try #require(try drawnTextLayouts(of: Text(verbatim: "Iroh").font(.headline), size: size).first)
+        let headline = try #require(
+            try drawnTextLayouts(of: Text(verbatim: "Iroh").font(.headline), size: size, height: 200).first
+        )
         let titles = layouts.filter { abs($0.firstLineAscent - headline.firstLineAscent) < 0.5 }
         expectWholeWords(ReplicationMode.allCases.map(\.title), in: titles, size: size)
     }
@@ -58,7 +60,11 @@ struct LargeTextWordBreakTests {
     /// Hosts the view in a window as wide as the portrait screen and records
     /// the line layout of every text it draws. The window is several screens
     /// tall, so a tall view is drawn whole rather than cut at the screen edge.
-    private func drawnTextLayouts(of view: some View, size: DynamicTypeSize) throws -> [DrawnTextLayout] {
+    private func drawnTextLayouts(
+        of view: some View,
+        size: DynamicTypeSize,
+        height: CGFloat? = nil
+    ) throws -> [DrawnTextLayout] {
         let log = DrawnTextLog()
         let probed = view
             .textRenderer(DrawnTextProbe(log: log))
@@ -66,12 +72,21 @@ struct LargeTextWordBreakTests {
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let bounds = UIScreen.main.bounds
         let window = UIWindow(windowScene: scene)
-        window.frame = CGRect(x: 0, y: 0, width: min(bounds.width, bounds.height), height: max(bounds.width, bounds.height) * 4)
+        window.frame = CGRect(
+            x: 0,
+            y: 0,
+            width: min(bounds.width, bounds.height),
+            height: height ?? max(bounds.width, bounds.height) * 4
+        )
         window.rootViewController = UIHostingController(rootView: probed)
         window.isHidden = false
         defer { window.isHidden = true }
         window.layoutIfNeeded()
-        _ = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        format.preferredRange = .standard
+        _ = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
             window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
         }
         return log.layouts

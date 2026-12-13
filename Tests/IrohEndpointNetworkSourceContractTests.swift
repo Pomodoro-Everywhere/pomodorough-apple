@@ -11,42 +11,58 @@ struct SwiftCodeText {
         let quotes: Int
     }
 
-    private let source: [Character]
+    private let source: [UInt8]
     private var index = 0
-    private var code: [Character] = []
+    private var code: [UInt8] = []
 
-    static func code(of source: String) -> [Character] {
-        var text = SwiftCodeText(source: Array(source))
+    static func code(of source: String) -> [UInt8] {
+        var text = SwiftCodeText(source: Array(source.utf8))
         text.scan()
         return text.code
     }
 
-    private init(source: [Character]) {
+    private init(source: [UInt8]) {
         self.source = source
+        self.code.reserveCapacity(source.count)
     }
 
     private mutating func scan() {
         while index < source.count {
-            if starts(with: "//") {
-                while index < source.count, !source[index].isNewline { blank() }
-            } else if starts(with: "/*") {
-                blankBlockComment()
-            } else if let literal = stringLiteralStart() {
+            let byte = source[index]
+            if byte == 0x2F, index + 1 < source.count {
+                let next = source[index + 1]
+                if next == 0x2F {
+                    while index < source.count, !Self.isNewline(source[index]) { blank() }
+                    continue
+                }
+                if next == 0x2A {
+                    blankBlockComment()
+                    continue
+                }
+            }
+            if (byte == 0x22 || byte == 0x23), let literal = stringLiteralStart() {
                 blankString(literal)
             } else {
-                code.append(source[index])
+                code.append(byte)
                 index += 1
             }
         }
     }
 
-    private func starts(with text: String, at offset: Int? = nil) -> Bool {
-        source[(offset ?? index)...].starts(with: Array(text))
+    private static func isNewline(_ byte: UInt8) -> Bool {
+        byte == 0x0A || byte == 0x0D
+    }
+
+    private func hasBytes(_ bytes: [UInt8], at offset: Int? = nil) -> Bool {
+        let start = offset ?? index
+        guard start + bytes.count <= source.count else { return false }
+        for i in 0..<bytes.count where source[start + i] != bytes[i] { return false }
+        return true
     }
 
     private mutating func blank(_ count: Int = 1) {
         for _ in 0..<count where index < source.count {
-            code.append(source[index].isNewline ? source[index] : " ")
+            code.append(Self.isNewline(source[index]) ? source[index] : 0x20)
             index += 1
         }
     }
@@ -55,10 +71,10 @@ struct SwiftCodeText {
     private mutating func blankBlockComment() {
         var depth = 0
         repeat {
-            if starts(with: "/*") {
+            if source[index] == 0x2F, index + 1 < source.count, source[index + 1] == 0x2A {
                 depth += 1
                 blank(2)
-            } else if starts(with: "*/") {
+            } else if source[index] == 0x2A, index + 1 < source.count, source[index + 1] == 0x2F {
                 depth -= 1
                 blank(2)
             } else {
@@ -69,22 +85,23 @@ struct SwiftCodeText {
 
     private func stringLiteralStart() -> StringLiteral? {
         var cursor = index
-        while cursor < source.count, source[cursor] == "#" { cursor += 1 }
-        guard cursor < source.count, source[cursor] == "\"" else { return nil }
-        let quotes = starts(with: "\"\"\"", at: cursor) ? 3 : 1
-        return StringLiteral(pounds: cursor - index, quotes: quotes)
+        while cursor < source.count, source[cursor] == 0x23 { cursor += 1 }
+        guard cursor < source.count, source[cursor] == 0x22 else { return nil }
+        let triple = cursor + 2 < source.count && source[cursor + 1] == 0x22 && source[cursor + 2] == 0x22
+        return StringLiteral(pounds: cursor - index, quotes: triple ? 3 : 1)
     }
 
     private mutating func blankString(_ literal: StringLiteral) {
-        let pounds = String(repeating: "#", count: literal.pounds)
-        let close = String(repeating: "\"", count: literal.quotes) + pounds
-        let escape = "\\" + pounds
+        let pounds = [UInt8](repeating: 0x23, count: literal.pounds)
+        let close = [UInt8](repeating: 0x22, count: literal.quotes) + pounds
+        let escape = [UInt8(0x5C)] + pounds
+        let interp = escape + [UInt8(0x28)]
         blank(literal.pounds + literal.quotes)
-        while index < source.count, !starts(with: close) {
-            if starts(with: escape + "(") {
-                blank(escape.count + 1)
+        while index < source.count, !hasBytes(close) {
+            if hasBytes(interp) {
+                blank(interp.count)
                 blankInterpolation()
-            } else if starts(with: escape) {
+            } else if hasBytes(escape) {
                 blank(escape.count + 1)
             } else {
                 blank()
@@ -97,12 +114,13 @@ struct SwiftCodeText {
     private mutating func blankInterpolation() {
         var depth = 1
         while index < source.count, depth > 0 {
-            if let nested = stringLiteralStart() {
+            let byte = source[index]
+            if (byte == 0x22 || byte == 0x23), let nested = stringLiteralStart() {
                 blankString(nested)
                 continue
             }
-            if source[index] == "(" { depth += 1 }
-            if source[index] == ")" { depth -= 1 }
+            if byte == 0x28 { depth += 1 }
+            if byte == 0x29 { depth -= 1 }
             blank()
         }
     }
@@ -116,24 +134,43 @@ struct SwiftCall: Equatable {
 }
 
 /// Code with white space removed, so one spelling matches every layout.
-/// `offsets` maps each kept character back to its place in the code.
+/// `offsets` maps each kept byte back to its place in the code.
 struct CompactSwiftCode {
-    private let code: [Character]
-    private let characters: [Character]
+    private let code: [UInt8]
+    private let bytes: [UInt8]
     private let offsets: [Int]
+    private let lineStarts: [Int]
 
     init(source: String) {
-        code = SwiftCodeText.code(of: source)
-        let kept = code.enumerated().filter { !$0.element.isWhitespace }
-        characters = kept.map(\.element)
-        offsets = kept.map(\.offset)
+        let scanned = SwiftCodeText.code(of: source)
+        code = scanned
+        var keptBytes: [UInt8] = []
+        var keptOffsets: [Int] = []
+        var starts: [Int] = [0]
+        keptBytes.reserveCapacity(scanned.count)
+        keptOffsets.reserveCapacity(scanned.count)
+        for i in 0..<scanned.count {
+            let b = scanned[i]
+            if b == 0x0A {
+                starts.append(i + 1)
+                continue
+            }
+            if b == 0x20 || b == 0x09 || b == 0x0D || b == 0x0B || b == 0x0C {
+                continue
+            }
+            keptBytes.append(b)
+            keptOffsets.append(i)
+        }
+        bytes = keptBytes
+        offsets = keptOffsets
+        lineStarts = starts
     }
 
     /// Calls whose callee is spelled `callee`, which ends with `(`. A match
     /// inside a longer identifier is another name, not this callee.
     func calls(to callee: String) -> [SwiftCall] {
         matches(of: callee).map { start in
-            SwiftCall(line: line(at: start), arguments: arguments(from: start + callee.count))
+            SwiftCall(line: line(at: start), arguments: arguments(from: start + callee.utf8.count))
         }
     }
 
@@ -143,41 +180,63 @@ struct CompactSwiftCode {
     }
 
     private func matches(of text: String) -> [Int] {
-        let wanted = Array(text)
-        return characters.indices.filter { start in
-            characters[start] == wanted[0]
-                && characters[start...].starts(with: wanted)
-                && !continuesIdentifier(before: offsets[start])
+        let wanted = Array(text.utf8)
+        guard !wanted.isEmpty, bytes.count >= wanted.count else { return [] }
+        let first = wanted[0]
+        let limit = bytes.count - wanted.count
+        var result: [Int] = []
+        for start in 0...limit where bytes[start] == first {
+            var matched = true
+            for j in 1..<wanted.count where bytes[start + j] != wanted[j] {
+                matched = false
+                break
+            }
+            if matched && !continuesIdentifier(before: offsets[start]) {
+                result.append(start)
+            }
         }
+        return result
     }
 
     private func continuesIdentifier(before offset: Int) -> Bool {
         guard offset > 0 else { return false }
-        let previous = code[offset - 1]
-        return previous.isLetter || previous.isNumber || previous == "_"
+        let b = code[offset - 1]
+        return (b >= 0x41 && b <= 0x5A)
+            || (b >= 0x61 && b <= 0x7A)
+            || (b >= 0x30 && b <= 0x39)
+            || b == 0x5F
+            || b >= 0x80
     }
 
     private func line(at index: Int) -> Int {
-        code[..<offsets[index]].count(where: \.isNewline) + 1
+        let target = offsets[index]
+        var lo = 0
+        var hi = lineStarts.count
+        while lo < hi {
+            let mid = (lo + hi) / 2
+            if lineStarts[mid] <= target { lo = mid + 1 } else { hi = mid }
+        }
+        return lo
     }
 
     /// Splits at commas outside nested brackets, up to the closing bracket.
     private func arguments(from start: Int) -> [String] {
         var arguments: [String] = []
-        var current = ""
+        var current: [UInt8] = []
         var depth = 0
-        for character in characters[start...] {
-            if depth == 0, character == ")" { break }
-            if depth == 0, character == "," {
-                arguments.append(current)
-                current = ""
+        for index in start..<bytes.count {
+            let b = bytes[index]
+            if depth == 0, b == 0x29 { break }
+            if depth == 0, b == 0x2C {
+                arguments.append(String(decoding: current, as: UTF8.self))
+                current.removeAll(keepingCapacity: true)
                 continue
             }
-            if "([{".contains(character) { depth += 1 }
-            if ")]}".contains(character) { depth -= 1 }
-            current.append(character)
+            if b == 0x28 || b == 0x5B || b == 0x7B { depth += 1 }
+            if b == 0x29 || b == 0x5D || b == 0x7D { depth -= 1 }
+            current.append(b)
         }
-        return current.isEmpty ? arguments : arguments + [current]
+        return current.isEmpty ? arguments : arguments + [String(decoding: current, as: UTF8.self)]
     }
 }
 

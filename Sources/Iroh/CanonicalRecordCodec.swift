@@ -251,8 +251,12 @@ struct IrohOperationRecord: Codable, Equatable, Sendable {
         }
     }
 
+    static func digest(of canonicalData: Data) -> String {
+        Base64URL.encode(Data(SHA256.hash(data: canonicalData)))
+    }
+
     func digest() throws -> String {
-        Base64URL.encode(Data(SHA256.hash(data: try canonicalBytes())))
+        Self.digest(of: try canonicalBytes())
     }
 
     func operationByteCount() throws -> Int {

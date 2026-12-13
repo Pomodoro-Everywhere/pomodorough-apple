@@ -197,10 +197,11 @@ struct TimerLiveActivityModifier: ViewModifier {
     }
 
     private func synchronize() {
-        publishWidget()
+        let title = taskTitle
+        publishWidget(taskTitle: title)
         coordinator.synchronize(
             timer: model.canonicalTimer,
-            taskTitle: taskTitle,
+            taskTitle: title,
             startConditions: TimerLiveActivityStartConditions(
                 isSceneActive: scenePhase == .active,
                 timerControlUsedInProcess: model.timerControlUsedInProcess
@@ -208,7 +209,7 @@ struct TimerLiveActivityModifier: ViewModifier {
         )
     }
 
-    private func publishWidget() {
+    private func publishWidget(taskTitle: String?) {
         let timer = model.canonicalTimer.flatMap { timer in
             timer.status == .running || timer.status == .paused
                 ? TimerActivityAttributes.ContentState(timer: timer, taskTitle: taskTitle) : nil

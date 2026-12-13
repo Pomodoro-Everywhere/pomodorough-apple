@@ -236,9 +236,22 @@ final class AppModel {
     private let statePublisher = AppStatePublisher()
     private let alarmEffectCoordinator: AlarmEffectCoordinator
     private let taskIdentityCoreProvider: @MainActor () throws -> SharedCore
-    private var timerState: PersistedTimerState
+    private var timerState: PersistedTimerState {
+        didSet {
+            if oldValue.knownTasks != timerState.knownTasks {
+                taskLookupVersion &+= 1
+                knownTasksRevision &+= 1
+            }
+        }
+    }
     private var accountDeletionPurgeState: AccountDeletionPurgeState?
     private var accountDeletionRecord: AccountDeletionJournal.Record?
+    @ObservationIgnored private var derivedCache = AppStateDerivedCache()
+    @ObservationIgnored private var historyVersion = 0
+    @ObservationIgnored private var tasksVersion = 0
+    @ObservationIgnored private var taskLookupVersion = 0
+    @ObservationIgnored private var cachedWatchWorkspaceGeneration: UUID?
+    private var knownTasksRevision = 0
     @ObservationIgnored private var alarmOperationTask: Task<Void, Never>?
     @ObservationIgnored private var timerCompletionTask: Task<Void, Never>?
     @ObservationIgnored private var scheduledCompletionTimer: CanonicalTimer?
@@ -272,8 +285,15 @@ final class AppModel {
     /// controls. A phase or focus task choice counts only when its call site
     /// names `TimerSelectionSurface.timerControls`.
     private(set) var timerControlUsedInProcess = false
-    private(set) var history: [HistoryItem] = []
-    private(set) var tasks: [FocusTask] = []
+    private(set) var history: [HistoryItem] = [] {
+        didSet { historyVersion &+= 1 }
+    }
+    private(set) var tasks: [FocusTask] = [] {
+        didSet {
+            tasksVersion &+= 1
+            taskLookupVersion &+= 1
+        }
+    }
     private(set) var isWorking = false
     // R52-AP02: sign-out transition fence. Set synchronously in signOut()
     // before the async transition starts; cleared when persistLogoutThenReset
@@ -349,7 +369,7 @@ final class AppModel {
         self.uptime = uptime
         timerSessionController = startup.timerSessionController
         let coordinators = Self.makeCoordinators(
-            api: api, googleIdentityProvider: googleIdentityProvider,
+            api: api, googleIdentityProvider: googleIdentityProvider, retryDelay: retryDelay,
             sharedCoreProvider: sharedCoreProvider, startup: startup, roomStore: roomStore)
         workspaceMutationController = coordinators.workspaceMutationController
         accountSessionCoordinator = coordinators.accountSessionCoordinator
@@ -403,6 +423,7 @@ final class AppModel {
     private static func makeCoordinators(
         api: APIClient,
         googleIdentityProvider: any GoogleIdentityProviding,
+        retryDelay: Duration,
         sharedCoreProvider: @escaping @MainActor () throws -> SharedCore,
         startup: AppModelStartup,
         roomStore: IrohRoomStore
@@ -413,7 +434,7 @@ final class AppModel {
                 sharedCoreProvider: sharedCoreProvider
             ),
             accountSessionCoordinator: makeAccountSessionCoordinator(
-                api: api, googleIdentityProvider: googleIdentityProvider,
+                api: api, googleIdentityProvider: googleIdentityProvider, retryDelay: retryDelay,
                 sharedCoreProvider: sharedCoreProvider, persistence: startup.persistence,
                 roomStore: roomStore, initialState: startup.initialState.transition.state
             ),
@@ -529,6 +550,7 @@ final class AppModel {
     private static func makeAccountSessionCoordinator(
         api: APIClient,
         googleIdentityProvider: any GoogleIdentityProviding,
+        retryDelay: Duration,
         sharedCoreProvider: @escaping @MainActor () throws -> SharedCore,
         persistence: AppStatePersistenceCoordinator,
         roomStore: IrohRoomStore,
@@ -543,7 +565,11 @@ final class AppModel {
             historyResolution = .none
         }
         return CentralizedAccountSessionCoordinator(
-            lifecycle: .init(api: api, googleIdentityProvider: googleIdentityProvider),
+            lifecycle: .init(
+                api: api,
+                googleIdentityProvider: googleIdentityProvider,
+                retryDelay: retryDelay
+            ),
             synchronization: .init(api: api, sharedCoreProvider: sharedCoreProvider),
             initialPublication: .init(
                 sessionState: .restoring,
@@ -587,7 +613,7 @@ final class AppModel {
         replicationMode = initialState.replicationMode
         physicalAnchor = initialState.physicalAnchor
         accountSessionCoordinator = Self.makeAccountSessionCoordinator(
-            api: api, googleIdentityProvider: googleIdentityProvider,
+            api: api, googleIdentityProvider: googleIdentityProvider, retryDelay: retryDelay,
             sharedCoreProvider: taskIdentityCoreProvider, persistence: persistence, roomStore: roomStore,
             initialState: timerState
         )
@@ -861,15 +887,20 @@ final class AppModel {
                 || timerState.bootstrapUser != nil
                 || timerState.pendingBootstrapResolution != nil)
     }
-    var completedFocusCount: Int { history.count { $0.status == "completed" && $0.phase == .focus } }
+    var completedFocusCount: Int {
+        derivedCache.completedFocusCount(historyVersion: historyVersion, history: history)
+    }
     var completedFocusCountToday: Int {
-        TimerSessionController.displayCompletedFocusCount(
-            in: history,
-            on: effectivePhysicalNow() ?? now()
+        derivedCache.completedFocusCount(
+            on: effectivePhysicalNow() ?? now(),
+            calendar: .current,
+            historyVersion: historyVersion,
+            history: history
         )
     }
     var longBreakProgress: Int {
-        completedFocusCountToday == 0 ? 0 : ((completedFocusCountToday - 1) % 4) + 1
+        let count = completedFocusCountToday
+        return count == 0 ? 0 : ((count - 1) % 4) + 1
     }
     // Hex device suffix; localizedUppercase keeps hex casing locale-aware.
     var deviceMark: String { String(timerState.deviceId.suffix(4)).localizedUppercase }
@@ -906,15 +937,22 @@ final class AppModel {
     // retries stay accepted; rotated at ownership changes, so deferred
     // settings from a previous workspace are rejected as stale.
     private var watchWorkspaceGeneration: UUID {
+        if let cached = cachedWatchWorkspaceGeneration { return cached }
         if let raw = defaults.string(forKey: Self.watchWorkspaceGenerationKey),
-           let existing = UUID(uuidString: raw) { return existing }
+           let existing = UUID(uuidString: raw) {
+            cachedWatchWorkspaceGeneration = existing
+            return existing
+        }
         let created = UUID()
         defaults.set(created.uuidString, forKey: Self.watchWorkspaceGenerationKey)
+        cachedWatchWorkspaceGeneration = created
         return created
     }
 
     private func rotateWatchWorkspaceGeneration() {
-        defaults.set(UUID().uuidString, forKey: Self.watchWorkspaceGenerationKey)
+        let created = UUID()
+        defaults.set(created.uuidString, forKey: Self.watchWorkspaceGenerationKey)
+        cachedWatchWorkspaceGeneration = created
     }
 
     func makeWatchSnapshot() -> WatchTimerSnapshot {
@@ -1428,27 +1466,49 @@ final class AppModel {
     }
 
     func taskSummaries(for date: Date = .now, calendar: Calendar = .current) -> [TaskDailySummary] {
-        statePublisher.taskSummaries(
+        derivedCache.taskSummaries(
             for: date,
             calendar: calendar,
-            snapshot: publicationSnapshot
+            historyVersion: historyVersion,
+            tasksVersion: tasksVersion,
+            history: history,
+            tasks: tasks,
+            publisher: statePublisher
         )
     }
 
     func dayFocusTotals(for date: Date = .now, calendar: Calendar = .current) -> (finishedPomodoros: Int, timeSpentMs: Int64) {
-        statePublisher.dayFocusTotals(
+        derivedCache.dayFocusTotals(
             for: date,
             calendar: calendar,
-            snapshot: publicationSnapshot
+            historyVersion: historyVersion,
+            history: history,
+            publisher: statePublisher
         )
     }
 
     func completedFocusSummaries() -> [CompletedFocusSummary] {
-        statePublisher.completedFocusSummaries(snapshot: publicationSnapshot)
+        _ = knownTasksRevision
+        return derivedCache.completedFocusSummaries(
+            historyVersion: historyVersion,
+            lookupVersion: taskLookupVersion,
+            history: history,
+            knownTasks: timerState.knownTasks,
+            tasks: tasks,
+            publisher: statePublisher
+        )
     }
 
     func taskContext(for item: HistoryItem) -> String {
-        statePublisher.taskContext(for: item, snapshot: publicationSnapshot)
+        guard item.taskId != nil else { return String(localized: "Unassigned") }
+        _ = knownTasksRevision
+        let lookup = derivedCache.taskLookup(
+            version: taskLookupVersion,
+            knownTasks: timerState.knownTasks,
+            tasks: tasks,
+            publisher: statePublisher
+        )
+        return statePublisher.taskContext(for: item, taskByID: lookup)
     }
 
     private var publicationSnapshot: AppStatePublisher.Snapshot {
@@ -2797,9 +2857,11 @@ final class AppModel {
             throw AppError.invalidResponse
         }
         let preSendPrevious = timerState
-        timerState = prepared.retired
-        guard persistAtomically(previous: preSendPrevious, rebuildsOnRollback: true) else {
-            throw AppError.invalidResponse
+        if prepared.retired != preSendPrevious || persistence.snapshotLoadFailure != nil {
+            timerState = prepared.retired
+            guard persistAtomically(previous: preSendPrevious, rebuildsOnRollback: true) else {
+                throw AppError.invalidResponse
+            }
         }
         let attempt = SyncDeliveryAttempt()
         do {
@@ -3411,7 +3473,7 @@ final class AppModel {
                 return false
             }
             let applied = applyWorkspaceMutation(transition)
-            if applied { watchSync.push() }
+            if applied && transition.projection == nil { watchSync.push() }
             return applied
         } catch AppError.invalidLocalClock {
             reportInvalidLocalClock()
@@ -3462,12 +3524,12 @@ final class AppModel {
 
     private func installPreparedPublication(_ publication: AppStatePublisher.Publication?) {
         guard let publication else { return }
-        canonicalTimer = publication.canonicalTimer
-        history = publication.history
-        tasks = publication.tasks
-        projectedAutoStartBreaks = publication.autoStartBreaks
-        projectedSelectedTaskID = publication.selectedTaskID
-        completionAlertTimerID = publication.completionAlertTimerID
+        if canonicalTimer != publication.canonicalTimer { canonicalTimer = publication.canonicalTimer }
+        if history != publication.history { history = publication.history }
+        if tasks != publication.tasks { tasks = publication.tasks }
+        if projectedAutoStartBreaks != publication.autoStartBreaks { projectedAutoStartBreaks = publication.autoStartBreaks }
+        if projectedSelectedTaskID != publication.selectedTaskID { projectedSelectedTaskID = publication.selectedTaskID }
+        if completionAlertTimerID != publication.completionAlertTimerID { completionAlertTimerID = publication.completionAlertTimerID }
         completionQueuedFor = publication.completionQueuedFor
         executeAlarmEffects(
             alarmEffectCoordinator.effects(for: publication.effects)
@@ -3496,6 +3558,7 @@ final class AppModel {
             physicalNow: effectivePhysicalNow() ?? now()
         )
         timerState = nextState
+        var persistedState = false
         var deferred: [SynchronizedWorkspaceMutationController.Effect] = []
         for effect in transition.effects {
             switch effect {
@@ -3504,13 +3567,15 @@ final class AppModel {
             case .persist:
                 // Non-atomic write keeps old success semantics:
                 // rollback target is the current proposal.
-                guard commitMutationDurableWrite(previous: timerState) else {
+                guard persistedState || commitMutationDurableWrite(previous: timerState) else {
                     return false
                 }
+                persistedState = true
             case .persistAtomically(let prev, _):
                 guard commitMutationDurableWrite(previous: prev) else {
                     return false
                 }
+                persistedState = true
             default:
                 deferred.append(effect)
             }
@@ -3802,13 +3867,13 @@ final class AppModel {
             completionAlertTimerID: completionAlertTimerID,
             completionQueuedFor: completionQueuedFor
         )
-        canonicalTimer = publication.canonicalTimer
-        history = publication.history
-        tasks = publication.tasks
-        timerState = publication.state
-        projectedAutoStartBreaks = publication.autoStartBreaks
-        projectedSelectedTaskID = publication.selectedTaskID
-        completionAlertTimerID = publication.completionAlertTimerID
+        if canonicalTimer != publication.canonicalTimer { canonicalTimer = publication.canonicalTimer }
+        if history != publication.history { history = publication.history }
+        if tasks != publication.tasks { tasks = publication.tasks }
+        if timerState != publication.state { timerState = publication.state }
+        if projectedAutoStartBreaks != publication.autoStartBreaks { projectedAutoStartBreaks = publication.autoStartBreaks }
+        if projectedSelectedTaskID != publication.selectedTaskID { projectedSelectedTaskID = publication.selectedTaskID }
+        if completionAlertTimerID != publication.completionAlertTimerID { completionAlertTimerID = publication.completionAlertTimerID }
         completionQueuedFor = publication.completionQueuedFor
         executeAlarmEffects(
             alarmEffectCoordinator.effects(for: publication.effects)
@@ -3822,11 +3887,11 @@ final class AppModel {
     private func installUnreducedBaseSnapshot() {
         cancelTimerCompletion()
         let publication = statePublisher.fallbackPublication(from: timerState)
-        canonicalTimer = publication.canonicalTimer
-        history = publication.history
-        tasks = publication.tasks
-        projectedAutoStartBreaks = publication.autoStartBreaks
-        projectedSelectedTaskID = publication.selectedTaskID
+        if canonicalTimer != publication.canonicalTimer { canonicalTimer = publication.canonicalTimer }
+        if history != publication.history { history = publication.history }
+        if tasks != publication.tasks { tasks = publication.tasks }
+        if projectedAutoStartBreaks != publication.autoStartBreaks { projectedAutoStartBreaks = publication.autoStartBreaks }
+        if projectedSelectedTaskID != publication.selectedTaskID { projectedSelectedTaskID = publication.selectedTaskID }
         watchSync.push()
     }
 
@@ -4243,8 +4308,10 @@ final class AppModel {
         >
     ) -> Bool {
         applyCoordinatorPublication(transition.publication)
-        timerState = transition.action.state
-        snapshotLoadFailure = persistence.snapshotLoadFailure
+        if timerState != transition.action.state { timerState = transition.action.state }
+        if snapshotLoadFailure != persistence.snapshotLoadFailure {
+            snapshotLoadFailure = persistence.snapshotLoadFailure
+        }
         if snapshotLoadFailure != nil {
             roomReplicationController.cancelRetry()
             roomReplicationController.cancelCentralizedStreams()
@@ -4265,13 +4332,19 @@ final class AppModel {
     private func applyCoordinatorPublication(
         _ publication: CentralizedAccountSessionCoordinator.PublicationSnapshot
     ) {
-        sessionState = publication.sessionState
-        isSyncing = publication.isSyncing
-        isOffline = publication.isOffline
-        historyResolutionState = publication.historyResolutionState
-        localHistoryResolutionCount = publication.localHistoryResolutionCount
-        remoteHistoryResolutionCount = publication.remoteHistoryResolutionCount
-        if !isHistoryResolutionOfflineEscapeAllowed {
+        if sessionState != publication.sessionState { sessionState = publication.sessionState }
+        if isSyncing != publication.isSyncing { isSyncing = publication.isSyncing }
+        if isOffline != publication.isOffline { isOffline = publication.isOffline }
+        if historyResolutionState != publication.historyResolutionState {
+            historyResolutionState = publication.historyResolutionState
+        }
+        if localHistoryResolutionCount != publication.localHistoryResolutionCount {
+            localHistoryResolutionCount = publication.localHistoryResolutionCount
+        }
+        if remoteHistoryResolutionCount != publication.remoteHistoryResolutionCount {
+            remoteHistoryResolutionCount = publication.remoteHistoryResolutionCount
+        }
+        if !isHistoryResolutionOfflineEscapeAllowed && isHistoryResolutionOfflineEscapeActive {
             isHistoryResolutionOfflineEscapeActive = false
         }
         scheduleTimerCompletion()

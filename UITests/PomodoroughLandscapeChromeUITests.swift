@@ -31,34 +31,37 @@ final class PomodoroughLandscapeChromeUITests: XCTestCase {
         app.buttons["Start focus"].tap()
         XCTAssertTrue(app.buttons["Pause"].waitQuickly(timeout: 10))
         XCUIDevice.shared.orientation = .landscapeLeft
-        XCTAssertTrue(
-            waitUntil(timeout: 5) { app.frame.width > app.frame.height },
-            "phone landscape rotation must complete"
-        )
         let show = app.buttons["timer.show-tabs"]
-        XCTAssertTrue(waitUntilHittable(show, in: app), "phone landscape shows the side-column card")
-        XCTAssertTrue(
-            waitUntil(timeout: 5) {
-                let frame = app.buttons["Pause"].frame
-                return frame.height >= Self.minimumTouchTarget && app.frame.contains(frame)
-            },
-            "landscape Pause control must settle inside the rotated window"
-        )
-        XCTAssertFalse(isElementHittable(app.tabBars.buttons["Tasks"]), "the landscape card hides the tab bar")
-        XCTAssertEqual(show.label, "Show tabs")
-        XCTAssertGreaterThanOrEqual(show.frame.width, Self.minimumTouchTarget)
-        XCTAssertGreaterThanOrEqual(show.frame.height, Self.minimumTouchTarget)
+        let ready = waitForSnapshot(timeout: 10, in: app) { snap -> (CGRect, String, Bool)? in
+            guard snap.frame.width > snap.frame.height,
+                  let showSnap = snap.button(matching: "timer.show-tabs"),
+                  let pauseSnap = snap.button(matching: "Pause"),
+                  pauseSnap.frame.height >= Self.minimumTouchTarget,
+                  snap.frame.contains(pauseSnap.frame) else { return nil }
+            let tasksTab = snap.first(type: .tabBar).flatMap {
+                UITestSnapshot(root: $0).button(matching: "Tasks")
+            }
+            return (showSnap.frame, showSnap.label, tasksTab != nil && !tasksTab!.frame.isEmpty)
+        }
+        guard let (showFrame, showLabel, tasksVisible) = ready else {
+            return XCTFail("landscape Pause and Show tabs must settle inside rotated window")
+        }
+        XCTAssertFalse(tasksVisible && isElementHittable(app.tabBars.buttons["Tasks"]), "the landscape card hides the tab bar")
+        XCTAssertEqual(showLabel, "Show tabs")
+        XCTAssertGreaterThanOrEqual(showFrame.width, Self.minimumTouchTarget)
+        XCTAssertGreaterThanOrEqual(showFrame.height, Self.minimumTouchTarget)
         assertControlsApart(["Pause", "Finish timer", "Cancel timer"], state: "running", in: app)
-        app.buttons["Pause"].tap()
-        XCTAssertTrue(app.buttons["Resume"].waitQuickly(timeout: 10))
+        tapControl("Pause", expecting: "Resume", in: app)
         assertControlsApart(["Resume", "Finish timer", "Cancel timer"], state: "paused", in: app)
         show.tap()
-        XCTAssertTrue(waitUntilHittable(app.tabBars.buttons["Tasks"]), "Show tabs restores the tab bar")
-        XCTAssertTrue(waitUntilHittable(app.buttons["Account"]), "Show tabs restores the toolbar")
-        XCTAssertFalse(show.exists, "the control goes away once the tabs are shown")
+        XCTAssertNotNil(waitForSnapshot(timeout: 10, in: app) { snap in
+            snap.button(matching: "Account") != nil
+                && snap.button(matching: "timer.show-tabs") == nil
+                && snap.first(type: .tabBar).flatMap({ UITestSnapshot(root: $0).button(matching: "Tasks") }) != nil
+                ? true : nil
+        }, "Show tabs restores the tab bar and toolbar and hides itself")
         assertControlsApart(["Resume", "Finish timer", "Cancel timer"], state: "paused-tabs", in: app)
-        app.buttons["Resume"].tap()
-        XCTAssertTrue(app.buttons["Pause"].waitQuickly(timeout: 10))
+        tapControl("Resume", expecting: "Pause", in: app)
         assertControlsApart(["Pause", "Finish timer", "Cancel timer"], state: "running-tabs", in: app)
         // The lowest band of Finish is where Cancel used to take the tap.
         app.buttons["Finish timer"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)).tap()
@@ -71,27 +74,45 @@ final class PomodoroughLandscapeChromeUITests: XCTestCase {
         }
     }
 
+    private func tapControl(_ label: String, expecting successor: String, in app: XCUIApplication) {
+        for _ in 0..<2 {
+            let button = app.buttons[label]
+            XCTAssertTrue(waitUntilHittable(button, in: app, timeout: 5))
+            button.tap()
+            if app.buttons[successor].waitQuickly(timeout: 5) { return }
+        }
+        XCTFail("\(label) must become \(successor)")
+    }
+
     /// Each control exists once, meets the touch target, lies inside the
     /// window and above a shown tab bar, and overlaps neither another
     /// control nor the task picker. The picker obeys the same bounds.
     private func assertControlsApart(_ labels: [String], state: String, in app: XCUIApplication) {
-        let window = app.frame
-        let tabsShown = isElementHittable(app.tabBars.buttons["Tasks"])
-        let floor = tabsShown ? app.tabBars.firstMatch.frame.minY : window.maxY
-        let pickers = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Focus task"))
-        let controls = labels.map { label in
-            (label, app.buttons.matching(NSPredicate(format: "label == %@", label)).firstMatch.frame)
+        guard let snap = UITestSnapshot.capture(app) else { return XCTFail("Missing snapshot while \(state)") }
+        let window = snap.frame
+        let tabBar = snap.first(type: .tabBar)
+        let tabsShown = tabBar.map { bar in
+            !bar.frame.isEmpty && window.intersects(bar.frame)
+                && UITestSnapshot(root: bar).button(matching: "Tasks") != nil
+        } ?? false
+        let floor = tabsShown ? (tabBar?.frame.minY ?? window.maxY) : window.maxY
+        let pickers = snap.all(type: .button) { $0.label.hasPrefix("Focus task") }
+        let controlMatches = labels.map { label in
+            (label, snap.all(type: .button) { $0.label == label })
         }
-        let placed = [("Focus task picker", pickers.firstMatch.frame)] + controls
-        let geometry = app.staticTexts["AP01-layout"].value as? String ?? ""
+        let controls = controlMatches.map { ($0.0, $0.1.first?.frame ?? .zero) }
+        let placed = [("Focus task picker", pickers.first?.frame ?? .zero)] + controls
+        let geometry = snap.staticText(matching: "AP01-layout")?.value as? String ?? ""
         print("AU01_OBSERVED \(state) geometry=\(geometry) window=\(window) floor=\(floor) frames=\(placed)")
-        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        shot.name = "R55-AU01-\(state)"
-        shot.lifetime = .keepAlways
-        add(shot)
+        if isUITestEvidenceRequested() {
+            let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            shot.name = "R55-AU01-\(state)"
+            shot.lifetime = .keepAlways
+            add(shot)
+        }
         XCTAssertEqual(pickers.count, 1, "one task picker while \(state)")
-        for (label, frame) in controls {
-            let matches = app.buttons.matching(NSPredicate(format: "label == %@", label))
+        for (label, matches) in controlMatches {
+            let frame = matches.first?.frame ?? .zero
             XCTAssertEqual(matches.count, 1, "one \(label) control while \(state)")
             XCTAssertGreaterThanOrEqual(frame.width, Self.minimumTouchTarget, "\(label) width while \(state): \(frame)")
             XCTAssertGreaterThanOrEqual(frame.height, Self.minimumTouchTarget, "\(label) height while \(state): \(frame)")

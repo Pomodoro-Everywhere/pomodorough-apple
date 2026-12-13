@@ -13,9 +13,7 @@ struct TimerAccessibilityElement: ViewModifier {
     /// UITest probe flag. Production never sets POMODOROUGH_UI_TEST_DIAL.
     /// Probe runs keep the readout's children so XCTest can measure the
     /// rendered countdown digits and phase label.
-    static var showsDigitProbe: Bool {
-        ProcessInfo.processInfo.environment["POMODOROUGH_UI_TEST_DIAL"] == "1"
-    }
+    static let showsDigitProbe = ProcessInfo.processInfo.environment["POMODOROUGH_UI_TEST_DIAL"] == "1"
 
     @ViewBuilder
     func body(content: Content) -> some View {

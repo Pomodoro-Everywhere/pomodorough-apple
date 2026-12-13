@@ -118,7 +118,7 @@ enum IrohRoomProjection {
         at projectionDate: Date
     ) throws -> CoreProjectionOutput {
         do {
-            return try SharedCore.bundled().applyProjection(CoreProjectionInput(
+            let input = CoreProjectionInput(
                 base: CoreProjectionBase(
                     canonicalTimer: genesis.canonicalTimer,
                     history: genesis.history,
@@ -129,7 +129,11 @@ enum IrohRoomProjection {
                 ),
                 pending: pending,
                 now: projectionDate
-            ))
+            )
+            let core = try SharedCore.bundled()
+            return genesis.history.isEmpty
+                ? try core.applyProjection(input)
+                : try core.applyProjectionDelta(input)
         } catch {
             throw IrohProtocolError.invalidMessage(
                 "shared-core room projection failed: \(error.localizedDescription)"

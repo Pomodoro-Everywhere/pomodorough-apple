@@ -12,60 +12,59 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 UI_TESTS_DIR = ROOT / "UITests"
 TARGET = "PomodoroughUITests"
-SPLIT_THRESHOLD = 2
-DEFAULT_TEST_WEIGHT = 30
+SPLIT_THRESHOLD = 1
+DEFAULT_TEST_WEIGHT = 20
 
 # Measured CI runtimes (seconds) used only to pack shards evenly; newly added
 # classes/tests automatically use DEFAULT_TEST_WEIGHT.
 CLASS_WEIGHTS = {
-    "PomodoroughTaskRowSwipeUITests": 53,
-    "PomodoroughAU01ComposerFocusUITests": 50,
-    "PomodoroughTaskDeletionUndoUITests": 69,
-    "PomodoroughTimerAlertsRecoveryUITests": 60,
-    "PomodoroughLandscapeChromeUITests": 67,
     "PomodoroughInputRulesUITests": 20,
     "PomodoroughNetworkFormUITests": 16,
-    "PomodoroughAccountFailureUITests": 25,
+    "PomodoroughAccountFailureUITests": 22,
     "PomodoroughHistoryRefreshUITests": 4,
 }
 
 METHOD_WEIGHTS = {
-    "PomodoroughAccessibilityUITests/testTaskDeleteTargetEdgesAndCornersAtAccessibilityXXXL": 140,
-    "PomodoroughAccessibilityUITests/testTaskDeleteTargetEdgesAndCorners": 121,
-    "PomodoroughAccessibilityUITests/testAccessibilityExtraExtraExtraLargeKeepsCoreTasksReachable": 110,
-    "PomodoroughRoomJoinSafetyUITests/testInviteFieldFitsInBothOrientationsAtTheDefaultTextSize": 96,
-    "PomodoroughRoomJoinSafetyUITests/testInviteFieldFitsInBothOrientationsAtTheLargestTextSize": 95,
-    "PomodoroughRoomJoinSafetyUITests/testInviteFieldFitsInBothOrientationsAtTheThirdAccessibilityTextSize": 85,
-    "PomodoroughAccessibilityUITests/testPhoneLandscapeTimerTabSelectionShowsResponsiveCard": 85,
-    "PomodoroughRoomJoinSafetyUITests/testInviteFieldFitsInBothOrientationsAtTheLargestStandardTextSize": 83,
-    "PomodoroughAccessibilityUITests/testTimerControlsFitAboveTabsWithoutScrolling": 69,
-    "PomodoroughAccessibilityUITests/testPhoneLandscapeTimerChromeRestoresNavigationOnPortrait": 55,
-    "PomodoroughAccessibilityUITests/testForcedRTLTestConfigurationMirrorsAndKeepsEnglishRoutesReachable": 37,
-    "PomodoroughAccessibilityUITests/testPhaseRowFrameAndTapsAcrossEdges": 35,
-    "PomodoroughRoomJoinSafetyUITests/testInviteFieldStaysAboveTheDockWhileTypingAndAfterAFailedJoin": 33,
-    "PomodoroughRoomJoinSafetyUITests/testValidateAndJoinStaysAboveTheKeyboardWithALongInvite": 33,
-    "PomodoroughRoomJoinSafetyUITests/testTypedLineStaysAboveTheDockAtTheLargestTextSize": 32,
-    "PomodoroughTaskRowSwipeUITests/testVerticalDragStartingOnTaskRowScrollsBoardAtAccessibilityXXXL": 32,
-    "PomodoroughTaskDeletionUndoUITests/testUndoBannerOutlastsFormerTimeoutAndCommitsOnBoundaries": 30,
-    "PomodoroughRoomJoinSafetyUITests/testFailedJoinKeepsSheetAndLeavesWorkspaceUnchanged": 25,
-    "PomodoroughRoomJoinSafetyUITests/testSheetOpensAtTheHeadingAtTheLargestTextSize": 22,
-    "PomodoroughRoomJoinSafetyUITests/testValidateAndJoinAnswersTapsAcrossAllBarEdges": 22,
+    "PomodoroughAccessibilityUITests/testTaskDeleteTargetEdgesAndCornersAtAccessibilityXXXL": 45,
+    "PomodoroughAccessibilityUITests/testTaskDeleteTargetEdgesAndCorners": 40,
+    "PomodoroughAccessibilityUITests/testAccessibilityExtraExtraExtraLargeKeepsCoreTasksReachable": 40,
+    "PomodoroughRoomJoinSafetyUITests/testInviteFieldFitsInBothOrientationsAtTheDefaultTextSize": 32,
+    "PomodoroughRoomJoinSafetyUITests/testInviteFieldFitsInBothOrientationsAtTheLargestTextSize": 35,
+    "PomodoroughRoomJoinSafetyUITests/testInviteFieldFitsInBothOrientationsAtTheThirdAccessibilityTextSize": 32,
+    "PomodoroughAccessibilityUITests/testPhoneLandscapeTimerTabSelectionShowsResponsiveCard": 40,
+    "PomodoroughRoomJoinSafetyUITests/testInviteFieldFitsInBothOrientationsAtTheLargestStandardTextSize": 32,
+    "PomodoroughAccessibilityUITests/testTimerControlsFitAboveTabsWithoutScrolling": 22,
+    "PomodoroughAccessibilityUITests/testPhoneLandscapeTimerChromeRestoresNavigationOnPortrait": 30,
+    "PomodoroughAccessibilityUITests/testForcedRTLTestConfigurationMirrorsAndKeepsEnglishRoutesReachable": 25,
+    "PomodoroughAccessibilityUITests/testPhaseRowFrameAndTapsAcrossEdges": 18,
+    "PomodoroughLandscapeChromeUITests/testLandscapeTimerControlsStayApartAndShowTabsRestoresChrome": 16,
+    "PomodoroughLandscapeChromeUITests/testLandscapeTimerControlsStayApartAndInsideWindowAtXXXL": 18,
+    "PomodoroughAU01ComposerFocusUITests/testAU01FocusSubmitAndUnfocusPreserveFullTitle": 28,
+    "PomodoroughAU01ComposerFocusUITests/testAU03AddCollectsHeldInputBeforeStoringTitle": 18,
+    "PomodoroughRoomJoinSafetyUITests/testInviteFieldStaysAboveTheDockWhileTypingAndAfterAFailedJoin": 20,
+    "PomodoroughRoomJoinSafetyUITests/testValidateAndJoinStaysAboveTheKeyboardWithALongInvite": 24,
+    "PomodoroughRoomJoinSafetyUITests/testTypedLineStaysAboveTheDockAtTheLargestTextSize": 22,
+    "PomodoroughTaskRowSwipeUITests/testVerticalDragStartingOnTaskRowScrollsBoardAtAccessibilityXXXL": 26,
+    "PomodoroughTaskDeletionUndoUITests/testUndoBannerOutlastsFormerTimeoutAndCommitsOnBoundaries": 22,
+    "PomodoroughRoomJoinSafetyUITests/testFailedJoinKeepsSheetAndLeavesWorkspaceUnchanged": 18,
+    "PomodoroughRoomJoinSafetyUITests/testSheetOpensAtTheHeadingAtTheLargestTextSize": 14,
+    "PomodoroughRoomJoinSafetyUITests/testValidateAndJoinAnswersTapsAcrossAllBarEdges": 16,
     "PomodoroughTaskDeletionUndoUITests/testKillDuringUndoWindowCommitsPendingAndKeepsUndoneTask": 22,
-    "PomodoroughTaskRowSwipeUITests/testPartialAndFullSwipeDeleteActionsAndUndo": 21,
-    "PomodoroughRoomJoinSafetyUITests/testSheetOpensAtTheHeadingAtTheFirstAccessibilityTextSize": 20,
-    "PomodoroughTimerAlertsRecoveryUITests/testNotNowAnswersATapBelowItsTextAtAccessibilityXXXL": 20,
-    "PomodoroughTaskDeletionUndoUITests/testUndoBannerActionsStayReachableAtAccessibilityXXXL": 17,
-    "PomodoroughAccessibilityUITests/testTimerProductionDivisionsAvoidCountdownAndActions": 16,
-    "PomodoroughAccessibilityUITests/testEveryPrimaryRouteExposesAccountAndNetworkHierarchy": 16,
-    "PomodoroughAccessibilityUITests/testSecondaryButtonsRenderSkipFinishCancel": 15,
+    "PomodoroughTaskRowSwipeUITests/testPartialAndFullSwipeDeleteActionsAndUndo": 18,
+    "PomodoroughRoomJoinSafetyUITests/testSheetOpensAtTheHeadingAtTheFirstAccessibilityTextSize": 14,
+    "PomodoroughTimerAlertsRecoveryUITests/testNotNowAnswersATapBelowItsTextAtAccessibilityXXXL": 14,
+    "PomodoroughTaskDeletionUndoUITests/testUndoBannerActionsStayReachableAtAccessibilityXXXL": 12,
+    "PomodoroughAccessibilityUITests/testTimerProductionDivisionsAvoidCountdownAndActions": 12,
+    "PomodoroughAccessibilityUITests/testEveryPrimaryRouteExposesAccountAndNetworkHierarchy": 12,
+    "PomodoroughAccessibilityUITests/testSecondaryButtonsRenderSkipFinishCancel": 12,
     "PomodoroughTaskRowSwipeUITests/testRightToLeftSwipeFollowsTheFingerAndRevealsDelete": 15,
-    "PomodoroughTimerAlertsRecoveryUITests/testSkippingOnboardingStillExposesTimerAlertsRecoveryInAccount": 13,
+    "PomodoroughTimerAlertsRecoveryUITests/testSkippingOnboardingStillExposesTimerAlertsRecoveryInAccount": 12,
     "PomodoroughTimerAlertsRecoveryUITests/testAllowTimerAlertsAnswersATapNearTheLeadingEdgeOfItsBar": 12,
     "PomodoroughTimerAlertsRecoveryUITests/testAllowTimerAlertsAnswersATapNearTheTopEdgeOfItsBar": 12,
-    "PomodoroughTimerAlertsRecoveryUITests/testNotNowAnswersATapAboveItsText": 10,
+    "PomodoroughTimerAlertsRecoveryUITests/testNotNowAnswersATapAboveItsText": 8,
     "PomodoroughTimerAlertsRecoveryUITests/testNotNowAnswersATapBelowItsText": 8,
     "PomodoroughTimerAlertsRecoveryUITests/testAllowTimerAlertsAnswersATapNearTheBottomEdgeOfItsBar": 6,
-    "PomodoroughAccessibilityUITests/testVoiceOverUsesOneElementPerTimerTaskAndPhaseControl": 4,
+    "PomodoroughAccessibilityUITests/testVoiceOverUsesOneElementPerTimerTaskAndPhaseControl": 3,
     "PomodoroughTimerAlertsRecoveryUITests/testAllowTimerAlertsAnswersATapNearTheTrailingEdgeOfItsBar": 3,
     # Duo-only tests skip immediately on non-Duo iPhones.
     "PomodoroughAccessibilityUITests/testDuoClosedToUnfoldedKeepsNavigationReachable": 1,
@@ -110,24 +109,95 @@ def shard_units(classes: dict[str, list[str]]) -> list[tuple[str, int]]:
     return units
 
 
+COLD_SWITCH_WEIGHT = 12
+
+# Tests launched at AccessibilityXXXL; co-locating them avoids repeated ~10s
+# cold-launch switches between L and AccessibilityXXXL across shards.
+AXXXL_METHODS = frozenset({
+    "PomodoroughAccessibilityUITests/testAccessibilityExtraExtraExtraLargeKeepsCoreTasksReachable",
+    "PomodoroughAccessibilityUITests/testTaskDeleteTargetEdgesAndCornersAtAccessibilityXXXL",
+    "PomodoroughRoomJoinSafetyUITests/testInviteFieldFitsInBothOrientationsAtTheLargestTextSize",
+    "PomodoroughRoomJoinSafetyUITests/testSheetOpensAtTheHeadingAtTheLargestTextSize",
+    "PomodoroughRoomJoinSafetyUITests/testTypedLineStaysAboveTheDockAtTheLargestTextSize",
+    "PomodoroughTaskDeletionUndoUITests/testUndoBannerActionsStayReachableAtAccessibilityXXXL",
+    "PomodoroughTaskRowSwipeUITests/testVerticalDragStartingOnTaskRowScrollsBoardAtAccessibilityXXXL",
+    "PomodoroughTimerAlertsRecoveryUITests/testNotNowAnswersATapBelowItsTextAtAccessibilityXXXL",
+})
+
+
+def launch_group(identifier: str) -> str:
+    """Return the process launch profile key so matching tests cluster in one shard."""
+    key = identifier.split("/", 1)[1] if "/" in identifier else identifier
+    if "Duo" in key:
+        return "skip"
+    if key in AXXXL_METHODS:
+        return "ax5"
+    if "LargestStandard" in key or "AtXXXL" in key:
+        return "xxxl"
+    if "ThirdAccessibility" in key:
+        return "ax3"
+    if "FirstAccessibility" in key:
+        return "ax1"
+    if "RTL" in key or "RightToLeft" in key:
+        return "rtl"
+    return "l"
+
+
+def _bucket_cost(bucket: list[str], weights: dict[str, int], base_load: int) -> int:
+    """Compute true shard duration including alphabetical cold-launch switches."""
+    total = base_load
+    previous: str | None = None
+    for item in sorted(bucket):
+        total += weights[item]
+        group = launch_group(item)
+        if group == "skip":
+            continue
+        if previous is not None and (group != previous or group == "rtl"):
+            total += COLD_SWITCH_WEIGHT
+        previous = group
+    return total
+
+
+def _bucket_groups(bucket: list[str]) -> set[str]:
+    return {launch_group(item) for item in bucket if launch_group(item) != "skip"}
+
+
 def plan_shards(
     total: int,
     ui_tests_dir: Path = UI_TESTS_DIR,
     initial_loads: list[int] | None = None,
 ) -> list[list[str]]:
-    """Assign every UI test unit to exactly one shard using LPT bin packing."""
+    """Assign every UI test unit to one shard minimizing alphabetical switches."""
     if total < 1:
         raise ValueError("total shards must be >= 1")
     units = shard_units(discover_test_classes(ui_tests_dir))
-    ordered = sorted(units, key=lambda item: (-item[1], item[0]))
+    base_loads = list(initial_loads) if initial_loads is not None else [0] * total
+    if len(base_loads) != total:
+        raise ValueError(f"initial_loads length {len(base_loads)} != total {total}")
+    weights = dict(units)
+    cap = ((sum(base_loads) + sum(weights.values())) / total) * 1.05
+    priority = {"ax5": 0, "l": 1, "xxxl": 2, "ax3": 2, "ax1": 2, "rtl": 2, "skip": 3}
+    ordered = sorted(units, key=lambda item: (priority[launch_group(item[0])], -item[1], item[0]))
     buckets: list[list[str]] = [[] for _ in range(total)]
-    loads = list(initial_loads) if initial_loads is not None else [0] * total
-    if len(loads) != total:
-        raise ValueError(f"initial_loads length {len(loads)} != total {total}")
-    for identifier, weight in ordered:
-        lightest = min(range(total), key=lambda idx: (loads[idx], idx))
-        buckets[lightest].append(identifier)
-        loads[lightest] += weight
+    for remaining_index, (identifier, _) in enumerate(ordered):
+        remaining = len(ordered) - remaining_index
+        empty = [idx for idx in range(total) if not buckets[idx]]
+        group = launch_group(identifier)
+        if empty and len(empty) >= remaining:
+            choice = min(empty, key=lambda idx: (base_loads[idx], idx))
+        else:
+            same_only = [
+                idx for idx in range(total)
+                if group not in ("l", "skip")
+                and _bucket_groups(buckets[idx]) == {group}
+                and _bucket_cost(buckets[idx] + [identifier], weights, base_loads[idx]) <= cap
+            ]
+            candidates = same_only if same_only else list(range(total))
+            choice = min(
+                candidates,
+                key=lambda idx: (_bucket_cost(buckets[idx] + [identifier], weights, base_loads[idx]), idx),
+            )
+        buckets[choice].append(identifier)
     return [sorted(bucket) for bucket in buckets]
 
 

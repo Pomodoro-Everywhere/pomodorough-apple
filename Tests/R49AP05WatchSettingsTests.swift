@@ -197,10 +197,24 @@ private final class R49AP05AcceptanceFixture {
     let directory: URL
     let store: AtomicDurableFileStore
     let alarms = RecordingAlarmScheduler()
+    nonisolated private static let activeValidator = LockedTestValue<(@Sendable () throws -> Void)?>(nil)
+    nonisolated private static let sharedCore = LockedTestValue<SharedCore?>(nil)
+
+    private static func reusableCore() throws -> SharedCore {
+        if let existing = sharedCore.value { return existing }
+        let validator = activeValidator
+        let created = SharedCore(moduleURL: try SharedCore.bundledModuleURL(), freeResultValidator: { _ in
+            try validator.value?()
+        })
+        sharedCore.value = created
+        return created
+    }
+
     let coreFault = LockedTestValue(0)
     let writeFault = LockedTestValue(false)
     let coreCalls = LockedTestValue(0)
     let core: SharedCore
+    private let previousValidator: (@Sendable () throws -> Void)?
     private(set) lazy var model = reopen()
 
     init(seed: PersistedTimerState = .fresh()) throws {
@@ -209,11 +223,15 @@ private final class R49AP05AcceptanceFixture {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         store = AtomicDurableFileStore(fileURL: directory.appendingPathComponent("workspace.json"),
             afterReplacement: { [writeFault] in if writeFault.value { throw POSIXError(.EIO) } })
-        core = SharedCore(moduleURL: try SharedCore.bundledModuleURL(), freeResultValidator: { [coreFault, coreCalls] _ in
-            coreCalls.value += 1
-            if coreFault.value == 1 { throw SharedCoreError.core("AP05 frozen Core") }
-            if coreFault.value == 2 { throw CancellationError() }
-        })
+        core = try Self.reusableCore()
+        previousValidator = Self.activeValidator.value
+        let fault = coreFault
+        let calls = coreCalls
+        Self.activeValidator.value = {
+            calls.value += 1
+            if fault.value == 1 { throw SharedCoreError.core("AP05 frozen Core") }
+            if fault.value == 2 { throw CancellationError() }
+        }
         let bytes = try JSONEncoder.api.encode(seed)
         try store.write(bytes)
         defaults.set(bytes, forKey: "timer-state-v2")
@@ -250,6 +268,7 @@ private final class R49AP05AcceptanceFixture {
     }
 
     func cleanup() {
+        Self.activeValidator.value = previousValidator
         try? setWritable(true)
         defaults.removePersistentDomain(forName: suite)
         try? FileManager.default.removeItem(at: directory)

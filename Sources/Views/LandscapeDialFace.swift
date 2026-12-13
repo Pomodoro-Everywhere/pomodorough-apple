@@ -7,22 +7,30 @@ struct LandscapeDialFace: View {
     let status: String
     let timeText: String
     var completedFocusCount = 0
+    var isIdle = false
 
     var body: some View {
         GeometryReader { geometry in
             readout(size: geometry.size)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .digitalReadoutPanel(cornerRadius: 24)
+        .background(
+            LinearGradient(
+                colors: [PomodoroughTheme.platformDeep, PomodoroughTheme.platform,
+                         PomodoroughTheme.accent(for: phase).opacity(0.18)],
+                startPoint: .topLeading, endPoint: .bottomTrailing
+            ),
+            in: .rect(cornerRadius: 24)
+        )
         .overlay {
             RoundedRectangle(cornerRadius: 24)
-                .stroke(PomodoroughTheme.porcelain.opacity(0.55), lineWidth: 1.5)
+                .stroke(PomodoroughTheme.porcelain.opacity(0.22), lineWidth: 1.5)
             GeometryReader { geometry in
                 let inset = min(geometry.size.width, geometry.size.height) * 0.04
                 RoundedRectangle(cornerRadius: max(0, 24 - inset))
                     .trim(from: 0, to: max(0, min(1, progress)))
                     .stroke(
-                        PomodoroughTheme.accent(for: phase), style: StrokeStyle(lineWidth: min(12, inset), lineCap: .butt)
+                        PomodoroughTheme.accent(for: phase), style: StrokeStyle(lineWidth: inset * 0.68, lineCap: .round)
                     )
                     .padding(inset)
             }
@@ -33,18 +41,20 @@ struct LandscapeDialFace: View {
 
     private func readout(size: CGSize) -> some View {
         let labelSize = max(captionSize, Self.digitSize(for: size) * 0.075)
-        let labelFont = Font.system(size: labelSize, weight: .bold, design: .monospaced)
+        let labelFont = Font.system(size: labelSize, weight: .bold, design: .rounded)
         return VStack(spacing: labelSize * 0.35) {
             Spacer(minLength: 0)
             countdown(size: size, labelFont: labelFont, spacing: labelSize * 0.35)
             HStack(spacing: labelSize * 0.75) {
                 // Read as part of the timer element's value.
-                Text(status.localizedUppercase)
-                    .font(labelFont)
-                    .foregroundStyle(PomodoroughTheme.sky)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.5)
-                    .accessibilityHidden(true)
+                if !isIdle {
+                    Text(status)
+                        .font(labelFont)
+                        .foregroundStyle(PomodoroughTheme.sky)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.5)
+                        .accessibilityHidden(true)
+                }
                 LongBreakProgressIndicator(completedToday: completedFocusCount, font: labelFont)
             }
 
@@ -56,7 +66,7 @@ struct LandscapeDialFace: View {
 
     private func countdown(size: CGSize, labelFont: Font, spacing: CGFloat) -> some View {
         VStack(spacing: spacing) {
-            Text(phase.title.localizedUppercase)
+            Text(phase.title)
                 .font(labelFont)
                 .foregroundStyle(PomodoroughTheme.accent(for: phase))
                 .lineLimit(1)
@@ -66,7 +76,7 @@ struct LandscapeDialFace: View {
                 .font(
                     .system(
                         size: Self.digitSize(for: size),
-                        weight: .black,
+                        weight: .bold,
                         design: .rounded
                     )
                 )

@@ -142,9 +142,12 @@ struct SystemTimerNotificationBackend: TimerNotificationBackend {
     }
 
 #if os(iOS) || os(macOS)
+    private nonisolated static let hasBundledCompletionChime =
+        Bundle.main.url(forResource: "CompletionChime", withExtension: "wav") != nil
+
     nonisolated static func notificationSound() -> UNNotificationSound? {
         guard !TestAudioSuppression.isEnabled else { return nil }
-        if Bundle.main.url(forResource: "CompletionChime", withExtension: "wav") != nil {
+        if hasBundledCompletionChime {
             return UNNotificationSound(named: UNNotificationSoundName("CompletionChime.wav"))
         }
         return .default

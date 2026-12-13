@@ -47,6 +47,19 @@ class UITestShardsTests(unittest.TestCase):
                 self.assertEqual(first, second)
                 self.assertTrue(all(len(bucket) >= 1 for bucket in first))
 
+    def test_ax5_methods_cluster_into_fewer_shards_for_warm_reuse(self) -> None:
+        shards = ui_test_shards.plan_shards(4)
+        ax5_shards = [
+            idx
+            for idx, bucket in enumerate(shards)
+            if any(ui_test_shards.launch_group(item) == "ax5" for item in bucket)
+        ]
+        self.assertLessEqual(
+            len(ax5_shards),
+            2,
+            f"AccessibilityXXXL tests should cluster into <=2 of 4 shards, got {ax5_shards}",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

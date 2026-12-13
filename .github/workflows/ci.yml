@@ -207,7 +207,7 @@ jobs:
   build-ios:
     needs: candidate-source
     runs-on: macos-26
-    timeout-minutes: 15
+    timeout-minutes: 20
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
       DERIVED_DATA_PATH: /tmp/PomodoroughDerivedData
@@ -232,29 +232,29 @@ jobs:
       - name: Cache SwiftPM packages
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
-          path: ${{ env.DERIVED_DATA_PATH }}/SourcePackages
-          key: ci-spm-v3-macos-26-xcode-26.6-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          path: |
+            ${{ env.DERIVED_DATA_PATH }}/SourcePackages
+            ~/Library/Caches/org.swift.swiftpm/manifests
+          key: ci-spm-v4-macos-26-xcode-26.6-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
           restore-keys: |
-            ci-spm-v3-macos-26-xcode-26.6-
+            ci-spm-v4-macos-26-xcode-26.6-
 
       - name: Cache DerivedData compilation and module caches
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
             ${{ env.DERIVED_DATA_PATH }}/CompilationCache.noindex
-            ${{ env.DERIVED_DATA_PATH }}/ModuleCache.noindex
             ${{ env.DERIVED_DATA_PATH }}/SDKStatCaches.noindex
-            ${{ env.DERIVED_DATA_PATH }}/SDKExplicitPrecompiledModules
-            ~/Library/Caches/org.swift.swiftpm/manifests
-          key: ci-cas-v1-ios-macos-26-xcode-26.6-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Supporting/OptimizedTests.xcconfig') }}-${{ hashFiles('Sources/**/*.swift', 'Shared/**/*.swift', 'LiveActivity/**/*.swift', 'Watch/**/*.swift', 'Tests/**/*.swift', 'UITests/**/*.swift') }}
+          key: ci-cas-v2-ios-macos-26-xcode-26.6-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Supporting/OptimizedTests.xcconfig') }}-${{ hashFiles('Sources/**/*.swift', 'Shared/**/*.swift', 'LiveActivity/**/*.swift', 'Watch/**/*.swift', 'Tests/**/*.swift', 'UITests/**/*.swift') }}
           restore-keys: |
-            ci-cas-v1-ios-macos-26-xcode-26.6-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Supporting/OptimizedTests.xcconfig') }}-
-            ci-cas-v1-ios-macos-26-xcode-26.6-
+            ci-cas-v2-ios-macos-26-xcode-26.6-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Supporting/OptimizedTests.xcconfig') }}-
+            ci-cas-v2-ios-macos-26-xcode-26.6-
 
       - name: Resolve Swift packages without trusting a broken sandbox
         run: >-
           python3 scripts/resolve_swift_packages.py
           --checkouts-dir "$DERIVED_DATA_PATH/SourcePackages/checkouts"
+          --prune-unused-cache
           --
           xcodebuild
           -project Pomodorough.xcodeproj
@@ -307,7 +307,14 @@ jobs:
         run: |
           set -euo pipefail
           shopt -s nullglob
-          items=()
+          rm -rf "$DERIVED_DATA_PATH/Build/Products/SharedCore"
+          mkdir -p "$DERIVED_DATA_PATH/Build/Products/SharedCore"
+          cp Resources/SharedCore/CORE_RELEASE_TAG \
+             Resources/SharedCore/CORE_COMMIT \
+             Resources/SharedCore/CORE_SHA256 \
+             Resources/SharedCore/pomodorough_core.wasm \
+             "$DERIVED_DATA_PATH/Build/Products/SharedCore/"
+          items=(SharedCore)
           for path in "$DERIVED_DATA_PATH/Build/Products"/*.xctestrun \
                       "$DERIVED_DATA_PATH/Build/Products/Debug-iphonesimulator"/*.app \
                       "$DERIVED_DATA_PATH/Build/Products/Debug-iphonesimulator"/*.appex \
@@ -316,13 +323,15 @@ jobs:
                       "$DERIVED_DATA_PATH/Build/Products/Debug-watchsimulator"/*.app; do
             items+=("${path#$DERIVED_DATA_PATH/Build/Products/}")
           done
-          GZIP=-1 tar -czf "$RUNNER_TEMP/ios-test-products.tar.gz" -C "$DERIVED_DATA_PATH/Build/Products" "${items[@]}"
+          tar -cf - -C "$DERIVED_DATA_PATH/Build/Products" "${items[@]}" \
+            | zstd -1 -T0 -o "$RUNNER_TEMP/ios-test-products.tar.zst"
 
       - name: Upload iOS test products for UI shards
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ios-test-products
-          path: ${{ runner.temp }}/ios-test-products.tar.gz
+          path: ${{ runner.temp }}/ios-test-products.tar.zst
+          compression-level: 0
           if-no-files-found: error
           retention-days: 1
 
@@ -345,27 +354,6 @@ jobs:
 
       - name: Verify checked out source
         run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-
-      - name: Resolve latest shared core release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bash scripts/fetch_shared_core.sh
-
-      - name: Show Xcode version
-        run: xcodebuild -version
-
-      - name: Download iOS test products
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: ios-test-products
-          path: ${{ runner.temp }}/ios-test-products
-
-      - name: Extract iOS test products
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p "$DERIVED_DATA_PATH/Build/Products"
-          tar -xzf "$RUNNER_TEMP/ios-test-products/ios-test-products.tar.gz" -C "$DERIVED_DATA_PATH/Build/Products"
 
       - name: Resolve iOS simulator UDID
         id: ios-sim
@@ -409,9 +397,46 @@ jobs:
           path: /tmp/ios-sim-cache
           key: ci-ios-sim-data-v2-macos-26-xcode-26.6-iphone17-${{ steps.ios-sim.outputs.runtime_build }}
 
-      - name: Boot iOS simulator
+      - name: Start iOS simulator boot
         shell: bash
-        run: bash scripts/boot_ios_simulator.sh --udid "${{ steps.ios-sim.outputs.udid }}" --cache-dir /tmp/ios-sim-cache
+        run: bash scripts/boot_ios_simulator.sh --udid "${{ steps.ios-sim.outputs.udid }}" --cache-dir /tmp/ios-sim-cache --no-wait
+
+      - name: Download iOS test products
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: ios-test-products
+          path: ${{ runner.temp }}/ios-test-products
+
+      - name: Extract iOS test products and install shared core
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$DERIVED_DATA_PATH/Build/Products"
+          zstd -dc "$RUNNER_TEMP/ios-test-products/ios-test-products.tar.zst" \
+            | tar -xf - -C "$DERIVED_DATA_PATH/Build/Products"
+          src="$DERIVED_DATA_PATH/Build/Products/SharedCore"
+          tag="$(cat "$src/CORE_RELEASE_TAG")"
+          commit="$(cat "$src/CORE_COMMIT")"
+          sha="$(cat "$src/CORE_SHA256")"
+          [[ "$tag" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          [[ "$commit" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$sha" =~ ^[0-9a-f]{64}$ ]]
+          python3 - "$src/pomodorough_core.wasm" <<'PY'
+          import sys
+          with open(sys.argv[1], "rb") as handle:
+              if handle.read(4) != b"\0asm":
+                  raise SystemExit("shared core bundle is not a WebAssembly module")
+          PY
+          actual="$(shasum -a 256 "$src/pomodorough_core.wasm" | awk '{print $1}')"
+          test "$actual" = "$sha"
+          cp "$src/CORE_RELEASE_TAG" "$src/CORE_COMMIT" "$src/CORE_SHA256" "$src/pomodorough_core.wasm" Resources/SharedCore/
+
+      - name: Wait for iOS simulator boot
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          xcrun simctl bootstatus "${{ steps.ios-sim.outputs.udid }}" -b
 
       # R55-AP06: the UI bundle runs in test-ios-ui shards in parallel using
       # the same prebuilt products, so this step runs only PomodoroughTests.
@@ -425,7 +450,7 @@ jobs:
           test -f "$xctestrun"
           xcodebuild \
             -xctestrun "$xctestrun" \
-            -destination "$IOS_DESTINATION" \
+            -destination "platform=iOS Simulator,id=${{ steps.ios-sim.outputs.udid }}" \
             -resultBundlePath "$IOS_RESULT_BUNDLE" \
             -skip-testing:PomodoroughUITests \
             test-without-building
@@ -438,7 +463,7 @@ jobs:
           test -f "$compat_xctestrun"
           xcodebuild \
             -xctestrun "$compat_xctestrun" \
-            -destination "$IOS_DESTINATION" \
+            -destination "platform=iOS Simulator,id=${{ steps.ios-sim.outputs.udid }}" \
             -resultBundlePath /tmp/PomodoroughTestResults/PersistedStateCompatibility-iOS.xcresult \
             test-without-building
 
@@ -462,7 +487,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  test-macos:
+  build-macos:
     needs: candidate-source
     runs-on: macos-26
     timeout-minutes: 15
@@ -489,29 +514,29 @@ jobs:
       - name: Cache SwiftPM packages
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
-          path: ${{ env.DERIVED_DATA_PATH }}/SourcePackages
-          key: ci-spm-v3-macos-26-xcode-26.6-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          path: |
+            ${{ env.DERIVED_DATA_PATH }}/SourcePackages
+            ~/Library/Caches/org.swift.swiftpm/manifests
+          key: ci-spm-v4-macos-26-xcode-26.6-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
           restore-keys: |
-            ci-spm-v3-macos-26-xcode-26.6-
+            ci-spm-v4-macos-26-xcode-26.6-
 
       - name: Cache DerivedData compilation and module caches
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
             ${{ env.DERIVED_DATA_PATH }}/CompilationCache.noindex
-            ${{ env.DERIVED_DATA_PATH }}/ModuleCache.noindex
             ${{ env.DERIVED_DATA_PATH }}/SDKStatCaches.noindex
-            ${{ env.DERIVED_DATA_PATH }}/SDKExplicitPrecompiledModules
-            ~/Library/Caches/org.swift.swiftpm/manifests
-          key: ci-cas-v1-macos-macos-26-xcode-26.6-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Supporting/OptimizedTests.xcconfig') }}-${{ hashFiles('Sources/**/*.swift', 'Tests/**/*.swift', 'MacCommandTests/**/*.swift') }}
+          key: ci-cas-v2-macos-app-macos-26-xcode-26.6-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Supporting/OptimizedTests.xcconfig') }}-${{ hashFiles('Sources/**/*.swift') }}
           restore-keys: |
-            ci-cas-v1-macos-macos-26-xcode-26.6-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Supporting/OptimizedTests.xcconfig') }}-
-            ci-cas-v1-macos-macos-26-xcode-26.6-
+            ci-cas-v2-macos-app-macos-26-xcode-26.6-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Supporting/OptimizedTests.xcconfig') }}-
+            ci-cas-v2-macos-app-macos-26-xcode-26.6-
 
       - name: Resolve Swift packages without trusting a broken sandbox
         run: >-
           python3 scripts/resolve_swift_packages.py
           --checkouts-dir "$DERIVED_DATA_PATH/SourcePackages/checkouts"
+          --prune-unused-cache
           --
           xcodebuild
           -project Pomodorough.xcodeproj
@@ -548,6 +573,63 @@ jobs:
           test -f "$wasm"
           actual_sha=$(shasum -a 256 "$wasm" | awk '{print $1}')
           test "$actual_sha" = "$expected_sha"
+
+  test-macos:
+    needs: candidate-source
+    runs-on: macos-26
+    timeout-minutes: 20
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      DERIVED_DATA_PATH: /tmp/PomodoroughDerivedData
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - name: Verify checked out source
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+
+      - name: Resolve latest shared core release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/fetch_shared_core.sh
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Cache SwiftPM packages
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            ${{ env.DERIVED_DATA_PATH }}/SourcePackages
+            ~/Library/Caches/org.swift.swiftpm/manifests
+          key: ci-spm-v4-macos-26-xcode-26.6-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          restore-keys: |
+            ci-spm-v4-macos-26-xcode-26.6-
+
+      - name: Cache DerivedData compilation and module caches
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            ${{ env.DERIVED_DATA_PATH }}/CompilationCache.noindex
+            ${{ env.DERIVED_DATA_PATH }}/SDKStatCaches.noindex
+          key: ci-cas-v2-macos-macos-26-xcode-26.6-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Supporting/OptimizedTests.xcconfig') }}-${{ hashFiles('Sources/**/*.swift', 'Tests/**/*.swift', 'MacCommandTests/**/*.swift') }}
+          restore-keys: |
+            ci-cas-v2-macos-macos-26-xcode-26.6-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Supporting/OptimizedTests.xcconfig') }}-
+            ci-cas-v2-macos-macos-26-xcode-26.6-
+
+      - name: Resolve Swift packages without trusting a broken sandbox
+        run: >-
+          python3 scripts/resolve_swift_packages.py
+          --checkouts-dir "$DERIVED_DATA_PATH/SourcePackages/checkouts"
+          --prune-unused-cache
+          --
+          xcodebuild
+          -project Pomodorough.xcodeproj
+          -scheme Pomodorough-macOS
+          -derivedDataPath "$DERIVED_DATA_PATH"
+          -resolvePackageDependencies
 
       - name: Test macOS
         run: >-
@@ -636,29 +718,29 @@ jobs:
       - name: Cache SwiftPM packages
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
-          path: ${{ env.DERIVED_DATA_PATH }}/SourcePackages
-          key: ci-spm-v3-macos-26-xcode-26.6-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          path: |
+            ${{ env.DERIVED_DATA_PATH }}/SourcePackages
+            ~/Library/Caches/org.swift.swiftpm/manifests
+          key: ci-spm-v4-macos-26-xcode-26.6-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
           restore-keys: |
-            ci-spm-v3-macos-26-xcode-26.6-
+            ci-spm-v4-macos-26-xcode-26.6-
 
       - name: Cache DerivedData compilation and module caches
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
             ${{ env.DERIVED_DATA_PATH }}/CompilationCache.noindex
-            ${{ env.DERIVED_DATA_PATH }}/ModuleCache.noindex
             ${{ env.DERIVED_DATA_PATH }}/SDKStatCaches.noindex
-            ${{ env.DERIVED_DATA_PATH }}/SDKExplicitPrecompiledModules
-            ~/Library/Caches/org.swift.swiftpm/manifests
-          key: ci-cas-v1-watchos-macos-26-xcode-26.6-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Supporting/OptimizedTests.xcconfig') }}-${{ hashFiles('Watch/**/*.swift', 'Sources/WatchSyncPayload.swift', 'Sources/WatchCommandRefusal.swift', 'WatchTests/**/*.swift', 'WatchUITests/**/*.swift') }}
+          key: ci-cas-v2-watchos-macos-26-xcode-26.6-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Supporting/OptimizedTests.xcconfig') }}-${{ hashFiles('Watch/**/*.swift', 'Sources/WatchSyncPayload.swift', 'Sources/WatchCommandRefusal.swift', 'WatchTests/**/*.swift', 'WatchUITests/**/*.swift') }}
           restore-keys: |
-            ci-cas-v1-watchos-macos-26-xcode-26.6-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Supporting/OptimizedTests.xcconfig') }}-
-            ci-cas-v1-watchos-macos-26-xcode-26.6-
+            ci-cas-v2-watchos-macos-26-xcode-26.6-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Supporting/OptimizedTests.xcconfig') }}-
+            ci-cas-v2-watchos-macos-26-xcode-26.6-
 
       - name: Resolve Swift packages without trusting a broken sandbox
         run: >-
           python3 scripts/resolve_swift_packages.py
           --checkouts-dir "$DERIVED_DATA_PATH/SourcePackages/checkouts"
+          --prune-unused-cache
           --
           xcodebuild
           -project Pomodorough.xcodeproj
@@ -693,7 +775,8 @@ jobs:
               supported = {device["name"] for device in runtime.get("supportedDeviceTypes", [])}
               for name in preferred:
                   if name in supported:
-                      print(runtime["identifier"] + "\t" + name)
+                      build_ver = runtime.get("buildversion", runtime.get("version", "unknown"))
+                      print(runtime["identifier"] + "\t" + name + "\t" + build_ver)
                       sys.exit(0)
           '
           }
@@ -707,12 +790,21 @@ jobs:
             echo "No watchOS simulator runtime with a 40 mm watch is available." >&2
             exit 1
           fi
-          IFS=$'\t' read -r runtime_id device_type <<< "$choice"
-          echo "Using $device_type on $runtime_id"
+          IFS=$'\t' read -r runtime_id device_type runtime_build <<< "$choice"
+          echo "Using $device_type on $runtime_id (build $runtime_build)"
           udid="$(xcrun simctl create "Pomodorough-Watch-40mm" "$device_type" "$runtime_id")"
-          xcrun simctl boot "$udid"
-          xcrun simctl bootstatus "$udid" -b
           echo "udid=$udid" >> "$GITHUB_OUTPUT"
+          echo "runtime_build=$runtime_build" >> "$GITHUB_OUTPUT"
+
+      - name: Cache pre-migrated watchOS simulator data
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: /tmp/watchos-sim-cache
+          key: ci-watchos-sim-data-v1-macos-26-xcode-26.6-watch40mm-${{ steps.watch-sim.outputs.runtime_build }}
+
+      - name: Boot watchOS simulator
+        shell: bash
+        run: bash scripts/boot_ios_simulator.sh --udid "${{ steps.watch-sim.outputs.udid }}" --cache-dir /tmp/watchos-sim-cache
 
       - name: Test watchOS
         timeout-minutes: 15
@@ -790,27 +882,6 @@ jobs:
       - name: Verify checked out source
         run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
 
-      - name: Resolve latest shared core release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bash scripts/fetch_shared_core.sh
-
-      - name: Show Xcode version
-        run: xcodebuild -version
-
-      - name: Download iOS test products
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: ios-test-products
-          path: ${{ runner.temp }}/ios-test-products
-
-      - name: Extract iOS test products
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p "$DERIVED_DATA_PATH/Build/Products"
-          tar -xzf "$RUNNER_TEMP/ios-test-products/ios-test-products.tar.gz" -C "$DERIVED_DATA_PATH/Build/Products"
-
       - name: Resolve iOS simulator UDID
         id: ios-sim
         shell: bash
@@ -853,9 +924,46 @@ jobs:
           path: /tmp/ios-sim-cache
           key: ci-ios-sim-data-v2-macos-26-xcode-26.6-iphone17-${{ steps.ios-sim.outputs.runtime_build }}
 
-      - name: Boot iOS simulator
+      - name: Start iOS simulator boot
         shell: bash
-        run: bash scripts/boot_ios_simulator.sh --udid "${{ steps.ios-sim.outputs.udid }}" --cache-dir /tmp/ios-sim-cache
+        run: bash scripts/boot_ios_simulator.sh --udid "${{ steps.ios-sim.outputs.udid }}" --cache-dir /tmp/ios-sim-cache --no-wait
+
+      - name: Download iOS test products
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: ios-test-products
+          path: ${{ runner.temp }}/ios-test-products
+
+      - name: Extract iOS test products and install shared core
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$DERIVED_DATA_PATH/Build/Products"
+          zstd -dc "$RUNNER_TEMP/ios-test-products/ios-test-products.tar.zst" \
+            | tar -xf - -C "$DERIVED_DATA_PATH/Build/Products"
+          src="$DERIVED_DATA_PATH/Build/Products/SharedCore"
+          tag="$(cat "$src/CORE_RELEASE_TAG")"
+          commit="$(cat "$src/CORE_COMMIT")"
+          sha="$(cat "$src/CORE_SHA256")"
+          [[ "$tag" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          [[ "$commit" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$sha" =~ ^[0-9a-f]{64}$ ]]
+          python3 - "$src/pomodorough_core.wasm" <<'PY'
+          import sys
+          with open(sys.argv[1], "rb") as handle:
+              if handle.read(4) != b"\0asm":
+                  raise SystemExit("shared core bundle is not a WebAssembly module")
+          PY
+          actual="$(shasum -a 256 "$src/pomodorough_core.wasm" | awk '{print $1}')"
+          test "$actual" = "$sha"
+          cp "$src/CORE_RELEASE_TAG" "$src/CORE_COMMIT" "$src/CORE_SHA256" "$src/pomodorough_core.wasm" Resources/SharedCore/
+
+      - name: Wait for iOS simulator boot
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          xcrun simctl bootstatus "${{ steps.ios-sim.outputs.udid }}" -b
 
       - name: Test iOS UI bundle with bounded finalization
         timeout-minutes: 18
@@ -871,7 +979,7 @@ jobs:
           done < <(python3 scripts/ui_test_shards.py --shard "${{ matrix.shard }}" --total 4)
           xcodebuild \
             -xctestrun "$xctestrun" \
-            -destination "$IOS_DESTINATION" \
+            -destination "platform=iOS Simulator,id=${{ steps.ios-sim.outputs.udid }}" \
             -resultBundlePath "$UI_RESULT_BUNDLE" \
             "${ui_shard_args[@]}" \
             test-without-building
@@ -935,7 +1043,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$DERIVED_DATA_PATH/Build/Products"
-          tar -xzf "$RUNNER_TEMP/ios-test-products/ios-test-products.tar.gz" -C "$DERIVED_DATA_PATH/Build/Products"
+          zstd -dc "$RUNNER_TEMP/ios-test-products/ios-test-products.tar.zst" \
+            | tar -xf - -C "$DERIVED_DATA_PATH/Build/Products"
 
       - name: Download iOS 18 simulator runtime
         run: |

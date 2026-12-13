@@ -719,6 +719,7 @@ struct CoreProjectionOutput: Decodable, Equatable, Sendable {
             target: \.taskId,
             identifier: \.id
         ) else { return false }
+        guard !winners.isEmpty else { return true }
         guard let projected = Self.projectedTasksByID(tasks) else { return false }
         return winners.allSatisfy { target, operation in
             switch operation.type {

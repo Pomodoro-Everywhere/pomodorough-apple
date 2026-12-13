@@ -7,20 +7,31 @@ struct TimerDial: View {
     let layout: TimerLayout
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 0.25)) { _ in
-            let elapsed = model.elapsedForDisplay(timer)
-            let remaining = model.remainingForDisplay(timer)
-            let progress = timer.plannedDuration > 0 ? elapsed / timer.plannedDuration : 0
-            DialFace(
-                progress: progress,
-                phase: timer.phase,
-                status: timer.status.localizedText,
-                timeText: Self.timeText(remaining),
-                layout: layout,
-                minutes: Self.minutes(timer),
-                completedFocusCount: model.completedFocusCountToday
-            )
+        let minutes = Self.minutes(timer)
+        let status = timer.status.localizedText
+        let completedFocusCount = model.completedFocusCountToday
+        if timer.status == .running {
+            TimelineView(.periodic(from: .now, by: 0.25)) { _ in
+                dialFace(minutes: minutes, status: status, completedFocusCount: completedFocusCount)
+            }
+        } else {
+            dialFace(minutes: minutes, status: status, completedFocusCount: completedFocusCount)
         }
+    }
+
+    private func dialFace(minutes: Int, status: String, completedFocusCount: Int) -> some View {
+        let elapsed = model.elapsedForDisplay(timer)
+        let remaining = model.remainingForDisplay(timer)
+        let progress = timer.plannedDuration > 0 ? elapsed / timer.plannedDuration : 0
+        return DialFace(
+            progress: progress,
+            phase: timer.phase,
+            status: status,
+            timeText: Self.timeText(remaining),
+            layout: layout,
+            minutes: minutes,
+            completedFocusCount: completedFocusCount
+        )
     }
 
     /// Whole minutes of the running timer, ceiling-rounded like history

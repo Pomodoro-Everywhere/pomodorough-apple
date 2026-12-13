@@ -21,8 +21,13 @@ struct IrohStoredRecord: Codable, Equatable, Sendable {
     let digest: String
     let canonicalData: Data
 
-    init(record: IrohOperationRecord, digest: String, canonicalData: Data) throws {
-        self.record = try JSONDecoder.api.decode(IrohOperationRecord.self, from: canonicalData)
+    init(
+        record: IrohOperationRecord,
+        digest: String,
+        canonicalData: Data,
+        decoder: JSONDecoder = .api
+    ) throws {
+        self.record = try decoder.decode(IrohOperationRecord.self, from: canonicalData)
             .preservingCanonicalBytes(canonicalData)
         self.digest = digest
         self.canonicalData = canonicalData

@@ -122,8 +122,86 @@ struct AppStatePublisher: Sendable {
         calendar: Calendar,
         snapshot: Snapshot
     ) -> [TaskDailySummary] {
+        taskSummaries(
+            for: date,
+            calendar: calendar,
+            history: snapshot.history,
+            tasks: snapshot.tasks
+        )
+    }
+
+    func dayFocusTotals(
+        for date: Date,
+        calendar: Calendar,
+        snapshot: Snapshot
+    ) -> (finishedPomodoros: Int, timeSpentMs: Int64) {
+        dayFocusTotals(
+            for: date,
+            calendar: calendar,
+            history: snapshot.history
+        )
+    }
+
+    func completedFocusSummaries(
+        snapshot: Snapshot
+    ) -> [CompletedFocusSummary] {
+        completedFocusSummaries(
+            history: snapshot.history,
+            taskByID: taskLookup(knownTasks: snapshot.state.knownTasks, tasks: snapshot.tasks)
+        )
+    }
+
+    func completedFocusSummaries(
+        history: [HistoryItem],
+        taskByID: [UUID: FocusTask]
+    ) -> [CompletedFocusSummary] {
+        HistoryAnalytics.completedFocusSummaries(
+            from: history,
+            taskIDForItem: { item in item.taskId },
+            taskForItem: { item in
+                item.taskId.flatMap(UUID.init(uuidString:)).flatMap { taskByID[$0] }
+            }
+        )
+    }
+
+    func taskContext(
+        for item: HistoryItem,
+        snapshot: Snapshot
+    ) -> String {
+        guard item.taskId != nil else { return String(localized: "Unassigned") }
+        return taskContext(
+            for: item,
+            taskByID: taskLookup(knownTasks: snapshot.state.knownTasks, tasks: snapshot.tasks)
+        )
+    }
+
+    func taskContext(
+        for item: HistoryItem,
+        taskByID: [UUID: FocusTask]
+    ) -> String {
+        guard item.taskId != nil else { return String(localized: "Unassigned") }
+        let taskID = item.taskId.flatMap(UUID.init(uuidString:))
+        return HistoryAnalytics.taskContext(for: item) { _ in
+            taskID.flatMap { taskByID[$0] }
+        }
+    }
+
+    func taskLookup(knownTasks: [FocusTask], tasks: [FocusTask]) -> [UUID: FocusTask] {
+        var lookup: [UUID: FocusTask] = [:]
+        lookup.reserveCapacity(knownTasks.count + tasks.count)
+        for task in knownTasks { lookup[task.id] = task }
+        for task in tasks { lookup[task.id] = task }
+        return lookup
+    }
+
+    func taskSummaries(
+        for date: Date,
+        calendar: Calendar,
+        history: [HistoryItem],
+        tasks: [FocusTask]
+    ) -> [TaskDailySummary] {
         var totals: [UUID: (finished: Int, timeMs: Int64)] = [:]
-        for item in snapshot.history {
+        for item in history {
             guard item.phase == .focus,
                   item.status == "completed",
                   let completedAt = item.completedAt,
@@ -135,7 +213,7 @@ struct AppStatePublisher: Sendable {
                 current.timeMs + item.recordedElapsedMs
             )
         }
-        return snapshot.tasks.map { task in
+        return tasks.map { task in
             let total = totals[task.id] ?? (0, 0)
             return TaskDailySummary(
                 task: task,
@@ -148,13 +226,11 @@ struct AppStatePublisher: Sendable {
     func dayFocusTotals(
         for date: Date,
         calendar: Calendar,
-        snapshot: Snapshot
+        history: [HistoryItem]
     ) -> (finishedPomodoros: Int, timeSpentMs: Int64) {
-        // Hero totals count every completed focus run that day, including runs whose
-        // task is unassigned or has since been deleted (those never appear in taskSummaries).
         var finished = 0
         var timeMs: Int64 = 0
-        for item in snapshot.history {
+        for item in history {
             guard item.phase == .focus,
                   item.status == "completed",
                   let completedAt = item.completedAt,
@@ -164,37 +240,136 @@ struct AppStatePublisher: Sendable {
         }
         return (finished, timeMs)
     }
+}
 
-    func completedFocusSummaries(
-        snapshot: Snapshot
-    ) -> [CompletedFocusSummary] {
-        let taskByID = (snapshot.state.knownTasks + snapshot.tasks).reduce(
-            into: [UUID: FocusTask]()
-        ) { lookup, task in
-            lookup[task.id] = task
-        }
-        return HistoryAnalytics.completedFocusSummaries(
-            from: snapshot.history,
-            taskIDForItem: { item in item.taskId },
-            taskForItem: { item in
-                let taskID = item.taskId.flatMap(UUID.init(uuidString:))
-                return taskID.flatMap { taskByID[$0] }
-            }
-        )
+/// Memoizes O(H) / O(T) view derivations across renders and periodic timer ticks.
+/// Every entry is keyed by explicit state versions and calendar day identity.
+@MainActor
+struct AppStateDerivedCache {
+    struct DayKey: Equatable {
+        let dayStart: Date
+        let calendarIdentifier: Calendar.Identifier
+        let timeZoneSeconds: Int
+        let historyVersion: Int
     }
 
-    func taskContext(
-        for item: HistoryItem,
-        snapshot: Snapshot
-    ) -> String {
-        let taskID = item.taskId.flatMap(UUID.init(uuidString:))
-        let taskByID = (snapshot.state.knownTasks + snapshot.tasks).reduce(
-            into: [UUID: FocusTask]()
-        ) { lookup, task in
-            lookup[task.id] = task
+    private var taskLookupVersion = -1
+    private var cachedTaskLookup: [UUID: FocusTask] = [:]
+
+    private var completedFocusHistoryVersion = -1
+    private var cachedCompletedFocusCount = 0
+
+    private var breakdownVersions: (history: Int, lookup: Int) = (-1, -1)
+    private var cachedBreakdown: [CompletedFocusSummary] = []
+
+    private var dayTotalsKey: DayKey?
+    private var cachedDayTotals: (finishedPomodoros: Int, timeSpentMs: Int64) = (0, 0)
+
+    private var dayCompletedKey: DayKey?
+    private var cachedDayCompletedCount = 0
+
+    private var daySummariesKey: (day: DayKey, tasksVersion: Int)?
+    private var cachedDaySummaries: [TaskDailySummary] = []
+
+    mutating func taskLookup(
+        version: Int,
+        knownTasks: [FocusTask],
+        tasks: [FocusTask],
+        publisher: AppStatePublisher
+    ) -> [UUID: FocusTask] {
+        if taskLookupVersion != version {
+            cachedTaskLookup = publisher.taskLookup(knownTasks: knownTasks, tasks: tasks)
+            taskLookupVersion = version
         }
-        return HistoryAnalytics.taskContext(for: item) { _ in
-            taskID.flatMap { taskByID[$0] }
+        return cachedTaskLookup
+    }
+
+    mutating func completedFocusCount(historyVersion: Int, history: [HistoryItem]) -> Int {
+        if completedFocusHistoryVersion != historyVersion {
+            cachedCompletedFocusCount = history.count { $0.status == "completed" && $0.phase == .focus }
+            completedFocusHistoryVersion = historyVersion
         }
+        return cachedCompletedFocusCount
+    }
+
+    mutating func completedFocusSummaries(
+        historyVersion: Int,
+        lookupVersion: Int,
+        history: [HistoryItem],
+        knownTasks: [FocusTask],
+        tasks: [FocusTask],
+        publisher: AppStatePublisher
+    ) -> [CompletedFocusSummary] {
+        if breakdownVersions != (historyVersion, lookupVersion) {
+            let lookup = taskLookup(version: lookupVersion, knownTasks: knownTasks, tasks: tasks, publisher: publisher)
+            cachedBreakdown = publisher.completedFocusSummaries(history: history, taskByID: lookup)
+            breakdownVersions = (historyVersion, lookupVersion)
+        }
+        return cachedBreakdown
+    }
+
+    mutating func dayFocusTotals(
+        for date: Date,
+        calendar: Calendar,
+        historyVersion: Int,
+        history: [HistoryItem],
+        publisher: AppStatePublisher
+    ) -> (finishedPomodoros: Int, timeSpentMs: Int64) {
+        let key = dayKey(for: date, calendar: calendar, historyVersion: historyVersion)
+        if dayTotalsKey != key {
+            cachedDayTotals = publisher.dayFocusTotals(for: date, calendar: calendar, history: history)
+            dayTotalsKey = key
+        }
+        return cachedDayTotals
+    }
+
+    mutating func completedFocusCount(
+        on date: Date,
+        calendar: Calendar,
+        historyVersion: Int,
+        history: [HistoryItem]
+    ) -> Int {
+        let key = dayKey(for: date, calendar: calendar, historyVersion: historyVersion)
+        if dayCompletedKey != key {
+            cachedDayCompletedCount = TimerSessionController.displayCompletedFocusCount(
+                in: history,
+                on: date,
+                calendar: calendar
+            )
+            dayCompletedKey = key
+        }
+        return cachedDayCompletedCount
+    }
+
+    mutating func taskSummaries(
+        for date: Date,
+        calendar: Calendar,
+        historyVersion: Int,
+        tasksVersion: Int,
+        history: [HistoryItem],
+        tasks: [FocusTask],
+        publisher: AppStatePublisher
+    ) -> [TaskDailySummary] {
+        let key = dayKey(for: date, calendar: calendar, historyVersion: historyVersion)
+        if daySummariesKey?.day != key || daySummariesKey?.tasksVersion != tasksVersion {
+            cachedDaySummaries = publisher.taskSummaries(
+                for: date,
+                calendar: calendar,
+                history: history,
+                tasks: tasks
+            )
+            daySummariesKey = (key, tasksVersion)
+        }
+        return cachedDaySummaries
+    }
+
+    private func dayKey(for date: Date, calendar: Calendar, historyVersion: Int) -> DayKey {
+        let start = calendar.startOfDay(for: date)
+        return DayKey(
+            dayStart: start,
+            calendarIdentifier: calendar.identifier,
+            timeZoneSeconds: calendar.timeZone.secondsFromGMT(for: start),
+            historyVersion: historyVersion
+        )
     }
 }

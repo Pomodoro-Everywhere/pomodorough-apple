@@ -324,53 +324,38 @@ private struct WidgetTickMarks: Shape {
 /// Walks a rounded-rectangle perimeter clockwise starting at top-center.
 /// Returns the point and inward normal at fraction `t` in 0..<1.
 private func roundedRectPoint(at t: CGFloat, width w: CGFloat, height h: CGFloat, radius r: CGFloat) -> (point: CGPoint, normal: CGVector) {
-    let a = max(0, w / 2 - r) // top-edge half
-    let c = max(0, h - 2 * r) // vertical edge
-    let d = max(0, w - 2 * r) // bottom edge
-    let b = CGFloat.pi * r / 2 // quarter arc
+    let a = max(0, w / 2 - r)
+    let c = max(0, h - 2 * r)
+    let d = max(0, w - 2 * r)
+    let b = CGFloat.pi * r / 2
     let total = max(1, 2 * a + 2 * c + d + 4 * b)
     var dist = (t.truncatingRemainder(dividingBy: 1) + 1).truncatingRemainder(dividingBy: 1) * total
-    // Top edge, top-center to top-right corner.
     if dist < a { return (CGPoint(x: w / 2 + dist, y: 0), CGVector(dx: 0, dy: 1)) }
     dist -= a
-    let corners: [(center: CGPoint, start: CGFloat)] = [
-        (CGPoint(x: w - r, y: r), -.pi / 2), // top-right
-        (CGPoint(x: w - r, y: h - r), 0), // bottom-right
-        (CGPoint(x: r, y: h - r), .pi / 2), // bottom-left
-        (CGPoint(x: r, y: r), .pi), // top-left
-    ]
-    // Top-right corner, then right edge.
-    if dist < b {
-        let ang = corners[0].start + dist / max(1, r)
-        return (CGPoint(x: corners[0].center.x + cos(ang) * r, y: corners[0].center.y + sin(ang) * r), CGVector(dx: -cos(ang), dy: -sin(ang)))
-    }
+    if dist < b { return cornerPoint(centerX: w - r, centerY: r, startAngle: -.pi / 2, dist: dist, radius: r) }
     dist -= b
     if dist < c { return (CGPoint(x: w, y: r + dist), CGVector(dx: -1, dy: 0)) }
     dist -= c
-    // Bottom-right corner, then bottom edge right-to-left.
-    if dist < b {
-        let ang = corners[1].start + dist / max(1, r)
-        return (CGPoint(x: corners[1].center.x + cos(ang) * r, y: corners[1].center.y + sin(ang) * r), CGVector(dx: -cos(ang), dy: -sin(ang)))
-    }
+    if dist < b { return cornerPoint(centerX: w - r, centerY: h - r, startAngle: 0, dist: dist, radius: r) }
     dist -= b
     if dist < d { return (CGPoint(x: w - r - dist, y: h), CGVector(dx: 0, dy: -1)) }
     dist -= d
-    // Bottom-left corner, then left edge bottom-up.
-    if dist < b {
-        let ang = corners[2].start + dist / max(1, r)
-        return (CGPoint(x: corners[2].center.x + cos(ang) * r, y: corners[2].center.y + sin(ang) * r), CGVector(dx: -cos(ang), dy: -sin(ang)))
-    }
+    if dist < b { return cornerPoint(centerX: r, centerY: h - r, startAngle: .pi / 2, dist: dist, radius: r) }
     dist -= b
     if dist < c { return (CGPoint(x: 0, y: h - r - dist), CGVector(dx: 1, dy: 0)) }
     dist -= c
-    // Top-left corner, then top edge back to top-center.
-    if dist < b {
-        let ang = corners[3].start + dist / max(1, r)
-        return (CGPoint(x: corners[3].center.x + cos(ang) * r, y: corners[3].center.y + sin(ang) * r), CGVector(dx: -cos(ang), dy: -sin(ang)))
-    }
+    if dist < b { return cornerPoint(centerX: r, centerY: r, startAngle: .pi, dist: dist, radius: r) }
     dist -= b
-    // Top edge back to top-center: from (r, 0) to (w / 2, 0).
     return (CGPoint(x: r + min(dist, a), y: 0), CGVector(dx: 0, dy: 1))
+}
+
+private func cornerPoint(
+    centerX: CGFloat, centerY: CGFloat, startAngle: CGFloat, dist: CGFloat, radius r: CGFloat
+) -> (point: CGPoint, normal: CGVector) {
+    let ang = startAngle + dist / max(1, r)
+    let cosAng = cos(ang)
+    let sinAng = sin(ang)
+    return (CGPoint(x: centerX + cosAng * r, y: centerY + sinAng * r), CGVector(dx: -cosAng, dy: -sinAng))
 }
 
 /// Progress stroke around a rounded rectangle starting at top-center and

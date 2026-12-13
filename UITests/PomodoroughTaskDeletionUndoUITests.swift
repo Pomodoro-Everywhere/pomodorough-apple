@@ -24,31 +24,43 @@ final class PomodoroughTaskDeletionUndoUITests: XCTestCase {
         Thread.sleep(forTimeInterval: Self.formerTimeout)
         let undo = undoButton(in: app)
         let deleteNow = deleteNowButton(in: app)
-        XCTAssertTrue(undo.exists, "the undo window must not end on a timer")
-        XCTAssertTrue(app.staticTexts["Deleted “R2 keep me”"].exists)
-        XCTAssertEqual(deleteNow.label, "Delete now", "the second button says what it does")
-        assertReachable(undo, in: app)
-        assertReachable(deleteNow, in: app)
-        assertBannerClearsComposer(undo: undo, dismiss: deleteNow, in: app)
-        attachScreenshot(named: "r2-undo-banner-after-former-timeout")
+        guard let snap = UITestSnapshot.capture(app) else { return XCTFail("Missing undo banner snapshot") }
+        let undoFrame = assertSnapshotReachable(id: "task-deletion.undo", button: undo, in: snap)
+        let dismissFrame = assertSnapshotReachable(id: "task-deletion.delete-now", button: deleteNow, in: snap)
+        XCTAssertNotNil(snap.staticText(matching: "Deleted “R2 keep me”"))
+        XCTAssertEqual(snap.button(matching: "task-deletion.delete-now")?.label, "Delete now", "the second button says what it does")
+        assertBannerClearsComposer(undo: undoFrame, dismiss: dismissFrame, in: snap)
+        if isUITestEvidenceRequested() {
+            attachScreenshot(named: "r2-undo-banner-after-former-timeout")
+        }
         undo.tap()
-        waitForAbsence(of: undo)
-        XCTAssertTrue(keepRow.waitQuickly(timeout: 5), "Undo must restore the row")
+        XCTAssertNotNil(waitForSnapshot(timeout: 5, in: app) { next in
+            next.button(matching: "task-deletion.undo") == nil
+                && next.staticText(matching: "R2 keep me") != nil ? true : nil
+        }, "Undo must close the banner and restore the row")
+        _ = keepRow
 
         // Delete now commits immediately.
         let dismissRow = deleteSeededTask(named: "R2 dismiss me", in: app)
         deleteNowButton(in: app).tap()
-        waitForAbsence(of: undo)
-        XCTAssertTrue(waitUntilAbsent(dismissRow, timeout: 2), "Delete now must finish the deletion")
+        XCTAssertNotNil(waitForSnapshot(timeout: 5, in: app) { next in
+            next.button(matching: "task-deletion.undo") == nil
+                && next.staticText(matching: "R2 dismiss me") == nil ? true : nil
+        }, "Delete now must close the banner and finish the deletion")
+        _ = dismissRow
 
         // Leaving Tasks screen ends the undo window and commits.
         let leaveRow = deleteSeededTask(named: "R2 leave me", in: app)
         app.tabBars.buttons["Timer"].tap()
         XCTAssertTrue(app.buttons["Start focus"].waitQuickly(timeout: 10))
         app.tabBars.buttons["Tasks"].tap()
-        XCTAssertTrue(composerField(in: app).waitQuickly(timeout: 10))
-        XCTAssertFalse(undoButton(in: app).exists, "leaving the Tasks screen must end the undo window")
-        XCTAssertFalse(leaveRow.exists, "leaving the Tasks screen must finish the deletion")
+        let afterLeave = waitForSnapshot(timeout: 10, in: app) { next in
+            next.first { $0.label == "New task" } != nil ? next : nil
+        }
+        XCTAssertNotNil(afterLeave)
+        XCTAssertNil(afterLeave?.button(matching: "task-deletion.undo"), "leaving the Tasks screen must end the undo window")
+        XCTAssertNil(afterLeave?.staticText(matching: "R2 leave me"), "leaving the Tasks screen must finish the deletion")
+        _ = leaveRow
 
         // Opening Account ends the undo window and commits.
         let accountRow = deleteSeededTask(named: "R2 account fence", in: app)
@@ -56,9 +68,13 @@ final class PomodoroughTaskDeletionUndoUITests: XCTestCase {
         let done = app.buttons["Done"].firstMatch
         XCTAssertTrue(done.waitQuickly(timeout: 10), "Account must open")
         done.tap()
-        XCTAssertTrue(composerField(in: app).waitQuickly(timeout: 10))
-        XCTAssertFalse(undoButton(in: app).exists, "opening Account must end the undo window")
-        XCTAssertFalse(accountRow.exists, "opening Account must finish the deletion")
+        let afterAccount = waitForSnapshot(timeout: 10, in: app) { next in
+            next.first { $0.label == "New task" } != nil ? next : nil
+        }
+        XCTAssertNotNil(afterAccount)
+        XCTAssertNil(afterAccount?.button(matching: "task-deletion.undo"), "opening Account must end the undo window")
+        XCTAssertNil(afterAccount?.staticText(matching: "R2 account fence"), "opening Account must finish the deletion")
+        _ = accountRow
     }
 
     func testKillDuringUndoWindowCommitsPendingAndKeepsUndoneTask() {
@@ -100,14 +116,20 @@ final class PomodoroughTaskDeletionUndoUITests: XCTestCase {
 
         let undo = undoButton(in: app)
         let deleteNow = deleteNowButton(in: app)
-        assertReachable(undo, in: app)
-        assertReachable(deleteNow, in: app)
-        XCTAssertFalse(undo.frame.intersects(deleteNow.frame), "Undo and Delete now must not overlap")
-        attachScreenshot(named: "r2-undo-banner-xxxl")
+        guard let snap = UITestSnapshot.capture(app) else { return XCTFail("Missing XXXL undo banner snapshot") }
+        let undoFrame = assertSnapshotReachable(id: "task-deletion.undo", button: undo, in: snap)
+        let dismissFrame = assertSnapshotReachable(id: "task-deletion.delete-now", button: deleteNow, in: snap)
+        XCTAssertFalse(undoFrame.intersects(dismissFrame), "Undo and Delete now must not overlap")
+        if isUITestEvidenceRequested() {
+            attachScreenshot(named: "r2-undo-banner-xxxl")
+        }
 
         undo.tap()
-        waitForAbsence(of: undo)
-        XCTAssertTrue(row.waitQuickly(timeout: 5), "Undo must restore the row")
+        XCTAssertNotNil(waitForSnapshot(timeout: 5, in: app) { next in
+            next.button(matching: "task-deletion.undo") == nil
+                && next.staticText(matching: "R2 large text") != nil ? true : nil
+        }, "Undo must restore the row")
+        _ = row
     }
 
     // MARK: - Steps
@@ -136,13 +158,19 @@ final class PomodoroughTaskDeletionUndoUITests: XCTestCase {
     /// row title element, which the open undo window hides.
     private func deleteSeededTask(named title: String, in app: XCUIApplication) -> XCUIElement {
         let row = app.staticTexts[title]
-        XCTAssertTrue(row.waitQuickly(timeout: 10))
         let trash = app.buttons["Delete \(title)"]
+        // At accessibility sizes the lazy board may not create the row until we scroll.
         for _ in 0..<4 where !trash.isHittable { app.swipeUp() }
+        XCTAssertNotNil(waitForSnapshot(timeout: 10, in: app) { snap in
+            snap.staticText(matching: title) != nil ? true : nil
+        })
         XCTAssertTrue(trash.isHittable, "the row's Delete button must be reachable")
         trash.tap()
-        XCTAssertTrue(undoButton(in: app).waitQuickly(timeout: 5))
-        XCTAssertFalse(row.exists, "a pending deletion must leave the board immediately")
+        let deleted = waitForSnapshot(timeout: 5, in: app) { snap in
+            snap.button(matching: "task-deletion.undo") != nil
+                && snap.staticText(matching: title) == nil ? true : nil
+        }
+        XCTAssertNotNil(deleted, "a pending deletion must open the undo banner and leave the board immediately")
         return row
     }
 
@@ -160,26 +188,29 @@ final class PomodoroughTaskDeletionUndoUITests: XCTestCase {
 
     // MARK: - Assertions
 
-    private func assertReachable(_ button: XCUIElement, in app: XCUIApplication) {
-        XCTAssertTrue(button.exists, "\(button) must exist")
-        XCTAssertTrue(button.isHittable, "\(button) must be hittable")
-        let frame = button.frame
-        XCTAssertGreaterThanOrEqual(frame.width, Self.minimumTouchTarget, "\(button) width")
-        XCTAssertGreaterThanOrEqual(frame.height, Self.minimumTouchTarget, "\(button) height")
-        XCTAssertTrue(app.windows.firstMatch.frame.contains(frame), "\(button) must stay inside the window")
-    }
-
-    private func assertBannerClearsComposer(undo: XCUIElement, dismiss: XCUIElement, in app: XCUIApplication) {
-        let banner = undo.frame.union(dismiss.frame)
-        for control in [composerField(in: app), app.buttons["Add task"]] where control.exists {
-            XCTAssertFalse(banner.intersects(control.frame), "the undo banner must not cover \(control)")
+    private func assertSnapshotReachable(id: String, button: XCUIElement, in snap: UITestSnapshot) -> CGRect {
+        guard let element = snap.button(matching: id) else {
+            XCTFail("\(id) must exist")
+            return .zero
         }
-        let tabBar = app.tabBars.firstMatch
-        XCTAssertLessThanOrEqual(banner.maxY, tabBar.frame.minY, "the undo banner must sit above the tab bar")
+        let frame = element.frame
+        XCTAssertTrue(button.isHittable, "\(id) must be hittable")
+        XCTAssertGreaterThanOrEqual(frame.width, Self.minimumTouchTarget, "\(id) width")
+        XCTAssertGreaterThanOrEqual(frame.height, Self.minimumTouchTarget, "\(id) height")
+        XCTAssertTrue(snap.windowFrame.contains(frame), "\(id) must stay inside the window")
+        return frame
     }
 
-    private func waitForAbsence(of element: XCUIElement) {
-        XCTAssertTrue(waitUntilAbsent(element, timeout: 5), "\(element) must leave")
+    private func assertBannerClearsComposer(undo: CGRect, dismiss: CGRect, in snap: UITestSnapshot) {
+        let banner = undo.union(dismiss)
+        for label in ["New task", "Add task"] {
+            if let control = snap.first(where: { $0.label == label || $0.identifier == label }) {
+                XCTAssertFalse(banner.intersects(control.frame), "the undo banner must not cover \(label)")
+            }
+        }
+        if let tabBar = snap.first(type: .tabBar) {
+            XCTAssertLessThanOrEqual(banner.maxY, tabBar.frame.minY, "the undo banner must sit above the tab bar")
+        }
     }
 
     private func attachScreenshot(named name: String) {

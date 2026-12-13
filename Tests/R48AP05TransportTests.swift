@@ -512,6 +512,7 @@ private struct R49AP01Fixture {
     func model(validation: R49AP01ValidationFault? = nil) -> AppModel {
         let fail = coreFailure
         let store = store
+        let validatingCore = LockedTestValue<SharedCore?>(nil)
         return built.track(AppModel(
             api: APIClient(session: session, keychain: StaticTokenStore(),
                            logoutRevocationStore: TestLogoutRevocationStore(),
@@ -521,13 +522,20 @@ private struct R49AP01Fixture {
             alarmScheduler: RecordingAlarmScheduler(), retryDelay: .seconds(3600),
             now: { Self.date }, uptime: { 100 },
             sharedCoreProvider: {
-                SharedCore(moduleURL: try SharedCore.bundledModuleURL(), freeResultValidator: { _ in
+                guard let validation else {
                     if fail.value { throw SharedCoreError.resourceMissing }
-                    if let validation, let bytes = try store.read(),
+                    return try SharedCore.bundled()
+                }
+                if let cached = validatingCore.value { return cached }
+                let created = SharedCore(moduleURL: try SharedCore.bundledModuleURL(), freeResultValidator: { _ in
+                    if fail.value { throw SharedCoreError.resourceMissing }
+                    if let bytes = try store.read(),
                        try JSONDecoder.api.decode(PersistedTimerState.self, from: bytes).outgoingSyncClaim != nil {
                         try MainActor.assumeIsolated { try validation.invoke() }
                     }
                 })
+                validatingCore.value = created
+                return created
             }
         ))
     }
@@ -539,7 +547,7 @@ private struct R49AP01Fixture {
     func waitForDelivery() async throws {
         let deadline = ContinuousClock.now.advanced(by: .seconds(10))
         while R49AP01Protocol.deliveries.value[scenario] == nil, ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
+            try await Task.sleep(for: .milliseconds(1))
         }
         _ = try #require(R49AP01Protocol.deliveries.value[scenario])
     }

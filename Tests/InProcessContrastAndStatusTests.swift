@@ -97,7 +97,8 @@ struct InProcessContrastAndStatusTests {
             chipView,
             size: CGSize(width: 393, height: 180),
             dynamicType: size,
-            style: .light
+            style: .light,
+            scale: 2
         )
         let measured = try RenderedImagePixels.measureContrast(
             in: snapshot.bounds, of: snapshot, inset: 0.05, minimumPixels: 10
@@ -116,7 +117,8 @@ struct InProcessContrastAndStatusTests {
         let joinSnap = try InProcessUIHost.render(
             JoinIrohRoomView(model: model),
             size: InProcessUIHost.portraitPhone,
-            style: .light
+            style: .light,
+            scale: 2
         )
         let inviteFrame = try #require(joinSnap.textFieldFrames.first)
         let placeholder = try RenderedImagePixels.measureContrast(
@@ -134,7 +136,8 @@ struct InProcessContrastAndStatusTests {
         let tabSnap = try InProcessUIHost.render(
             tabSample,
             size: CGSize(width: 180, height: 80),
-            style: .light
+            style: .light,
+            scale: 2
         )
         let tabContrast = try RenderedImagePixels.measureContrast(
             in: tabSnap.bounds, of: tabSnap, inset: 0.05, minimumPixels: 10

@@ -6,9 +6,13 @@ import UIKit
 @testable import Pomodorough
 
 /// Rendered snapshot of a SwiftUI view hosted inside a real `UIWindow` via
-/// `UIHostingController`, together with any drawn text strings and UIKit views.
+/// `UIHostingController`, together with pre-decoded sRGB pixels, drawn text strings,
+/// and UIKit text-input frames.
 struct RenderedViewSnapshot {
     let image: CGImage
+    let srgbBytes: [UInt8]
+    let pixelWidth: Int
+    let pixelHeight: Int
     let bounds: CGRect
     let scale: CGFloat
     let drawnTexts: [String]
@@ -23,7 +27,6 @@ enum InProcessUIHost {
     static let portraitPhone = CGSize(width: 393, height: 852)
     static let landscapePhone = CGSize(width: 852, height: 393)
     static let compactSEPortrait = CGSize(width: 375, height: 667)
-    private static var sharedWindow: UIWindow?
 
     static func makeModel(
         tasks: [String] = [],
@@ -109,9 +112,13 @@ enum InProcessUIHost {
         size: CGSize = portraitPhone,
         dynamicType: DynamicTypeSize = .large,
         style: UIUserInterfaceStyle = .dark,
-        layoutDirection: LayoutDirection = .leftToRight
+        layoutDirection: LayoutDirection = .leftToRight,
+        scale: CGFloat = 1
     ) throws -> RenderedViewSnapshot {
-        let window = try reusableWindow()
+        let scene = try #require(
+            UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        )
+        let window = UIWindow(windowScene: scene)
         let textLog = RenderedTextCollector()
         window.overrideUserInterfaceStyle = style
         window.frame = CGRect(origin: .zero, size: size)
@@ -123,36 +130,48 @@ enum InProcessUIHost {
         controller.overrideUserInterfaceStyle = style
         window.rootViewController = controller
         window.isHidden = false
-        window.layoutIfNeeded()
-        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02))
+        defer { window.isHidden = true }
         window.layoutIfNeeded()
         let format = UIGraphicsImageRendererFormat()
-        format.scale = window.screen.scale
+        format.scale = scale
         format.opaque = true
+        format.preferredRange = .standard
         let uiImage = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
             window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
         }
         let cgImage = try #require(uiImage.cgImage)
+        let srgbBytes = try decodeSRGBBytes(of: cgImage)
         var textFields: [CGRect] = []
         collectTextFields(in: window, root: window, into: &textFields)
-        let scale = CGFloat(cgImage.width) / window.bounds.width
+        let actualScale = CGFloat(cgImage.width) / window.bounds.width
         return RenderedViewSnapshot(
             image: cgImage,
+            srgbBytes: srgbBytes,
+            pixelWidth: cgImage.width,
+            pixelHeight: cgImage.height,
             bounds: window.bounds,
-            scale: scale,
+            scale: actualScale,
             drawnTexts: textLog.texts,
             textFieldFrames: textFields
         )
     }
 
-    private static func reusableWindow() throws -> UIWindow {
-        if let existing = sharedWindow { return existing }
-        let scene = try #require(
-            UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
-        )
-        let window = UIWindow(windowScene: scene)
-        sharedWindow = window
-        return window
+    private static func decodeSRGBBytes(of image: CGImage) throws -> [UInt8] {
+        var bytes = [UInt8](repeating: 0, count: image.width * image.height * 4)
+        let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+        try bytes.withUnsafeMutableBytes { storage in
+            let context = try #require(CGContext(
+                data: storage.baseAddress,
+                width: image.width,
+                height: image.height,
+                bitsPerComponent: 8,
+                bytesPerRow: image.width * 4,
+                space: space,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+            ))
+            context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        }
+        return bytes
     }
 
     private static func collectTextFields(in view: UIView, root: UIWindow, into frames: inout [CGRect]) {
@@ -196,6 +215,14 @@ enum RenderedImagePixels {
         let span: ClosedRange<CGFloat>
     }
 
+    private struct PixelRegion {
+        let x0: Int
+        let y0: Int
+        let x1: Int
+        let y1: Int
+        let strideWidth: Int
+    }
+
     static func measureContrast(
         in frame: CGRect,
         of snapshot: RenderedViewSnapshot,
@@ -203,13 +230,19 @@ enum RenderedImagePixels {
         minimumPixels: Int = 30
     ) throws -> ContrastResult {
         let sample = frame.insetBy(dx: frame.width * inset, dy: frame.height * inset)
-        let region = try sRGBBytes(in: sample, of: snapshot)
+        let region = pixelRegion(in: sample, of: snapshot)
         var histogram: [UInt32: Int] = [:]
-        for offset in stride(from: 0, to: region.bytes.count, by: 4) {
-            let rgb = UInt32(region.bytes[offset]) << 16
-                | UInt32(region.bytes[offset + 1]) << 8
-                | UInt32(region.bytes[offset + 2])
-            histogram[rgb, default: 0] += 1
+        snapshot.srgbBytes.withUnsafeBufferPointer { buffer in
+            for row in region.y0..<region.y1 {
+                let rowBase = row * region.strideWidth
+                for col in region.x0..<region.x1 {
+                    let offset = (rowBase + col) * 4
+                    let rgb = UInt32(buffer[offset]) << 16
+                        | UInt32(buffer[offset + 1]) << 8
+                        | UInt32(buffer[offset + 2])
+                    histogram[rgb, default: 0] += 1
+                }
+            }
         }
         let colors = histogram.sorted { $0.value > $1.value }
         let fill = try #require(colors.first)
@@ -227,24 +260,30 @@ enum RenderedImagePixels {
         of snapshot: RenderedViewSnapshot,
         matching predicate: (Int, Int, Int) -> Bool
     ) throws -> CGRect? {
-        let region = try sRGBBytes(in: frame, of: snapshot)
-        let rowCount = region.bytes.count / (region.width * 4)
-        var cols: ClosedRange<Int>?
-        var rows: ClosedRange<Int>?
-        for row in 0..<rowCount {
-            for col in 0..<region.width {
-                let offset = (row * region.width + col) * 4
-                guard predicate(Int(region.bytes[offset]), Int(region.bytes[offset + 1]), Int(region.bytes[offset + 2])) else { continue }
-                cols = min(cols?.lowerBound ?? col, col)...max(cols?.upperBound ?? col, col)
-                rows = min(rows?.lowerBound ?? row, row)...max(rows?.upperBound ?? row, row)
+        let region = pixelRegion(in: frame, of: snapshot)
+        var minCol = Int.max
+        var maxCol = Int.min
+        var minRow = Int.max
+        var maxRow = Int.min
+        snapshot.srgbBytes.withUnsafeBufferPointer { buffer in
+            for row in region.y0..<region.y1 {
+                let rowBase = row * region.strideWidth
+                for col in region.x0..<region.x1 {
+                    let offset = (rowBase + col) * 4
+                    guard predicate(Int(buffer[offset]), Int(buffer[offset + 1]), Int(buffer[offset + 2])) else { continue }
+                    if col < minCol { minCol = col }
+                    if col > maxCol { maxCol = col }
+                    if row < minRow { minRow = row }
+                    if row > maxRow { maxRow = row }
+                }
             }
         }
-        guard let cols, let rows else { return nil }
+        guard minCol <= maxCol, minRow <= maxRow else { return nil }
         return CGRect(
-            x: (region.originX + CGFloat(cols.lowerBound)) / snapshot.scale,
-            y: (region.originY + CGFloat(rows.lowerBound)) / snapshot.scale,
-            width: CGFloat(cols.count) / snapshot.scale,
-            height: CGFloat(rows.count) / snapshot.scale
+            x: CGFloat(minCol) / snapshot.scale,
+            y: CGFloat(minRow) / snapshot.scale,
+            width: CGFloat(maxCol - minCol + 1) / snapshot.scale,
+            height: CGFloat(maxRow - minRow + 1) / snapshot.scale
         )
     }
 
@@ -253,11 +292,17 @@ enum RenderedImagePixels {
         of snapshot: RenderedViewSnapshot,
         matching predicate: (Int, Int, Int) -> Bool
     ) throws -> Int {
-        let region = try sRGBBytes(in: frame, of: snapshot)
+        let region = pixelRegion(in: frame, of: snapshot)
         var matched = 0
-        for offset in stride(from: 0, to: region.bytes.count, by: 4) {
-            if predicate(Int(region.bytes[offset]), Int(region.bytes[offset + 1]), Int(region.bytes[offset + 2])) {
-                matched += 1
+        snapshot.srgbBytes.withUnsafeBufferPointer { buffer in
+            for row in region.y0..<region.y1 {
+                let rowBase = row * region.strideWidth
+                for col in region.x0..<region.x1 {
+                    let offset = (rowBase + col) * 4
+                    if predicate(Int(buffer[offset]), Int(buffer[offset + 1]), Int(buffer[offset + 2])) {
+                        matched += 1
+                    }
+                }
             }
         }
         return matched
@@ -268,33 +313,34 @@ enum RenderedImagePixels {
         of snapshot: RenderedViewSnapshot,
         matching predicate: (Int, Int, Int) -> Bool
     ) throws -> [ColumnRun] {
-        let region = try sRGBBytes(in: frame, of: snapshot)
-        let rowCount = region.bytes.count / (region.width * 4)
+        let region = pixelRegion(in: frame, of: snapshot)
         var runs: [ColumnRun] = []
         var current: (width: Int, top: Int, bottom: Int)?
         func close(_ run: (width: Int, top: Int, bottom: Int), before col: Int) {
-            let lower = (region.originX + CGFloat(col - run.width)) / snapshot.scale
-            let upper = (region.originX + CGFloat(col)) / snapshot.scale
+            let lower = CGFloat(col - run.width) / snapshot.scale
+            let upper = CGFloat(col) / snapshot.scale
             runs.append(ColumnRun(width: run.width, height: run.bottom - run.top + 1, span: lower...upper))
         }
-        for col in 0..<region.width {
-            var top: Int?
-            var bottom: Int?
-            for row in 0..<rowCount {
-                let offset = (row * region.width + col) * 4
-                if predicate(Int(region.bytes[offset]), Int(region.bytes[offset + 1]), Int(region.bytes[offset + 2])) {
-                    top = top ?? row
-                    bottom = row
+        snapshot.srgbBytes.withUnsafeBufferPointer { buffer in
+            for col in region.x0..<region.x1 {
+                var top: Int?
+                var bottom: Int?
+                for row in region.y0..<region.y1 {
+                    let offset = (row * region.strideWidth + col) * 4
+                    if predicate(Int(buffer[offset]), Int(buffer[offset + 1]), Int(buffer[offset + 2])) {
+                        top = top ?? row
+                        bottom = row
+                    }
+                }
+                if let top, let bottom {
+                    current = ((current?.width ?? 0) + 1, min(current?.top ?? top, top), max(current?.bottom ?? bottom, bottom))
+                } else if let run = current {
+                    close(run, before: col)
+                    current = nil
                 }
             }
-            if let top, let bottom {
-                current = ((current?.width ?? 0) + 1, min(current?.top ?? top, top), max(current?.bottom ?? bottom, bottom))
-            } else if let run = current {
-                close(run, before: col)
-                current = nil
-            }
         }
-        if let run = current { close(run, before: region.width) }
+        if let run = current { close(run, before: region.x1) }
         return runs
     }
 
@@ -303,25 +349,27 @@ enum RenderedImagePixels {
         of snapshot: RenderedViewSnapshot,
         matching predicate: (Int, Int, Int) -> Bool
     ) throws -> [ClosedRange<CGFloat>] {
-        let region = try sRGBBytes(in: frame, of: snapshot)
-        let rowCount = region.bytes.count / (region.width * 4)
+        let region = pixelRegion(in: frame, of: snapshot)
         var bands: [ClosedRange<CGFloat>] = []
         var start: Int?
-        for row in 0...rowCount {
-            var hit = false
-            if row < rowCount {
-                for col in 0..<region.width {
-                    let offset = (row * region.width + col) * 4
-                    if predicate(Int(region.bytes[offset]), Int(region.bytes[offset + 1]), Int(region.bytes[offset + 2])) {
-                        hit = true
-                        break
+        snapshot.srgbBytes.withUnsafeBufferPointer { buffer in
+            for row in region.y0...region.y1 {
+                var hit = false
+                if row < region.y1 {
+                    let rowBase = row * region.strideWidth
+                    for col in region.x0..<region.x1 {
+                        let offset = (rowBase + col) * 4
+                        if predicate(Int(buffer[offset]), Int(buffer[offset + 1]), Int(buffer[offset + 2])) {
+                            hit = true
+                            break
+                        }
                     }
                 }
-            }
-            if hit, start == nil { start = row }
-            if !hit, let first = start {
-                bands.append((region.originY + CGFloat(first)) / snapshot.scale...(region.originY + CGFloat(row)) / snapshot.scale)
-                start = nil
+                if hit, start == nil { start = row }
+                if !hit, let first = start {
+                    bands.append(CGFloat(first) / snapshot.scale...CGFloat(row) / snapshot.scale)
+                    start = nil
+                }
             }
         }
         return bands
@@ -341,10 +389,10 @@ enum RenderedImagePixels {
         return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
     }
 
-    private static func sRGBBytes(
+    private static func pixelRegion(
         in frame: CGRect,
         of snapshot: RenderedViewSnapshot
-    ) throws -> (bytes: [UInt8], width: Int, originX: CGFloat, originY: CGFloat) {
+    ) -> PixelRegion {
         let clamped = frame.intersection(snapshot.bounds)
         let crop = CGRect(
             x: clamped.minX * snapshot.scale,
@@ -352,22 +400,11 @@ enum RenderedImagePixels {
             width: max(1, clamped.width * snapshot.scale),
             height: max(1, clamped.height * snapshot.scale)
         ).integral
-        let cropped = try #require(snapshot.image.cropping(to: crop))
-        var bytes = [UInt8](repeating: 0, count: cropped.width * cropped.height * 4)
-        let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
-        try bytes.withUnsafeMutableBytes { storage in
-            let context = try #require(CGContext(
-                data: storage.baseAddress,
-                width: cropped.width,
-                height: cropped.height,
-                bitsPerComponent: 8,
-                bytesPerRow: cropped.width * 4,
-                space: space,
-                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
-            ))
-            context.draw(cropped, in: CGRect(x: 0, y: 0, width: cropped.width, height: cropped.height))
-        }
-        return (bytes, cropped.width, crop.minX, crop.minY)
+        let x0 = max(0, min(snapshot.pixelWidth - 1, Int(crop.minX)))
+        let y0 = max(0, min(snapshot.pixelHeight - 1, Int(crop.minY)))
+        let x1 = max(x0 + 1, min(snapshot.pixelWidth, Int(crop.maxX)))
+        let y1 = max(y0 + 1, min(snapshot.pixelHeight, Int(crop.maxY)))
+        return PixelRegion(x0: x0, y0: y0, x1: x1, y1: y1, strideWidth: snapshot.pixelWidth)
     }
 }
 #endif

@@ -56,17 +56,19 @@ struct HistoryScreen: View {
     // or Account into "More" and pushed the title off centre. It now sits
     // with the arrivals count above the list, where it can wrap.
     private var historyHeader: some View {
-        ViewThatFits(in: .horizontal) {
+        let completed = completedRunCount
+        let total = model.history.count
+        return ViewThatFits(in: .horizontal) {
             HStack(alignment: .firstTextBaseline) {
-                Text("\(model.history.count) arrivals")
+                Text("\(total) arrivals")
                     .foregroundStyle(PomodoroughTheme.secondaryText)
                 Spacer(minLength: 8)
-                completedFocusBreakdownControl
+                completedFocusBreakdownControl(completed: completed, total: total)
             }
             VStack(alignment: .leading, spacing: 4) {
-                Text("\(model.history.count) arrivals")
+                Text("\(total) arrivals")
                     .foregroundStyle(PomodoroughTheme.secondaryText)
-                completedFocusBreakdownControl
+                completedFocusBreakdownControl(completed: completed, total: total)
             }
         }
     }
@@ -105,23 +107,23 @@ struct HistoryScreen: View {
         }
     }
 
-    private var completedFocusBreakdownControl: some View {
+    private func completedFocusBreakdownControl(completed: Int, total: Int) -> some View {
         Group {
             if let showCompletedFocusBreakdown {
                 Button(action: showCompletedFocusBreakdown) {
-                    completedFocusBreakdownTarget
+                    completedFocusBreakdownTarget(completed: completed)
                 }
             } else {
                 NavigationLink {
                     CompletedFocusBreakdownScreen(model: model)
                 } label: {
-                    completedFocusBreakdownTarget
+                    completedFocusBreakdownTarget(completed: completed)
                 }
             }
         }
         .textCase(nil)
         .accessibilityLabel("View focus breakdown")
-        .accessibilityValue(Self.breakdownAccessibilityValue(completed: completedRunCount, runs: model.history.count))
+        .accessibilityValue(Self.breakdownAccessibilityValue(completed: completed, runs: total))
         .accessibilityHint("Shows completed focus time by task")
     }
 
@@ -139,20 +141,24 @@ struct HistoryScreen: View {
     static var completedFocusBreakdownForeground: Color { PomodoroughTheme.signalText }
 
     private var completedRunCount: Int {
-        model.history.count { $0.phase == .focus && $0.status == "completed" }
+        model.completedFocusCount
     }
 
     /// The label padded to the minimum touch target, now that it is no
     /// longer a toolbar item that the bar sizes.
-    private var completedFocusBreakdownTarget: some View {
-        completedFocusBreakdownLabel
+    private func completedFocusBreakdownTarget(completed: Int) -> some View {
+        completedFocusBreakdownLabel(completed: completed)
             .multilineTextAlignment(.leading)
             .frame(minHeight: 44)
             .contentShape(.rect)
     }
 
     var completedFocusBreakdownLabel: some View {
-        Text("Completed focus: \(completedRunCount)")
+        completedFocusBreakdownLabel(completed: completedRunCount)
+    }
+
+    private func completedFocusBreakdownLabel(completed: Int) -> some View {
+        Text("Completed focus: \(completed)")
             .font(.caption.weight(.medium).monospacedDigit())
             // R52-U01: opaque fill-derived foreground. `.secondary` is
             // hierarchical and renders the inherited signal tint at

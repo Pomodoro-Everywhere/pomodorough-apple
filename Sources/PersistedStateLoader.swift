@@ -13,6 +13,7 @@ struct PersistedStateLoad: Sendable {
     let storedData: Data?
     let decodedState: PersistedTimerState?
     let localState: PersistedTimerState
+    var presence: PersistedStatePresenceBox? = nil
 }
 
 enum PersistedStateCorruptionError: LocalizedError, Sendable {
@@ -59,23 +60,28 @@ struct PersistedStateLoader {
         let storedData = preferredStoredData
             ?? defaults.data(forKey: Self.storageKey)
             ?? defaults.data(forKey: Self.legacyStorageKey)
+        var presenceBox: PersistedStatePresenceBox?
         let decodedState: PersistedTimerState? = storedData.flatMap { data in
-            guard let state = try? JSONDecoder.api.decode(PersistedTimerState.self, from: data) else {
+            let decoder = JSONDecoder.api
+            let box = PersistedStatePresenceBox()
+            decoder.userInfo[PersistedStatePresenceBox.userInfoKey] = box
+            guard let state = try? decoder.decode(PersistedTimerState.self, from: data) else {
                 return nil
             }
-            Self.reportCorruptSkipIfNeeded(state, storedData: data)
+            presenceBox = box
+            Self.reportCorruptSkipIfNeeded(state, persistedCorrupt: box.persistedCorruptPendingOperations)
             return state
         }
         return PersistedStateLoad(
             storedData: storedData,
             decodedState: decodedState,
-            localState: decodedState ?? .fresh()
+            localState: decodedState ?? .fresh(),
+            presence: presenceBox
         )
     }
 
-    private static func reportCorruptSkipIfNeeded(_ state: PersistedTimerState, storedData: Data) {
-        guard state.hasCorruptPendingOperations,
-              !(topLevelObject(in: storedData)?["hasCorruptPendingOperations"] as? Bool ?? false) else { return }
+    private static func reportCorruptSkipIfNeeded(_ state: PersistedTimerState, persistedCorrupt: Bool) {
+        guard state.hasCorruptPendingOperations, !persistedCorrupt else { return }
         logger.error(
             "Persisted state contained corrupt operations; skipped corrupt elements to preserve remaining state."
         )
@@ -103,9 +109,9 @@ struct PersistedStateLoader {
             in: persisted, wallDate: wallDate, uptime: uptime,
             roomStore: replicationMode == .iroh ? roomStore : nil
         )
-        let hasPersistedSelectedTaskOperations = load.storedData.map(
-            Self.hasPersistedSelectedTaskOperations(in:)
-        ) ?? false
+        let hasPersistedSelectedTaskOperations = load.presence?.hasSelectedTaskOperations
+            ?? load.storedData.map(Self.hasPersistedSelectedTaskOperations(in:))
+            ?? false
         let selectedTask = migrateLegacySelectedTask(
             in: tasks,
             shouldMigrate: replicationMode != .iroh && !hasPersistedSelectedTaskOperations,
@@ -139,11 +145,13 @@ struct PersistedStateLoader {
     ) -> MigrationProgress {
         var progress = MigrationProgress(state: state)
         guard let data = load.storedData, load.decodedState != nil else { return progress }
-        if !Self.hasPersistedDurationOperations(in: data) {
+        let hasDurationOps = load.presence?.hasDurationOperations ?? Self.hasPersistedDurationOperations(in: data)
+        if !hasDurationOps {
             progress.state.migrateLegacyDurationSettings()
             progress.migrations.insert(.durationSettings)
         }
-        if !Self.hasPersistedAutoStartOperations(in: data) {
+        let hasAutoStartOps = load.presence?.hasAutoStartOperations ?? Self.hasPersistedAutoStartOperations(in: data)
+        if !hasAutoStartOps {
             do {
                 let migrationDate = try progress.state.trustedOccurrenceDate(for: wallDate, uptime: uptime)
                 try progress.state.migrateLegacyAutoStartBreaks(

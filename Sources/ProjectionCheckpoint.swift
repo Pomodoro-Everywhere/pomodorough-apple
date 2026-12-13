@@ -307,7 +307,22 @@ struct PersistedProjectionCheckpoint: Codable, Equatable, Sendable {
             let kept: CoreProjectionPending
         }
         let data = try JSONEncoder.api.encode(Payload(folded: folded, kept: kept))
-        return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        return hexString(SHA256.hash(data: data))
+    }
+
+    private static func hexString(_ digest: SHA256.Digest) -> String {
+        let hexDigits: StaticString = "0123456789abcdef"
+        return withUnsafeTemporaryAllocation(of: UInt8.self, capacity: 64) { buffer in
+            var index = 0
+            hexDigits.withUTF8Buffer { digits in
+                for byte in digest {
+                    buffer[index] = digits[Int(byte >> 4)]
+                    buffer[index + 1] = digits[Int(byte & 0x0F)]
+                    index += 2
+                }
+            }
+            return String(decoding: buffer, as: UTF8.self)
+        }
     }
 }
 

@@ -7,6 +7,21 @@ import XCTest
 // board stopped scrolling under the finger.
 @MainActor
 final class PomodoroughTaskRowSwipeUITests: XCTestCase {
+    func testBoardFocusMovesBetweenTasksAndUpdatesTimer() {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        let app = launchBoard(with: ["Outline", "Review"], contentSize: "UICTContentSizeCategoryL")
+        let outline = app.buttons["Focus task, Outline"]
+        let review = app.buttons["Focus task, Review"]
+        XCTAssertTrue(outline.waitQuickly(timeout: 10))
+        outline.tap()
+        waitUntil("Outline should be selected") { outline.isSelected }
+        review.tap()
+        waitUntil("Only Review should be selected") { review.isSelected && !outline.isSelected }
+        app.tabBars.buttons["Timer"].tap()
+        XCTAssertTrue(review.waitQuickly(timeout: 10))
+    }
+
     func testVerticalDragStartingOnTaskRowScrollsBoardAtAccessibilityXXXL() {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait

@@ -87,7 +87,11 @@ struct HistoryRowStatusLineTests {
         window.frame = CGRect(x: 0, y: 0, width: width, height: UIScreen.main.bounds.height)
         window.rootViewController = UIHostingController(rootView: list)
         window.layoutIfNeeded()
-        _ = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        format.preferredRange = .standard
+        _ = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
             window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
         }
         return log.layouts

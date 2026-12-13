@@ -15,7 +15,9 @@ extension PersistedTimerState {
     }
 
     mutating func pruneLegacyUnresolvedCommandsToPending() {
-        legacyUnresolvedCommandIDs.formIntersection(pendingCommands.map(\.id))
+        if !legacyUnresolvedCommandIDs.isEmpty {
+            legacyUnresolvedCommandIDs.formIntersection(pendingCommands.map(\.id))
+        }
         if legacyUnresolvedCommandIDs.isEmpty && !hasCorruptPendingOperations {
             legacyTimerDependencyUpgrade = false
         }
@@ -133,17 +135,21 @@ extension PersistedTimerState {
     }
 
     private var hasValidGeneratorCore: Bool {
-        !deviceId.isEmpty
-            && (1...WireBounds.maxSafeInteger).contains(nextSequence)
-            && (!sequenceExhausted || nextSequence == WireBounds.maxSafeInteger)
-            && WireBounds.containsUnsigned(revision)
-            && trustedClockState.hasValidLastEmittedTime
-            && ((hlcWallMs == 0 && hlcCounter == 0)
-                || WireBounds.isValidClock(wallMs: hlcWallMs, counter: hlcCounter))
-            && localCommandDates.allSatisfy { entry in
-                pendingCommands.contains(where: { $0.id == entry.key })
-                    && WireBounds.physicalMilliseconds(for: entry.value) != nil
-            }
+        guard !deviceId.isEmpty,
+              (1...WireBounds.maxSafeInteger).contains(nextSequence),
+              (!sequenceExhausted || nextSequence == WireBounds.maxSafeInteger),
+              WireBounds.containsUnsigned(revision),
+              trustedClockState.hasValidLastEmittedTime,
+              ((hlcWallMs == 0 && hlcCounter == 0)
+                  || WireBounds.isValidClock(wallMs: hlcWallMs, counter: hlcCounter)) else {
+            return false
+        }
+        guard !localCommandDates.isEmpty else { return true }
+        let commandIDs = Set(pendingCommands.map(\.id))
+        return localCommandDates.allSatisfy { entry in
+            commandIDs.contains(entry.key)
+                && WireBounds.physicalMilliseconds(for: entry.value) != nil
+        }
     }
 
     var hasTrustedTimeSample: Bool {
@@ -165,11 +171,6 @@ extension PersistedTimerState {
     }
 
     private var hasValidDeliveryProof: Bool {
-        let commandIDs = Set(pendingCommands.map(\.id))
-        let taskIDs = Set(pendingTaskOperations.map(\.id))
-        let durationIDs = Set(pendingDurationOperations.map(\.id))
-        let autoStartIDs = Set(pendingAutoStartOperations.map { $0.id.uuidString.lowercased() })
-        let selectedIDs = Set(pendingSelectedTaskOperations.map { $0.id.uuidString.lowercased() })
         let headValid: Bool = {
             guard let wall = canonicalHeadWallMs, let counter = canonicalHeadCounter else {
                 return canonicalHeadWallMs == nil && canonicalHeadCounter == nil
@@ -178,12 +179,32 @@ extension PersistedTimerState {
             // (0, 0) is the head of a workspace with no ordered operation.
             return WireBounds.containsUnsigned(wall) && WireBounds.containsUnsigned(counter)
         }()
-        return neverSentCommandIDs.isSubset(of: commandIDs)
-            && neverSentTaskOperationIDs.isSubset(of: taskIDs)
-            && neverSentDurationOperationIDs.isSubset(of: durationIDs)
-            && neverSentAutoStartOperationIDs.isSubset(of: autoStartIDs)
-            && neverSentSelectedTaskOperationIDs.isSubset(of: selectedIDs)
-            && headValid
+        guard headValid else { return false }
+        if !neverSentCommandIDs.isEmpty,
+           !neverSentCommandIDs.isSubset(of: Set(pendingCommands.map(\.id))) {
+            return false
+        }
+        if !neverSentTaskOperationIDs.isEmpty,
+           !neverSentTaskOperationIDs.isSubset(of: Set(pendingTaskOperations.map(\.id))) {
+            return false
+        }
+        if !neverSentDurationOperationIDs.isEmpty,
+           !neverSentDurationOperationIDs.isSubset(of: Set(pendingDurationOperations.map(\.id))) {
+            return false
+        }
+        if !neverSentAutoStartOperationIDs.isEmpty,
+           !neverSentAutoStartOperationIDs.isSubset(
+               of: Set(pendingAutoStartOperations.map { $0.id.uuidString.lowercased() })
+           ) {
+            return false
+        }
+        if !neverSentSelectedTaskOperationIDs.isEmpty,
+           !neverSentSelectedTaskOperationIDs.isSubset(
+               of: Set(pendingSelectedTaskOperations.map { $0.id.uuidString.lowercased() })
+           ) {
+            return false
+        }
+        return true
     }
 
     mutating func reserveDeviceSequence() throws -> Int64 {
@@ -363,10 +384,19 @@ extension PersistedTimerState {
     }
 
     mutating func mergeKnownTasks(_ newTasks: [FocusTask]) {
+        guard !newTasks.isEmpty else { return }
+        var indexByID: [UUID: Int] = [:]
+        indexByID.reserveCapacity(knownTasks.count)
+        for (index, task) in knownTasks.enumerated() {
+            indexByID[task.id] = index
+        }
         for task in newTasks {
-            if let index = knownTasks.firstIndex(where: { $0.id == task.id }) {
-                knownTasks[index] = task
+            if let index = indexByID[task.id] {
+                if knownTasks[index] != task {
+                    knownTasks[index] = task
+                }
             } else {
+                indexByID[task.id] = knownTasks.count
                 knownTasks.append(task)
             }
         }

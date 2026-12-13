@@ -18,9 +18,7 @@ struct WatchTimerView: View {
                 } else {
                     VStack(spacing: 4) {
                         if !sync.isReachable { WatchConnectionNotice() }
-                        TimelineView(.periodic(from: .now, by: 1)) { context in
-                            dial(snapshot, at: context.date)
-                        }
+                        liveDial(snapshot)
                         controls(snapshot)
                     }
                 }
@@ -69,17 +67,31 @@ struct WatchTimerView: View {
         ScrollView {
             VStack(spacing: 8) {
                 if !sync.isReachable { WatchConnectionNotice() }
-                TimelineView(.periodic(from: .now, by: 1)) { context in
-                    dial(snapshot, at: context.date)
-                }
-                .aspectRatio(1, contentMode: .fit)
+                liveDial(snapshot)
+                    .aspectRatio(1, contentMode: .fit)
                 controls(snapshot)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func liveDial(_ snapshot: WatchTimerSnapshot) -> some View {
+        if !snapshot.isRunning {
+            dial(snapshot, at: snapshot.updatedAt)
+        } else if isLuminanceReduced {
+            TimelineView(.everyMinute) { context in
+                dial(snapshot, at: context.date)
+            }
+        } else {
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                dial(snapshot, at: context.date)
             }
         }
     }
 
     private func dial(_ snapshot: WatchTimerSnapshot, at date: Date) -> some View {
         let remaining = snapshot.remaining(at: date)
+        let formattedRemaining = formatted(remaining)
         let duration = Double(snapshot.plannedDurationMs) / 1_000
         let progress = duration > 0 ? min(1, max(0, 1 - remaining / duration)) : 0
         let phase = snapshot.status == "idle" ? snapshot.selectedPhase : snapshot.phase
@@ -96,7 +108,7 @@ struct WatchTimerView: View {
                 ring(progress: progress)
                 VStack(spacing: 0) {
                     dialCaption(phaseTitle, font: .caption.weight(.medium), in: layout.caption)
-                    Text(formatted(remaining))
+                    Text(formattedRemaining)
                         // The ring bounds the digits at every text size, so
                         // their size comes from the ring, not from Dynamic
                         // Type. Long countdowns shrink to stay whole.
@@ -116,7 +128,7 @@ struct WatchTimerView: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(phaseTitle), \(status.isEmpty ? "Running" : status)")
-        .accessibilityValue("\(formatted(remaining)) remaining")
+        .accessibilityValue("\(formattedRemaining) remaining")
     }
 
     /// Both strokes sit inside the dial's frame, so WatchDialLayout's inner

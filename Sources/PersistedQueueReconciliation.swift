@@ -44,11 +44,27 @@ struct PersistedPendingOperationQueue: Equatable, Sendable {
     }
 
     var queuedUUIDv7Payloads: [UUID] {
-        commands.compactMap { UUIDv7.payload(from: $0.id) }
-            + taskOperations.compactMap { UUIDv7.payload(from: $0.id) }
-            + durationOperations.compactMap { UUIDv7.payload(from: $0.id) }
-            + autoStartOperations.compactMap { UUIDv7.payload(from: $0.id.uuidString) }
-            + selectedTaskOperations.compactMap { UUIDv7.payload(from: $0.id.uuidString) }
+        var result: [UUID] = []
+        result.reserveCapacity(
+            commands.count + taskOperations.count + durationOperations.count
+                + autoStartOperations.count + selectedTaskOperations.count
+        )
+        for item in commands {
+            if let uuid = UUIDv7.payload(from: item.id) { result.append(uuid) }
+        }
+        for item in taskOperations {
+            if let uuid = UUIDv7.payload(from: item.id) { result.append(uuid) }
+        }
+        for item in durationOperations {
+            if let uuid = UUIDv7.payload(from: item.id) { result.append(uuid) }
+        }
+        for item in autoStartOperations where UUIDv7.isValid(item.id) {
+            result.append(item.id)
+        }
+        for item in selectedTaskOperations where UUIDv7.isValid(item.id) {
+            result.append(item.id)
+        }
+        return result
     }
 
 }

@@ -184,5 +184,36 @@ class ResolveFlowTests(unittest.TestCase):
                     resolve_swift_packages.resolve(lock, tmp, ["true"])
 
 
+class CachePruningTests(unittest.TestCase):
+    def test_prunes_repositories_and_unlinked_sentry_variants_only(self) -> None:
+        with tempfile.TemporaryDirectory() as raw_tmp:
+            sp = Path(raw_tmp) / "SourcePackages"
+            (sp / "checkouts" / "WasmKit").mkdir(parents=True)
+            (sp / "repositories" / "WasmKit.git").mkdir(parents=True)
+            (sp / "artifacts" / "iroh-ffi" / "Iroh").mkdir(parents=True)
+            (sp / "artifacts" / "sentry-cocoa" / "Sentry").mkdir(parents=True)
+            (sp / "artifacts" / "sentry-cocoa" / "Sentry-Dynamic").mkdir(parents=True)
+            (sp / "artifacts" / "sentry-cocoa" / "SentryObjC-Static").mkdir(parents=True)
+            (sp / "workspace-state.json").write_text("{}", encoding="utf-8")
+
+            removed = resolve_swift_packages.prune_unused_cache(sp)
+
+            self.assertEqual(
+                removed,
+                [
+                    "repositories",
+                    "artifacts/sentry-cocoa/Sentry-Dynamic",
+                    "artifacts/sentry-cocoa/SentryObjC-Static",
+                ],
+            )
+            self.assertFalse((sp / "repositories").exists())
+            self.assertFalse((sp / "artifacts" / "sentry-cocoa" / "Sentry-Dynamic").exists())
+            self.assertTrue((sp / "artifacts" / "sentry-cocoa" / "Sentry").is_dir())
+            self.assertTrue((sp / "artifacts" / "iroh-ffi" / "Iroh").is_dir())
+            self.assertTrue((sp / "checkouts" / "WasmKit").is_dir())
+            self.assertTrue((sp / "workspace-state.json").is_file())
+            self.assertEqual(resolve_swift_packages.prune_unused_cache(sp), [])
+
+
 if __name__ == "__main__":
     unittest.main()

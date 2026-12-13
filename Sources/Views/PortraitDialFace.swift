@@ -9,6 +9,11 @@ struct PortraitDialFace: View {
     /// Minutes of the displayed timer; drives the tick count.
     var minutes: Int = 60
     var completedFocusCount = 0
+    var isIdle = false
+
+    private var focus: Bool { phase == .focus }
+    private var labelInk: Color { focus ? PomodoroughTheme.platformDeep : PomodoroughTheme.porcelain }
+    private var digitInk: Color { focus ? PomodoroughTheme.platformDeep : PomodoroughTheme.ticket }
 
     var body: some View {
         GeometryReader { geometry in
@@ -19,52 +24,231 @@ struct PortraitDialFace: View {
 
     private func face(diameter: CGFloat) -> some View {
         let labelSize = max(captionSize, diameter * 0.035)
-        let labelFont = Font.system(size: labelSize, weight: .bold, design: .monospaced)
+        let labelFont = Font.system(size: labelSize, weight: .bold, design: .rounded)
         return ZStack {
-            Circle().fill(PomodoroughTheme.sky)
-            Circle().stroke(PomodoroughTheme.porcelain, lineWidth: 3)
+            AlpineSky(phase: phase, progress: isIdle ? nil : progress, showsSymbol: labelSize <= diameter * 0.05)
+            let ring = StrokeStyle(lineWidth: diameter * 0.023, lineCap: .round)
+            Circle().strokeBorder(PomodoroughTheme.sky.opacity(0.24), style: ring)
             Circle()
-                .trim(from: 0, to: max(0.001, min(1, progress)))
-                .stroke(PomodoroughTheme.accent(for: phase), style: StrokeStyle(lineWidth: 12, lineCap: .butt))
+                .trim(from: 0, to: min(1, max(0, progress)))
+                .stroke(PomodoroughTheme.accent(for: phase), style: ring)
                 .rotationEffect(.degrees(-90))
-                .padding(16)
-            TickMarks(count: minutes).stroke(PomodoroughTheme.track, lineWidth: 1)
+                .padding(ring.lineWidth / 2)
+            TickMarks(count: minutes)
+                .stroke(labelInk.opacity(0.72), style: StrokeStyle(lineWidth: diameter * 0.004, lineCap: .round))
+                .padding(diameter * 0.024)
             VStack(spacing: labelSize * 0.35) {
                 readout(diameter: diameter, labelFont: labelFont, spacing: labelSize * 0.35)
-                LongBreakProgressIndicator(completedToday: completedFocusCount, color: PomodoroughTheme.platform, font: labelFont)
+                LongBreakProgressIndicator(completedToday: completedFocusCount, color: digitInk, font: labelFont)
+                    .background(labelBackdrop(diameter: diameter))
             }
-            .frame(width: diameter * 0.84)
+            .frame(width: diameter * 0.76)
         }
+        .coordinateSpace(name: "portraitDial")
         .aspectRatio(1, contentMode: .fit)
+    }
+
+    // The sky stays light during focus and dark during breaks in this central area.
+    // Wider translations and larger type can reach the stars or the snowy ridges.
+    private func labelBackdrop(diameter: CGFloat) -> some View {
+        GeometryReader { geometry in
+            let bounds = geometry.frame(in: .named("portraitDial"))
+            let bottom = bounds.maxY / diameter
+            let safeWidth: CGFloat = bottom <= 0.54 ? 0.76 : (bottom <= 0.62 ? 0.55 : 0.22)
+            if bounds.minY < diameter * 0.26 || bottom > 0.75 || bounds.width > diameter * safeWidth {
+                RoundedRectangle(cornerRadius: geometry.size.height * 0.25)
+                    .fill((focus ? Color.white : PomodoroughTheme.platformDeep).opacity(0.9))
+                    .padding(-diameter * 0.008)
+            }
+        }
     }
 
     private func readout(diameter: CGFloat, labelFont: Font, spacing: CGFloat) -> some View {
         VStack(spacing: spacing) {
-            Text(phase.title.localizedUppercase)
+            Text(phase.title)
                 .font(labelFont)
-                .foregroundStyle(PomodoroughTheme.signalText(onFill: PomodoroughTheme.skySRGB))
+                .foregroundStyle(labelInk)
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
-            VStack {
-                Text(timeText)
-                    .font(.system(size: diameter * 0.27, weight: .black, design: .rounded))
-                    .monospacedDigit()
-                    .minimumScaleFactor(0.48)
+                .background(labelBackdrop(diameter: diameter))
+            Text(timeText)
+                .font(.system(size: diameter * 0.28, weight: .bold, design: .rounded))
+                .monospacedDigit()
+                .minimumScaleFactor(0.48)
+                .lineLimit(1)
+                .foregroundStyle(digitInk)
+                .background(labelBackdrop(diameter: diameter))
+                .accessibilityIdentifier("AP08-countdown-digits")
+            if !isIdle {
+                Text(status)
+                    .font(labelFont)
+                    .foregroundStyle(labelInk)
                     .lineLimit(1)
-                    .foregroundStyle(PomodoroughTheme.ticket)
-                    .accessibilityIdentifier("AP08-countdown-digits")
+                    .minimumScaleFactor(0.5)
+                    .background(labelBackdrop(diameter: diameter))
             }
-            .padding(diameter * 0.04)
-            .frame(width: diameter * 0.8, height: diameter * 0.42)
-            .digitalReadoutPanel(cornerRadius: 18)
-            .overlay { RoundedRectangle(cornerRadius: 18).stroke(PomodoroughTheme.porcelain.opacity(0.8), lineWidth: 2) }
-            Text(status.localizedUppercase)
-                .font(labelFont)
-                .foregroundStyle(PomodoroughTheme.platform)
-                .lineLimit(1)
-                .minimumScaleFactor(0.5)
         }
         .timerAccessibilityElement(phase: phase, status: status, timeText: timeText)
+    }
+}
+
+/// The drawing uses a 100-unit square, scaled to the dial in a single transform.
+private struct AlpineSky: View {
+    let phase: TimerPhase
+    let progress: Double?
+    let showsSymbol: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var journey: Double {
+        reduceMotion ? 0.5 : min(1, max(0, progress ?? 0.5))
+    }
+
+    private var horizon: Color {
+        switch phase {
+        case .focus: Color(red: 1, green: 0.89, blue: 0.68)
+        case .shortBreak: Color(red: 0.10, green: 0.42 + 0.24 * journey, blue: 0.58)
+        case .longBreak: Color(red: 0.30 + 0.22 * journey, green: 0.30, blue: 0.65)
+        }
+    }
+
+    private var light: Color {
+        switch phase {
+        case .focus: Color(red: 1, green: 0.96, blue: 0.69)
+        case .shortBreak: Color(red: 0.66, green: 0.91, blue: 0.84)
+        case .longBreak: PomodoroughTheme.ticket
+        }
+    }
+
+    var body: some View {
+        Canvas { context, size in
+            context.scaleBy(x: size.width / 100, y: size.height / 100)
+            drawSky(in: context)
+            drawMountains(in: &context)
+        }
+        .background(LinearGradient(
+            colors: [PomodoroughTheme.platformDeep, Color(red: 0.08, green: 0.17, blue: 0.36),
+                     horizon],
+            startPoint: .top, endPoint: .bottom
+        ))
+        .clipShape(Circle())
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
+    }
+
+    private func drawSky(in context: GraphicsContext) {
+        let position = journey * 2 - 1
+        let x = 50 + 16 * position
+        let y = 16 + 4 * position * position
+        let daylight = phase == .focus ? min(1, max(0, (0.88 - journey) / 0.16)) : 0
+        let night = phase == .focus ? max(0, (journey - 0.88) / 0.12) : 0.55 + 0.45 * (1 - position * position)
+        var sky = context
+        if phase == .focus { drawDay(in: context, daylight: daylight) }
+        let stars = [(26.0, 20.0, 0.43), (34, 15, 0.32), (38, 18, 0.5), (47, 12, 0.27),
+                     (59, 16, 0.26), (67, 21, 0.5), (74, 18, 0.35), (55, 22, 0.25)]
+        for (sx, sy, radius) in stars where night > 0 {
+            let distance = phase == .focus ? 1 : min(1, max(0, (hypot(x - sx, y - sy) - 7) / 6))
+            let star = CGRect(x: sx - radius, y: sy - radius, width: radius * 2, height: radius * 2)
+            sky.fill(Path(ellipseIn: star), with: .color(.white.opacity(distance * pow(night, 0.5 / radius) * 0.9)))
+        }
+        sky.translateBy(x: x, y: y)
+        let visibility = phase == .focus ? daylight : 1
+        let glow = phase == .focus ? 0.28 + 0.32 * journey : 0.22 + 0.14 * night
+        sky.fill(Path(ellipseIn: CGRect(x: -30, y: -30, width: 60, height: 60)), with: .radialGradient(
+            Gradient(colors: [light.opacity(glow * visibility), light.opacity(0)]),
+            center: .zero, startRadius: 0, endRadius: 30
+        ))
+        sky.opacity = visibility
+        if showsSymbol { drawPhase(in: &sky) }
+    }
+
+    private func drawDay(in context: GraphicsContext, daylight: Double) {
+        var sky = context
+        let frame = Path(CGRect(x: 0, y: 0, width: 100, height: 100))
+        let bottom = CGPoint(x: 0, y: 100)
+        // Keep the dark part of sunset above the text throughout the crossfade.
+        sky.fill(frame, with: .linearGradient(Gradient(stops: [
+            .init(color: Color(red: 0.09, green: 0.15, blue: 0.33), location: 0),
+            .init(color: Color(red: 0.33, green: 0.33, blue: 0.55), location: 0.16),
+            .init(color: Color(red: 1, green: 0.68, blue: 0.64), location: 0.28),
+            .init(color: horizon, location: 0.67)
+        ]), startPoint: .zero, endPoint: bottom))
+        sky.opacity = daylight
+        sky.fill(frame, with: .linearGradient(Gradient(stops: [
+            .init(color: Color(red: 0.21, green: 0.62, blue: 0.94), location: 0),
+            .init(color: Color(red: 0.64, green: 0.89, blue: 1), location: 0.42),
+            .init(color: Color(red: 1, green: 0.96, blue: 0.80), location: 0.77)
+        ]), startPoint: .zero, endPoint: bottom))
+        var west = Path()
+        west.move(to: .init(x: 7, y: 29))
+        west.addQuadCurve(to: .init(x: 13, y: 26), control: .init(x: 8, y: 26))
+        west.addCurve(to: .init(x: 23, y: 26), control1: .init(x: 14, y: 20), control2: .init(x: 22, y: 20))
+        west.addQuadCurve(to: .init(x: 30, y: 29), control: .init(x: 28, y: 25))
+        sky.fill(west, with: .color(.white.opacity(0.85)))
+        var east = Path()
+        east.move(to: .init(x: 72, y: 33))
+        east.addQuadCurve(to: .init(x: 78, y: 30), control: .init(x: 74, y: 29))
+        east.addCurve(to: .init(x: 90, y: 30), control1: .init(x: 80, y: 22), control2: .init(x: 89, y: 24))
+        east.addQuadCurve(to: .init(x: 97, y: 33), control: .init(x: 95, y: 29))
+        sky.fill(east, with: .color(.white.opacity(0.70)))
+    }
+
+    private func drawPhase(in sky: inout GraphicsContext) {
+        func disk(_ radius: CGFloat) -> Path {
+            Path(ellipseIn: CGRect(x: -radius, y: -radius, width: radius * 2, height: radius * 2))
+        }
+        sky.fill(disk(13), with: .radialGradient(
+            Gradient(colors: [light.opacity(0.38), light.opacity(0)]), center: .zero, startRadius: 0, endRadius: 13
+        ))
+        switch phase {
+        case .focus:
+            sky.fill(disk(4.6), with: .linearGradient(
+                Gradient(colors: [Color(red: 1, green: 0.98, blue: 0.82), Color(red: 1, green: 0.69, blue: 0.13)]),
+                startPoint: CGPoint(x: 0, y: -4), endPoint: CGPoint(x: 0, y: 4)
+            ))
+        case .shortBreak:
+            sky.fill(disk(3.2), with: .color(light))
+            sky.rotate(by: .degrees(-20))
+            let ring = Path(ellipseIn: CGRect(x: -6, y: -1.3, width: 12, height: 2.6))
+            sky.stroke(ring, with: .color(light), lineWidth: 0.5)
+        case .longBreak:
+            var moon = Path()
+            moon.move(to: .init(x: 1, y: -4))
+            moon.addCurve(to: .init(x: 1, y: 4), control1: .init(x: -6, y: -5), control2: .init(x: -6, y: 5))
+            moon.addQuadCurve(to: .init(x: 4, y: 1), control: .init(x: 4, y: 3))
+            moon.addCurve(to: .init(x: 1, y: -4), control1: .init(x: 1, y: 3), control2: .init(x: -2, y: -1))
+            sky.fill(moon, with: .color(light))
+        }
+    }
+
+    private func drawMountains(in context: inout GraphicsContext) {
+        let focus = phase == .focus
+        let snow = focus ? Color.white.opacity(0.94) : light.opacity(0.65)
+        let distant = focus ? Color(red: 0.40, green: 0.60, blue: 0.72) : Color(red: 0.19, green: 0.29, blue: 0.42)
+        let valley = focus ? Color(red: 0.19, green: 0.47, blue: 0.53) : Color(red: 0.12, green: 0.21, blue: 0.34)
+        func ridge(_ points: [(CGFloat, CGFloat)]) -> Path {
+            var path = Path()
+            path.addLines(points.map { CGPoint(x: $0.0, y: $0.1) })
+            path.closeSubpath()
+            return path
+        }
+        context.fill(ridge([
+            (0, 67), (10, 55), (18, 64), (24, 61), (37, 78), (41, 77), (50, 80), (61, 76),
+            (66, 77), (76, 60), (80, 62), (89, 53), (100, 68), (100, 100), (0, 100)
+        ]), with: .color(distant))
+        context.fill(ridge([
+            (10, 55), (18, 64), (12, 60), (12, 62), (9, 58), (6, 60)
+        ]), with: .color(snow))
+        context.fill(ridge([
+            (89, 53), (94, 60), (89, 56), (87, 61), (86, 59), (80, 62)
+        ]), with: .color(snow))
+        context.fill(ridge([
+            (0, 75), (17, 62), (21, 67), (25, 66), (40, 78), (54, 80), (69, 73), (80, 65),
+            (84, 67), (93, 60), (100, 64), (100, 100), (0, 100)
+        ]), with: .color(valley))
+        context.fill(ridge([
+            (0, 71), (9, 66), (21, 73), (25, 72), (37, 80), (49, 83), (63, 79), (68, 80),
+            (84, 70), (89, 71), (100, 64), (100, 100), (0, 100)
+        ]), with: .color(focus ? Color(red: 0.09, green: 0.27, blue: 0.38) : PomodoroughTheme.platformDeep))
     }
 }
 

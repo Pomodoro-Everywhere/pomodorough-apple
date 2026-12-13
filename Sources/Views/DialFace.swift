@@ -11,15 +11,16 @@ struct DialFace: View {
     /// Minutes of the displayed timer; drives the portrait tick count.
     var minutes: Int = 60
     var completedFocusCount = 0
+    var isIdle = false
 
     @ViewBuilder
     var body: some View {
         if dynamicTypeSize.isAccessibilitySize {
             AccessibleDialFace(progress: progress, phase: phase, status: status, timeText: timeText, completedFocusCount: completedFocusCount)
         } else if layout == .landscape {
-            LandscapeDialFace(progress: progress, phase: phase, status: status, timeText: timeText, completedFocusCount: completedFocusCount)
+            LandscapeDialFace(progress: progress, phase: phase, status: status, timeText: timeText, completedFocusCount: completedFocusCount, isIdle: isIdle)
         } else {
-            PortraitDialFace(progress: progress, phase: phase, status: status, timeText: timeText, minutes: minutes, completedFocusCount: completedFocusCount)
+            PortraitDialFace(progress: progress, phase: phase, status: status, timeText: timeText, minutes: minutes, completedFocusCount: completedFocusCount, isIdle: isIdle)
         }
     }
 }

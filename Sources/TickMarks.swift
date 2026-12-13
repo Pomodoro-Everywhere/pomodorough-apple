@@ -11,7 +11,7 @@ struct TickMarks: Shape {
         let total = max(1, count)
         for index in 0..<total {
             let angle = Double(index) * .pi * 2 / Double(total) - .pi / 2
-            let inner = outer - (index.isMultiple(of: 5) ? 12 : 6)
+            let inner = outer * (index.isMultiple(of: 5) ? 0.925 : 0.965)
             path.move(to: CGPoint(x: center.x + cos(angle) * inner, y: center.y + sin(angle) * inner))
             path.addLine(to: CGPoint(x: center.x + cos(angle) * outer, y: center.y + sin(angle) * outer))
         }

@@ -67,18 +67,30 @@ enum UUIDv7 {
     }
 
     static func parts(of uuid: UUID) throws -> Parts {
-        let bytes = bytes(of: uuid)
-        guard bytes[6] >> 4 == 7, bytes[8] >> 6 == 2 else {
+        let value = uuid.uuid
+        guard value.6 >> 4 == 7, value.8 >> 6 == 2 else {
             throw AppError.invalidLocalClock
         }
-        let timestampMs = bytes[0...5].reduce(Int64(0)) { ($0 << 8) | Int64($1) }
+        let timestampMs = (Int64(value.0) << 40)
+            | (Int64(value.1) << 32)
+            | (Int64(value.2) << 24)
+            | (Int64(value.3) << 16)
+            | (Int64(value.4) << 8)
+            | Int64(value.5)
         guard (1...maxTimestampMs).contains(timestampMs) else {
             throw AppError.invalidLocalClock
         }
-        let randomHigh = (UInt16(bytes[6] & 0x0f) << 8) | UInt16(bytes[7])
-        let randomLow = bytes[8...15].reduce(UInt64(0)) {
-            ($0 << 8) | UInt64($1)
-        } & maxRandomLow
+        let randomHigh = (UInt16(value.6 & 0x0f) << 8) | UInt16(value.7)
+        let randomLow = (
+            (UInt64(value.8) << 56)
+                | (UInt64(value.9) << 48)
+                | (UInt64(value.10) << 40)
+                | (UInt64(value.11) << 32)
+                | (UInt64(value.12) << 24)
+                | (UInt64(value.13) << 16)
+                | (UInt64(value.14) << 8)
+                | UInt64(value.15)
+        ) & maxRandomLow
         return Parts(
             timestampMs: timestampMs,
             randomHigh: randomHigh,
@@ -158,17 +170,30 @@ enum UUIDv7 {
     }
 
     static func payload(from identifier: String) -> UUID? {
-        let prefixes = ["command-", "task-operation-", "duration-operation-"]
-        let payload = prefixes.first(where: identifier.hasPrefix)
-            .map { String(identifier.dropFirst($0.count)) } ?? identifier
-        guard let uuid = UUID(uuidString: payload), (try? parts(of: uuid)) != nil else {
+        let stripped: Substring
+        if identifier.hasPrefix("command-") {
+            stripped = identifier.dropFirst(8)
+        } else if identifier.hasPrefix("task-operation-") {
+            stripped = identifier.dropFirst(15)
+        } else if identifier.hasPrefix("duration-operation-") {
+            stripped = identifier.dropFirst(19)
+        } else {
+            stripped = identifier[...]
+        }
+        guard let uuid = UUID(uuidString: String(stripped)), isValid(uuid) else {
             return nil
         }
         return uuid
     }
 
+    static func isValid(_ uuid: UUID) -> Bool {
+        (try? parts(of: uuid)) != nil
+    }
+
     static func isLess(_ lhs: UUID, than rhs: UUID) -> Bool {
-        bytes(of: lhs).lexicographicallyPrecedes(bytes(of: rhs))
+        let (lhsHigh, lhsLow) = words(of: lhs)
+        let (rhsHigh, rhsLow) = words(of: rhs)
+        return lhsHigh != rhsHigh ? lhsHigh < rhsHigh : lhsLow < rhsLow
     }
 
     private static func sequential(
@@ -230,13 +255,16 @@ enum UUIDv7 {
         }
     }
 
-    private static func bytes(of uuid: UUID) -> [UInt8] {
+    private static func words(of uuid: UUID) -> (UInt64, UInt64) {
         let value = uuid.uuid
-        return [
-            value.0, value.1, value.2, value.3,
-            value.4, value.5, value.6, value.7,
-            value.8, value.9, value.10, value.11,
-            value.12, value.13, value.14, value.15
-        ]
+        let high = (UInt64(value.0) << 56) | (UInt64(value.1) << 48)
+            | (UInt64(value.2) << 40) | (UInt64(value.3) << 32)
+            | (UInt64(value.4) << 24) | (UInt64(value.5) << 16)
+            | (UInt64(value.6) << 8) | UInt64(value.7)
+        let low = (UInt64(value.8) << 56) | (UInt64(value.9) << 48)
+            | (UInt64(value.10) << 40) | (UInt64(value.11) << 32)
+            | (UInt64(value.12) << 24) | (UInt64(value.13) << 16)
+            | (UInt64(value.14) << 8) | UInt64(value.15)
+        return (high, low)
     }
 }

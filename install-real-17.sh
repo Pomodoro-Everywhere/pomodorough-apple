@@ -6,8 +6,11 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DEVICE_NAME="17"
 WATCH_NAME="GUCCI SmartToilet 7 Nano"
 DERIVED_DATA_DIR="${DERIVED_DATA_DIR:-$ROOT_DIR/DerivedData/install-real-17}"
+SOURCE_PACKAGES_DIR="${SOURCE_PACKAGES_DIR:-$HOME/Library/Caches/Pomodorough/SourcePackages}"
 BUILT_APP="$DERIVED_DATA_DIR/Build/Products/Release-iphoneos/Pomodorough.app"
 BUILT_WATCH_APP="$BUILT_APP/Watch/Pomodorough.app"
+
+mkdir -p "$SOURCE_PACKAGES_DIR"
 
 if [[ -f "$ROOT_DIR/Supporting/SentryDSN.local" ]]; then
     SENTRY_DSN="$(tr -d '[:space:]' < "$ROOT_DIR/Supporting/SentryDSN.local")"
@@ -20,6 +23,7 @@ xcodebuild \
     -configuration Release \
     -destination "platform=iOS,name=$DEVICE_NAME" \
     -derivedDataPath "$DERIVED_DATA_DIR" \
+    -clonedSourcePackagesDirPath "$SOURCE_PACKAGES_DIR" \
     -allowProvisioningUpdates \
     build
 

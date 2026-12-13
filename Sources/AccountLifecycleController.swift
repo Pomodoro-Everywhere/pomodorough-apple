@@ -123,13 +123,18 @@ final class AccountLifecycleController {
         api: APIClient,
         googleIdentityProvider: any GoogleIdentityProviding,
         revocations: SessionRevocationController? = nil,
-        revocationStore: (any LogoutRevocationStoring)? = nil
+        revocationStore: (any LogoutRevocationStoring)? = nil,
+        retryDelay: Duration = .seconds(5)
     ) {
         let resolvedRevocationStore = revocationStore ?? api.logoutRevocationStore
         self.api = api
         self.googleIdentityProvider = googleIdentityProvider
         self.revocationStore = resolvedRevocationStore
-        self.revocations = revocations ?? SessionRevocationController(api: api, store: resolvedRevocationStore)
+        self.revocations = revocations ?? SessionRevocationController(
+            api: api,
+            store: resolvedRevocationStore,
+            retryDelay: retryDelay
+        )
     }
 
     var currentOperation: Operation { Operation(generation: generation) }

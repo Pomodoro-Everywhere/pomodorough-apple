@@ -39,6 +39,11 @@ SANDBOX_SIGNATURES = (
     "Operation not permitted",
     "Could not resolve package dependencies",
 )
+# Binary packages whose manifest declares multiple XCFramework variants,
+# while this project links only the listed product target(s).
+KEEP_BINARY_ARTIFACTS: dict[str, frozenset[str]] = {
+    "sentry-cocoa": frozenset({"Sentry"}),
+}
 
 
 class ResolutionError(RuntimeError):
@@ -166,10 +171,42 @@ def is_sandbox_failure(output: str) -> bool:
     return any(marker in output for marker in SANDBOX_SIGNATURES)
 
 
+def remove_path(path: Path) -> bool:
+    if path.is_symlink() or path.is_file():
+        path.unlink()
+        return True
+    if path.is_dir():
+        shutil.rmtree(path)
+        return True
+    return False
+
+
+def prune_unused_cache(source_packages: Path) -> list[str]:
+    """Remove unused bare git clones and unlinked binary XCFramework variants."""
+    removed: list[str] = []
+    repositories = source_packages / "repositories"
+    if remove_path(repositories):
+        removed.append("repositories")
+    artifacts = source_packages / "artifacts"
+    for package, kept in KEEP_BINARY_ARTIFACTS.items():
+        package_dir = artifacts / package
+        if not package_dir.is_dir() or package_dir.is_symlink():
+            continue
+        for entry in sorted(package_dir.iterdir()):
+            if entry.name not in kept and remove_path(entry):
+                removed.append(f"artifacts/{package}/{entry.name}")
+    return removed
+
+
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--lock", type=Path, default=DEFAULT_LOCK)
     parser.add_argument("--checkouts-dir", type=Path, required=True)
+    parser.add_argument(
+        "--prune-unused-cache",
+        action="store_true",
+        help="Delete unused bare git repos and unlinked binary artifact variants after resolution",
+    )
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args(argv)
     if not args.command or args.command[0] != "--":
@@ -208,6 +245,13 @@ def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     try:
         print(resolve(args.lock, args.checkouts_dir, args.command), flush=True)
+        if args.prune_unused_cache:
+            removed = prune_unused_cache(args.checkouts_dir.parent)
+            if removed:
+                print(
+                    f"Pruned {len(removed)} unused SwiftPM cache entries: {', '.join(removed)}",
+                    flush=True,
+                )
     except ResolutionError as error:
         print(f"resolve_swift_packages: {error}", file=sys.stderr, flush=True)
         return 1

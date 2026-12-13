@@ -15,6 +15,7 @@ final class WatchSyncService: NSObject, ObservableObject {
     private nonisolated let replySnapshot = Mutex<Data?>(nil)
     private nonisolated let incomingSerial = WatchCommandSerialQueue()
     private var sequenceDefaults: UserDefaults = DefaultStorageLocation.defaults
+    private var cachedSequence: (seed: UInt32, count: UInt32)?
 
     private enum SequenceKeys {
         static let seed = "watch-snapshot-seq-seed"
@@ -28,6 +29,7 @@ final class WatchSyncService: NSObject, ObservableObject {
     func attach(_ model: AppModel, defaults: UserDefaults = DefaultStorageLocation.defaults) {
         self.model = model
         self.sequenceDefaults = defaults
+        self.cachedSequence = nil
         _ = push()
         guard let session else { return }
         // Always (re)claim the delegate: a previous AppModel instance may have
@@ -94,14 +96,21 @@ final class WatchSyncService: NSObject, ObservableObject {
     /// makeWatchInstallSeed); the counter orders emissions within the
     /// install, so delivery order never depends on snapshot wall-clock time.
     private func nextSnapshotSequence() -> UInt64 {
-        var seed = UInt32(truncatingIfNeeded: sequenceDefaults.integer(forKey: SequenceKeys.seed))
-        var count = UInt32(truncatingIfNeeded: sequenceDefaults.integer(forKey: SequenceKeys.count))
+        var seed: UInt32
+        var count: UInt32
+        if let cached = cachedSequence {
+            (seed, count) = cached
+        } else {
+            seed = UInt32(truncatingIfNeeded: sequenceDefaults.integer(forKey: SequenceKeys.seed))
+            count = UInt32(truncatingIfNeeded: sequenceDefaults.integer(forKey: SequenceKeys.count))
+        }
         if seed == 0 {
             seed = makeWatchInstallSeed()
             count = 0
         }
         if count == UInt32.max { Self.sequenceSaturated() }
         let next = nextWatchSnapshotSequence(seed: seed, count: count)
+        cachedSequence = (next.seed, next.count)
         sequenceDefaults.set(Int(truncatingIfNeeded: next.seed), forKey: SequenceKeys.seed)
         sequenceDefaults.set(Int(truncatingIfNeeded: next.count), forKey: SequenceKeys.count)
         return next.sequence

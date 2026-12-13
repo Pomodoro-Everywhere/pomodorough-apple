@@ -595,46 +595,81 @@ private func captureThroughOfflineSDK(_ event: Event, scope: Scope) throws -> Of
     try captureThroughOfflineSDK { client in client.capture(event: event, scope: scope) }
 }
 
+private final class SharedOfflineSDKTransport: @unchecked Sendable {
+    static let shared = SharedOfflineSDKTransport()
+
+    private let lock = NSLock()
+    private let host: String
+    private let session: URLSession
+    private let cacheDirectory: String
+    private let prepared = LockedTestValue<Data?>(nil)
+    private var client: SentryClient?
+
+    private init() {
+        host = "r54-shared-\(UUID().uuidString.lowercased()).invalid"
+        session = privacyTransportSession()
+        let options = offlinePrivacyOptions(host: host, session: session)
+        cacheDirectory = options.cacheDirectoryPath
+        let installed = options.beforeSend
+        let preparedBox = prepared
+        options.beforeSend = { event in
+            preparedBox.value = try? JSONSerialization.data(withJSONObject: event.serialize())
+            return installed?(event)
+        }
+        client = SentryClient(options: options)
+    }
+
+    deinit {
+        client?.close()
+        session.cancelRequestsKeepingSessionValid()
+        try? FileManager.default.removeItem(atPath: cacheDirectory)
+    }
+
+    func capture(_ send: (SentryClient) -> SentryId) throws -> OfflineSDKCapture {
+        try lock.withLock {
+            let activeClient = try #require(client)
+            prepared.value = nil
+            PrivacyEnvelopeProtocol.clear(for: host)
+            let id = send(activeClient)
+            let bodies = flushUntilDelivered(activeClient, host: host)
+            try #require(bodies.count == 1, "expected one offline envelope, got \(bodies.count)")
+            let preparedBytes = try #require(prepared.value, "beforeSend never saw a serializable prepared event")
+            let preparedEvent = try #require(JSONSerialization.jsonObject(with: preparedBytes) as? [String: Any])
+            let envelope = try decodedPrivacyEnvelope(bodies[0])
+            return OfflineSDKCapture(
+                id: id, prepared: preparedEvent, header: envelope.header,
+                event: envelope.event, text: envelope.text
+            )
+        }
+    }
+}
+
 // `send` picks the SDK entry point. `capture(error:scope:)` builds the event
 // with the same `SentryEvent(error:)` path as `SentrySDK.capture(error:)`.
 func captureThroughOfflineSDK(_ send: (SentryClient) -> SentryId) throws -> OfflineSDKCapture {
-    let host = "r54-\(UUID().uuidString.lowercased()).invalid"
-    let session = privacyTransportSession()
-    defer { session.cancelRequestsKeepingSessionValid() }
-    let options = offlinePrivacyOptions(host: host, session: session)
-    defer { try? FileManager.default.removeItem(atPath: options.cacheDirectoryPath) }
-    let installed = try #require(options.beforeSend)
-    let prepared = LockedTestValue<Data?>(nil)
-    options.beforeSend = { event in
-        prepared.value = try? JSONSerialization.data(withJSONObject: event.serialize())
-        return installed(event)
-    }
-    let client = try #require(SentryClient(options: options))
-    defer { client.close() }
-    let id = send(client)
-    let bodies = flushUntilDelivered(client, host: host)
-    try #require(bodies.count == 1, "expected one offline envelope, got \(bodies.count)")
-    let preparedBytes = try #require(prepared.value, "beforeSend never saw a serializable prepared event")
-    let preparedEvent = try #require(JSONSerialization.jsonObject(with: preparedBytes) as? [String: Any])
-    let envelope = try decodedPrivacyEnvelope(bodies[0])
-    return OfflineSDKCapture(id: id, prepared: preparedEvent, header: envelope.header,
-        event: envelope.event, text: envelope.text)
+    try SharedOfflineSDKTransport.shared.capture(send)
 }
 
 // One flush is not a delivery barrier. Each new transport's reachability
 // observer runs an initial send pass off the transport queue; when it holds
 // the sending flag across the capture's store, the store's and the flush's
 // passes both see "Already sending", the stray pass ends the flush early, and
-// the stored envelope waits on disk for another trigger. Re-flushing is that
-// trigger; the strict single-body check stays with the caller.
+// the stored envelope waits on disk for another trigger. Waiting on the
+// protocol delivery condition avoids SentryClient.flush's 100 ms sleep poll on
+// the fast path while still re-flushing if the reachability race stalls disk
+// delivery; the strict single-body check stays with the caller.
 private func flushUntilDelivered(_ client: SentryClient, host: String) -> [Data] {
+    let initial = PrivacyEnvelopeProtocol.waitForBodies(for: host, timeout: 0.15)
+    if !initial.isEmpty {
+        return initial
+    }
     let deadline = Date.now.addingTimeInterval(15)
     client.flush(timeout: 5)
     var reflushes = 0
     while PrivacyEnvelopeProtocol.bodies(for: host).isEmpty, Date.now < deadline {
         reflushes += 1
         client.flush(timeout: 1)
-        Thread.sleep(forTimeInterval: 0.01)
+        _ = PrivacyEnvelopeProtocol.waitForBodies(for: host, timeout: 0.01)
     }
     if reflushes > 0 {
         print("R54-L01 offline envelope needed \(reflushes) re-flush(es); delivered: \(PrivacyEnvelopeProtocol.bodies(for: host).count)")
@@ -696,11 +731,29 @@ private func gunzippedEnvelope(_ compressed: Data) throws -> Data {
 }
 
 private final class PrivacyEnvelopeProtocol: URLProtocol, @unchecked Sendable {
-    private static let lock = NSLock()
+    private static let condition = NSCondition()
     nonisolated(unsafe) private static var recorded: [String: [Data]] = [:]
 
     static func bodies(for host: String) -> [Data] {
-        lock.withLock { recorded[host] ?? [] }
+        condition.lock()
+        defer { condition.unlock() }
+        return recorded[host] ?? []
+    }
+
+    static func clear(for host: String) {
+        condition.lock()
+        recorded[host] = nil
+        condition.unlock()
+    }
+
+    static func waitForBodies(for host: String, timeout: TimeInterval) -> [Data] {
+        let deadline = Date(timeIntervalSinceNow: timeout)
+        condition.lock()
+        defer { condition.unlock() }
+        while (recorded[host] ?? []).isEmpty {
+            if !condition.wait(until: deadline) { break }
+        }
+        return recorded[host] ?? []
     }
 
     override class func canInit(with request: URLRequest) -> Bool { true }
@@ -712,10 +765,13 @@ private final class PrivacyEnvelopeProtocol: URLProtocol, @unchecked Sendable {
             return
         }
         let bytes = requestBody()
-        Self.lock.withLock { Self.recorded[host, default: []].append(bytes) }
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: Data("{}".utf8))
         client?.urlProtocolDidFinishLoading(self)
+        Self.condition.lock()
+        Self.recorded[host, default: []].append(bytes)
+        Self.condition.broadcast()
+        Self.condition.unlock()
     }
     override func stopLoading() {}
 

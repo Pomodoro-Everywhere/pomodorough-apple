@@ -37,7 +37,7 @@ extension PomodoroughTheme {
     )
 
     /// Secondary text that follows the appearance.
-    static var secondaryText: Color {
+    static let secondaryText: Color = {
 #if os(iOS)
         Color(UIColor { traits in
             let appearance: Appearance = traits.userInterfaceStyle == .dark ? .dark : .light
@@ -52,5 +52,5 @@ extension PomodoroughTheme {
             return NSColor(srgbRed: text.red, green: text.green, blue: text.blue, alpha: 1)
         })
 #endif
-    }
+    }()
 }

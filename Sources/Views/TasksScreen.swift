@@ -11,10 +11,8 @@ struct TasksScreen: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.coreCapabilities) private var coreCapabilities
     @Environment(PendingTaskDeletion.self) private var pendingDeletion
-    @State private var localNewTaskTitle = ""
     @State private var today = Date.now
     @State private var renameDraft: TaskRenameDraft?
-    @FocusState private var taskFieldFocused: Bool
     private let suppliedNewTaskTitle: Binding<String>?
 
     init(model: AppModel, newTaskTitle: Binding<String>? = nil) {
@@ -23,23 +21,20 @@ struct TasksScreen: View {
     }
 
     var body: some View {
+        let totals = dayTotals
+        let visibleSummaries = summaries
         GeometryReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 18) {
                     TaskBoardHero(
-                        finishedPomodoros: dayTotals.finishedPomodoros,
-                        timeSpentMs: dayTotals.timeSpentMs,
+                        finishedPomodoros: totals.finishedPomodoros,
+                        timeSpentMs: totals.timeSpentMs,
                         date: today
                     )
-                    TaskComposer(
-                        title: taskTitle,
-                        focused: $taskFieldFocused,
-                        canAdd: canAddTask,
-                        add: addTask
-                    )
-                    taskBoard
+                    TaskComposerSection(model: model, suppliedTitle: suppliedNewTaskTitle)
+                    taskBoard(visibleSummaries)
 #if os(iOS)
-                    if coreCapabilities.supportsTaskRename && !summaries.isEmpty {
+                    if coreCapabilities.supportsTaskRename && !visibleSummaries.isEmpty {
                         TaskBoardRenameHint()
                     }
 #endif
@@ -63,13 +58,13 @@ struct TasksScreen: View {
         .modifier(TaskBoardDayRefresh(today: $today))
     }
 
-    private var taskBoard: some View {
-        VStack(spacing: 0) {
+    private func taskBoard(_ visibleSummaries: [TaskDailySummary]) -> some View {
+        LazyVStack(spacing: 0) {
             TaskBoardHeader()
-            if summaries.isEmpty {
+            if visibleSummaries.isEmpty {
                 TaskBoardEmptyState()
             } else {
-                ForEach(summaries) { summary in
+                ForEach(visibleSummaries) { summary in
                     Divider().overlay(PomodoroughTheme.steel.opacity(0.45))
                     taskRow(for: summary)
                         .contextMenu {
@@ -84,7 +79,7 @@ struct TasksScreen: View {
                 .stroke(PomodoroughTheme.steel, lineWidth: 2)
         }
         .clipShape(.rect(cornerRadius: 20))
-        .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: summaries.map(\.id))
+        .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: visibleSummaries.map(\.id))
     }
 
     @ViewBuilder
@@ -92,6 +87,7 @@ struct TasksScreen: View {
         let row = TaskSummaryRow(
             summary: summary,
             isFocusTask: model.selectedTaskID == summary.id,
+            selectFocus: { model.selectFocusTask(summary.id, from: .tasksScreen) },
             rename: coreCapabilities.supportsTaskRename ? { beginRename(summary) } : nil,
             delete: { requestDelete(summary) }
         )
@@ -122,7 +118,9 @@ struct TasksScreen: View {
     /// the undo window ends.
     private var summaries: [TaskDailySummary] {
         let hidden = pendingDeletion.entry?.id
-        return model.taskSummaries(for: today).filter { $0.id != hidden }
+        let all = model.taskSummaries(for: today)
+        guard let hidden else { return all }
+        return all.filter { $0.id != hidden }
     }
 
     private var dayTotals: (finishedPomodoros: Int, timeSpentMs: Int64) {
@@ -153,22 +151,34 @@ struct TasksScreen: View {
             matchingPolicy: .nextTime
         ) ?? date.addingTimeInterval(24 * 60 * 60)
     }
+}
 
-    private var taskTitle: Binding<String> {
-        suppliedNewTaskTitle ?? $localNewTaskTitle
+/// Isolates composer draft and focus state so typing never invalidates the
+/// surrounding task board or hero totals.
+private struct TaskComposerSection: View {
+    let model: AppModel
+    let suppliedTitle: Binding<String>?
+    @Environment(PendingTaskDeletion.self) private var pendingDeletion
+    @State private var localTitle = ""
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        let binding = suppliedTitle ?? $localTitle
+        TaskComposer(
+            title: binding,
+            focused: $isFocused,
+            canAdd: FocusTask.acceptsDraft(binding.wrappedValue),
+            add: { addTask(binding: binding) }
+        )
     }
 
-    private var canAddTask: Bool {
-        FocusTask.acceptsDraft(taskTitle.wrappedValue)
-    }
-
-    private func addTask() {
+    private func addTask(binding: Binding<String>) {
         // Re-adding a pending-deleted title must not be undone by its flush.
         pendingDeletion.flush()
         Task {
-            if await model.addTask(taskTitle.wrappedValue) {
-                taskTitle.wrappedValue = ""
-                taskFieldFocused = false
+            if await model.addTask(binding.wrappedValue) {
+                binding.wrappedValue = ""
+                isFocused = false
                 // Submit always dismisses the keyboard: the render-pass
                 // resign above stays transition-gated for the tap race,
                 // but an explicit submit carries its own intent.

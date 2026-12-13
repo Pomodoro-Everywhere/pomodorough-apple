@@ -29,10 +29,35 @@ final class SharedCore: @unchecked Sendable {
     }
 
     private final class ParsedModuleCache: @unchecked Sendable {
+        private struct FileIdentity: Hashable {
+            let url: URL
+            let size: Int
+            let modifiedAt: TimeInterval
+        }
+
         private let lock = NSLock()
         private var entries: [Data: Module] = [:]
+        private var byFile: [FileIdentity: Module] = [:]
 
-        func module(for moduleData: Data) throws -> Module {
+        func module(at url: URL) throws -> Module {
+            let identity = Self.fileIdentity(for: url)
+            if let identity {
+                lock.lock()
+                let cached = byFile[identity]
+                lock.unlock()
+                if let cached { return cached }
+            }
+            let moduleData = try Data(contentsOf: url, options: [.mappedIfSafe])
+            let parsed = try module(for: moduleData)
+            if let identity {
+                lock.lock()
+                byFile[identity] = parsed
+                lock.unlock()
+            }
+            return parsed
+        }
+
+        private func module(for moduleData: Data) throws -> Module {
             let digest = Data(SHA256.hash(data: moduleData))
             lock.lock()
             if let cached = entries[digest] {
@@ -49,10 +74,20 @@ final class SharedCore: @unchecked Sendable {
             entries[digest] = parsed
             return parsed
         }
+
+        private static func fileIdentity(for url: URL) -> FileIdentity? {
+            let standardized = url.standardizedFileURL
+            guard let values = try? standardized.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]),
+                  let size = values.fileSize,
+                  let modifiedAt = values.contentModificationDate?.timeIntervalSinceReferenceDate else {
+                return nil
+            }
+            return FileIdentity(url: standardized, size: size, modifiedAt: modifiedAt)
+        }
     }
 
-    private static func parsedModule(for moduleData: Data) throws -> Module {
-        try moduleCache.module(for: moduleData)
+    private static func parsedModule(at url: URL) throws -> Module {
+        try moduleCache.module(at: url)
     }
 
     private struct Runtime {
@@ -145,9 +180,15 @@ final class SharedCore: @unchecked Sendable {
         inputJSON: Data,
         as outputType: Output.Type
     ) throws -> Output {
+        let response: Data
         lock.lock()
-        defer { lock.unlock() }
-        let response = try invoke(operation: operation, inputJSON: inputJSON)
+        do {
+            response = try invoke(operation: operation, inputJSON: inputJSON)
+            lock.unlock()
+        } catch {
+            lock.unlock()
+            throw error
+        }
         let decoder = JSONDecoder.api
 
         let envelope: ResponseEnvelope<Output>
@@ -283,11 +324,6 @@ final class SharedCore: @unchecked Sendable {
         guard buffers.resultLength <= UInt32(Self.maxTransferBytes) else {
             throw SharedCoreError.invalidABIResult("dispatch result exceeds the transfer limit")
         }
-        try validate(
-            pointer: buffers.resultPointer,
-            length: buffers.resultLength,
-            in: runtime.memory
-        )
         return try read(
             pointer: buffers.resultPointer,
             length: buffers.resultLength,
@@ -339,8 +375,7 @@ final class SharedCore: @unchecked Sendable {
         }
 
         do {
-            let moduleData = try Data(contentsOf: moduleURL, options: [.mappedIfSafe])
-            let module = try Self.parsedModule(for: moduleData)
+            let module = try Self.parsedModule(at: moduleURL)
             let store = Store(engine: Engine(configuration: EngineConfiguration(threadingModel: .token)))
             let instance = try module.instantiate(store: store)
             guard let memory = instance.exports[memory: "memory"] else {
@@ -489,7 +524,6 @@ final class SharedCore: @unchecked Sendable {
 private extension JSONEncoder {
     static var sharedCore: JSONEncoder {
         let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys]
         encoder.dateEncodingStrategy = .custom { date, encoder in
             var container = encoder.singleValueContainer()
             try container.encode(try sharedCoreTimestamp(for: date))
@@ -515,11 +549,8 @@ func sharedCoreTimestamp(for date: Date) throws -> String {
     let wholeSeconds = milliseconds >= 0
         ? milliseconds / 1_000
         : (milliseconds - 999) / 1_000
-    let fraction = milliseconds - wholeSeconds * 1_000
-    let paddedFraction = String(fraction).leftPadded(to: 3, with: "0")
-    let wholeDate = Date(timeIntervalSince1970: TimeInterval(wholeSeconds))
-    let prefix = wholeDate.formatted(Date.ISO8601FormatStyle()).dropLast()
-    return "\(prefix).\(paddedFraction)Z"
+    let fraction = Int(milliseconds - wholeSeconds * 1_000)
+    return APIDateCodec.formatUTC(unixSeconds: wholeSeconds, millisecond: fraction)
 }
 
 /// Whole milliseconds since 1970, truncated toward zero, measured on the
@@ -537,10 +568,4 @@ private func truncatedUnixMilliseconds(for date: Date) -> Int64 {
     // Before 1970, toward zero is one above the floor unless the date is whole.
     let isWhole = !isBelowNearest && interval == nearest / 1_000
     return floored < 0 && !isWhole ? floored + 1 : floored
-}
-
-private extension String {
-    func leftPadded(to length: Int, with character: Character) -> String {
-        String(repeating: character, count: max(0, length - count)) + self
-    }
 }

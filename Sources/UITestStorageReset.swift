@@ -203,12 +203,14 @@ enum UITestStorageReset {
         }
         applyIfRequested(environment: ProcessInfo.processInfo.environment)
         let override = contentSizeOverride(for: request.contentSize)
-        for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
-            for window in scene.windows {
-                window.endEditing(true)
-                window.rootViewController?.dismiss(animated: false)
-                if let category = override?.0 {
-                    window.traitOverrides.preferredContentSizeCategory = category
+        UIView.performWithoutAnimation {
+            for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
+                for window in scene.windows {
+                    window.endEditing(true)
+                    window.rootViewController?.dismiss(animated: false)
+                    if let category = override?.0 {
+                        window.traitOverrides.preferredContentSizeCategory = category
+                    }
                 }
             }
         }

@@ -4043,6 +4043,9 @@ struct IntegrationPositiveTests {
         ]
         let chain = chains[chainIndex]
         var caseIndex = chainIndex * 100
+        let suiteName = "PomodoroughTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
         do {
             let expectedTypes = chain.flatMap {
                 $0 == .cancel ? [CommandType.cancel, .clear] : [$0]
@@ -4066,8 +4069,7 @@ struct IntegrationPositiveTests {
                                 restartsBeforeHTTP ? "restart" : "live",
                                 losesResponse ? "lost" : "delivered"
                             ].joined(separator: "/")
-                            let suiteName = "PomodoroughTests.\(UUID().uuidString)"
-                            let defaults = try #require(UserDefaults(suiteName: suiteName))
+                            defaults.removePersistentDomain(forName: suiteName)
                             var state = PersistedTimerState.fresh()
                             state.cachedUser = TestFixtures.user
                             state.autoStartBreaks = true
@@ -4184,7 +4186,6 @@ struct IntegrationPositiveTests {
                                 reopened.pendingCommandCount == 0,
                                 Comment(rawValue: label)
                             )
-                            defaults.removePersistentDomain(forName: suiteName)
                         }
                     }
                 }
@@ -5609,9 +5610,9 @@ struct IntegrationPositiveTests {
 
     @MainActor
     private func waitForSyncToDrain(_ model: AppModel) async {
-        for _ in 0..<200 {
+        for _ in 0..<2000 {
             if model.pendingChangeCount == 0, !model.isSyncing { return }
-            try? await Task.sleep(for: .milliseconds(10))
+            try? await Task.sleep(for: .milliseconds(1))
         }
         let error = model.errorMessage ?? "nil"
         Issue.record(

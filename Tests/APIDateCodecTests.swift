@@ -25,15 +25,19 @@ struct APIDateCodecTests {
         "2099-12-31T23:59:59", "2100-02-28T23:59:59", "9999-12-31T23:59:59"
     ])
     func everyMillisecondIsStable(prefix: String) throws {
+        let stringEncoder = JSONEncoder()
+        let stringDecoder = JSONDecoder()
+        let apiEncoder = JSONEncoder.api
+        let apiDecoder = JSONDecoder.api
         for millisecond in 0..<1_000 {
             let timestamp = prefix + String(format: ".%03dZ", millisecond)
-            var encoded = try JSONEncoder().encode(timestamp)
-            let original = try JSONDecoder.api.decode(Date.self, from: encoded)
+            var encoded = try stringEncoder.encode(timestamp)
+            let original = try apiDecoder.decode(Date.self, from: encoded)
             for _ in 0..<4 {
-                let decoded = try JSONDecoder.api.decode(Date.self, from: encoded)
+                let decoded = try apiDecoder.decode(Date.self, from: encoded)
                 #expect(decoded == original)
-                encoded = try JSONEncoder.api.encode(decoded)
-                #expect(try JSONDecoder().decode(String.self, from: encoded) == timestamp)
+                encoded = try apiEncoder.encode(decoded)
+                #expect(try stringDecoder.decode(String.self, from: encoded) == timestamp)
             }
         }
     }

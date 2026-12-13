@@ -267,9 +267,25 @@ extension PersistedTimerState {
     }
 }
 
+final class PersistedStatePresenceBox: @unchecked Sendable {
+    var hasDurationOperations = false
+    var hasAutoStartOperations = false
+    var hasSelectedTaskOperations = false
+    var persistedCorruptPendingOperations = false
+
+    static let userInfoKey = CodingUserInfoKey(rawValue: "me.egigoka.pomodorough.persistedStatePresence")!
+}
+
 enum PersistedStateSchema {
     static func decode(from decoder: Decoder) throws -> PersistedTimerState {
         let values = try decoder.container(keyedBy: CodingKeys.self)
+        if let presence = decoder.userInfo[PersistedStatePresenceBox.userInfoKey] as? PersistedStatePresenceBox {
+            presence.hasDurationOperations = values.contains(.pendingDurationOperations)
+            presence.hasAutoStartOperations = values.contains(.pendingAutoStartOperations)
+            presence.hasSelectedTaskOperations = values.contains(.pendingSelectedTaskOperations)
+            presence.persistedCorruptPendingOperations =
+                (try? values.decodeIfPresent(Bool.self, forKey: .hasCorruptPendingOperations)) ?? false
+        }
         let generator = try decodeGenerator(from: values)
         let pending = try decodePending(from: values)
         let room = try decodeRoom(from: values)
@@ -584,17 +600,21 @@ enum PersistedStateSchema {
         from values: KeyedDecodingContainer<CodingKeys>,
         pending: DecodedPendingState
     ) throws -> DecodedDeliveryState {
-        let commandIDs = Set(pending.commands.map(\.id))
-        let taskIDs = Set(pending.taskOperations.map(\.id))
-        let durationIDs = Set(pending.durationOperations.map(\.id))
-        let autoStartIDs = Set(pending.autoStartOperations.map { $0.id.uuidString.lowercased() })
-        let selectedIDs = Set(pending.selectedTaskOperations.map { $0.id.uuidString.lowercased() })
+        let rawCommands = decodedStringSet(from: values, key: .neverSentCommandIDs)
+        let rawTasks = decodedStringSet(from: values, key: .neverSentTaskOperationIDs)
+        let rawDurations = decodedStringSet(from: values, key: .neverSentDurationOperationIDs)
+        let rawAutoStart = decodedStringSet(from: values, key: .neverSentAutoStartOperationIDs)
+        let rawSelected = decodedStringSet(from: values, key: .neverSentSelectedTaskOperationIDs)
         return DecodedDeliveryState(
-            commands: decodedStringSet(from: values, key: .neverSentCommandIDs).intersection(commandIDs),
-            tasks: decodedStringSet(from: values, key: .neverSentTaskOperationIDs).intersection(taskIDs),
-            durations: decodedStringSet(from: values, key: .neverSentDurationOperationIDs).intersection(durationIDs),
-            autoStart: decodedStringSet(from: values, key: .neverSentAutoStartOperationIDs).intersection(autoStartIDs),
-            selectedTask: decodedStringSet(from: values, key: .neverSentSelectedTaskOperationIDs).intersection(selectedIDs),
+            commands: rawCommands.isEmpty ? [] : rawCommands.intersection(pending.commands.map(\.id)),
+            tasks: rawTasks.isEmpty ? [] : rawTasks.intersection(pending.taskOperations.map(\.id)),
+            durations: rawDurations.isEmpty ? [] : rawDurations.intersection(pending.durationOperations.map(\.id)),
+            autoStart: rawAutoStart.isEmpty ? [] : rawAutoStart.intersection(
+                pending.autoStartOperations.map { $0.id.uuidString.lowercased() }
+            ),
+            selectedTask: rawSelected.isEmpty ? [] : rawSelected.intersection(
+                pending.selectedTaskOperations.map { $0.id.uuidString.lowercased() }
+            ),
             headWallMs: decodedInt(from: values, key: .canonicalHeadWallMs),
             headCounter: decodedInt(from: values, key: .canonicalHeadCounter),
             cursor: decodedCursor(from: values),

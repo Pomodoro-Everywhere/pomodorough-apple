@@ -6,6 +6,7 @@ struct TimerScreen: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     #endif
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @State private var syncStatusBottom: CGFloat = 0
     /// Measured height of the docked primary control; zero until measured.
     @State private var primaryControlDockHeight: CGFloat = 0
@@ -195,7 +196,12 @@ struct TimerScreen: View {
         }
         // One container, so the dock's sort priority orders it against the card.
         .accessibilityElement(children: .contain)
-        .timerChromeHidden(false)
+        .modifier(PortraitTimerTabs(
+            running: model.activeTimer?.status == .running,
+            eligible: horizontalSizeClass == .compact && verticalSizeClass == .regular &&
+                !usesCompactDial(for: geometry.size) && !voiceOver &&
+                !dynamicTypeSize.isAccessibilitySize && model.conflictMessage == nil
+        ))
     }
     #endif
 
@@ -374,6 +380,37 @@ private struct TimerScreenIOSLandscapeContent: View {
     }
 }
 
+#if os(iOS)
+private struct PortraitTimerTabs: ViewModifier {
+    let running: Bool
+    let eligible: Bool
+    // Only starting in portrait hides the tabs. Rotation back from landscape restores navigation.
+    @State private var focused = false
+
+    private var hidden: Bool { focused && running && eligible }
+
+    func body(content: Content) -> some View {
+        content
+            .toolbar(.visible, for: .navigationBar)
+            .toolbar(hidden ? .hidden : .visible, for: .tabBar)
+            .toolbar {
+                if hidden {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button(action: { focused = false }) {
+                            Label(String(localized: "timer.show-tabs", defaultValue: "Show tabs"),
+                                  systemImage: "menubar.dock.rectangle")
+                        }
+                        .accessibilityIdentifier(TimerShowChromeButton.identifier)
+                    }
+                }
+            }
+            .simultaneousGesture(TapGesture().onEnded { focused = false }, isEnabled: hidden)
+            .onChange(of: running) { focused = running && eligible }
+            .onDisappear { focused = false }
+    }
+}
+
+#endif
 /// The phone landscape Timer's way back to the tabs without rotating.
 private struct TimerShowChromeButton: View {
     static let identifier = "timer.show-tabs"

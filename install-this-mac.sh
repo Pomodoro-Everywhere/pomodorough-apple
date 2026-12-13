@@ -4,9 +4,12 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DERIVED_DATA_DIR="${DERIVED_DATA_DIR:-$ROOT_DIR/DerivedData/install-this-mac}"
+SOURCE_PACKAGES_DIR="${SOURCE_PACKAGES_DIR:-$HOME/Library/Caches/Pomodorough/SourcePackages}"
 INSTALL_DIR="${INSTALL_DIR:-/Applications}"
 BUILT_APP="$DERIVED_DATA_DIR/Build/Products/Release/Pomodorough.app"
 INSTALLED_APP="$INSTALL_DIR/Pomodorough.app"
+
+mkdir -p "$SOURCE_PACKAGES_DIR"
 
 if [[ -f "$ROOT_DIR/Supporting/SentryDSN.local" ]]; then
     SENTRY_DSN="$(tr -d '[:space:]' < "$ROOT_DIR/Supporting/SentryDSN.local")"
@@ -19,6 +22,7 @@ xcodebuild \
     -configuration Release \
     -destination "generic/platform=macOS" \
     -derivedDataPath "$DERIVED_DATA_DIR" \
+    -clonedSourcePackagesDirPath "$SOURCE_PACKAGES_DIR" \
     build
 
 if [[ ! -d "$BUILT_APP" ]]; then

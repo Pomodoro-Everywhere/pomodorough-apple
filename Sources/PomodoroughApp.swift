@@ -14,9 +14,6 @@ struct PomodoroughApp: App {
     @State private var uiTestPendingResetToken: String?
 #endif
 #if os(macOS)
-    @StateObject private var menuBarClock = MenuBarTimerClock()
-    @AppStorage(MenuBarTimerDisplay.defaultsKey, store: DefaultStorageLocation.defaults)
-    private var menuBarDisplay = MenuBarTimerDisplay.current
     @State private var sectionRequests = MacOSSectionRequests()
 #endif
 
@@ -50,7 +47,7 @@ struct PomodoroughApp: App {
         MenuBarExtra {
             MenuBarTimerMenu(model: model)
         } label: {
-            MenuBarTimerLabel(model: model, date: menuBarClock.date, display: menuBarDisplay)
+            MenuBarTimerLiveLabel(model: model)
         }
         .menuBarExtraStyle(.menu)
 #endif

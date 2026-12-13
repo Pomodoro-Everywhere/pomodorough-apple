@@ -23,6 +23,14 @@ enum MenuBarTimerDisplay: String, CaseIterable, Identifiable {
         case .both: String(localized: "\(current) · Σ \(total)")
         }
     }
+
+    func text(for status: MenuBarTimerStatus) -> String {
+        switch self {
+        case .current: status.currentText
+        case .total: String(localized: "Σ \(status.totalText)")
+        case .both: String(localized: "\(status.currentText) · Σ \(status.totalText)")
+        }
+    }
 }
 
 struct MenuBarTimerStatus {
@@ -50,12 +58,46 @@ struct MenuBarTimerStatus {
 @MainActor
 final class MenuBarTimerClock: ObservableObject {
     @Published private(set) var date = Date.now
-    private var subscription: AnyCancellable?
+    private var tickSubscription: AnyCancellable?
+    private var dayChangeSubscription: AnyCancellable?
+    private var isTicking = false
 
     init() {
-        subscription = Timer.publish(every: 1, on: .main, in: .common)
-            .autoconnect()
-            .sink { [weak self] in self?.date = $0 }
+        dayChangeSubscription = NotificationCenter.default
+            .publisher(for: .NSCalendarDayChanged)
+            .sink { [weak self] _ in self?.date = .now }
+    }
+
+    func setTicking(_ active: Bool) {
+        guard isTicking != active else { return }
+        isTicking = active
+        if active {
+            date = .now
+            tickSubscription = Timer.publish(every: 1, on: .main, in: .common)
+                .autoconnect()
+                .sink { [weak self] in self?.date = $0 }
+        } else {
+            tickSubscription?.cancel()
+            tickSubscription = nil
+        }
+    }
+}
+
+struct MenuBarTimerLiveLabel: View {
+    let model: AppModel
+    @StateObject private var clock = MenuBarTimerClock()
+    @AppStorage(MenuBarTimerDisplay.defaultsKey, store: DefaultStorageLocation.defaults)
+    private var display = MenuBarTimerDisplay.current
+
+    private var isRunning: Bool {
+        model.activeTimer?.status == .running
+    }
+
+    var body: some View {
+        MenuBarTimerLabel(model: model, date: clock.date, display: display)
+            .onAppear { clock.setTicking(isRunning) }
+            .onChange(of: isRunning) { _, running in clock.setTicking(running) }
+            .onDisappear { clock.setTicking(false) }
     }
 }
 
@@ -66,17 +108,23 @@ struct MenuBarTimerLabel: View {
 
     var body: some View {
         let timer = model.activeTimer
+        let remaining: TimeInterval = display == .total
+            ? 0
+            : timer.map(model.remainingForDisplay)
+                ?? Double(model.durationMinutes(for: model.selectedPhase) * 60)
+        let total: TimeInterval = display == .current
+            ? 0
+            : Double(model.dayFocusTotals(for: date).timeSpentMs) / 1000
+                + (timer?.phase == .focus ? timer.map(model.elapsedForDisplay) ?? 0 : 0)
         let status = MenuBarTimerStatus(
             phase: timer?.phase ?? model.selectedPhase,
             status: timer?.status,
-            remaining: timer.map(model.remainingForDisplay)
-                ?? Double(model.durationMinutes(for: model.selectedPhase) * 60),
-            total: Double(model.dayFocusTotals(for: date).timeSpentMs) / 1000
-                + (timer?.phase == .focus ? timer.map(model.elapsedForDisplay) ?? 0 : 0)
+            remaining: remaining,
+            total: total
         )
         HStack {
             Image(systemName: status.symbol)
-            Text(display.text(current: status.currentText, total: status.totalText))
+            Text(display.text(for: status))
                 .monospacedDigit()
         }
     }

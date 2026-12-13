@@ -56,11 +56,16 @@ struct TimerMachineCard: View {
         #else
         .frame(maxWidth: .infinity, minHeight: minimumHeight, maxHeight: Self.iOSCardMaxHeight(for: layout))
         #endif
+        // The timer sits on navy in both appearances, including its glass controls.
+        .environment(\.colorScheme, .dark)
         .foregroundStyle(PomodoroughTheme.porcelain)
         .background {
             RoundedRectangle(cornerRadius: 24)
-                .fill(PomodoroughTheme.platform.opacity(0.9))
-                .shadow(color: PomodoroughTheme.signal.opacity(0.9), radius: 0, x: 7, y: 7)
+                .fill(LinearGradient(
+                    colors: [PomodoroughTheme.platform, PomodoroughTheme.platformDeep, PomodoroughTheme.night],
+                    startPoint: .topLeading, endPoint: .bottomTrailing
+                ))
+                .shadow(color: PomodoroughTheme.night.opacity(0.22), radius: 16, y: 7)
         }
         .overlay {
             RoundedRectangle(cornerRadius: 24)

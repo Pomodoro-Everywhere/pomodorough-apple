@@ -171,7 +171,7 @@ struct CompletedFocusBreakdownScreen: View {
     }
 
     private func taskList(_ entries: [CompletedFocusChartEntry]) -> some View {
-        VStack(spacing: 0) {
+        LazyVStack(spacing: 0) {
             ForEach(entries) { entry in
                 let summary = entry.summary
                 if entry.index > 0 {

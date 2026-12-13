@@ -76,7 +76,9 @@ enum CoreHistoryDelta {
         var relevant: [HistoryItem] = []
         var untouched: [HistoryItem] = []
         for item in history {
-            if relevantIDs.contains(item.timerId) || relevantIDs.contains(item.id) {
+            // Legacy pre-0.55 rows without elapsedMs must pass through Core so
+            // Core fills elapsedMs by its authoritative rule.
+            if item.elapsedMs == nil || relevantIDs.contains(item.timerId) || relevantIDs.contains(item.id) {
                 relevant.append(item)
             } else {
                 untouched.append(item)
@@ -89,12 +91,25 @@ enum CoreHistoryDelta {
         untouched: [HistoryItem],
         delta: [HistoryItem]
     ) -> [HistoryItem] {
-        (untouched + delta).sorted { lhs, rhs in
-            let leftDate = lhs.endedAt ?? lhs.completedAt ?? .distantPast
-            let rightDate = rhs.endedAt ?? rhs.completedAt ?? .distantPast
-            if leftDate != rightDate { return leftDate > rightDate }
-            return lhs.timerId.utf8.lexicographicallyPrecedes(rhs.timerId.utf8)
+        if delta.isEmpty, isSortedHistory(untouched) {
+            return untouched
         }
+        return (untouched + delta).sorted(by: historyPrecedes)
+    }
+
+    private static func isSortedHistory(_ items: [HistoryItem]) -> Bool {
+        guard items.count > 1 else { return true }
+        for index in 1..<items.count where historyPrecedes(items[index], items[index - 1]) {
+            return false
+        }
+        return true
+    }
+
+    private static func historyPrecedes(_ lhs: HistoryItem, _ rhs: HistoryItem) -> Bool {
+        let leftDate = lhs.endedAt ?? lhs.completedAt ?? .distantPast
+        let rightDate = rhs.endedAt ?? rhs.completedAt ?? .distantPast
+        if leftDate != rightDate { return leftDate > rightDate }
+        return lhs.timerId.utf8.lexicographicallyPrecedes(rhs.timerId.utf8)
     }
 
     static func validateCheckpointOutput(

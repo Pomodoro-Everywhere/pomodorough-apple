@@ -95,9 +95,11 @@ struct FocusTask: Codable, Identifiable, Equatable, Hashable, Sendable {
 
     private enum CodingKeys: String, CodingKey { case id, title }
 
+    private static let idDomainPrefix = Data("pomodorough.task.v1\0".utf8)
+
     init?(title rawTitle: String) {
         let title = Self.normalizedTitle(rawTitle)
-        guard !title.isEmpty, Data(title.utf8).count <= 512 else { return nil }
+        guard !title.isEmpty, title.utf8.count <= 512 else { return nil }
         self.id = Self.deterministicID(for: title)
         self.title = title
     }
@@ -114,7 +116,9 @@ struct FocusTask: Codable, Identifiable, Equatable, Hashable, Sendable {
     }
 
     static func acceptsDraft(_ draft: String) -> Bool {
-        !isBlankDraft(draft) && Self(title: draft) != nil
+        guard !isBlankDraft(draft) else { return false }
+        let normalized = normalizedTitle(draft)
+        return !normalized.isEmpty && normalized.utf8.count <= 512
     }
 
     init(from decoder: Decoder) throws {
@@ -130,6 +134,9 @@ struct FocusTask: Codable, Identifiable, Equatable, Hashable, Sendable {
     }
 
     static func normalizedTitle(_ title: String) -> String {
+        if title.utf8.allSatisfy({ $0 >= 0x20 && $0 <= 0x7E }) {
+            return title
+        }
         let scalars = Array(title.precomposedStringWithCanonicalMapping.unicodeScalars)
         var lowerBound = 0
         var upperBound = scalars.count
@@ -145,8 +152,12 @@ struct FocusTask: Codable, Identifiable, Equatable, Hashable, Sendable {
     }
 
     private static func deterministicID(for title: String) -> UUID {
-        let digest = SHA256.hash(data: Data("pomodorough.task.v1\0\(title)".utf8))
-        var bytes = Array(digest.prefix(16))
+        var hasher = SHA256()
+        hasher.update(data: idDomainPrefix)
+        var copy = title
+        copy.withUTF8 { hasher.update(bufferPointer: UnsafeRawBufferPointer($0)) }
+        let digest = hasher.finalize()
+        var bytes = digest.withUnsafeBytes { Array($0.prefix(16)) }
         bytes[6] = (bytes[6] & 0x0F) | 0x80
         bytes[8] = (bytes[8] & 0x3F) | 0x80
         return UUID(uuid: (
@@ -210,14 +221,19 @@ enum HistoryAnalytics {
         var totals: [String: (title: String, count: Int, timeMs: Int64)] = [:]
         for item in history {
             guard item.phase == .focus, item.status == CanonicalTimer.Status.completed.rawValue else { continue }
-            let task = taskForItem(item)
-            let unresolvedTaskID = taskIDForItem(item)?.trimmingCharacters(in: .whitespacesAndNewlines)
-            let id = task?.id.uuidString.lowercased()
-                ?? unresolvedTaskID.flatMap { $0.isEmpty ? nil : "task:\($0.lowercased())" }
-                ?? "unassigned"
-            let title = task?.title ?? (id == "unassigned"
-                ? String(localized: "Unassigned")
-                : String(localized: "Deleted task"))
+            let id: String
+            let title: String
+            if let task = taskForItem(item) {
+                id = task.id.uuidString.lowercased()
+                title = task.title
+            } else if let unresolved = taskIDForItem(item)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                      !unresolved.isEmpty {
+                id = "task:\(unresolved.lowercased())"
+                title = String(localized: "Deleted task")
+            } else {
+                id = "unassigned"
+                title = String(localized: "Unassigned")
+            }
             let current = totals[id] ?? (title, 0, 0)
             totals[id] = (current.title, current.count + 1, current.timeMs + item.recordedElapsedMs)
         }

@@ -513,7 +513,7 @@ final class IrohRoomStore: @unchecked Sendable {
             let incoming = try storedRecords(from: records)
             try validateUniqueReferences(incoming)
             try detectImmutableConflict(incoming, original: original, index: index, at: now)
-            var staged = try inserting(records, into: original)
+            var staged = try insertingStored(incoming, into: original)
             if staged.genesis != nil {
                 staged.roomState = try IrohRoomProjection.project(staged, at: self.now())
             }
@@ -571,10 +571,9 @@ final class IrohRoomStore: @unchecked Sendable {
                   let room = state.rooms.first(where: { $0.roomID == roomID }) else {
                 throw IrohProtocolError.invalidMessage("operation request is invalid")
             }
+            let byReference = recordLookup(for: room.records)
             let records = try references.map { reference in
-                guard let stored = room.records.first(where: {
-                    $0.record.domain == reference.domain && $0.record.id == reference.id
-                }) else { throw IrohProtocolError.notFound }
+                guard let stored = byReference[reference] else { throw IrohProtocolError.notFound }
                 return stored.record
             }
             guard records.count == references.count else { throw IrohProtocolError.notFound }
@@ -592,11 +591,10 @@ final class IrohRoomStore: @unchecked Sendable {
                   let room = state.rooms.first(where: { $0.roomID == roomID }) else {
                 throw IrohProtocolError.invalidMessage("inventory result is invalid")
             }
+            let byReference = recordLookup(for: room.records)
             var missing: [IrohInventoryReference] = []
             for entry in remoteEntries {
-                if let local = room.records.first(where: {
-                    $0.record.domain == entry.domain && $0.record.id == entry.id
-                }) {
+                if let local = byReference[entry.reference] {
                     guard local.digest == entry.digest else {
                         guard let index = roomIndexLocked(roomID) else {
                             throw IrohProtocolError.immutableConflict
@@ -620,6 +618,8 @@ final class IrohRoomStore: @unchecked Sendable {
         }
     }
 
+    private static let peerLastSeenPersistInterval: TimeInterval = 300
+
     func upsertPeer(_ peer: IrohPeer, roomID: String) throws {
         try lock.withLock {
             try ensureAvailableLocked()
@@ -630,6 +630,17 @@ final class IrohRoomStore: @unchecked Sendable {
             }
             var workspace = state.rooms[index]
             if let peerIndex = workspace.peers.firstIndex(where: { $0.endpointID == peer.endpointID }) {
+                let existing = workspace.peers[peerIndex]
+                if existing == peer { return }
+                if existing.endpointTicket == peer.endpointTicket,
+                   existing.deviceID == peer.deviceID,
+                   existing.displayName == peer.displayName,
+                   let previousSeen = existing.lastSeenAt,
+                   let updatedSeen = peer.lastSeenAt,
+                   abs(updatedSeen.timeIntervalSince(previousSeen)) < Self.peerLastSeenPersistInterval {
+                    state.rooms[index].peers[peerIndex].lastSeenAt = updatedSeen
+                    return
+                }
                 workspace.peers[peerIndex] = peer
             } else {
                 guard workspace.peers.count < IrohProtocolV1.maxPeers else {
@@ -661,50 +672,106 @@ final class IrohRoomStore: @unchecked Sendable {
         }
     }
 
+    private func recordLookup(for records: [IrohStoredRecord]) -> [IrohInventoryReference: IrohStoredRecord] {
+        var lookup: [IrohInventoryReference: IrohStoredRecord] = [:]
+        lookup.reserveCapacity(records.count)
+        for stored in records {
+            lookup[IrohInventoryReference(domain: stored.record.domain, id: stored.record.id)] = stored
+        }
+        return lookup
+    }
+
     private func inserting(
         _ records: [IrohOperationRecord],
         into original: IrohRoomWorkspace
     ) throws -> IrohRoomWorkspace {
-        var workspace = original
-        for record in records {
-            guard record.isValid else {
-                throw IrohProtocolError.invalidMessage("operation record failed validation")
+        guard !records.isEmpty else { return original }
+        let prepared = try storedRecords(from: records)
+        return try insertingStored(prepared, into: original)
+    }
+
+    private struct RecordSetIndex {
+        var digestByReference: [IrohInventoryReference: String] = [:]
+        var hasGenesis = false
+        var sequences: [String: String] = [:]
+
+        init(records: [IrohStoredRecord], additionalCapacity: Int) {
+            digestByReference.reserveCapacity(records.count + additionalCapacity)
+            for stored in records {
+                let ref = IrohInventoryReference(domain: stored.record.domain, id: stored.record.id)
+                digestByReference[ref] = stored.digest
+                if stored.record.domain == .genesis && stored.record.id == "genesis" { hasGenesis = true }
+                if case .timer(let command) = stored.record.payload {
+                    sequences[stored.record.deviceId + "\0" + String(command.deviceSequence)] = command.id
+                }
             }
-            let digest = try record.digest()
-            if let existing = workspace.records.first(where: {
-                $0.record.domain == record.domain && $0.record.id == record.id
-            }) {
-                guard existing.digest == digest else { throw IrohProtocolError.immutableConflict }
-                continue
-            }
-            workspace.records.append(try IrohStoredRecord(
-                record: record,
-                digest: digest,
-                canonicalData: try record.canonicalBytes()
-            ))
         }
-        try Self.validateRecordSet(workspace.records)
+
+        mutating func accept(_ candidate: IrohStoredRecord) throws -> Bool {
+            let ref = IrohInventoryReference(domain: candidate.record.domain, id: candidate.record.id)
+            if let existingDigest = digestByReference[ref] {
+                guard existingDigest == candidate.digest else { throw IrohProtocolError.immutableConflict }
+                return false
+            }
+            if candidate.record.domain == .genesis && candidate.record.id == "genesis" {
+                guard !hasGenesis else { throw IrohProtocolError.invalidMessage("room operation set is invalid") }
+                hasGenesis = true
+            }
+            try registerSequence(for: candidate.record)
+            digestByReference[ref] = candidate.digest
+            return true
+        }
+
+        private mutating func registerSequence(for record: IrohOperationRecord) throws {
+            guard case .timer(let command) = record.payload else { return }
+            let key = record.deviceId + "\0" + String(command.deviceSequence)
+            if let existing = sequences[key], existing != command.id {
+                throw IrohProtocolError.invalidMessage("device sequence is reused")
+            }
+            sequences[key] = command.id
+        }
+    }
+
+    private func insertingStored(
+        _ incoming: [IrohStoredRecord],
+        into original: IrohRoomWorkspace
+    ) throws -> IrohRoomWorkspace {
+        guard !incoming.isEmpty else { return original }
+        var workspace = original
+        var index = RecordSetIndex(records: original.records, additionalCapacity: incoming.count)
+        for candidate in incoming where try index.accept(candidate) {
+            workspace.records.append(candidate)
+        }
         return workspace
     }
 
     private func storedRecords(from records: [IrohOperationRecord]) throws -> [IrohStoredRecord] {
-        try records.map { record in
-            guard record.isValid,
-                  try record.operationByteCount() <= IrohProtocolV1.maxOperationBytes else {
+        let decoder = JSONDecoder.api
+        return try records.map { record in
+            guard record.isValid else {
+                throw IrohProtocolError.invalidMessage("operation record failed validation")
+            }
+            let canonicalData = try record.canonicalBytes()
+            guard canonicalData.count <= IrohProtocolV1.maxOperationBytes else {
                 throw IrohProtocolError.invalidMessage("operation record failed validation")
             }
             return try IrohStoredRecord(
                 record: record,
-                digest: try record.digest(),
-                canonicalData: try record.canonicalBytes()
+                digest: IrohOperationRecord.digest(of: canonicalData),
+                canonicalData: canonicalData,
+                decoder: decoder
             )
         }
     }
 
     private func validateUniqueReferences(_ records: [IrohStoredRecord]) throws {
-        let references = records.map { $0.record.domain.rawValue + "\0" + $0.record.id }
-        guard Set(references).count == records.count else {
-            throw IrohProtocolError.invalidMessage("operation batch contains duplicate references")
+        var seen: Set<IrohInventoryReference> = []
+        seen.reserveCapacity(records.count)
+        for stored in records {
+            let ref = IrohInventoryReference(domain: stored.record.domain, id: stored.record.id)
+            guard seen.insert(ref).inserted else {
+                throw IrohProtocolError.invalidMessage("operation batch contains duplicate references")
+            }
         }
     }
 
@@ -714,10 +781,10 @@ final class IrohRoomStore: @unchecked Sendable {
         index: Int,
         at date: Date
     ) throws {
+        let byReference = recordLookup(for: original.records)
         for candidate in incoming {
-            guard let existing = original.records.first(where: {
-                $0.record.domain == candidate.record.domain && $0.record.id == candidate.record.id
-            }) else { continue }
+            let ref = IrohInventoryReference(domain: candidate.record.domain, id: candidate.record.id)
+            guard let existing = byReference[ref] else { continue }
             guard existing.digest == candidate.digest else {
                 var conflicted = original
                 conflicted.conflict = IrohConflictEvidence(
@@ -823,10 +890,11 @@ final class IrohRoomStore: @unchecked Sendable {
         existing: IrohRoomWorkspace,
         index: Int
     ) throws {
+        guard !records.isEmpty else { return }
+        let byReference = recordLookup(for: existing.records)
         for record in records {
-            guard let stored = existing.records.first(where: {
-                $0.record.domain == record.domain && $0.record.id == record.id
-            }) else { continue }
+            let ref = IrohInventoryReference(domain: record.domain, id: record.id)
+            guard let stored = byReference[ref] else { continue }
             let receivedDigest = try record.digest()
             guard stored.digest == receivedDigest else {
                 let evidence = IrohConflictEvidence(
@@ -843,29 +911,31 @@ final class IrohRoomStore: @unchecked Sendable {
     }
 
     static func validateRecordSet(_ records: [IrohStoredRecord]) throws {
-        let genesis = records.filter { $0.record.domain == .genesis && $0.record.id == "genesis" }
-        guard genesis.count <= 1,
-              records.allSatisfy({ $0.record.isValid }),
-              records.allSatisfy({ stored in
-                  guard let decoded = try? JSONDecoder.api.decode(
-                      IrohOperationRecord.self,
-                      from: stored.canonicalData
-                  ) else { return false }
-                  return decoded == stored.record
-              }),
-              records.allSatisfy({ (try? $0.record.digest()) == $0.digest }),
-              records.allSatisfy({ (try? $0.record.operationByteCount()) ?? .max <= IrohProtocolV1.maxOperationBytes }),
-              Set(records.map { $0.record.domain.rawValue + "\0" + $0.record.id }).count == records.count else {
-            throw IrohProtocolError.invalidMessage("room operation set is invalid")
-        }
+        let decoder = JSONDecoder.api
+        var genesisCount = 0
+        var seenReferences: Set<IrohInventoryReference> = []
+        seenReferences.reserveCapacity(records.count)
         var sequences: [String: String] = [:]
         for stored in records {
-            guard case .timer(let command) = stored.record.payload else { continue }
-            let key = stored.record.deviceId + "\0" + String(command.deviceSequence)
-            if let existing = sequences[key], existing != command.id {
-                throw IrohProtocolError.invalidMessage("device sequence is reused")
+            if stored.record.domain == .genesis && stored.record.id == "genesis" {
+                genesisCount += 1
+                if genesisCount > 1 { throw IrohProtocolError.invalidMessage("room operation set is invalid") }
             }
-            sequences[key] = command.id
+            guard stored.record.isValid,
+                  stored.canonicalData.count <= IrohProtocolV1.maxOperationBytes,
+                  IrohOperationRecord.digest(of: stored.canonicalData) == stored.digest,
+                  let decoded = try? decoder.decode(IrohOperationRecord.self, from: stored.canonicalData),
+                  decoded == stored.record,
+                  seenReferences.insert(IrohInventoryReference(domain: stored.record.domain, id: stored.record.id)).inserted else {
+                throw IrohProtocolError.invalidMessage("room operation set is invalid")
+            }
+            if case .timer(let command) = stored.record.payload {
+                let key = stored.record.deviceId + "\0" + String(command.deviceSequence)
+                if let existing = sequences[key], existing != command.id {
+                    throw IrohProtocolError.invalidMessage("device sequence is reused")
+                }
+                sequences[key] = command.id
+            }
         }
     }
 

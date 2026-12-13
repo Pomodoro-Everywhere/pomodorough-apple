@@ -923,11 +923,14 @@ private extension TimerSessionController {
                 return (full, [])
             }
         }
-        let full = try core.applyProjection(CoreProjectionInput(
+        let input = CoreProjectionInput(
             base: base,
             pending: pending,
             now: replayDate
-        ))
+        )
+        let full = !hasOverride && !base.history.isEmpty
+            ? try core.applyProjectionDelta(input)
+            : try core.applyProjection(input)
         return (full, [])
     }
 
@@ -972,17 +975,25 @@ private extension TimerSessionController {
            projectedCommands.last(where: { $0.timerId == prior.id })?.type != .clear {
             return prior
         }
-        guard let command = projectedCommands.reversed().first(where: { candidate in
+        var seenTimerIDs: Set<String> = []
+        var clearedTimerIDs: Set<String> = []
+        var matchedCommand: TimerCommand?
+        for candidate in projectedCommands.reversed() {
+            if seenTimerIDs.insert(candidate.timerId).inserted, candidate.type == .clear {
+                clearedTimerIDs.insert(candidate.timerId)
+            }
+            guard candidate.type == .finish || candidate.type == .cancel,
+                  !clearedTimerIDs.contains(candidate.timerId),
+                  historyTimerIDs.contains(candidate.timerId) else { continue }
             let applied = foldedCommandIDs.contains(candidate.id)
                 ? output.history.contains { $0.timerId == candidate.timerId && $0.commandId == candidate.id }
                 : output.timerOutcomes[candidate.id]?.outcome == .applied
-            return (candidate.type == .finish || candidate.type == .cancel)
-                && historyTimerIDs.contains(candidate.timerId)
-                && applied
-                && projectedCommands.last(where: {
-                    $0.timerId == candidate.timerId
-                })?.type != .clear
-        }) else { return nil }
+            if applied {
+                matchedCommand = candidate
+                break
+            }
+        }
+        guard let command = matchedCommand else { return nil }
         return terminalTimer(from: command, history: output.history, prior: prior, deviceID: state.deviceId)
     }
 

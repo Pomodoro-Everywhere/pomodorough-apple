@@ -77,10 +77,10 @@ enum PomodoroughTheme {
         secondaryLabelSRGB(forFill: signalSRGB)
     }
 
-    static var taskComposerLabel: Color {
+    static let taskComposerLabel: Color = {
         let label = taskComposerLabelSRGB()
         return Color(red: label.red, green: label.green, blue: label.blue)
-    }
+    }()
 
     /// Effective secondary fills (R48-AP08). The pre-iOS-26 fallback fill
     /// is opaque sky, identical in both appearances. The iOS-26 glass
@@ -166,6 +166,8 @@ enum PomodoroughTheme {
         return secondaryLabelSRGB(forFill: fill)
     }
 
+    static let signalTextOnSky: Color = signalText(onFill: skySRGB)
+
     static func signalText(onFill fill: (red: Double, green: Double, blue: Double)) -> Color {
         let foreground = signalTextSRGB(onFill: fill)
         return Color(red: foreground.red, green: foreground.green, blue: foreground.blue)
@@ -173,7 +175,7 @@ enum PomodoroughTheme {
 
     /// Small-text foreground and the app-wide tint: darkened signal on light
     /// appearances, vivid signal on dark appearances.
-    static var signalText: Color {
+    static let signalText: Color = {
 #if os(iOS)
         Color(UIColor { traits in
             traits.userInterfaceStyle == .dark
@@ -197,7 +199,7 @@ enum PomodoroughTheme {
                 )
         })
 #endif
-    }
+    }()
 
     /// Pattern guidance fill (R50-U01): opaque system background behind
     /// the ServicePatternCard callout. White in light, black in dark.

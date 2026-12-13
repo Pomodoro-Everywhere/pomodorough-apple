@@ -4,15 +4,13 @@ import XCTest
 private var sharedResetApp: XCUIApplication?
 @MainActor
 private var sharedResetContentSize: String?
-@MainActor
-private var sharedResetDisableAnimations: Bool?
 
 /// A silent app on a reset profile in US English, optionally at a forced
 /// text size, launched and waiting on the Timer screen (or onboarding when
 /// `showOnboarding` is true). Reuses the running simulator process via
-/// `pomodorough://ui-test-reset` when both text size and animation mode match,
-/// avoiding ~10s per-test cold launches while preserving authentic UIKit
-/// Dynamic Type safe areas and animation quiescence.
+/// `pomodorough://ui-test-reset` whenever the text size matches (toggling
+/// `UIView.setAnimationsEnabled` in-process), avoiding ~10s per-test cold
+/// launches while preserving authentic UIKit Dynamic Type safe areas.
 @MainActor
 func launchResetTestApplication(
     contentSize: String? = nil,
@@ -34,15 +32,17 @@ func launchResetTestApplication(
         XCUIDevice.shared.orientation = .portrait
     }
     if let app = sharedResetApp, app.state == .runningForeground,
-       sharedResetContentSize == targetSize,
-       sharedResetDisableAnimations == disableAnimations {
+       sharedResetContentSize == targetSize {
         let token = UUID().uuidString
         if let url = uiTestResetURL(contentSize: nil, environment: resolvedEnv, resetToken: token) {
             XCUIDevice.shared.system.open(url)
-            if app.windows["pomodorough-reset-\(token)"].waitQuickly(timeout: 10),
-               app.buttons[readyButton].waitQuickly(timeout: 15) {
-                return app
+            let ackID = "pomodorough-reset-\(token)"
+            let ready = waitForSnapshot(timeout: 15, in: app) { snap in
+                snap.first(type: .window) { $0.identifier == ackID } != nil
+                    && snap.button(matching: readyButton) != nil
+                    ? true : nil
             }
+            if ready == true { return app }
         }
         invalidateSharedResetApp(app)
     } else if let app = sharedResetApp {
@@ -51,7 +51,6 @@ func launchResetTestApplication(
     return coldLaunchResetApplication(
         contentSize: contentSize,
         targetSize: targetSize,
-        disableAnimations: disableAnimations,
         environment: resolvedEnv,
         readyButton: readyButton
     )
@@ -61,7 +60,6 @@ func launchResetTestApplication(
 private func coldLaunchResetApplication(
     contentSize: String?,
     targetSize: String,
-    disableAnimations: Bool,
     environment: [String: String],
     readyButton: String
 ) -> XCUIApplication {
@@ -77,7 +75,6 @@ private func coldLaunchResetApplication(
     app.launch()
     sharedResetApp = app
     sharedResetContentSize = targetSize
-    sharedResetDisableAnimations = disableAnimations
     if app.buttons[readyButton].waitQuickly(timeout: 30) { return app }
     // A fresh runtime can refuse the first launch after install.
     app.terminate()
@@ -97,7 +94,6 @@ func invalidateSharedResetApp(_ app: XCUIApplication? = nil) {
     }
     sharedResetApp = nil
     sharedResetContentSize = nil
-    sharedResetDisableAnimations = nil
 }
 
 private func uiTestResetURL(
@@ -185,11 +181,22 @@ func isElementHittable(_ element: XCUIElement) -> Bool {
 @MainActor
 func revealWholly(_ element: XCUIElement, in app: XCUIApplication) -> Bool {
     let window = app.windows.firstMatch.frame
+    let origin = app.coordinate(withNormalizedOffset: .zero)
     for _ in 0..<6 {
-        if element.isHittable && window.contains(element.frame) { return true }
-        if element.frame.midY > window.midY { app.swipeUp(velocity: .slow) } else { app.swipeDown(velocity: .slow) }
+        let frame = element.frame
+        if window.contains(frame) && element.isHittable { return true }
+        let delta = frame.midY - window.midY
+        let travel = min(window.height * 0.70, max(window.height * 0.2, abs(delta)))
+        let startY = delta > 0 ? window.minY + window.height * 0.82 : window.minY + window.height * 0.18
+        let endY = startY + (delta > 0 ? -travel : travel)
+        origin.withOffset(CGVector(dx: window.midX, dy: startY)).press(
+            forDuration: 0.02,
+            thenDragTo: origin.withOffset(CGVector(dx: window.midX, dy: endY)),
+            withVelocity: .fast,
+            thenHoldForDuration: 0.03
+        )
     }
-    return element.isHittable && window.contains(element.frame)
+    return window.contains(element.frame) && element.isHittable
 }
 
 /// Taps a point given in app points through the element's own normalised
@@ -240,6 +247,109 @@ func uiTestSeedJSON(
 /// The ticket-gold fill of the app's primary bars, in 0...255 sRGB.
 func isTicketGold(_ red: Int, _ green: Int, _ blue: Int) -> Bool {
     abs(red - 245) <= 16 && abs(green - 208) <= 16 && abs(blue - 91) <= 16
+}
+
+/// Returns true when the runner requested passing-run screenshot/hierarchy
+/// evidence (for external Duo/AP07/AP08 audits). Routine CI runs attach
+/// screenshots only on failure to save per-test capture and xcresult upload time.
+func isUITestEvidenceRequested() -> Bool {
+    let env = ProcessInfo.processInfo.environment
+    return env["POMODOROUGH_UI_TEST_EVIDENCE"] == "1"
+        || env["TEST_RUNNER_POMODOROUGH_UI_TEST_EVIDENCE"] == "1"
+        || env["POMODOROUGH_AP07_POSE"] != nil
+        || env["TEST_RUNNER_POMODOROUGH_AP07_POSE"] != nil
+        || env["POMODOROUGH_AP08_TEXT"] != nil
+        || env["TEST_RUNNER_POMODOROUGH_AP08_TEXT"] != nil
+        || env["POMODOROUGH_DUO_POSE"] != nil
+        || env["TEST_RUNNER_POMODOROUGH_DUO_POSE"] != nil
+}
+
+/// Single-XPC accessibility tree snapshot helpers. One `app.snapshot()` call
+/// replaces 5-15 separate `.exists`/`.frame`/`.value`/`.count` XPC roundtrips.
+struct UITestSnapshot {
+    let root: any XCUIElementSnapshot
+
+    @MainActor
+    static func capture(_ app: XCUIApplication) -> UITestSnapshot? {
+        guard let root = try? app.snapshot() else { return nil }
+        return UITestSnapshot(root: root)
+    }
+
+    var frame: CGRect { root.frame }
+
+    var windowFrame: CGRect {
+        first(type: .window)?.frame ?? root.frame
+    }
+
+    func first(
+        type: XCUIElement.ElementType? = nil,
+        where predicate: (any XCUIElementSnapshot) -> Bool = { _ in true }
+    ) -> (any XCUIElementSnapshot)? {
+        var stack: [any XCUIElementSnapshot] = [root]
+        while let node = stack.popLast() {
+            if (type == nil || node.elementType == type), predicate(node) {
+                return node
+            }
+            for child in node.children.reversed() {
+                stack.append(child)
+            }
+        }
+        return nil
+    }
+
+    func all(
+        type: XCUIElement.ElementType? = nil,
+        where predicate: (any XCUIElementSnapshot) -> Bool = { _ in true }
+    ) -> [any XCUIElementSnapshot] {
+        var matches: [any XCUIElementSnapshot] = []
+        var stack: [any XCUIElementSnapshot] = [root]
+        while let node = stack.popLast() {
+            if (type == nil || node.elementType == type), predicate(node) {
+                matches.append(node)
+            }
+            for child in node.children.reversed() {
+                stack.append(child)
+            }
+        }
+        return matches
+    }
+
+    func button(matching key: String) -> (any XCUIElementSnapshot)? {
+        first(type: .button) { $0.identifier == key || $0.label == key }
+    }
+
+    func staticText(matching key: String) -> (any XCUIElementSnapshot)? {
+        first(type: .staticText) { $0.identifier == key || $0.label == key }
+    }
+
+    func other(matching key: String) -> (any XCUIElementSnapshot)? {
+        first(type: .other) { $0.identifier == key || $0.label == key }
+    }
+
+    func navigationBar(matching key: String) -> (any XCUIElementSnapshot)? {
+        first(type: .navigationBar) { $0.identifier == key || $0.label == key }
+    }
+
+    func hasSubtree(in container: any XCUIElementSnapshot, type: XCUIElement.ElementType, matching key: String) -> Bool {
+        UITestSnapshot(root: container).first(type: type) { $0.identifier == key || $0.label == key } != nil
+    }
+}
+
+/// Polls `app.snapshot()` once per interval until `extract` returns a value.
+@MainActor
+func waitForSnapshot<T>(
+    timeout: TimeInterval = 10,
+    pollInterval: TimeInterval = 0.15,
+    in app: XCUIApplication,
+    _ extract: (UITestSnapshot) -> T?
+) -> T? {
+    if let snap = UITestSnapshot.capture(app), let value = extract(snap) { return value }
+    let deadline = Date(timeIntervalSinceNow: timeout)
+    while Date() < deadline {
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: pollInterval))
+        if let snap = UITestSnapshot.capture(app), let value = extract(snap) { return value }
+    }
+    return UITestSnapshot.capture(app).flatMap(extract)
 }
 
 /// The steel of unselected indicators and card strokes, in 0...255 sRGB.

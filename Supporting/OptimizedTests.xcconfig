@@ -1,7 +1,7 @@
 // Optimize only WasmKit targets with -O WMO during test runs so the WASM
 // interpreter runs at native speed while app targets, other packages, and
-// test bundles compile fast at -Onone singlefile with indexing and debug
-// symbols disabled.
+// test bundles compile fast at -Onone singlefile with indexing, debug
+// symbols, PNG crushing, and unused AppIntents const emission disabled.
 SWIFT_OPT_WasmKit = -O
 SWIFT_OPT_WasmParser = -O
 SWIFT_OPT_WasmTypes = -O
@@ -21,9 +21,12 @@ COMPILER_INDEX_STORE_ENABLE = NO
 COMPILATION_CACHE_ENABLE_CACHING = YES
 ONLY_ACTIVE_ARCH = YES
 SWIFT_EMIT_LOC_STRINGS = NO
+SWIFT_ENABLE_EMIT_CONST_VALUES = NO
+COMPRESS_PNG_FILES = NO
+ASSETCATALOG_COMPILER_COMPRESS_PNGS = NO
 ENABLE_TESTABILITY = YES
 ENABLE_DEBUG_DYLIB = NO
 GCC_GENERATE_DEBUGGING_SYMBOLS = NO
-OTHER_SWIFT_FLAGS = $(inherited) -gnone
+OTHER_SWIFT_FLAGS = $(inherited) -gnone -driver-batch-size-limit 10
 EXCLUDED_ARCHS[sdk=iphonesimulator*] = x86_64
 EXCLUDED_ARCHS[sdk=watchsimulator*] = x86_64
