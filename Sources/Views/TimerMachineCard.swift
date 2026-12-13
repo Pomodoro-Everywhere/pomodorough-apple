@@ -23,6 +23,9 @@ struct TimerMachineCard: View {
     /// True while the screen docks Start, Pause and Resume outside the
     /// scrolling portrait card (R54-AU05); the card then leaves them out.
     var docksPrimaryControl = false
+    /// Optional tap action attached only to the non-interactive portrait dial
+    /// so revealing hidden tabs never competes with buttons or menus (R56-AP08).
+    var onDialTap: (() -> Void)? = nil
 
     /// iOS stretch rule: landscape fills the parent-measured bounded height;
     /// portrait sizes to content inside the vertical ScrollView, where an
@@ -88,7 +91,8 @@ struct TimerMachineCard: View {
             landscapeHeight: landscapeHeight,
             landscapeWidth: landscapeWidth,
             hinge: hinge,
-            docksPrimaryControl: docksPrimaryControl
+            docksPrimaryControl: docksPrimaryControl,
+            onDialTap: onDialTap
         )
         #if os(macOS)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -122,6 +126,7 @@ private struct TimerMachineCardContent: View {
     var landscapeWidth: CGFloat? = nil
     var hinge = TimerHingeLayout(containerSize: .zero, divisions: [])
     var docksPrimaryControl = false
+    var onDialTap: (() -> Void)? = nil
 
     var body: some View {
         Group {
@@ -144,7 +149,8 @@ private struct TimerMachineCardContent: View {
                     usesCompactDial: usesCompactDial,
                     portraitContainerSize: portraitContainerSize,
                     hinge: hinge,
-                    docksPrimaryControl: docksPrimaryControl
+                    docksPrimaryControl: docksPrimaryControl,
+                    onDialTap: onDialTap
                 )
             }
             #endif
@@ -157,6 +163,7 @@ private struct TimerMachineDialSection: View {
     let layout: TimerLayout
     var usesCompactDial = false
     var compactHeight: CGFloat? = nil
+    var onTap: (() -> Void)? = nil
 
     var body: some View {
         VStack(spacing: 8) {
@@ -170,6 +177,11 @@ private struct TimerMachineDialSection: View {
                 dialContent
             }
         }
+        .contentShape(.rect)
+        .gesture(
+            TapGesture().onEnded { onTap?() },
+            isEnabled: onTap != nil
+        )
     }
 
     @ViewBuilder
@@ -494,6 +506,7 @@ private struct TimerMachineIOSPortraitCard: View {
     var portraitContainerSize: CGSize? = nil
     var hinge = TimerHingeLayout(containerSize: .zero, divisions: [])
     var docksPrimaryControl = false
+    var onDialTap: (() -> Void)? = nil
     @State private var asidePanelHeight: CGFloat = 0
 
     private var placesAside: Bool {
@@ -513,7 +526,7 @@ private struct TimerMachineIOSPortraitCard: View {
             bookAsideContent
         } else {
             VStack(spacing: 0) {
-                TimerMachineDialSection(model: model, layout: layout)
+                TimerMachineDialSection(model: model, layout: layout, onTap: onDialTap)
                     .frame(maxWidth: compactDialMaxWidth)
                 Spacer(minLength: usesCompactDial ? 8 : 14)
                 VStack(spacing: usesCompactDial ? 8 : 14) {
@@ -539,7 +552,7 @@ private struct TimerMachineIOSPortraitCard: View {
             // Start, and Skip stay outside active division + margins.
             // Order, labels, accessibility, behavior unchanged.
             ArrangementView {
-                TimerMachineDialSection(model: model, layout: layout)
+                TimerMachineDialSection(model: model, layout: layout, onTap: onDialTap)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } secondary: {
                 // R55-AU02: no nested scroll view. This card sits in the
@@ -574,7 +587,7 @@ private struct TimerMachineIOSPortraitCard: View {
 
     private var fallbackAsideContent: some View {
         HStack(spacing: 14) {
-            TimerMachineDialSection(model: model, layout: layout)
+            TimerMachineDialSection(model: model, layout: layout, onTap: onDialTap)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             VStack(spacing: 14) {
                 TimerTaskPicker(model: model, layout: layout)
