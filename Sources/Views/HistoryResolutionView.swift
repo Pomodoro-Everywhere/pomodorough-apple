@@ -19,7 +19,15 @@ struct HistoryResolutionView: View {
             }
             .navigationTitle("Choose synchronized state")
             .inlineNavigationTitleIfSupported()
+#if os(iOS)
+            .toolbarColorScheme(.dark, for: .navigationBar)
+#endif
         }
+        // R56-AP04: the sheet always draws the navy railway backdrop and dark
+        // cards, so both appearances use the dark scheme. In light mode the
+        // system title was black on navy (~1.3:1) and `.bordered` controls
+        // took light-surface styling.
+        .environment(\.colorScheme, .dark)
         .modifier(ErrorMessageAlert(model: model, host: .historyResolutionSheet))
     }
 

@@ -20,6 +20,10 @@ struct PermissionIntroductionView: View {
                 .frame(maxWidth: .infinity)
             }
         }
+        // R56-AP04: this view always draws the navy railway backdrop, so
+        // system controls and scroll chrome use the dark scheme in both
+        // appearances.
+        .environment(\.colorScheme, .dark)
     }
 
     private var introduction: some View {

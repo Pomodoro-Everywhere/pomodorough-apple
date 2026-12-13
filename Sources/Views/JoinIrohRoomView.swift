@@ -33,6 +33,7 @@ struct JoinIrohRoomView: View {
                 ToolbarItem(placement: .cancellationAction) { cancelButton }
             }
 #if os(iOS)
+            .toolbarColorScheme(.dark, for: .navigationBar)
             .interactiveDismissDisabled(isJoining)
 #endif
         }
