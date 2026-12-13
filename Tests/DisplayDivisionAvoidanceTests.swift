@@ -70,4 +70,55 @@ struct DisplayDivisionAvoidanceTests {
         #expect(!content.intersects(Self.bookFold))
         #expect(content.width > 0)
     }
+
+    // R56-AP07: every single-pane screen — including pushed Completed focus
+    // breakdown and Network — must apply avoidsDisplayDivisions(), and screens
+    // with TimerBackdrop must apply it before the backdrop so the backdrop
+    // still fills behind the fold.
+    @Test func everySinglePaneScreenAppliesDisplayDivisionAvoidance() throws {
+        let views = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appending(path: "Sources/Views")
+        let backdropScreens = [
+            "TasksScreen.swift",
+            "ServicePatternScreen.swift",
+            "HistoryScreen.swift",
+            "NetworkScreen.swift",
+        ]
+        for fileName in backdropScreens + ["CompletedFocusBreakdownScreen.swift"] {
+            let source = try String(contentsOf: views.appending(path: fileName), encoding: .utf8)
+            let code = CompactSwiftCode(source: source)
+            let avoidanceCalls = code.calls(to: "avoidsDisplayDivisions(")
+            #expect(avoidanceCalls.count == 1, "\(fileName) must call avoidsDisplayDivisions()")
+            if backdropScreens.contains(fileName), let avoidanceLine = avoidanceCalls.first?.line {
+                let backdropCalls = code.calls(to: "background(")
+                    .filter { $0.arguments == ["TimerBackdrop()"] }
+                let backdropLine = try #require(
+                    backdropCalls.first?.line,
+                    "\(fileName) should keep TimerBackdrop()"
+                )
+                #expect(
+                    avoidanceLine < backdropLine,
+                    "\(fileName) must call avoidsDisplayDivisions() before .background(TimerBackdrop())"
+                )
+            }
+        }
+    }
+
+    @MainActor
+    @Test(arguments: [DynamicTypeSize.large, .accessibility5])
+    func breakdownAndNetworkScreensRenderCleanly(size: DynamicTypeSize) {
+        let breakdown = CompletedFocusBreakdownScreen(model: AppModel.preview(.populated))
+            .environment(\.dynamicTypeSize, size)
+            .frame(width: 393, height: 852)
+        let network = NetworkScreen(model: AppModel.preview(.signedIn))
+            .environment(\.dynamicTypeSize, size)
+            .frame(width: 393, height: 852)
+        for view in [AnyView(breakdown), AnyView(network)] {
+            let renderer = ImageRenderer(content: view)
+            renderer.scale = 1
+            #expect(renderer.cgImage != nil)
+        }
+    }
 }
