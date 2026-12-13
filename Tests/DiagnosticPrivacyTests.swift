@@ -521,6 +521,65 @@ struct DiagnosticPrivacyTests {
     }
 
     @Test
+    func provenanceFixedReasonsRejectForgedCoreValues() throws {
+        let prefixes: [(identity: String, operation: String, prefix: String)] = [
+            ("Bootstrap.batchPlan", "bootstrap.failure", "bootstrap-batch stage=preflight reason=invalid-plan core="),
+            ("Sync.boundary", "sync.failure",
+             "sync stage=reconciliation rollback=restored reason=core pending=0/0/0/0/0 claim=false core=")
+        ]
+        let forgedCores = [
+            "invite-secret-canary",
+            "/private/account/secret",
+            "550e8400-e29b-41d4-a716-446655440000",
+            "v0.58.0-beta/0123456789ab/fedcba987654",
+            "v01.0.0/0123456789ab/fedcba987654",
+            "v0.58.0/0123456789AB/fedcba987654",
+            "unknown/extra",
+            "v0.58.0//"
+        ]
+        for entry in prefixes {
+            for forgedCore in forgedCores {
+                let reason = entry.prefix + forgedCore
+                #expect(DiagnosticPrivacy.validatedFixedReason(reason, for: entry.identity) == nil)
+                let error = NSError(domain: DiagnosticPrivacy.domain, code: 1, userInfo: [
+                    "identity": entry.identity,
+                    "operation": entry.operation,
+                    DiagnosticPrivacy.fixedReasonKey: reason
+                ])
+                let clean = try #require(DiagnosticPrivacy.scrub(Event(error: error)))
+                try assertNoCanaries(clean)
+                #expect(clean.tags?["error_identity"] == entry.identity)
+                #expect(clean.exceptions?.first?.value == "\(entry.identity) (1)")
+                #expect(clean.message?.formatted == "\(entry.operation): \(entry.identity) (1)")
+            }
+        }
+    }
+
+    @Test
+    func provenanceFixedReasonsAcceptValidCoreValues() throws {
+        let prefixes: [(identity: String, operation: String, prefix: String)] = [
+            ("Bootstrap.batchPlan", "bootstrap.failure", "bootstrap-batch stage=submission reason=invalid-plan core="),
+            ("Sync.boundary", "sync.failure",
+             "sync stage=reconciliation rollback=restored reason=core pending=0/0/0/0/0 claim=false core=")
+        ]
+        for entry in prefixes {
+            for validCore in ["unknown", "v0.58.0/0123456789ab/fedcba987654"] {
+                let reason = entry.prefix + validCore
+                #expect(DiagnosticPrivacy.validatedFixedReason(reason, for: entry.identity) == reason)
+                let error = NSError(domain: DiagnosticPrivacy.domain, code: 1, userInfo: [
+                    "identity": entry.identity,
+                    "operation": entry.operation,
+                    DiagnosticPrivacy.fixedReasonKey: reason
+                ])
+                let clean = try #require(DiagnosticPrivacy.scrub(Event(error: error)))
+                #expect(clean.tags?["error_identity"] == entry.identity)
+                #expect(clean.exceptions?.first?.value == reason)
+                #expect(clean.message?.formatted == "\(entry.operation): \(entry.identity): \(reason)")
+            }
+        }
+    }
+
+    @Test
     func irohRoomProjectionPreservesSharedCoreErrorIdentity() throws {
         let secret = Data(repeating: 7, count: 32)
         let roomID = try IrohProtocolV1.roomID(for: secret)
