@@ -34,17 +34,18 @@ struct TaskBoardDayRefresh: ViewModifier {
             }
     }
 
-    private static func mainThreadPublisher(
-        for name: Notification.Name
+    static func mainThreadPublisher(
+        for name: Notification.Name,
+        center: NotificationCenter = .default
     ) -> Publishers.ReceiveOn<NotificationCenter.Publisher, DispatchQueue> {
-        NotificationCenter.default
+        center
             .publisher(for: name)
             .receive(on: DispatchQueue.main)
     }
 
 #if os(iOS)
-    private static let clockChange = UIApplication.significantTimeChangeNotification
+    static let clockChange = UIApplication.significantTimeChangeNotification
 #else
-    private static let clockChange = Notification.Name.NSSystemClockDidChange
+    static let clockChange = Notification.Name.NSSystemClockDidChange
 #endif
 }
