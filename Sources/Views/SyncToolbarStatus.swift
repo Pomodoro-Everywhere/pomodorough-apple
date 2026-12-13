@@ -27,11 +27,17 @@ struct SyncToolbarStatus: View {
                 ProgressView().controlSize(.small)
             } else {
                 Image(systemName: isHealthy ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                    .foregroundStyle(isHealthy ? PomodoroughTheme.platform : PomodoroughTheme.signal)
+                    .foregroundStyle(statusIconColor)
                     .accessibilityHidden(true)
             }
             statusText
         }
+    }
+
+    /// Adaptive icon foreground: navy in Light Mode / sky in Dark Mode when
+    /// healthy (R56-AP11), and adaptive `signalText` when attention is needed.
+    var statusIconColor: Color {
+        isHealthy ? PomodoroughTheme.syncHealthyStatus : PomodoroughTheme.signalText
     }
 
     /// IOS27-08: the system dims the label of a disabled bar button to

@@ -36,12 +36,12 @@ struct AccountSyncToolbarButton: View {
         return "checkmark.circle.fill"
     }
 
-    private var statusColor: Color {
+    var statusColor: Color {
         if model.conflictMessage != nil || model.isHistoryResolutionBlocking
             || model.isOffline || model.pendingChangeCount > 0 {
             return PomodoroughTheme.signalText
         }
-        return PomodoroughTheme.platform
+        return PomodoroughTheme.syncHealthyStatus
     }
 }
 

@@ -201,6 +201,36 @@ enum PomodoroughTheme {
 #endif
     }()
 
+    /// Healthy sync toolbar checkmark (R56-AP11): railway navy on light
+    /// toolbars, pale sky on dark toolbars and Liquid Glass. Static
+    /// `platform` navy drops to ~1.0-1.5:1 in Dark Mode.
+    static func syncHealthyStatusSRGB(
+        for appearance: Appearance
+    ) -> (red: Double, green: Double, blue: Double) {
+        switch appearance {
+        case .light: platformSRGB
+        case .dark: skySRGB
+        }
+    }
+
+    /// Adaptive healthy sync toolbar foreground matching `syncHealthyStatusSRGB(for:)`.
+    static let syncHealthyStatus: Color = {
+#if os(iOS)
+        Color(UIColor { traits in
+            let appearance: Appearance = traits.userInterfaceStyle == .dark ? .dark : .light
+            let tint = syncHealthyStatusSRGB(for: appearance)
+            return UIColor(red: tint.red, green: tint.green, blue: tint.blue, alpha: 1)
+        })
+#elseif os(macOS)
+        Color(NSColor(name: nil) { appearance in
+            let resolved: Appearance =
+                appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? .dark : .light
+            let tint = syncHealthyStatusSRGB(for: resolved)
+            return NSColor(srgbRed: tint.red, green: tint.green, blue: tint.blue, alpha: 1)
+        })
+#endif
+    }()
+
     /// Pattern guidance fill (R50-U01): opaque system background behind
     /// the ServicePatternCard callout. White in light, black in dark.
     /// The card uses `.background` on both OS branches, so unlike the
