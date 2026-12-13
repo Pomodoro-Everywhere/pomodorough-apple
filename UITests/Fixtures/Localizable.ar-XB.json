@@ -1184,6 +1184,12 @@
         "value": "‏⟦Completed⟧"
       }
     },
+    "Completed (%lld)": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Completed (%lld)⟧"
+      }
+    },
     "Completed focus": {
       "stringUnit": {
         "state": "translated",
@@ -1802,6 +1808,12 @@
         "value": "‏⟦Long break complete⟧"
       }
     },
+    "Mark complete": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Mark complete⟧"
+      }
+    },
     "Menu bar display": {
       "stringUnit": {
         "state": "translated",
@@ -2256,6 +2268,12 @@
       "stringUnit": {
         "state": "translated",
         "value": "‏⟦Rename task…⟧"
+      }
+    },
+    "Reopen": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Reopen⟧"
       }
     },
     "Repair required": {
@@ -2730,6 +2748,12 @@
       "stringUnit": {
         "state": "translated",
         "value": "‏⟦Start %@⟧"
+      }
+    },
+    "Start focus, %@": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Start focus, %@⟧"
       }
     },
     "Starts the break after the current focus automatically. Short after focus. Long every fourth completed focus.": {

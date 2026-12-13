@@ -19,6 +19,24 @@ final class PomodoroughLandscapeChromeUITests: XCTestCase {
         try assertLandscapeTimerControlsFit(contentSize: "UICTContentSizeCategoryXXXL", checkTasksRoute: false)
     }
 
+    func testTappingRunningLandscapeCountdownRevealsTabsWithoutPausing() throws {
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .pad, "regular landscape stacks the card")
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let app = launchResetTestApplication(contentSize: "UICTContentSizeCategoryL",
+                                             environment: ["POMODOROUGH_UI_TEST_LAYOUT": "1"])
+        app.buttons["Start focus"].tap()
+        XCTAssertTrue(app.buttons["Pause"].waitQuickly(timeout: 10))
+        XCUIDevice.shared.orientation = .landscapeLeft
+        XCTAssertTrue(waitUntil(timeout: 10) {
+            app.frame.width > app.frame.height && app.buttons["timer.show-tabs"].isHittable
+        })
+        app.descendants(matching: .any)["Focus timer"].firstMatch.tap()
+        XCTAssertTrue(app.tabBars.buttons["Tasks"].waitQuickly(timeout: 10))
+        XCTAssertTrue(app.buttons["Pause"].isHittable)
+    }
+
     private func assertLandscapeTimerControlsFit(contentSize: String, checkTasksRoute: Bool) throws {
         try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .pad, "regular landscape stacks the card")
         continueAfterFailure = false

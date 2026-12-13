@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct TimerScreen: View {
+    @Environment(\.portraitTimerFocus) private var focusedTimer
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -125,6 +126,10 @@ struct TimerScreen: View {
         .refreshable { await model.refreshForPull() }
         .primaryRouteAccountToolbar(model: model)
         .environment(\.primaryRouteShowTabsAction, portraitShowTabsAction)
+        .onChange(of: model.activeTimer?.status) {
+            if model.activeTimer?.status != .running { focusedTimer.wrappedValue = false }
+        }
+        .onDisappear { focusedTimer.wrappedValue = false }
         .onPreferenceChange(SyncToolbarBottomPreferenceKey.self) { syncStatusBottom = $0 }
     }
 
@@ -133,20 +138,29 @@ struct TimerScreen: View {
         ZStack {
 #if os(macOS)
             TimerScreenMacOSContent(model: model, layout: layout)
+                .contentShape(.rect)
+                .gesture(
+                    TapGesture().onEnded { focusedTimer.wrappedValue = false },
+                    isEnabled: focusedTimer.wrappedValue
+                )
 #else
             if layout == .landscape {
 #if os(iOS)
-                if Self.usesStackedLandscape(horizontal: horizontalSizeClass, vertical: verticalSizeClass) {
-                    TimerScreenIPadLandscapeContent(model: model, hinge: hinge)
-                } else {
-                    TimerScreenIOSLandscapeContent(
-                        model: model,
-                        layout: layout,
-                        landscapeHeight: Self.landscapeCardHeight(for: geometry.size),
-                        landscapeWidth: geometry.size.width,
-                        hinge: hinge
-                    )
+                Group {
+                    if Self.usesStackedLandscape(horizontal: horizontalSizeClass, vertical: verticalSizeClass) {
+                        TimerScreenIPadLandscapeContent(model: model, hinge: hinge)
+                    } else {
+                        TimerScreenIOSLandscapeContent(
+                            model: model,
+                            layout: layout,
+                            landscapeHeight: Self.landscapeCardHeight(for: geometry.size),
+                            landscapeWidth: geometry.size.width,
+                            hinge: hinge
+                        )
+                    }
                 }
+                .environment(\.portraitTimerFocus, .constant(false))
+                .onAppear { focusedTimer.wrappedValue = false }
 #endif
             } else {
                 portraitScroll(hinge: hinge, geometry: geometry)
@@ -211,6 +225,7 @@ struct TimerScreen: View {
         // One container, so the dock's sort priority orders it against the card.
         .accessibilityElement(children: .contain)
         .modifier(PortraitTimerTabs(
+            focused: focusedTimer,
             running: isTimerRunning,
             eligible: eligible,
             state: $portraitTabs,
@@ -425,6 +440,10 @@ private struct TimerScreenIOSLandscapeContent: View {
             .padding(.vertical, TimerScreen.landscapeScrollPadding)
             .frame(maxWidth: 760)
             .frame(maxWidth: .infinity)
+            // Let the timer buttons consume their taps without also revealing the bars.
+            .contentShape(.rect)
+            .gesture(TapGesture().onEnded { showsChrome = true },
+                     isEnabled: !showsChrome && model.activeTimer?.status == .running)
         }
         .timerChromeHidden(!showsChrome)
     }
@@ -472,10 +491,12 @@ struct PortraitTimerTabsState: Equatable, Sendable {
 
 #if os(iOS)
 private struct PortraitTimerTabs: ViewModifier {
+    @Binding var focused: Bool
     let running: Bool
     let eligible: Bool
     @Binding var state: PortraitTimerTabsState
     @Binding var currentEligible: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var hidden: Bool {
         state.isTabBarHidden(running: running, eligible: eligible)
@@ -483,17 +504,50 @@ private struct PortraitTimerTabs: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.32), value: hidden)
             .toolbar(.visible, for: .navigationBar)
             .toolbar(hidden ? .hidden : .visible, for: .tabBar)
-            .onAppear { currentEligible = eligible }
-            .onChange(of: eligible) { _, newValue in currentEligible = newValue }
+            // A landscape start can finish updating the model during rotation.
+            // Only the portrait controls may request focus.
+            .environment(\.portraitTimerFocus, eligible ? $focused : .constant(false))
+            .onAppear {
+                currentEligible = eligible
+                syncFocusFromEnvironment()
+            }
+            .onChange(of: eligible) { _, newValue in
+                currentEligible = newValue
+                if !newValue {
+                    state.revealTabs()
+                    focused = false
+                }
+            }
+            .onChange(of: focused) { _, _ in
+                syncFocusFromEnvironment()
+            }
+            .onChange(of: state.isFocused) { _, isFocused in
+                if focused != isFocused { focused = isFocused }
+            }
             .onChange(of: running) { _, isRunning in
-                state.handleRunningChange(running: isRunning, eligible: eligible)
+                if !isRunning {
+                    state.revealTabs()
+                    focused = false
+                }
             }
             .onDisappear {
                 state.resetForDisappear()
                 currentEligible = false
+                focused = false
             }
+    }
+
+    private func syncFocusFromEnvironment() {
+        let next = focused && eligible
+        if state.isFocused != next {
+            state.isFocused = next
+        }
+        if !eligible && focused {
+            focused = false
+        }
     }
 }
 

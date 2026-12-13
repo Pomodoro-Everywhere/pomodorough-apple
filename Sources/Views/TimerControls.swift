@@ -1,6 +1,12 @@
 import SwiftUI
 
+extension EnvironmentValues {
+    @Entry var portraitTimerFocus: Binding<Bool> = .constant(false)
+}
+
 struct TimerControls: View {
+    @Environment(\.portraitTimerFocus) private var portraitTimerFocus
+
     private enum GlassControlID: Hashable {
         case primary
         case finish
@@ -284,7 +290,9 @@ struct TimerControls: View {
         if model.canonicalTimer?.status == .running {
             controlButton(String(localized: "Pause"), symbol: "pause.fill", glassID: .primary, prominent: true, glass: glass) { model.pause() }
         } else if model.canonicalTimer?.status == .paused {
-            controlButton(String(localized: "Resume"), symbol: "play.fill", glassID: .primary, prominent: true, glass: glass) { model.resume() }
+            controlButton(String(localized: "Resume"), symbol: "play.fill", glassID: .primary, prominent: true, glass: glass) {
+                if model.resume() { portraitTimerFocus.wrappedValue = true }
+            }
         } else {
             controlButton(
                 String(localized: "Start \(model.selectedPhase.title.lowercased())"),
@@ -292,7 +300,7 @@ struct TimerControls: View {
                 glassID: .primary,
                 prominent: true,
                 glass: glass,
-                action: { _ = model.start() }
+                action: { if model.start() { portraitTimerFocus.wrappedValue = true } }
             )
         }
     }

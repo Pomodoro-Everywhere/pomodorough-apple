@@ -1162,6 +1162,16 @@
         }
       }
     },
+    "Completed (%lld)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Completed (%lld)"
+          }
+        }
+      }
+    },
     "Completed focus": {
       "localizations": {
         "en": {
@@ -2196,6 +2206,16 @@
         }
       }
     },
+    "Mark complete": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mark complete"
+          }
+        }
+      }
+    },
     "Menu bar display": {
       "localizations": {
         "en": {
@@ -2955,6 +2975,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Rename task…"
+          }
+        }
+      }
+    },
+    "Reopen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reopen"
           }
         }
       }
@@ -3746,6 +3776,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Start %@"
+          }
+        }
+      }
+    },
+    "Start focus, %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start focus, %@"
           }
         }
       }

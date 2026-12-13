@@ -18,7 +18,7 @@ struct LongBreakProgressIndicator: View {
     }
 
     var body: some View {
-        Text(String(repeating: "●", count: progress) + String(repeating: "○", count: 4 - progress))
+        Text(verbatim: progressDots)
         .font(font)
         .foregroundStyle(color)
         .accessibilityElement(children: .ignore)
@@ -29,6 +29,11 @@ struct LongBreakProgressIndicator: View {
         .accessibilityAddTraits(.isStaticText)
         .accessibilityLabel(String(localized: "Pomodoro progress"))
         .accessibilityValue(spokenValue)
+    }
+
+    private var progressDots: String {
+        let dots = String(repeating: "●", count: progress) + String(repeating: "○", count: 4 - progress)
+        return progress > 0 ? "\(dots)  \(progress) / 4" : dots
     }
 
     /// What VoiceOver reads after the label: the dots' position first,
