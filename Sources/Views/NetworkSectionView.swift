@@ -212,12 +212,7 @@ struct NetworkSectionView: View {
                         .foregroundStyle(PomodoroughTheme.signal)
                     roomCreationForm(replacingConflict: true)
                 } else if model.replicationMode == .iroh {
-                    Button("Create invite", systemImage: "ticket") {
-                        Task { await model.refreshIrohInvite() }
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(PomodoroughTheme.ticket)
-                    .foregroundStyle(PomodoroughTheme.platformDeep)
+                    createInviteButton
                 }
                 if let invite = model.roomInvite {
                     invitePanel(invite)
@@ -246,10 +241,26 @@ struct NetworkSectionView: View {
                     // the bordered capsule alone was 36 pt tall.
                     Label("Join with invite", systemImage: "rectangle.and.text.magnifyingglass")
                         .frame(maxWidth: .infinity, minHeight: 44)
+                        .contentShape(.rect)
                 }
                 .buttonStyle(.bordered)
             }
         }
+    }
+
+    private var createInviteButton: some View {
+        Button {
+            Task { await model.refreshIrohInvite() }
+        } label: {
+            // R56-AP09: the touch-target minimum belongs on the label;
+            // the bordered-prominent capsule alone was ~34-36 pt tall on iOS.
+            Label("Create invite", systemImage: "ticket")
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.borderedProminent)
+        .tint(PomodoroughTheme.ticket)
+        .foregroundStyle(PomodoroughTheme.platformDeep)
     }
 
     private func roomCreationForm(replacingConflict: Bool = false) -> some View {
@@ -288,6 +299,7 @@ struct NetworkSectionView: View {
                     Image(systemName: replacingConflict ? "arrow.triangle.2.circlepath" : "plus.circle.fill")
                 }
                 .frame(maxWidth: .infinity, minHeight: 44)
+                .contentShape(.rect)
             }
             .buttonStyle(.borderedProminent)
             .tint(PomodoroughTheme.ticket)
@@ -315,7 +327,11 @@ struct NetworkSectionView: View {
                 .textSelection(.enabled)
                 .foregroundStyle(PomodoroughTheme.sky)
             ShareLink(item: invite) {
+                // R56-AP09: the touch-target minimum belongs on the label;
+                // the bordered capsule alone was ~34-36 pt tall on iOS.
                 Label("Share invite", systemImage: "square.and.arrow.up")
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(.rect)
             }
             .buttonStyle(.bordered)
             .accessibilityHint("Invite grants full read and write access to this room")

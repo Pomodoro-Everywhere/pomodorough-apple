@@ -23,12 +23,22 @@ struct RoomMembershipActions: View {
 
     @ViewBuilder
     private var buttons: some View {
-        Button("Join another room", systemImage: "arrow.triangle.branch", action: join)
-            .buttonStyle(.bordered)
+        // R56-AP09: the touch-target minimum belongs on each label;
+        // bordered buttons without it rendered ~34-36 pt tall on iOS.
+        Button(action: join) {
+            Label("Join another room", systemImage: "arrow.triangle.branch")
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.bordered)
         if canLeave {
-            Button("Leave room", role: .destructive, action: leave)
-                .buttonStyle(.bordered)
-                .disabled(isLeaving)
+            Button(role: .destructive, action: leave) {
+                Text("Leave room")
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.bordered)
+            .disabled(isLeaving)
         }
     }
 }

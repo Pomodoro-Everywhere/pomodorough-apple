@@ -145,6 +145,7 @@
 		29E19867119189109EE02764 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF58A4FC46A48C3BEAA7E13E /* Models.swift */; };
 		29ECBD4C943896D574B8408E /* TestAudioSuppression.swift in Sources */ = {isa = PBXBuildFile; fileRef = 32AA7CAED4A17EED013B6A60 /* TestAudioSuppression.swift */; };
 		29F1E5C60BA40009818E0B35 /* WireModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2BB423CB3E1BA12419562FC /* WireModels.swift */; };
+		2A62EFD8379A87B90F3B2DF9 /* R56AP09TouchTargetTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7823AC15389674028FAA7C2 /* R56AP09TouchTargetTests.swift */; };
 		2AC314A7600A773C6123FC01 /* GoogleSignInPrompt.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBA95F8D9316122AC7AED209 /* GoogleSignInPrompt.swift */; };
 		2B4057C92C81649EE8A75A5B /* WatchTimerAccessibilityUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 912DEB05BD2880A3311F9BF2 /* WatchTimerAccessibilityUITests.swift */; };
 		2B9F5ADAE1E3676FFC29C246 /* APIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5763B6AA139E86DBCDE4D11C /* APIClient.swift */; };
@@ -657,6 +658,7 @@
 		B7D87B37CE23A371DBEDF11B /* R50AP03IrohForegroundGateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B44070DCD9595E0005C576DF /* R50AP03IrohForegroundGateTests.swift */; };
 		BA0AED7CB02494180C749EEB /* IrohRoomProjection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EA070B31BB3538D64FE60C7 /* IrohRoomProjection.swift */; };
 		BA6EEBE6B8B31E4B0EFD54DE /* NetworkScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = C54E2C7C5FCA242076B7751F /* NetworkScreen.swift */; };
+		BAD55F5F138EEA29C9F7F2D6 /* R56AP09TouchTargetTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7823AC15389674028FAA7C2 /* R56AP09TouchTargetTests.swift */; };
 		BB1FD59FA65889A3D40DBE3F /* TaskBoardDayRefresh.swift in Sources */ = {isa = PBXBuildFile; fileRef = C6D60817B49F471D6B4CFDDD /* TaskBoardDayRefresh.swift */; };
 		BB804D40F6E13EEF0660F4CC /* R55AP12MainActorLoadLeaseTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1FDB69253E585ECC4340DA2 /* R55AP12MainActorLoadLeaseTests.swift */; };
 		BB8839BCCFBC64DE9BC03F1B /* HorizontalSwipeGesture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9EA56FBEBC56CA3E300FFB1F /* HorizontalSwipeGesture.swift */; };
@@ -1314,6 +1316,7 @@
 		D5638C8571CF77F2AD16DC44 /* TimerDomainModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimerDomainModels.swift; sourceTree = "<group>"; };
 		D70B026F3A9E4153D6CD2506 /* TimerStandByWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimerStandByWidget.swift; sourceTree = "<group>"; };
 		D76113C05D18871F113BD18B /* R56AP04HistoryResolutionContrastTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = R56AP04HistoryResolutionContrastTests.swift; sourceTree = "<group>"; };
+		D7823AC15389674028FAA7C2 /* R56AP09TouchTargetTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = R56AP09TouchTargetTests.swift; sourceTree = "<group>"; };
 		DB64ABDE6D1BCDDA0900CA91 /* UnitNegativeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UnitNegativeTests.swift; sourceTree = "<group>"; };
 		DB9D0DA53543C3869E87280B /* AccessibilitySizeClearanceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccessibilitySizeClearanceTests.swift; sourceTree = "<group>"; };
 		DDC54AA96E93B5ABA535D695 /* UnitPositiveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UnitPositiveTests.swift; sourceTree = "<group>"; };
@@ -1641,6 +1644,7 @@
 				88CEA52A0EB78DAFD712417F /* R55AP12StopHookFenceTests.swift */,
 				DFBFD89DEED5F5E25CEA18DB /* R55AP14ProjectionCheckpointTests.swift */,
 				D76113C05D18871F113BD18B /* R56AP04HistoryResolutionContrastTests.swift */,
+				D7823AC15389674028FAA7C2 /* R56AP09TouchTargetTests.swift */,
 				897200D592A2F7DF8B5EF559 /* ResponsibilitySplitCompatibilityTests.swift */,
 				43EA519036AFB88FDBC5322E /* RetainedRoomRejoinTests.swift */,
 				F10146377C747D16F6B5E721 /* RoomMembershipActionsLayoutTests.swift */,
@@ -2459,6 +2463,7 @@
 				F8F64E657B187A51AFAFAB05 /* R55AP12StopHookFenceTests.swift in Sources */,
 				214E4D95DB166020CD107079 /* R55AP14ProjectionCheckpointTests.swift in Sources */,
 				ABD102C48D4DD70C41CCD0F7 /* R56AP04HistoryResolutionContrastTests.swift in Sources */,
+				BAD55F5F138EEA29C9F7F2D6 /* R56AP09TouchTargetTests.swift in Sources */,
 				F805FD21E2BBAB7469704A09 /* ResponsibilitySplitCompatibilityTests.swift in Sources */,
 				8F167EF6736553C362FC10DF /* RetainedRoomRejoinTests.swift in Sources */,
 				062153C9D1FAD08CB9928886 /* RoomMembershipActionsLayoutTests.swift in Sources */,
@@ -2623,6 +2628,7 @@
 				6F44F6472FF744902FB6EC50 /* R55AP12StopHookFenceTests.swift in Sources */,
 				2CAB6E5FA733B0EDF70DF7AE /* R55AP14ProjectionCheckpointTests.swift in Sources */,
 				A85360E49A48BED02A142351 /* R56AP04HistoryResolutionContrastTests.swift in Sources */,
+				2A62EFD8379A87B90F3B2DF9 /* R56AP09TouchTargetTests.swift in Sources */,
 				32C8EBBA9FDB24AB14F77B09 /* ResponsibilitySplitCompatibilityTests.swift in Sources */,
 				666D26C401566CBE207B5573 /* RetainedRoomRejoinTests.swift in Sources */,
 				DCAD337A250871F8BE5CBE2F /* RoomMembershipActionsLayoutTests.swift in Sources */,
