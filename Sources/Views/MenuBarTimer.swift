@@ -57,22 +57,32 @@ struct MenuBarTimerStatus {
 
 @MainActor
 final class MenuBarTimerClock: ObservableObject {
-    @Published private(set) var date = Date.now
+    @Published private(set) var date: Date
     private var tickSubscription: AnyCancellable?
     private var dayChangeSubscription: AnyCancellable?
     private var isTicking = false
+    private let now: () -> Date
 
-    init() {
-        dayChangeSubscription = NotificationCenter.default
+    init(
+        notificationCenter: NotificationCenter = .default,
+        now: @escaping () -> Date = { .now }
+    ) {
+        self.now = now
+        date = now()
+        dayChangeSubscription = notificationCenter
             .publisher(for: .NSCalendarDayChanged)
-            .sink { [weak self] _ in self?.date = .now }
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                guard let self else { return }
+                self.date = self.now()
+            }
     }
 
     func setTicking(_ active: Bool) {
         guard isTicking != active else { return }
         isTicking = active
         if active {
-            date = .now
+            date = now()
             tickSubscription = Timer.publish(every: 1, on: .main, in: .common)
                 .autoconnect()
                 .sink { [weak self] in self?.date = $0 }
