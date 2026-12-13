@@ -99,19 +99,16 @@ struct WatchTimerView: View {
         let duration = Double(snapshot.plannedDurationMs) / 1_000
         let progress = duration > 0 ? min(1, max(0, 1 - remaining / duration)) : 0
         let phase = snapshot.status == "idle" ? snapshot.selectedPhase : snapshot.phase
-        let phaseTitle = switch phase {
-        case "short_break": "Short break"
-        case "long_break": "Long break"
-        default: "Focus"
-        }
-        let status = snapshot.isPaused ? "Paused" : snapshot.isRunning ? "" : "Ready"
+        let title = phaseTitle(for: phase)
+        let status = statusCaption(for: snapshot)
+        let spoken = spokenStatus(for: snapshot)
 
         return GeometryReader { geometry in
             let layout = WatchDialLayout(available: geometry.size)
             ZStack {
                 ring(progress: progress)
                 VStack(spacing: 0) {
-                    dialCaption(phaseTitle, font: .caption.weight(.medium), in: layout.caption)
+                    dialCaption(title, font: .caption.weight(.medium), in: layout.caption)
                     Text(readout.displayText)
                         // The ring bounds the digits at every text size, so
                         // their size comes from the ring, not from Dynamic
@@ -131,8 +128,28 @@ struct WatchTimerView: View {
             .frame(width: geometry.size.width, height: geometry.size.height)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(phaseTitle), \(status.isEmpty ? "Running" : status)")
+        .accessibilityLabel(String(localized: "\(title), \(spoken)"))
         .accessibilityValue(readout.accessibilityValue)
+    }
+
+    private func phaseTitle(for phase: String) -> String {
+        switch phase {
+        case "short_break": String(localized: "Short break")
+        case "long_break": String(localized: "Long break")
+        default: String(localized: "Focus")
+        }
+    }
+
+    private func statusCaption(for snapshot: WatchTimerSnapshot) -> String {
+        if snapshot.isPaused { return String(localized: "Paused") }
+        if snapshot.isRunning { return "" }
+        return String(localized: "Ready")
+    }
+
+    private func spokenStatus(for snapshot: WatchTimerSnapshot) -> String {
+        if snapshot.isPaused { return String(localized: "Paused") }
+        if snapshot.isRunning { return String(localized: "Running") }
+        return String(localized: "Ready")
     }
 
     /// Both strokes sit inside the dial's frame, so WatchDialLayout's inner
@@ -175,7 +192,7 @@ struct WatchTimerView: View {
                     sync.send(.start())
                 }
             } label: {
-                Label(snapshot.isRunning ? "Pause" : snapshot.isPaused ? "Resume" : "Start",
+                Label(primaryActionTitle(for: snapshot),
                       systemImage: snapshot.isRunning ? "pause.fill" : "play.fill")
                     .font(.callout.weight(.semibold))
                     // One word per label: shrink it rather than break it.
@@ -203,5 +220,11 @@ struct WatchTimerView: View {
         .opacity(isLuminanceReduced ? 0 : 1)
         .allowsHitTesting(!isLuminanceReduced)
         .accessibilityHidden(isLuminanceReduced)
+    }
+
+    private func primaryActionTitle(for snapshot: WatchTimerSnapshot) -> String {
+        if snapshot.isRunning { return String(localized: "Pause") }
+        if snapshot.isPaused { return String(localized: "Resume") }
+        return String(localized: "Start")
     }
 }

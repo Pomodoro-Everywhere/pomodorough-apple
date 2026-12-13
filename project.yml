@@ -205,6 +205,8 @@ targets:
       - path: Shared
       - path: LiveActivity
       - path: Sources/TimerWidgetAccessibility.swift
+      - path: Resources/Localizable.xcstrings
+        buildPhase: resources
     info:
       path: Supporting/LiveActivity-Info.plist
       properties:
@@ -284,6 +286,8 @@ targets:
       - path: Watch
       - path: Sources/WatchSyncPayload.swift
       - path: Sources/WatchCommandRefusal.swift
+      - path: Resources/Localizable.xcstrings
+        buildPhase: resources
     resources:
       - path: Resources/WatchAssets.xcassets
     info:

@@ -7,8 +7,20 @@ import SwiftUI
 struct WatchPhoneUnavailableMessage: View {
     var body: some View {
         ViewThatFits(in: .horizontal) {
-            message("Open Pomodorough\non iPhone", lineCount: 2)
-            message("Open\nPomodorough\non iPhone", lineCount: 3)
+            message(
+                String(
+                    localized: "watch.phone_unavailable.two_line",
+                    defaultValue: "Open Pomodorough\non iPhone"
+                ),
+                lineCount: 2
+            )
+            message(
+                String(
+                    localized: "watch.phone_unavailable.three_line",
+                    defaultValue: "Open\nPomodorough\non iPhone"
+                ),
+                lineCount: 3
+            )
                 .minimumScaleFactor(0.3)
         }
     }

@@ -38,6 +38,12 @@
         "value": "‏⟦%@ of %@⟧"
       }
     },
+    "%@ remaining": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦%@ remaining⟧"
+      }
+    },
     "%@ remaining, %@": {
       "stringUnit": {
         "state": "translated",
@@ -54,6 +60,12 @@
       "stringUnit": {
         "state": "translated",
         "value": "‏⟦%@ timer, %@⟧"
+      }
+    },
+    "%@, %@": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦%@, %@⟧"
       }
     },
     "%@, %@ spent": {
@@ -530,6 +542,48 @@
         }
       }
     },
+    "%lld minutes remaining": {
+      "variations": {
+        "plural": {
+          "zero": {
+            "stringUnit": {
+              "state": "translated",
+              "value": "‏⟦%lld minutes remaining⟧"
+            }
+          },
+          "one": {
+            "stringUnit": {
+              "state": "translated",
+              "value": "‏⟦%lld minute remaining⟧"
+            }
+          },
+          "two": {
+            "stringUnit": {
+              "state": "translated",
+              "value": "‏⟦%lld minutes remaining⟧"
+            }
+          },
+          "few": {
+            "stringUnit": {
+              "state": "translated",
+              "value": "‏⟦%lld minutes remaining⟧"
+            }
+          },
+          "many": {
+            "stringUnit": {
+              "state": "translated",
+              "value": "‏⟦%lld minutes remaining⟧"
+            }
+          },
+          "other": {
+            "stringUnit": {
+              "state": "translated",
+              "value": "‏⟦%lld minutes remaining⟧"
+            }
+          }
+        }
+      }
+    },
     "%lld of 4 pomodoros today": {
       "variations": {
         "plural": {
@@ -824,6 +878,18 @@
         }
       }
     },
+    "%lldm": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦%lldm⟧"
+      }
+    },
+    "<1m": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦<1m⟧"
+      }
+    },
     "A task you deleted could not be removed yet. Pomodorough will try again the next time it opens.": {
       "stringUnit": {
         "state": "translated",
@@ -1104,6 +1170,12 @@
       "stringUnit": {
         "state": "translated",
         "value": "‏⟦Choose synchronized state⟧"
+      }
+    },
+    "Complete": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Complete⟧"
       }
     },
     "Completed": {
@@ -1394,6 +1466,12 @@
         "value": "‏⟦Finish account deletion cleanup before signing in.⟧"
       }
     },
+    "Finish this timer?": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Finish this timer?⟧"
+      }
+    },
     "Finish timer": {
       "stringUnit": {
         "state": "translated",
@@ -1670,6 +1748,12 @@
         "value": "‏⟦Leaving restores the workspace you used before joining. The room's retained operation log stays saved on this device so you can return later.⟧"
       }
     },
+    "Less than 1 minute remaining": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Less than 1 minute remaining⟧"
+      }
+    },
     "Limited": {
       "stringUnit": {
         "state": "translated",
@@ -1880,6 +1964,12 @@
         "value": "‏⟦Open Pomodorough⟧"
       }
     },
+    "Open Pomodorough on iPhone": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Open Pomodorough on iPhone⟧"
+      }
+    },
     "Open Pomodorough on iPhone to connect": {
       "stringUnit": {
         "state": "translated",
@@ -1890,6 +1980,12 @@
       "stringUnit": {
         "state": "translated",
         "value": "‏⟦Open Settings⟧"
+      }
+    },
+    "Open timer": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Open timer⟧"
       }
     },
     "Opening Google": {
@@ -2042,6 +2138,12 @@
         "value": "‏⟦Pomodorough Cloud⟧"
       }
     },
+    "Pomodorough Timer": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Pomodorough Timer⟧"
+      }
+    },
     "Pomodorough requests an operating-system notification for timer completion. Delivery requires your authorization and remains subject to the operating system's delivery policy.": {
       "stringUnit": {
         "state": "translated",
@@ -2100,6 +2202,12 @@
       "stringUnit": {
         "state": "translated",
         "value": "‏⟦ROOM INVITE⟧"
+      }
+    },
+    "Ready": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Ready⟧"
       }
     },
     "Ready for peers": {
@@ -2600,6 +2708,12 @@
         "value": "‏⟦Signs in to sync your timer across devices⟧"
       }
     },
+    "Skip": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Skip⟧"
+      }
+    },
     "Skip to %arg": {
       "stringUnit": {
         "state": "translated",
@@ -2954,6 +3068,18 @@
         "value": "‏⟦Time not recorded⟧"
       }
     },
+    "Time remaining": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Time remaining⟧"
+      }
+    },
+    "Time remaining, paused": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Time remaining, paused⟧"
+      }
+    },
     "Timer": {
       "stringUnit": {
         "state": "translated",
@@ -2984,6 +3110,12 @@
         "value": "‏⟦Timer continues in Pomodorough, but its system alarm could not be updated. %@⟧"
       }
     },
+    "Timer control": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Timer control⟧"
+      }
+    },
     "Timer stays usable and saved on this device in every mode.": {
       "stringUnit": {
         "state": "translated",
@@ -3012,6 +3144,12 @@
       "stringUnit": {
         "state": "translated",
         "value": "‏⟦Touch and hold a task to rename it.⟧"
+      }
+    },
+    "Try again": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Try again⟧"
       }
     },
     "Type DELETE": {
@@ -3138,6 +3276,12 @@
       "stringUnit": {
         "state": "translated",
         "value": "‏⟦Your %@ request could not be delivered yet. Local data remains unchanged. Retrying is safe.⟧"
+      }
+    },
+    "Your current focus or break timer, on your Home Screen or in StandBy.": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Your current focus or break timer, on your Home Screen or in StandBy.⟧"
       }
     },
     "Your first run appears here.": {
@@ -3312,6 +3456,12 @@
       "stringUnit": {
         "state": "translated",
         "value": "‏⟦iPhone connection is not ready. Try again shortly.⟧"
+      }
+    },
+    "iPhone unreachable, showing last synced timer": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦iPhone unreachable, showing last synced timer⟧"
       }
     },
     "iroh-error.authentication-failed": {
@@ -3534,6 +3684,18 @@
       "stringUnit": {
         "state": "translated",
         "value": "‏⟦Sign-out did not finish. Try again.⟧"
+      }
+    },
+    "watch.phone_unavailable.three_line": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Open\nPomodorough\non iPhone⟧"
+      }
+    },
+    "watch.phone_unavailable.two_line": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Open Pomodorough\non iPhone⟧"
       }
     },
     "Σ %arg": {

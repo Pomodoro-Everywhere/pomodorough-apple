@@ -198,7 +198,11 @@ private struct ActivityCountdown: View {
         .lineLimit(1)
         .minimumScaleFactor(0.65)
         .foregroundStyle(display.tint)
-        .accessibilityHint(display.paused ? "Time remaining, paused" : "Time remaining")
+        .accessibilityHint(
+            display.paused
+                ? String(localized: "Time remaining, paused")
+                : String(localized: "Time remaining")
+        )
     }
 }
 

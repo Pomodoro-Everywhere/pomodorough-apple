@@ -15,7 +15,7 @@ VISIBLE_APIS = (
     "Text", "Label", "Button", "Toggle", "Picker", "Section", "TextField", "SecureField",
     "LabeledContent", "Link", "ProgressView", "ContentUnavailableView", "navigationTitle",
     "accessibilityLabel", "accessibilityValue", "accessibilityHint", "help", "alert",
-    "confirmationDialog", "DisclosureGroup",
+    "confirmationDialog", "DisclosureGroup", "configurationDisplayName",
 )
 VISIBLE_CALL_START_RE = re.compile(
     rf"(?:\b(?:{'|'.join(VISIBLE_APIS)})|\.(?:{'|'.join(VISIBLE_APIS)}))\s*\(\s*"
@@ -631,8 +631,13 @@ def validate_source_coverage(root: Path, catalog: dict[str, Any]) -> list[str]:
     failures: list[str] = []
     strings = catalog.get("strings", {})
     catalog_keys = {normalize_key(key) for key in strings} if isinstance(strings, dict) else set()
-    source_root = root / "Sources"
-    for path in sorted(source_root.rglob("*.swift")):
+    paths = sorted({
+        path
+        for directory_name in ("Sources", "Watch", "LiveActivity")
+        if (root / directory_name).is_dir()
+        for path in (root / directory_name).rglob("*.swift")
+    })
+    for path in paths:
         source = path.read_text(encoding="utf-8")
         relative = str(path.relative_to(root))
         for key in sorted(extract_localizable_keys(source) - catalog_keys):
@@ -642,6 +647,62 @@ def validate_source_coverage(root: Path, catalog: dict[str, Any]) -> list[str]:
         failures.extend(find_raw_sync_a11y_literals(source, relative))
         failures.extend(find_raw_a11y_conditional_literals(source, relative))
         failures.extend(find_raw_text_conditional_literals(source, relative))
+    return failures
+
+
+def yaml_target_block(project_yml: str, target_name: str) -> str | None:
+    targets_section = project_yml.split("\ntargets:\n", 1)
+    if len(targets_section) != 2:
+        return None
+    pattern = re.compile(rf"^  {re.escape(target_name)}:\n(.*?)(?=^  [A-Za-z0-9_-]+:|\Z)", re.MULTILINE | re.DOTALL)
+    match = pattern.search(targets_section[1])
+    return match.group(1) if match else None
+
+
+def pbx_target_has_catalog_resource(pbx: str, target_name: str) -> bool:
+    quoted = f'"{target_name}"' if "-" in target_name else target_name
+    target_re = re.compile(
+        rf"isa = PBXNativeTarget;.*?buildPhases = \((.*?)\);.*?name = {re.escape(quoted)};",
+        re.DOTALL,
+    )
+    match = target_re.search(pbx)
+    if not match:
+        return False
+    phase_ids = re.findall(r"([0-9A-F]{24}) /\* Resources \*/", match.group(1))
+    for phase_id in phase_ids:
+        phase_re = re.compile(
+            rf"{phase_id} /\* Resources \*/ = \{{.*?files = \((.*?)\);",
+            re.DOTALL,
+        )
+        phase_match = phase_re.search(pbx)
+        if phase_match and "Localizable.xcstrings in Resources" in phase_match.group(1):
+            return True
+    return False
+
+
+def validate_target_catalog_membership(project_yml: str, pbx: str) -> list[str]:
+    """R56-AP13: Watch and LiveActivity/Widget targets must bundle Localizable.xcstrings."""
+    failures: list[str] = []
+    resource_re = re.compile(r"path:\s*Resources/Localizable\.xcstrings\s*\n\s*buildPhase:\s*resources")
+    for target in ("PomodoroughLiveActivity", "Pomodorough-watchOS"):
+        block = yaml_target_block(project_yml, target)
+        require(
+            block is not None and resource_re.search(block) is not None,
+            f"project.yml target {target} omits Resources/Localizable.xcstrings resource",
+            failures,
+        )
+    for target in (
+        "Pomodorough-iOS",
+        "PomodoroughLiveActivity",
+        "Pomodorough-macOS",
+        "PomodoroughMacTestHost",
+        "Pomodorough-watchOS",
+    ):
+        require(
+            pbx_target_has_catalog_resource(pbx, target),
+            f"generated project target {target} omits Localizable.xcstrings in Resources",
+            failures,
+        )
     return failures
 
 
@@ -733,9 +794,11 @@ def main() -> int:
     )
 
     pbx = read("Pomodorough.xcodeproj/project.pbxproj")
+    project_yml = read("project.yml")
     require("Localizable.xcstrings" in pbx, "localization catalog is not in the generated project", failures)
     require("Localizable.ar-XB.json" in pbx, "RTL pseudo fixture is not in the UI test target", failures)
     require("ar.lproj" not in pbx, "production project must not contain ar.lproj", failures)
+    failures.extend(validate_target_catalog_membership(project_yml, pbx))
 
     if failures:
         print("\n".join(failures), file=sys.stderr)

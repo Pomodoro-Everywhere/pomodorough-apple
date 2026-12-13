@@ -472,6 +472,43 @@ class LocalizationContractTests(unittest.TestCase):
             failures = checker.validate_source_coverage(root, catalog)
             self.assertTrue(any("Visible but missing" in failure for failure in failures))
 
+    def test_visible_literal_audit_covers_watch_and_live_activity(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "Watch").mkdir()
+            (root / "LiveActivity").mkdir()
+            (root / "Watch/WatchTimerView.swift").write_text(
+                'Button("Try again") {}\n.accessibilityLabel(ready ? "Ready" : "Running")\n',
+                encoding="utf-8",
+            )
+            (root / "LiveActivity/TimerLiveActivity.swift").write_text(
+                'Label("Open timer", systemImage: "timer")\n'
+                '.accessibilityHint(paused ? "Time remaining, paused" : "Time remaining")\n',
+                encoding="utf-8",
+            )
+            failures = checker.validate_source_coverage(root, {"sourceLanguage": "en", "strings": {}})
+            self.assertIn("uncatalogued production-visible key: Watch/WatchTimerView.swift: Try again", failures)
+            self.assertIn("raw a11y conditional literal: Watch/WatchTimerView.swift:2", failures)
+            self.assertIn("uncatalogued production-visible key: LiveActivity/TimerLiveActivity.swift: Open timer", failures)
+            self.assertIn("raw a11y conditional literal: LiveActivity/TimerLiveActivity.swift:2", failures)
+
+    def test_target_catalog_membership_requires_watch_and_live_activity_resources(self) -> None:
+        root = Path(__file__).resolve().parents[2]
+        project_yml = (root / "project.yml").read_text(encoding="utf-8")
+        pbx = (root / "Pomodorough.xcodeproj/project.pbxproj").read_text(encoding="utf-8")
+        self.assertEqual(checker.validate_target_catalog_membership(project_yml, pbx), [])
+        stripped_yml = project_yml.replace(
+            "      - path: Resources/Localizable.xcstrings\n        buildPhase: resources\n",
+            "",
+        )
+        failures = checker.validate_target_catalog_membership(stripped_yml, pbx)
+        self.assertTrue(any("PomodoroughLiveActivity" in failure for failure in failures))
+        self.assertTrue(any("Pomodorough-watchOS" in failure for failure in failures))
+        stripped_pbx = pbx.replace("Localizable.xcstrings in Resources", "Removed.xcstrings in Resources")
+        pbx_failures = checker.validate_target_catalog_membership(project_yml, stripped_pbx)
+        self.assertTrue(any("generated project target PomodoroughLiveActivity" in failure for failure in pbx_failures))
+        self.assertTrue(any("generated project target Pomodorough-watchOS" in failure for failure in pbx_failures))
+
     def test_computed_user_visible_literal_must_use_localization_api(self) -> None:
         source = '''
         var statusLabel: String {
