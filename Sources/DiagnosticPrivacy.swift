@@ -37,6 +37,8 @@ enum DiagnosticPrivacy {
     private static let fixedReasonAlphabetPattern = #"\A[A-Za-z0-9._/=+-]+(?: [A-Za-z0-9._/=+-]+)*\z"#
     private static let workspaceIntentCategoryPattern =
         "(?:timerStart|timerPause|timerResume|timerCancel|timerClear|phase|taskUpsert|taskDelete|taskRename|selectTask|setDuration|setAutoStart|command)"
+    private static let coreProvenancePattern =
+        #"(?:unknown|v(?:0|[1-9][0-9]{0,5})\.(?:0|[1-9][0-9]{0,5})\.(?:0|[1-9][0-9]{0,5})/[0-9a-f]{12}/[0-9a-f]{12})"#
     // Single source of truth for every fixed-taxonomy identity and the exact
     // bounded grammar its diagnosticDescription may carry across transport.
     static let fixedReasonPatterns: [String: String] = [
@@ -51,9 +53,9 @@ enum DiagnosticPrivacy {
         "Iroh.foregroundRefresh": #"\Aforeground backend=iroh outcome=(?:released|retained)\z"#,
         "SignOut.stage": #"\Asign-out stage=(?:snapshot|localSnapshot|roomSnapshot|credentials|publish) outcome=(?:failed|uncertain) quarantined=(?:true|false) pending=[0-9]{1,10}\z"#,
         "SignOut.mutationRefused": #"\Asign-out stage=mutation outcome=refused pending=[0-9]{1,10}\z"#,
-        "Bootstrap.batchPlan": #"\Abootstrap-batch stage=(?:preflight|submission) reason=invalid-plan core=[A-Za-z0-9._/+-]{1,160}\z"#,
+        "Bootstrap.batchPlan": #"\Abootstrap-batch stage=(?:preflight|submission) reason=invalid-plan core=\#(coreProvenancePattern)\z"#,
         "Bootstrap.install": #"\Abootstrap stage=install outcome=(?:failed|uncertain) quarantined=(?:true|false) pending=[0-9]{1,10}\z"#,
-        "Sync.boundary": #"\Async stage=(?:preSend|possibleDelivery|reconciliation|commit) rollback=(?:restored|snapshotChanged|deliveryPossible|notEligible|persistenceFailed) reason=(?:cancelled|transport|core|invalidResponse|invalidLocalClock|batch|other) pending=[0-9]{1,10}(?:/[0-9]{1,10}){4} claim=(?:true|false) core=[A-Za-z0-9._/+-]{1,160}\z"#,
+        "Sync.boundary": #"\Async stage=(?:preSend|possibleDelivery|reconciliation|commit) rollback=(?:restored|snapshotChanged|deliveryPossible|notEligible|persistenceFailed) reason=(?:cancelled|transport|core|invalidResponse|invalidLocalClock|batch|other) pending=[0-9]{1,10}(?:/[0-9]{1,10}){4} claim=(?:true|false) core=\#(coreProvenancePattern)\z"#,
         "Widget.decodeFailures": #"\Awidget snapshot decode failures=[0-9]{1,10}\z"#,
         "WorkspaceIntent.coreRejected": "\\AWorkspaceIntent\\.coreRejected category=\(workspaceIntentCategoryPattern) pending=[0-9]{1,10}(?:/[0-9]{1,10}){4} queued=[0-9]{1,10} applied=[0-9]{1,10}\\z",
         "WorkspaceIntent.invalidCoreResponse": "\\AWorkspaceIntent\\.invalidCoreResponse category=\(workspaceIntentCategoryPattern) pending=[0-9]{1,10}(?:/[0-9]{1,10}){4} queued=[0-9]{1,10} applied=[0-9]{1,10}\\z",
