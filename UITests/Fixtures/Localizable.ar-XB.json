@@ -50,6 +50,12 @@
         "value": "‏⟦%@ timer⟧"
       }
     },
+    "%@ timer, %@": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦%@ timer, %@⟧"
+      }
+    },
     "%@, %@ spent": {
       "stringUnit": {
         "state": "translated",
@@ -1908,6 +1914,12 @@
       "stringUnit": {
         "state": "translated",
         "value": "‏⟦Opens system settings to re-enable timer alerts after denial.⟧"
+      }
+    },
+    "Opens the app and toggles the timer": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Opens the app and toggles the timer⟧"
       }
     },
     "Optional, up to 64 characters. Room name is display-only.": {

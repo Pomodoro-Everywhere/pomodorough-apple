@@ -131,6 +131,22 @@ private struct WidgetTimerDisplay {
         if paused { return "Paused" }
         return nil
     }
+
+    var accessibilityStatus: TimerWidgetAccessibility.Status {
+        if !hasTimer { return .idle }
+        if complete { return .completed }
+        if paused { return .paused }
+        return .running
+    }
+
+    var accessibility: TimerWidgetAccessibility {
+        TimerWidgetAccessibility(
+            phase: phase,
+            taskTitle: taskTitle,
+            remaining: remaining,
+            status: accessibilityStatus
+        )
+    }
 }
 
 struct TimerStandByWidget: Widget {
@@ -193,13 +209,12 @@ private struct TimerWidgetView: View {
                         .frame(width: diameter * 0.26, height: diameter * 0.26)
                         .background(display.tint, in: Circle())
                 }
-                .accessibilityLabel(Text(display.buttonTitle))
-                .accessibilityHint("Opens the app and toggles the timer")
+                .accessibilityLabel(display.accessibility.actionLabel)
+                .accessibilityHint(display.accessibility.actionHint)
                 .padding(max(2, diameter * 0.02))
             }
         }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(Text(display.title))
+        .accessibilityElement(children: .contain)
     }
 
     private var mediumLayout: some View {
@@ -217,13 +232,12 @@ private struct TimerWidgetView: View {
                         .frame(width: height * 0.3, height: height * 0.3)
                         .background(display.tint, in: Circle())
                 }
-                .accessibilityLabel(Text(display.buttonTitle))
-                .accessibilityHint("Opens the app and toggles the timer")
+                .accessibilityLabel(display.accessibility.actionLabel)
+                .accessibilityHint(display.accessibility.actionHint)
                 .padding(max(2, height * 0.06))
             }
         }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(Text(display.title))
+        .accessibilityElement(children: .contain)
     }
 
     private var extraLargeLayout: some View {
@@ -231,6 +245,7 @@ private struct TimerWidgetView: View {
             TimerDialView(display: display)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             WidgetStatusLines(display: display, centered: true)
+                .accessibilityHidden(true)
             WidgetToggleButton(display: display, compact: false)
             HStack(spacing: 8) {
                 WidgetSecondaryButton(title: "Finish", symbol: "checkmark", url: WidgetURLs.finish)
@@ -239,6 +254,7 @@ private struct TimerWidgetView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityElement(children: .contain)
     }
 
     /// Tall 4x6 portrait tile: full circular dial up top taking
@@ -249,9 +265,40 @@ private struct TimerWidgetView: View {
             TimerDialView(display: display)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             WidgetStatusLines(display: display, centered: true)
+                .accessibilityHidden(true)
             WidgetToggleButton(display: display, compact: false)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityElement(children: .contain)
+    }
+}
+
+/// Collapses decorative dial rings and visual labels into one VoiceOver
+/// element while preserving live countdown speech for running timers.
+private struct WidgetDialAccessibility: ViewModifier {
+    let display: WidgetTimerDisplay
+
+    func body(content: Content) -> some View {
+        let description = display.accessibility
+        if let interval = display.countdownInterval {
+            content
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(description.dialLabel)
+                .accessibilityValue(
+                    Text("\(Text(timerInterval: interval)) remaining, \(description.statusText)")
+                )
+        } else {
+            content
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(description.dialLabel)
+                .accessibilityValue(description.dialValue)
+        }
+    }
+}
+
+private extension View {
+    func widgetDialAccessibility(_ display: WidgetTimerDisplay) -> some View {
+        modifier(WidgetDialAccessibility(display: display))
     }
 }
 
@@ -294,8 +341,8 @@ private struct TimerDialView: View {
             }
             .frame(width: diameter, height: diameter)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .accessibilityHidden(true)
         }
+        .widgetDialAccessibility(display)
     }
 }
 
@@ -445,7 +492,7 @@ private struct WidgetCompactDial: View {
             }
             .padding(line / 2)
         }
-        .accessibilityHidden(true)
+        .widgetDialAccessibility(display)
     }
 }
 
@@ -499,7 +546,8 @@ private struct WidgetToggleButton: View {
                 .frame(maxWidth: .infinity, minHeight: compact ? 30 : 40)
                 .background(display.tint, in: Capsule())
         }
-        .accessibilityHint("Opens the app and toggles the timer")
+        .accessibilityLabel(display.accessibility.actionLabel)
+        .accessibilityHint(display.accessibility.actionHint)
     }
 }
 

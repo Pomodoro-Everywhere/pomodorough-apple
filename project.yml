@@ -204,6 +204,7 @@ targets:
     sources:
       - path: Shared
       - path: LiveActivity
+      - path: Sources/TimerWidgetAccessibility.swift
     info:
       path: Supporting/LiveActivity-Info.plist
       properties:
