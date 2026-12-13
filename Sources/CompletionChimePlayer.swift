@@ -13,11 +13,14 @@ import UIKit
 /// this the foreground completion is banner-only. Background completions are
 /// covered by the scheduled notification/AlarmKit alarm instead (no audio
 /// background mode, so in-app audio cannot fire there).
-enum CompletionChimeFailure: String, Error, Sendable, CaseIterable {
+enum CompletionChimeFailure: String, Error, Sendable, CaseIterable, FixedTaxonomyDiagnostic {
     case resourceMissing
     case sessionActivationFailed
     case playerCreationFailed
     case playbackRejected
+
+    var diagnosticIdentity: String { "CompletionChimeFailure.\(rawValue)" }
+    var diagnosticDescription: String { rawValue }
 }
 
 extension CompletionChimeFailure: LocalizedError {

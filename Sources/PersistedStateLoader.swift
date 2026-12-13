@@ -16,11 +16,23 @@ struct PersistedStateLoad: Sendable {
     var presence: PersistedStatePresenceBox? = nil
 }
 
-enum PersistedStateCorruptionError: LocalizedError, Sendable {
+enum PersistedStateCorruptionError: LocalizedError, Sendable, FixedTaxonomyDiagnostic {
     case skippedCorruptElements
 
     var errorDescription: String? {
         String(localized: "Persisted timer state contained corrupt operations that were skipped.")
+    }
+
+    var diagnosticIdentity: String {
+        switch self {
+        case .skippedCorruptElements: "PersistedStateCorruptionError.skippedCorruptElements"
+        }
+    }
+
+    var diagnosticDescription: String {
+        switch self {
+        case .skippedCorruptElements: "skipped-corrupt-elements"
+        }
     }
 }
 

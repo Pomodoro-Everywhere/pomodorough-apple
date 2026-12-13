@@ -1,4 +1,5 @@
 import Foundation
+import Sentry
 import Testing
 #if os(macOS)
 import AppKit
@@ -67,13 +68,49 @@ struct TaskDeletionMarkerTests {
         #expect(markers.load() == nil)
     }
 
-    @Test func damagedMarkerIsDroppedInsteadOfDecoded() throws {
+    @Test(.sentryCaptureScope)
+    func damagedMarkerIsDroppedAndCapturedOnceAtPersistenceBoundary() throws {
         let markers = try store()
         defer { markers.defaults.removePersistentDomain(forName: suiteName) }
-        markers.defaults.set(Data("not a marker".utf8), forKey: TaskDeletionMarkerStore.key)
+        let recorded = LockedTestValue<[NSError]>([])
+        SentryCapture.setTestBackend { recorded.value = recorded.value + [$0 as NSError] }
+        defer { SentryCapture.resetForTesting() }
 
+        markers.defaults.set(Data("not a marker".utf8), forKey: TaskDeletionMarkerStore.key)
         #expect(markers.load() == nil)
         #expect(markers.defaults.data(forKey: TaskDeletionMarkerStore.key) == nil)
+
+        // Second corrupt load is deduped by captureOnce.
+        markers.defaults.set(Data("still not a marker".utf8), forKey: TaskDeletionMarkerStore.key)
+        #expect(markers.load() == nil)
+        #expect(markers.defaults.data(forKey: TaskDeletionMarkerStore.key) == nil)
+
+        try #require(recorded.value.count == 1)
+        let clean = try #require(DiagnosticPrivacy.scrub(Event(error: recorded.value[0])))
+        #expect(clean.tags?["operation"] == "persistence.failure")
+        #expect(clean.tags?["error_identity"] == "NSCocoaErrorDomain")
+    }
+
+    @Test(.sentryCaptureScope)
+    func encodeFailureIsCapturedOnceAtPersistenceBoundary() throws {
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let markers = TaskDeletionMarkerStore(defaults: defaults) { _ in
+            throw CocoaError(.coderInvalidValue)
+        }
+        let recorded = LockedTestValue<[NSError]>([])
+        SentryCapture.setTestBackend { recorded.value = recorded.value + [$0 as NSError] }
+        defer { SentryCapture.resetForTesting() }
+
+        let marker = TaskDeletionMarker(taskID: UUID(), workspace: Self.local)
+        markers.save(marker)
+        markers.save(marker)
+
+        #expect(defaults.data(forKey: TaskDeletionMarkerStore.key) == nil)
+        try #require(recorded.value.count == 1)
+        let clean = try #require(DiagnosticPrivacy.scrub(Event(error: recorded.value[0])))
+        #expect(clean.tags?["operation"] == "persistence.failure")
+        #expect(clean.tags?["error_identity"] == "NSCocoaErrorDomain")
     }
 }
 

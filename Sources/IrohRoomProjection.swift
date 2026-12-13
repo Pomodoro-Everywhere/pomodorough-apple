@@ -55,7 +55,8 @@ enum IrohRoomProjection {
 
     static func project(
         _ workspace: IrohRoomWorkspace,
-        at projectionDate: Date = .now
+        at projectionDate: Date = .now,
+        sharedCoreProvider: () throws -> SharedCore = { try SharedCore.bundled() }
     ) throws -> PersistedTimerState {
         guard workspace.conflict == nil,
               let genesis = workspace.genesis,
@@ -65,7 +66,12 @@ enum IrohRoomProjection {
         let operations = workspace.records.map(\.record).filter { $0.domain != .genesis }.sorted(by: precedes)
         var collected = try ProjectionOperations(genesis: genesis)
         for record in operations { try collected.ingest(record) }
-        let output = try applySharedProjection(genesis, pending: collected.pending, at: projectionDate)
+        let output = try applySharedProjection(
+            genesis,
+            pending: collected.pending,
+            at: projectionDate,
+            sharedCoreProvider: sharedCoreProvider
+        )
         return try roomState(
             workspace,
             genesis: genesis,
@@ -115,7 +121,8 @@ enum IrohRoomProjection {
     private static func applySharedProjection(
         _ genesis: IrohGenesis,
         pending: CoreProjectionPending,
-        at projectionDate: Date
+        at projectionDate: Date,
+        sharedCoreProvider: () throws -> SharedCore
     ) throws -> CoreProjectionOutput {
         do {
             let input = CoreProjectionInput(
@@ -130,10 +137,12 @@ enum IrohRoomProjection {
                 pending: pending,
                 now: projectionDate
             )
-            let core = try SharedCore.bundled()
+            let core = try sharedCoreProvider()
             return genesis.history.isEmpty
                 ? try core.applyProjection(input)
                 : try core.applyProjectionDelta(input)
+        } catch let error as SharedCoreError {
+            throw error
         } catch {
             throw IrohProtocolError.invalidMessage(
                 "shared-core room projection failed: \(error.localizedDescription)"
