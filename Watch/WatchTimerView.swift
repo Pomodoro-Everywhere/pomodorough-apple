@@ -91,7 +91,11 @@ struct WatchTimerView: View {
 
     private func dial(_ snapshot: WatchTimerSnapshot, at date: Date) -> some View {
         let remaining = snapshot.remaining(at: date)
-        let formattedRemaining = formatted(remaining)
+        let readout = WatchTimerFormatting.readout(
+            remaining: remaining,
+            isRunning: snapshot.isRunning,
+            isLuminanceReduced: isLuminanceReduced
+        )
         let duration = Double(snapshot.plannedDurationMs) / 1_000
         let progress = duration > 0 ? min(1, max(0, 1 - remaining / duration)) : 0
         let phase = snapshot.status == "idle" ? snapshot.selectedPhase : snapshot.phase
@@ -108,7 +112,7 @@ struct WatchTimerView: View {
                 ring(progress: progress)
                 VStack(spacing: 0) {
                     dialCaption(phaseTitle, font: .caption.weight(.medium), in: layout.caption)
-                    Text(formattedRemaining)
+                    Text(readout.displayText)
                         // The ring bounds the digits at every text size, so
                         // their size comes from the ring, not from Dynamic
                         // Type. Long countdowns shrink to stay whole.
@@ -128,7 +132,7 @@ struct WatchTimerView: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(phaseTitle), \(status.isEmpty ? "Running" : status)")
-        .accessibilityValue("\(formattedRemaining) remaining")
+        .accessibilityValue(readout.accessibilityValue)
     }
 
     /// Both strokes sit inside the dial's frame, so WatchDialLayout's inner
@@ -199,10 +203,5 @@ struct WatchTimerView: View {
         .opacity(isLuminanceReduced ? 0 : 1)
         .allowsHitTesting(!isLuminanceReduced)
         .accessibilityHidden(isLuminanceReduced)
-    }
-
-    private func formatted(_ remaining: TimeInterval) -> String {
-        let seconds = max(0, Int(remaining.rounded(.up)))
-        return "\(seconds / 60):\(String(format: "%02d", seconds % 60))"
     }
 }

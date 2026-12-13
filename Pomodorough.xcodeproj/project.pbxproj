@@ -242,6 +242,7 @@
 		42CB596820217B2BB913FD3A /* CORE_COMMIT in Resources */ = {isa = PBXBuildFile; fileRef = EB57113EFC9A70098191F61A /* CORE_COMMIT */; };
 		42CFDF61FFC88E98EF68AA6B /* R55AP02RoomWatchFinishTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A9FFB3C4694832FE156EB96 /* R55AP02RoomWatchFinishTests.swift */; };
 		432462F9B7A99707A3CF0014 /* HistoryRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8C3454A72650907D5ABE4854 /* HistoryRow.swift */; };
+		4347DA117648F02867905999 /* WatchTimerFormattingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C363631838EF15C549256DB0 /* WatchTimerFormattingTests.swift */; };
 		439EA470F5322CD810251A82 /* ImmutableRetargetTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D9A7FF632F6716F5DD0A923 /* ImmutableRetargetTests.swift */; };
 		43B534F6611167950B98FCC2 /* TimerOperationModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9ACA753B0F16F753B7DA1644 /* TimerOperationModels.swift */; };
 		43F1287A3CBF1499F468D721 /* R55AP02RoomWatchFinishTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A9FFB3C4694832FE156EB96 /* R55AP02RoomWatchFinishTests.swift */; };
@@ -586,6 +587,7 @@
 		A3771D2EEF7F77EA2E6A1063 /* TimerWidgetAccessibility.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D3A94ACCDFA1117367DE1F7 /* TimerWidgetAccessibility.swift */; };
 		A391CBC4E42A0788771CB574 /* TaskDeletionUndoWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D59430B34CA8211A77121EC /* TaskDeletionUndoWindow.swift */; };
 		A3BADF42380F9C2746B8BD29 /* WatchFinishTarget.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3FF4279B765F3EEEFA12C8D /* WatchFinishTarget.swift */; };
+		A467A08AF8CAA40533C668E3 /* WatchTimerFormatting.swift in Sources */ = {isa = PBXBuildFile; fileRef = A14CDB8FD87A840C09CA62EC /* WatchTimerFormatting.swift */; };
 		A52CC710CA7E9C06D671C3E1 /* TaskDeletionMarker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5991288585A88885BB9D4B10 /* TaskDeletionMarker.swift */; };
 		A5679E08133673F95FF207E5 /* R48AP03ProjectionCommitOrderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03C873FA8BCDEA03365B0678 /* R48AP03ProjectionCommitOrderTests.swift */; };
 		A57B33DD61AE790852ADDADD /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 4643BFF347477A2FCDE31755 /* Localizable.xcstrings */; };
@@ -1244,6 +1246,7 @@
 		A02B608FAC57BBABC47D3639 /* HistoryResolutionOfflineEscapeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryResolutionOfflineEscapeTests.swift; sourceTree = "<group>"; };
 		A040A3D761A005F486E5D8B4 /* KeychainBenignFallbackTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainBenignFallbackTests.swift; sourceTree = "<group>"; };
 		A07D519989D4A2F8C108C3BE /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		A14CDB8FD87A840C09CA62EC /* WatchTimerFormatting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchTimerFormatting.swift; sourceTree = "<group>"; };
 		A3325B223134EBC2103C1C3F /* AccountLifecycleTransitions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountLifecycleTransitions.swift; sourceTree = "<group>"; };
 		A47E1D56A5DC357ADCF67AA9 /* WorkspaceIntentRequest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceIntentRequest.swift; sourceTree = "<group>"; };
 		A5751B4BD7B2A251AE34EDD7 /* TimerCardLayoutPinningTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimerCardLayoutPinningTests.swift; sourceTree = "<group>"; };
@@ -1278,6 +1281,7 @@
 		C1BF3F7FED0E32F32A493364 /* TimerHingeLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimerHingeLayout.swift; sourceTree = "<group>"; };
 		C1FDB69253E585ECC4340DA2 /* R55AP12MainActorLoadLeaseTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = R55AP12MainActorLoadLeaseTests.swift; sourceTree = "<group>"; };
 		C2F7E9DF15E6A2BEB99F3AB8 /* PomodoroughNetworkFormUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PomodoroughNetworkFormUITests.swift; sourceTree = "<group>"; };
+		C363631838EF15C549256DB0 /* WatchTimerFormattingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchTimerFormattingTests.swift; sourceTree = "<group>"; };
 		C3A937878674AD4167D99AF8 /* TaskTimeText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskTimeText.swift; sourceTree = "<group>"; };
 		C3B182DA06F3BD5B3B3391D4 /* WatchConnectionNotice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchConnectionNotice.swift; sourceTree = "<group>"; };
 		C3FF4279B765F3EEEFA12C8D /* WatchFinishTarget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchFinishTarget.swift; sourceTree = "<group>"; };
@@ -1699,6 +1703,7 @@
 			isa = PBXGroup;
 			children = (
 				EC39925AE0C5368C46C82B1E /* WatchDialLayoutTests.swift */,
+				C363631838EF15C549256DB0 /* WatchTimerFormattingTests.swift */,
 			);
 			path = WatchTests;
 			sourceTree = "<group>";
@@ -1733,6 +1738,7 @@
 				99B4FF937E977F05DDCBEA3C /* WatchDialLayout.swift */,
 				114917FF71B093E94F548271 /* WatchPhoneUnavailableMessage.swift */,
 				CB7FE6C24067FEB06163FB7D /* WatchSyncService.swift */,
+				A14CDB8FD87A840C09CA62EC /* WatchTimerFormatting.swift */,
 				B1E3C90D70D49C8F69F513DE /* WatchTimerView.swift */,
 			);
 			path = Watch;
@@ -2666,6 +2672,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				5F93F95AF6B5CC0B86237BC6 /* WatchDialLayoutTests.swift in Sources */,
+				4347DA117648F02867905999 /* WatchTimerFormattingTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -2681,6 +2688,7 @@
 				3CD76F92C00FF115A64BDB2E /* WatchPhoneUnavailableMessage.swift in Sources */,
 				F020692921B08B688BED017D /* WatchSyncPayload.swift in Sources */,
 				28E3AC15FFF9EBAD4CEFE052 /* WatchSyncService.swift in Sources */,
+				A467A08AF8CAA40533C668E3 /* WatchTimerFormatting.swift in Sources */,
 				64F48A7B0F86C1149F671910 /* WatchTimerView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
