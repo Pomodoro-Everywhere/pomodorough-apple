@@ -3085,13 +3085,21 @@ final class AppModel {
         SentryCapture.captureRecurring(key: diagnostic.key, limit: 3, error: diagnostic, operation: .room)
     }
 
-    /// S1 OOM relief (POMODOROUGH-37): drops cached WasmKit runtimes after
-    /// a memory warning. Next sync/identity operation lazily reloads them;
-    /// in-flight operations hold their own references and are unaffected.
+    var hasCachedTaskIdentityCore: Bool { taskIdentityCore != nil }
+    var hasCachedTimerSessionCore: Bool { timerSessionController.hasCachedCore }
+    var hasCachedAccountSyncCore: Bool { accountSessionCoordinator.hasCachedCore }
+
+    /// S1 OOM relief (POMODOROUGH-37, R56-AP01): drops cached WasmKit runtimes
+    /// after a memory warning, including TimerSessionController and the
+    /// process-wide SharedCore.bundledCache. Next timer/sync/identity operation
+    /// lazily reloads them; in-flight operations hold their own references and
+    /// are unaffected.
     func releaseMemoryPressure() {
         taskIdentityCore?.releaseRuntimeForMemoryPressure()
         taskIdentityCore = nil
+        timerSessionController.releaseMemoryPressure()
         accountSessionCoordinator.releaseMemoryPressure()
+        SharedCore.releaseBundledCacheForMemoryPressure()
     }
 
     func setSceneActive(_ active: Bool) {

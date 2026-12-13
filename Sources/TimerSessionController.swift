@@ -73,6 +73,16 @@ final class TimerSessionController {
         self.sharedCoreProvider = sharedCoreProvider
     }
 
+    var hasCachedCore: Bool { sharedCore != nil }
+
+    /// S1 OOM relief (R56-AP01): drops the cached SharedCore reference and
+    /// releases its WasmKit Store/Memory runtime after a memory warning.
+    /// Next timer or projection operation lazily reloads it.
+    func releaseMemoryPressure() {
+        sharedCore?.releaseRuntimeForMemoryPressure()
+        sharedCore = nil
+    }
+
     func makeCommand(
         _ request: CommandRequest,
         state: PersistedTimerState
