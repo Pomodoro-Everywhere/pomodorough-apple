@@ -20,6 +20,8 @@ struct TimerPrimaryControlDock: View {
     /// Share of the screen width a trailing dock takes.
     static let trailingWidthShare: CGFloat = 0.4
 
+    @Environment(\.colorScheme) private var colorScheme
+
     let model: AppModel
     let placement: Placement
 
@@ -58,7 +60,36 @@ struct TimerPrimaryControlDock: View {
         return topGap + bannerHeight <= visibleHeight - dockHeight ? placement : nil
     }
 
+    /// R56-AP16: opaque full-bleed backing behind a bottom-docked control,
+    /// matching the bottom edge of `TimerBackdrop` in both appearances so
+    /// scrolled card content cannot peek through the dock's outer padding,
+    /// rounded corners, or behind the translucent tab bar below.
+    static func backingColor(
+        for colorScheme: ColorScheme,
+        placement: Placement
+    ) -> Color? {
+        guard placement == .bottom else { return nil }
+        return TimerBackdrop.bottomEdgeColor(for: colorScheme)
+    }
+
     var body: some View {
+        controlPill
+            .padding(
+                placement == .bottom ? [.horizontal] : [.trailing],
+                TimerPortraitSpacing.screenMargin
+            )
+            .padding(.top, placement == .bottom ? TimerPortraitSpacing.dockTopGap : 0)
+            .padding(.bottom, placement == .bottom ? TimerPortraitSpacing.dockBottomGap : 0)
+            .frame(maxWidth: placement == .bottom ? .infinity : nil)
+            .background(
+                Self.backingColor(for: colorScheme, placement: placement) ?? .clear,
+                ignoresSafeAreaEdges: [.horizontal, .bottom]
+            )
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier(Self.accessibilityIdentifier)
+    }
+
+    private var controlPill: some View {
         TimerControls(model: model, layout: .portrait, group: .primaryOnly)
             .padding(TimerPortraitSpacing.controlInset)
             .foregroundStyle(PomodoroughTheme.porcelain)
@@ -67,10 +98,6 @@ struct TimerPrimaryControlDock: View {
                 RoundedRectangle(cornerRadius: 24)
                     .stroke(.white.opacity(0.18), lineWidth: 1)
             }
-            .padding(placement == .bottom ? [.horizontal] : [.trailing], TimerPortraitSpacing.screenMargin)
-            .padding(.bottom, placement == .bottom ? TimerPortraitSpacing.dockBottomGap : 0)
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier(Self.accessibilityIdentifier)
     }
 }
 

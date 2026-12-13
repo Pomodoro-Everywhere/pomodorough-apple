@@ -10,6 +10,9 @@ enum TimerPortraitSpacing {
     static let controlInset: CGFloat = 16
     /// Tighter inner card padding used alongside the compact portrait dial.
     static let compactControlInset: CGFloat = 14
+    /// Gap above the bottom dock pill so scrolled card content clears its
+    /// top border and rounded corners cleanly.
+    static let dockTopGap: CGFloat = dockBottomGap
     /// Gap between the bottom dock and the tab bar below it.
     static let dockBottomGap: CGFloat = screenMargin / 2
 }
