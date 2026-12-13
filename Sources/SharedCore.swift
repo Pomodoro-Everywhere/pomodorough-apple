@@ -26,6 +26,16 @@ final class SharedCore: @unchecked Sendable {
             entries[key] = created
             return created
         }
+
+        func releaseMemoryPressure() {
+            lock.lock()
+            let cached = Array(entries.values)
+            entries.removeAll()
+            lock.unlock()
+            for core in cached {
+                core.releaseRuntimeForMemoryPressure()
+            }
+        }
     }
 
     private final class ParsedModuleCache: @unchecked Sendable {
@@ -145,6 +155,14 @@ final class SharedCore: @unchecked Sendable {
         bundledCache.core(for: try bundledModuleURL(in: bundle))
     }
 
+    /// S1 OOM relief (R56-AP01): clears the process-wide bundled core cache
+    /// and releases every cached WasmKit Store/Memory runtime. Subsequent
+    /// `bundled(in:)` calls lazily recreate a fresh core; in-flight dispatches
+    /// finish under their own lock and are unaffected.
+    static func releaseBundledCacheForMemoryPressure() {
+        bundledCache.releaseMemoryPressure()
+    }
+
     static func bundledModuleURL(in bundle: Bundle = .main) throws -> URL {
         if let url = moduleURL(in: bundle) { return url }
         // S5 (POMODOROUGH-C, 1162 dev events): unit-test and preview hosts
@@ -173,6 +191,12 @@ final class SharedCore: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         runtime = nil
+    }
+
+    var hasLoadedRuntime: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return runtime != nil
     }
 
     func dispatch<Output: Decodable & Sendable>(
