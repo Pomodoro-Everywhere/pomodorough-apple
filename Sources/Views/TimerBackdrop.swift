@@ -62,12 +62,18 @@ struct TimerBackdrop: View {
             .offset(Self.bandOffset(for: size))
     }
 
+    /// Opaque bottom-edge backdrop color shared with docked controls above the
+    /// tab bar so their full-bleed backing blends seamlessly in both schemes.
+    static func bottomEdgeColor(for colorScheme: ColorScheme) -> Color {
+        colorScheme == .dark ? PomodoroughTheme.nightSurface : PomodoroughTheme.sky
+    }
+
     private var backdropColors: [Color] {
+        let bottom = Self.bottomEdgeColor(for: colorScheme)
         if colorScheme == .dark {
-            [PomodoroughTheme.night, PomodoroughTheme.platformDeep, PomodoroughTheme.nightSurface]
-        } else {
-            [PomodoroughTheme.sky, PomodoroughTheme.porcelain, PomodoroughTheme.sky]
+            return [PomodoroughTheme.night, PomodoroughTheme.platformDeep, bottom]
         }
+        return [PomodoroughTheme.sky, PomodoroughTheme.porcelain, bottom]
     }
 }
 
