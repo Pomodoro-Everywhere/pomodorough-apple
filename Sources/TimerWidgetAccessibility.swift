@@ -70,6 +70,19 @@ struct TimerWidgetAccessibility: Equatable, Sendable {
         String(localized: "Opens the app and toggles the timer")
     }
 
+    /// Safe countdown range for `Text(timerInterval:)` (R56-AP14).
+    /// Returns `nil` when paused or complete, and clamps inverted
+    /// `endsAt < startedAt` timestamps instead of trapping on `...`.
+    static func countdownInterval(
+        startedAt: Date,
+        endsAt: Date,
+        isPaused: Bool,
+        isComplete: Bool
+    ) -> ClosedRange<Date>? {
+        guard !isPaused, !isComplete else { return nil }
+        return startedAt...max(startedAt, endsAt)
+    }
+
     static func formattedRemaining(_ remaining: TimeInterval) -> String {
         let clamped = remaining.isFinite ? max(0, remaining) : 0
         let seconds = Int(clamped.rounded(.up))
