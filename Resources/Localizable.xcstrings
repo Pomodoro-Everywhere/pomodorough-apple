@@ -81,6 +81,16 @@
         }
       }
     },
+    "%@ timer, %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ timer, %@"
+          }
+        }
+      }
+    },
     "%@, %@ spent": {
       "localizations": {
         "en": {
@@ -2423,6 +2433,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Opens system settings to re-enable timer alerts after denial."
+          }
+        }
+      }
+    },
+    "Opens the app and toggles the timer": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opens the app and toggles the timer"
           }
         }
       }
