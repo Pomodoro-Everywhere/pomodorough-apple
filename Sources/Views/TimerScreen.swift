@@ -174,7 +174,10 @@ struct TimerScreen: View {
         return ScrollView {
             portraitContent(
                 compactDial: usesCompactDial(for: geometry.size),
-                availableHeight: geometry.size.height - (dock == .bottom ? primaryControlDockHeight : 0),
+                containerSize: CGSize(
+                    width: geometry.size.width,
+                    height: geometry.size.height - (dock == .bottom ? primaryControlDockHeight : 0)
+                ),
                 topGap: topGap,
                 hinge: hinge,
                 docksPrimaryControl: dock != nil
@@ -269,7 +272,7 @@ struct TimerScreen: View {
 
     private func portraitContent(
         compactDial: Bool,
-        availableHeight: CGFloat,
+        containerSize: CGSize,
         topGap: CGFloat,
         hinge: TimerHingeLayout,
         docksPrimaryControl: Bool
@@ -283,7 +286,8 @@ struct TimerScreen: View {
                 model: model,
                 layout: .portrait,
                 usesCompactDial: compactDial,
-                minimumHeight: model.conflictMessage == nil ? Self.portraitMinimumHeight(availableHeight: availableHeight, topGap: topGap) : nil,
+                minimumHeight: model.conflictMessage == nil ? Self.portraitMinimumHeight(availableHeight: containerSize.height, topGap: topGap) : nil,
+                portraitContainerSize: containerSize,
                 hinge: hinge,
                 docksPrimaryControl: docksPrimaryControl
             )
@@ -301,9 +305,13 @@ struct TimerScreen: View {
     /// readout; there the scroll view is the overflow escape hatch. Size is
     /// the visible content area (below the navigation bar, above the tab
     /// bar), not the device height.
-    private func usesCompactDial(for size: CGSize) -> Bool {
-        if dynamicTypeSize.isAccessibilitySize { return false }
+    static func usesCompactDial(for size: CGSize, usesAccessibleLayout: Bool = false) -> Bool {
+        if usesAccessibleLayout { return false }
         return size.height < 600
+    }
+
+    private func usesCompactDial(for size: CGSize) -> Bool {
+        Self.usesCompactDial(for: size, usesAccessibleLayout: dynamicTypeSize.isAccessibilitySize)
     }
 }
 
