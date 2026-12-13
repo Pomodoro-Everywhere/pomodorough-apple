@@ -19,12 +19,18 @@ final class IrohRoomStore: @unchecked Sendable {
         let alreadyActive: Bool
     }
 
+    private struct PeerLastSeenKey: Hashable {
+        let roomID: String
+        let endpointID: String
+    }
+
     private let lock = NSLock()
     private let fileURL: URL
     private let secretStore: any IrohRoomSecretStoring
     private let now: () -> Date
     private let durableStore: AtomicDurableFileStore
     private var state: IrohReplicationState
+    private var persistedPeerLastSeen: [PeerLastSeenKey: Date] = [:]
     private var loadError: String?
 
     init(
@@ -39,43 +45,49 @@ final class IrohRoomStore: @unchecked Sendable {
         self.durableStore = durableStore ?? AtomicDurableFileStore(fileURL: fileURL)
         state = .empty
         do {
-            if FileManager.default.fileExists(atPath: fileURL.path) {
-                let data = try Data(contentsOf: fileURL)
-                state = try JSONDecoder.api.decode(IrohReplicationState.self, from: data)
-                var migratedLegacySecret = false
-                for index in state.rooms.indices {
-                    let roomID = state.rooms[index].roomID
-                    let legacySecret = state.rooms[index].roomSecret
-                    let storedSecret = try secretStore.load(roomID: roomID)
-                    let secret: Data
-                    if let storedSecret {
-                        guard legacySecret == nil || legacySecret == storedSecret else {
-                            throw IrohProtocolError.immutableConflict
-                        }
-                        secret = storedSecret
-                        migratedLegacySecret = legacySecret != nil
-                    } else if let legacySecret {
-                        try secretStore.save(legacySecret, roomID: roomID)
-                        secret = legacySecret
-                        migratedLegacySecret = true
-                    } else {
-                        throw IrohProtocolError.unavailable("Saved room secret is missing from this device.")
-                    }
-                    guard try IrohProtocolV1.roomID(for: secret) == roomID else {
-                        throw IrohProtocolError.invalidMessage("saved room secret does not match its room")
-                    }
-                    state.rooms[index].roomSecret = secret
-                }
-                if migratedLegacySecret { try persistLocked(state) }
-            } else {
-                state = .empty
-            }
+            state = try loadPersistedState()
+            persistedPeerLastSeen = Self.persistedPeerLastSeen(from: state)
         } catch {
             Self.logger.error("IrohRoomStore load failed, starting empty: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
             SentryCapture.capture(error)
             state = .empty
+            persistedPeerLastSeen = [:]
             loadError = Self.loadFailureMessage(error)
         }
+    }
+
+    private func loadPersistedState() throws -> IrohReplicationState {
+        guard FileManager.default.fileExists(atPath: fileURL.path) else {
+            return .empty
+        }
+        let data = try Data(contentsOf: fileURL)
+        var loaded = try JSONDecoder.api.decode(IrohReplicationState.self, from: data)
+        var migratedLegacySecret = false
+        for index in loaded.rooms.indices {
+            let roomID = loaded.rooms[index].roomID
+            let legacySecret = loaded.rooms[index].roomSecret
+            let storedSecret = try secretStore.load(roomID: roomID)
+            let secret: Data
+            if let storedSecret {
+                guard legacySecret == nil || legacySecret == storedSecret else {
+                    throw IrohProtocolError.immutableConflict
+                }
+                secret = storedSecret
+                migratedLegacySecret = legacySecret != nil
+            } else if let legacySecret {
+                try secretStore.save(legacySecret, roomID: roomID)
+                secret = legacySecret
+                migratedLegacySecret = true
+            } else {
+                throw IrohProtocolError.unavailable("Saved room secret is missing from this device.")
+            }
+            guard try IrohProtocolV1.roomID(for: secret) == roomID else {
+                throw IrohProtocolError.invalidMessage("saved room secret does not match its room")
+            }
+            loaded.rooms[index].roomSecret = secret
+        }
+        if migratedLegacySecret { try persistLocked(loaded) }
+        return loaded
     }
 
     var activeSnapshot: IrohRoomSnapshot? {
@@ -632,12 +644,13 @@ final class IrohRoomStore: @unchecked Sendable {
             if let peerIndex = workspace.peers.firstIndex(where: { $0.endpointID == peer.endpointID }) {
                 let existing = workspace.peers[peerIndex]
                 if existing == peer { return }
+                let key = PeerLastSeenKey(roomID: roomID, endpointID: peer.endpointID)
                 if existing.endpointTicket == peer.endpointTicket,
                    existing.deviceID == peer.deviceID,
                    existing.displayName == peer.displayName,
-                   let previousSeen = existing.lastSeenAt,
+                   let persistedSeen = persistedPeerLastSeen[key],
                    let updatedSeen = peer.lastSeenAt,
-                   abs(updatedSeen.timeIntervalSince(previousSeen)) < Self.peerLastSeenPersistInterval {
+                   abs(updatedSeen.timeIntervalSince(persistedSeen)) < Self.peerLastSeenPersistInterval {
                     state.rooms[index].peers[peerIndex].lastSeenAt = updatedSeen
                     return
                 }
@@ -997,6 +1010,7 @@ final class IrohRoomStore: @unchecked Sendable {
         do {
             try persistLocked(proposed)
             state = proposed
+            persistedPeerLastSeen = Self.persistedPeerLastSeen(from: proposed)
             return value
         } catch is AtomicDurableFileStore.ReplacementFailure {
             loadError = Self.durabilityFailureMessage
@@ -1006,6 +1020,20 @@ final class IrohRoomStore: @unchecked Sendable {
                 String(localized: "Iroh room change was not saved: \(error.localizedDescription)")
             )
         }
+    }
+
+    private static func persistedPeerLastSeen(
+        from state: IrohReplicationState
+    ) -> [PeerLastSeenKey: Date] {
+        var timestamps: [PeerLastSeenKey: Date] = [:]
+        for room in state.rooms {
+            for peer in room.peers {
+                if let lastSeenAt = peer.lastSeenAt {
+                    timestamps[PeerLastSeenKey(roomID: room.roomID, endpointID: peer.endpointID)] = lastSeenAt
+                }
+            }
+        }
+        return timestamps
     }
 
     private var activeWorkspaceLocked: IrohRoomWorkspace? {
