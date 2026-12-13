@@ -1,6 +1,11 @@
 import SwiftUI
 
 struct HistoryRow: View {
+    /// R56-AP10: clearance around the phase abbreviation scales with the
+    /// caption glyph so the circle grows past 44 pt at accessibility sizes
+    /// instead of clipping the scaled text.
+    @ScaledMetric(relativeTo: .caption) private var phaseMarkPadding: CGFloat = 6
+
     let item: HistoryItem
     let taskContext: String
 
@@ -25,10 +30,16 @@ struct HistoryRow: View {
     }
 
     private var phaseMark: some View {
-        Text(item.phase.abbreviation)
+        Text(verbatim: TimerPhase.shortBreak.abbreviation)
+            .hidden()
+            .overlay {
+                Text(item.phase.abbreviation)
+            }
             .font(.caption.monospaced().bold())
+            .lineLimit(1)
             .foregroundStyle(PomodoroughTheme.porcelain)
-            .frame(width: 44, height: 44)
+            .padding(phaseMarkPadding)
+            .frame(minWidth: 44, minHeight: 44)
             .background(PomodoroughTheme.platform, in: .circle)
             .accessibilityHidden(true)
     }

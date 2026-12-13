@@ -2,39 +2,66 @@
 import SwiftUI
 
 struct PermissionIntroductionCard: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// R56-AP10: clearance around the title2 symbol scales with Dynamic Type
+    /// so the icon badge grows past 44 pt at accessibility sizes without clipping.
+    @ScaledMetric(relativeTo: .title2) private var iconPadding: CGFloat = 10
+
     let icon: String
     let title: String
     let detail: String
     let color: Color
 
     var body: some View {
-        HStack(alignment: .top, spacing: 16) {
-            Image(systemName: icon)
-                .font(.title2)
-                .foregroundStyle(PomodoroughTheme.platform)
-                .frame(width: 46, height: 46)
-                .background(color, in: .rect(cornerRadius: 12))
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 5) {
-                Text(title)
-                    .font(.headline)
-                    .foregroundStyle(PomodoroughTheme.porcelain)
-                Text(detail)
-                    .font(.subheadline)
-                    .foregroundStyle(PomodoroughTheme.sky)
-                    .fixedSize(horizontal: false, vertical: true)
+        cardLayout
+            .padding(16)
+            .background(PomodoroughTheme.platform.opacity(0.9), in: .rect(cornerRadius: 18))
+            .overlay {
+                RoundedRectangle(cornerRadius: 18)
+                    .stroke(PomodoroughTheme.porcelain.opacity(0.12), lineWidth: 1)
             }
-            Spacer(minLength: 0)
+            .accessibilityRepresentation {
+                Text(title)
+                    .accessibilityValue(detail)
+            }
+    }
+
+    @ViewBuilder
+    private var cardLayout: some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 12) {
+                iconBadge
+                copy
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            HStack(alignment: .top, spacing: 16) {
+                iconBadge
+                copy
+                Spacer(minLength: 0)
+            }
         }
-        .padding(16)
-        .background(PomodoroughTheme.platform.opacity(0.9), in: .rect(cornerRadius: 18))
-        .overlay {
-            RoundedRectangle(cornerRadius: 18)
-                .stroke(PomodoroughTheme.porcelain.opacity(0.12), lineWidth: 1)
-        }
-        .accessibilityRepresentation {
+    }
+
+    private var iconBadge: some View {
+        Image(systemName: icon)
+            .font(.title2)
+            .foregroundStyle(PomodoroughTheme.platform)
+            .padding(iconPadding)
+            .frame(minWidth: 44, minHeight: 44)
+            .background(color, in: .rect(cornerRadius: 12))
+            .accessibilityHidden(true)
+    }
+
+    private var copy: some View {
+        VStack(alignment: .leading, spacing: 5) {
             Text(title)
-                .accessibilityValue(detail)
+                .font(.headline)
+                .foregroundStyle(PomodoroughTheme.porcelain)
+            Text(detail)
+                .font(.subheadline)
+                .foregroundStyle(PomodoroughTheme.sky)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }
