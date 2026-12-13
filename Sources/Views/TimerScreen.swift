@@ -12,6 +12,8 @@ struct TimerScreen: View {
     @State private var primaryControlDockHeight: CGFloat = 0
     /// Measured height of the sync conflict banner; zero until measured.
     @State private var conflictBannerHeight: CGFloat = 0
+    @State private var portraitTabs = PortraitTimerTabsState()
+    @State private var portraitTabsEligible = false
 
     @Bindable var model: AppModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -122,6 +124,7 @@ struct TimerScreen: View {
         .inlineNavigationTitleIfSupported()
         .refreshable { await model.refreshForPull() }
         .primaryRouteAccountToolbar(model: model)
+        .environment(\.primaryRouteShowTabsAction, portraitShowTabsAction)
         .onPreferenceChange(SyncToolbarBottomPreferenceKey.self) { syncStatusBottom = $0 }
     }
 
@@ -152,6 +155,21 @@ struct TimerScreen: View {
         }
     }
 
+    private var isTimerRunning: Bool {
+        model.activeTimer?.status == .running
+    }
+
+    private var portraitShowTabsAction: PrimaryRouteShowTabsAction? {
+        #if os(iOS)
+        guard portraitTabs.isTabBarHidden(running: isTimerRunning, eligible: portraitTabsEligible) else {
+            return nil
+        }
+        return PrimaryRouteShowTabsAction { portraitTabs.revealTabs() }
+        #else
+        nil
+        #endif
+    }
+
     #if !os(macOS)
     /// Portrait card in its scroll view. While the primary control is
     /// docked (R54-AU05) it sits in a safe-area inset, so the card scrolls
@@ -160,17 +178,9 @@ struct TimerScreen: View {
     /// order as the card reads it when undocked: primary control first.
     private func portraitScroll(hinge: TimerHingeLayout, geometry: GeometryProxy) -> some View {
         let topGap = Self.portraitTopGap(syncStatusBottom: syncStatusBottom, globalMinY: geometry.frame(in: .global).minY)
-        let dock = TimerPrimaryControlDock.placement(
-            TimerPrimaryControlDock.placement(
-                usesAccessibleLayout: dynamicTypeSize.isAccessibilitySize,
-                hinge: hinge,
-                isVerticallyCompact: verticalSizeClass == .compact
-            ),
-            clearingBannerOfHeight: model.conflictMessage == nil ? nil : conflictBannerHeight,
-            dockHeight: primaryControlDockHeight,
-            visibleHeight: geometry.size.height,
-            topGap: topGap
-        )
+        let dock = portraitDockPlacement(hinge: hinge, geometry: geometry, topGap: topGap)
+        let eligible = isPortraitTabsEligible(for: geometry.size)
+        let tabsHidden = portraitTabs.isTabBarHidden(running: isTimerRunning, eligible: eligible)
         return ScrollView {
             portraitContent(
                 compactDial: usesCompactDial(for: geometry.size),
@@ -180,7 +190,8 @@ struct TimerScreen: View {
                 ),
                 topGap: topGap,
                 hinge: hinge,
-                docksPrimaryControl: dock != nil
+                docksPrimaryControl: dock != nil,
+                onDialTap: tabsHidden ? { portraitTabs.revealTabs() } : nil
             )
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -200,11 +211,40 @@ struct TimerScreen: View {
         // One container, so the dock's sort priority orders it against the card.
         .accessibilityElement(children: .contain)
         .modifier(PortraitTimerTabs(
-            running: model.activeTimer?.status == .running,
-            eligible: horizontalSizeClass == .compact && verticalSizeClass == .regular &&
-                !usesCompactDial(for: geometry.size) && !voiceOver &&
-                !dynamicTypeSize.isAccessibilitySize && model.conflictMessage == nil
+            running: isTimerRunning,
+            eligible: eligible,
+            state: $portraitTabs,
+            currentEligible: $portraitTabsEligible
         ))
+    }
+
+    private func portraitDockPlacement(
+        hinge: TimerHingeLayout,
+        geometry: GeometryProxy,
+        topGap: CGFloat
+    ) -> TimerPrimaryControlDock.Placement? {
+        TimerPrimaryControlDock.placement(
+            TimerPrimaryControlDock.placement(
+                usesAccessibleLayout: dynamicTypeSize.isAccessibilitySize,
+                hinge: hinge,
+                isVerticallyCompact: verticalSizeClass == .compact
+            ),
+            clearingBannerOfHeight: model.conflictMessage == nil ? nil : conflictBannerHeight,
+            dockHeight: primaryControlDockHeight,
+            visibleHeight: geometry.size.height,
+            topGap: topGap
+        )
+    }
+
+    private func isPortraitTabsEligible(for size: CGSize) -> Bool {
+        PortraitTimerTabsState.isEligible(
+            horizontal: horizontalSizeClass,
+            vertical: verticalSizeClass,
+            usesCompactDial: usesCompactDial(for: size),
+            voiceOverEnabled: voiceOver,
+            usesAccessibleType: dynamicTypeSize.isAccessibilitySize,
+            hasSyncAlert: model.conflictMessage != nil || model.isHistoryResolutionBlocking
+        )
     }
     #endif
 
@@ -275,7 +315,8 @@ struct TimerScreen: View {
         containerSize: CGSize,
         topGap: CGFloat,
         hinge: TimerHingeLayout,
-        docksPrimaryControl: Bool
+        docksPrimaryControl: Bool,
+        onDialTap: (() -> Void)? = nil
     ) -> some View {
         VStack(spacing: 20) {
             if let conflict = model.conflictMessage {
@@ -289,7 +330,8 @@ struct TimerScreen: View {
                 minimumHeight: model.conflictMessage == nil ? Self.portraitMinimumHeight(availableHeight: containerSize.height, topGap: topGap) : nil,
                 portraitContainerSize: containerSize,
                 hinge: hinge,
-                docksPrimaryControl: docksPrimaryControl
+                docksPrimaryControl: docksPrimaryControl,
+                onDialTap: onDialTap
             )
         }
         .padding(.horizontal, TimerPortraitSpacing.screenMargin)
@@ -388,47 +430,84 @@ private struct TimerScreenIOSLandscapeContent: View {
     }
 }
 
+/// Focus-mode tab-bar state for the iOS portrait Timer. Only starting a timer
+/// in portrait hides the tab bar; rotating back from landscape or tapping the
+/// dial or leading "Show tabs" button restores navigation cleanly without
+/// competing with button or menu taps (R56-AP08).
+struct PortraitTimerTabsState: Equatable, Sendable {
+    var isFocused = false
+
+    static func isEligible(
+        horizontal: UserInterfaceSizeClass?,
+        vertical: UserInterfaceSizeClass?,
+        usesCompactDial: Bool,
+        voiceOverEnabled: Bool,
+        usesAccessibleType: Bool,
+        hasSyncAlert: Bool
+    ) -> Bool {
+        horizontal == .compact
+            && vertical == .regular
+            && !usesCompactDial
+            && !voiceOverEnabled
+            && !usesAccessibleType
+            && !hasSyncAlert
+    }
+
+    func isTabBarHidden(running: Bool, eligible: Bool) -> Bool {
+        isFocused && running && eligible
+    }
+
+    mutating func handleRunningChange(running: Bool, eligible: Bool) {
+        isFocused = running && eligible
+    }
+
+    mutating func revealTabs() {
+        isFocused = false
+    }
+
+    mutating func resetForDisappear() {
+        isFocused = false
+    }
+}
+
 #if os(iOS)
 private struct PortraitTimerTabs: ViewModifier {
     let running: Bool
     let eligible: Bool
-    // Only starting in portrait hides the tabs. Rotation back from landscape restores navigation.
-    @State private var focused = false
+    @Binding var state: PortraitTimerTabsState
+    @Binding var currentEligible: Bool
 
-    private var hidden: Bool { focused && running && eligible }
+    private var hidden: Bool {
+        state.isTabBarHidden(running: running, eligible: eligible)
+    }
 
     func body(content: Content) -> some View {
         content
             .toolbar(.visible, for: .navigationBar)
             .toolbar(hidden ? .hidden : .visible, for: .tabBar)
-            .toolbar {
-                if hidden {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button(action: { focused = false }) {
-                            Label(String(localized: "timer.show-tabs", defaultValue: "Show tabs"),
-                                  systemImage: "menubar.dock.rectangle")
-                        }
-                        .accessibilityIdentifier(TimerShowChromeButton.identifier)
-                    }
-                }
+            .onAppear { currentEligible = eligible }
+            .onChange(of: eligible) { _, newValue in currentEligible = newValue }
+            .onChange(of: running) { _, isRunning in
+                state.handleRunningChange(running: isRunning, eligible: eligible)
             }
-            .simultaneousGesture(TapGesture().onEnded { focused = false }, isEnabled: hidden)
-            .onChange(of: running) { focused = running && eligible }
-            .onDisappear { focused = false }
+            .onDisappear {
+                state.resetForDisappear()
+                currentEligible = false
+            }
     }
 }
 
 #endif
 /// The phone landscape Timer's way back to the tabs without rotating.
 private struct TimerShowChromeButton: View {
-    static let identifier = "timer.show-tabs"
+    static let identifier = PrimaryRouteShowTabsAction.accessibilityIdentifier
     let show: () -> Void
 
     var body: some View {
         Button(action: show) {
             Label(
-                String(localized: "timer.show-tabs", defaultValue: "Show tabs"),
-                systemImage: "menubar.dock.rectangle"
+                PrimaryRouteShowTabsAction.accessibilityLabel,
+                systemImage: PrimaryRouteShowTabsAction.symbolName
             )
             .frame(minWidth: 44, minHeight: 44)
             .contentShape(.rect)

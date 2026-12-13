@@ -736,3 +736,115 @@ struct CompactDialSizingTests {
         #expect(TimerMachineCard.compactDialHeight(for: size) == 0)
     }
 }
+
+// Pins the R56-AP08 fixes: portrait tab hiding never attaches a competing
+// simultaneous TapGesture to the ScrollView (only the non-interactive dial and
+// leading Show tabs button reveal tabs), and narrow 375pt iOS toolbars swap the
+// leading `.navigation` slot to an icon-only Show tabs button instead of
+// crowding `.topBarTrailing` beside Account.
+@Suite("Portrait timer tabs and toolbar")
+struct PortraitTimerTabsAndToolbarTests {
+    @Test func eligibilityRequiresPortraitCompactWidthFullDialAndHealthyStandardUI() {
+        #expect(PortraitTimerTabsState.isEligible(
+            horizontal: .compact, vertical: .regular,
+            usesCompactDial: false, voiceOverEnabled: false,
+            usesAccessibleType: false, hasSyncAlert: false
+        ))
+        #expect(!PortraitTimerTabsState.isEligible(
+            horizontal: .regular, vertical: .regular,
+            usesCompactDial: false, voiceOverEnabled: false,
+            usesAccessibleType: false, hasSyncAlert: false
+        ))
+        #expect(!PortraitTimerTabsState.isEligible(
+            horizontal: .compact, vertical: .compact,
+            usesCompactDial: false, voiceOverEnabled: false,
+            usesAccessibleType: false, hasSyncAlert: false
+        ))
+        #expect(!PortraitTimerTabsState.isEligible(
+            horizontal: .compact, vertical: .regular,
+            usesCompactDial: true, voiceOverEnabled: false,
+            usesAccessibleType: false, hasSyncAlert: false
+        ))
+        #expect(!PortraitTimerTabsState.isEligible(
+            horizontal: .compact, vertical: .regular,
+            usesCompactDial: false, voiceOverEnabled: true,
+            usesAccessibleType: false, hasSyncAlert: false
+        ))
+        #expect(!PortraitTimerTabsState.isEligible(
+            horizontal: .compact, vertical: .regular,
+            usesCompactDial: false, voiceOverEnabled: false,
+            usesAccessibleType: true, hasSyncAlert: false
+        ))
+        #expect(!PortraitTimerTabsState.isEligible(
+            horizontal: .compact, vertical: .regular,
+            usesCompactDial: false, voiceOverEnabled: false,
+            usesAccessibleType: false, hasSyncAlert: true
+        ))
+    }
+
+    @Test func focusStateTransitionsPreservePortraitTabToggling() {
+        var state = PortraitTimerTabsState()
+        #expect(!state.isTabBarHidden(running: false, eligible: true))
+        #expect(!state.isTabBarHidden(running: true, eligible: true))
+
+        state.handleRunningChange(running: true, eligible: true)
+        #expect(state.isTabBarHidden(running: true, eligible: true))
+        #expect(!state.isTabBarHidden(running: true, eligible: false))
+
+        state.revealTabs()
+        #expect(!state.isTabBarHidden(running: true, eligible: true))
+
+        state.handleRunningChange(running: true, eligible: true)
+        #expect(state.isTabBarHidden(running: true, eligible: true))
+        state.resetForDisappear()
+        #expect(!state.isTabBarHidden(running: true, eligible: true))
+
+        state.handleRunningChange(running: true, eligible: false)
+        #expect(!state.isTabBarHidden(running: true, eligible: true))
+    }
+
+    @Test @MainActor func leadingToolbarSwapsToCompactShowTabsWithoutCrowdingTrailing() {
+        #expect(PrimaryRouteToolbarLayout.leadingItem(hasShowTabsAction: false) == .syncStatus)
+        #expect(PrimaryRouteToolbarLayout.leadingItem(hasShowTabsAction: true) == .showTabs)
+        #expect(PrimaryRouteShowTabsAction.accessibilityIdentifier == "timer.show-tabs")
+        #expect(PrimaryRouteShowTabsAction.symbolName == "menubar.dock.rectangle")
+        #expect(PrimaryRouteShowTabsAction.accessibilityLabel == "Show tabs")
+
+        var revealed = false
+        let action = PrimaryRouteShowTabsAction { revealed = true }
+        action.perform()
+        #expect(revealed)
+    }
+
+    @Test func portraitScrollRemovesCompetingSimultaneousTapAndTrailingToolbarItem() throws {
+        let timerScreen = try sourceFile("Sources/Views/TimerScreen.swift")
+        #expect(!timerScreen.contains(".simultaneousGesture("))
+        #expect(!timerScreen.contains("ToolbarItem(placement: .topBarTrailing)"))
+        #expect(timerScreen.contains(".environment(\\.primaryRouteShowTabsAction, portraitShowTabsAction)"))
+        #expect(timerScreen.contains("onDialTap: tabsHidden ? { portraitTabs.revealTabs() } : nil"))
+    }
+
+    @Test func dialRevealGestureLivesOnlyOnNonInteractiveDialSection() throws {
+        let timerCard = try sourceFile("Sources/Views/TimerMachineCard.swift")
+        #expect(!timerCard.contains(".simultaneousGesture("))
+        #expect(timerCard.contains("TapGesture().onEnded { onTap?() }"))
+        #expect(timerCard.contains("isEnabled: onTap != nil"))
+    }
+
+    @Test func primaryRouteToolbarUsesLeadingIconOnlyShowTabsAndSingleTrailingAccount() throws {
+        let toolbar = try sourceFile("Sources/Views/PrimaryRouteAccountToolbar.swift")
+        #expect(!toolbar.contains("ToolbarItem(placement: .topBarTrailing)"))
+        #expect(toolbar.components(separatedBy: "ToolbarItem(placement: .navigation)").count == 2)
+        #expect(toolbar.components(separatedBy: "ToolbarItem(placement: .primaryAction)").count == 2)
+        #expect(toolbar.contains(".labelStyle(.iconOnly)"))
+        #expect(toolbar.contains(".accessibilityIdentifier(PrimaryRouteShowTabsAction.accessibilityIdentifier)"))
+    }
+
+    private func sourceFile(_ relativePath: String) throws -> String {
+        let url = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appending(path: relativePath)
+        return try String(contentsOf: url, encoding: .utf8)
+    }
+}
