@@ -7,15 +7,9 @@ import UIKit
 struct TasksScreen: View {
     @Environment(\.mainTabSelection) private var mainTabSelection
     @Environment(\.portraitTimerFocus) private var focusedTimer
-    @AppStorage("taskBoardOrder", store: DefaultStorageLocation.defaults) private var order = ""
-    @AppStorage("taskBoardDone", store: DefaultStorageLocation.defaults) private var completed = ""
     @State private var showsCompleted = false
 
-    private var done: Set<UUID> { Set(ids(completed)) }
-
-    private func ids(_ list: String) -> [UUID] {
-        list.split(separator: ",").compactMap { UUID(uuidString: String($0)) }
-    }
+    private var done: Set<UUID> { model.taskBoardDone }
 
     private func move(_ items: [String], to target: UUID) -> Bool {
         var sorted = summaries.map(\.id)
@@ -23,12 +17,12 @@ struct TasksScreen: View {
               done.contains(id) == done.contains(target),
               let from = sorted.firstIndex(of: id), let to = sorted.firstIndex(of: target) else { return false }
         sorted.insert(sorted.remove(at: from), at: to)
-        order = sorted.map(\.uuidString).joined(separator: ",")
+        model.setTaskBoardOrder(sorted)
         return true
     }
 
     private func toggleDone(_ id: UUID) {
-        completed = done.symmetricDifference([id]).map(\.uuidString).joined(separator: ",")
+        model.toggleTaskBoardDone(id)
         if done.contains(id) { showsCompleted = false }
     }
 
@@ -174,7 +168,7 @@ struct TasksScreen: View {
     /// the undo window ends.
     private var summaries: [TaskDailySummary] {
         let hidden = pendingDeletion.entry?.id
-        let rank = Dictionary(ids(order).enumerated().map { ($1, $0) }, uniquingKeysWith: min)
+        let rank = Dictionary(model.taskBoardOrder.enumerated().map { ($1, $0) }, uniquingKeysWith: min)
         let all = model.taskSummaries(for: today).sorted {
             rank[$0.id, default: .max] < rank[$1.id, default: .max]
         }

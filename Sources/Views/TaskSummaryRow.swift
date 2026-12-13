@@ -102,11 +102,22 @@ struct TaskSummaryRow: View {
                     .focused($focused)
                     .onAppear { focused = true }
                     .onSubmit(save)
-                Button("Rename", systemImage: "checkmark", action: save)
-                    .disabled(!FocusTask.acceptsDraft(draft))
-                Button("Cancel", systemImage: "xmark") { editing = false }
+                Button(action: save) {
+                    Label("Rename", systemImage: "checkmark")
+                        .labelStyle(.iconOnly)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(.rect)
+                }
+                .disabled(!FocusTask.acceptsDraft(draft))
+                Button {
+                    editing = false
+                } label: {
+                    Label("Cancel", systemImage: "xmark")
+                        .labelStyle(.iconOnly)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(.rect)
+                }
             }
-            .labelStyle(.iconOnly)
         } else {
             Text(summary.task.title)
                 .font(.body.weight(.semibold))
