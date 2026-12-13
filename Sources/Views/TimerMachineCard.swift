@@ -5,6 +5,11 @@ struct TimerMachineCard: View {
     let layout: TimerLayout
     var usesCompactDial = false
     var minimumHeight: CGFloat? = nil
+    /// Measured visible container size for the iOS portrait card, from the
+    /// parent GeometryReader. Drives the compact portrait dial width bound
+    /// proportionally so short screens stay compact without overflowing narrow
+    /// (320pt) windows.
+    var portraitContainerSize: CGSize? = nil
     /// Fixed content height for the iOS landscape card, measured by the
     /// parent from available geometry. GeometryReader dials need a bounded
     /// height; inside a vertical ScrollView they collapse to zero.
@@ -41,11 +46,45 @@ struct TimerMachineCard: View {
         return max(0, min(size.width * macDialWidthFraction, size.height))
     }
 
+    /// Share of the available portrait screen height reserved for the compact
+    /// 1:1 dial on short screens (SE class, compact split-screen). Keeps the
+    /// dial proportional to measured geometry while leaving vertical room for
+    /// the task picker and controls.
+    static let compactPortraitDialHeightFraction: CGFloat = 0.48
+
+    /// Share of measured container height used by the compact landscape dial.
+    static let compactDialHeightFraction: CGFloat = 0.375
+
+    /// Width-to-height ratio capping the compact landscape dial on narrow
+    /// containers and sizing it when no outer container height is supplied.
+    static let compactDialAspectRatio: CGFloat = 2.25
+
+    /// Compact portrait dial maximum width from measured screen geometry:
+    /// bounded by a proportional share of available height and by the inner
+    /// card width after screen margins and compact card padding, so 320pt
+    /// narrow windows never overflow horizontally. Returns nil until measured.
+    static func compactPortraitDialMaxWidth(for containerSize: CGSize) -> CGFloat? {
+        guard containerSize.width > 0, containerSize.height > 0 else { return nil }
+        let horizontalInsets = 2 * (TimerPortraitSpacing.screenMargin + TimerPortraitSpacing.compactControlInset)
+        let innerWidth = max(0, containerSize.width - horizontalInsets)
+        let heightBound = containerSize.height * compactPortraitDialHeightFraction
+        return min(innerWidth, heightBound)
+    }
+
+    /// Compact landscape dial height from measured container geometry:
+    /// proportional to height and capped by width / aspect ratio so compact
+    /// macOS and split-screen windows never clip vertically or stretch tall.
+    static func compactDialHeight(for size: CGSize) -> CGFloat {
+        guard size.width > 0, size.height > 0 else { return 0 }
+        return min(size.height * compactDialHeightFraction, size.width / compactDialAspectRatio)
+    }
+
     var body: some View {
         TimerMachineCardContent(
             model: model,
             layout: layout,
             usesCompactDial: usesCompactDial,
+            portraitContainerSize: portraitContainerSize,
             landscapeHeight: landscapeHeight,
             landscapeWidth: landscapeWidth,
             hinge: hinge,
@@ -78,6 +117,7 @@ private struct TimerMachineCardContent: View {
     let model: AppModel
     let layout: TimerLayout
     var usesCompactDial = false
+    var portraitContainerSize: CGSize? = nil
     var landscapeHeight: CGFloat? = nil
     var landscapeWidth: CGFloat? = nil
     var hinge = TimerHingeLayout(containerSize: .zero, divisions: [])
@@ -102,6 +142,7 @@ private struct TimerMachineCardContent: View {
                     model: model,
                     layout: layout,
                     usesCompactDial: usesCompactDial,
+                    portraitContainerSize: portraitContainerSize,
                     hinge: hinge,
                     docksPrimaryControl: docksPrimaryControl
                 )
@@ -115,22 +156,33 @@ private struct TimerMachineDialSection: View {
     let model: AppModel
     let layout: TimerLayout
     var usesCompactDial = false
+    var compactHeight: CGFloat? = nil
 
     var body: some View {
         VStack(spacing: 8) {
-            Group {
-                if let timer = model.activeTimer {
-                    TimerDial(timer: timer, model: model, layout: usesCompactDial ? .landscape : layout)
-                } else {
-                    IdleTimerDial(
-                        phase: model.selectedPhase,
-                        minutes: model.durationMinutes(for: model.selectedPhase),
-                        layout: usesCompactDial ? .landscape : layout,
-                        completedFocusCount: model.completedFocusCountToday
-                    )
-                }
+            if usesCompactDial, let compactHeight {
+                dialContent
+                    .frame(height: compactHeight)
+            } else if usesCompactDial {
+                dialContent
+                    .aspectRatio(TimerMachineCard.compactDialAspectRatio, contentMode: .fit)
+            } else {
+                dialContent
             }
-            .frame(height: usesCompactDial ? 120 : nil)
+        }
+    }
+
+    @ViewBuilder
+    private var dialContent: some View {
+        if let timer = model.activeTimer {
+            TimerDial(timer: timer, model: model, layout: usesCompactDial ? .landscape : layout)
+        } else {
+            IdleTimerDial(
+                phase: model.selectedPhase,
+                minutes: model.durationMinutes(for: model.selectedPhase),
+                layout: usesCompactDial ? .landscape : layout,
+                completedFocusCount: model.completedFocusCountToday
+            )
         }
     }
 }
@@ -145,9 +197,15 @@ private struct TimerMachineMacOSCard: View {
             if layout == .landscape {
                 GeometryReader { geometry in
                     let diameter = TimerMachineCard.macDialDiameter(for: geometry.size)
+                    let compactHeight = TimerMachineCard.compactDialHeight(for: geometry.size)
                     HStack(spacing: 28) {
-                        TimerMachineDialSection(model: model, layout: .portrait, usesCompactDial: usesCompactDial)
-                            .frame(width: diameter)
+                        TimerMachineDialSection(
+                            model: model,
+                            layout: .portrait,
+                            usesCompactDial: usesCompactDial,
+                            compactHeight: compactHeight
+                        )
+                        .frame(width: diameter)
                         TimerMachineMacOSAside(model: model, layout: layout)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -211,6 +269,12 @@ private struct TimerMachineIOSLandscapeCard: View {
         )
     }
 
+    private var compactDialHeight: CGFloat? {
+        guard let landscapeHeight else { return nil }
+        let width = landscapeWidth ?? landscapeHeight * TimerMachineCard.compactDialAspectRatio
+        return TimerMachineCard.compactDialHeight(for: CGSize(width: width, height: landscapeHeight))
+    }
+
     var body: some View {
         // Phone landscape: dial on the left, picker and controls stacked
         // in a side column on the right. Regular x regular stacks instead.
@@ -229,8 +293,13 @@ private struct TimerMachineIOSLandscapeCard: View {
             .padding()
         } else {
             HStack(spacing: 14) {
-                TimerMachineDialSection(model: model, layout: .landscape, usesCompactDial: usesCompactDial)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                TimerMachineDialSection(
+                    model: model,
+                    layout: .landscape,
+                    usesCompactDial: usesCompactDial,
+                    compactHeight: compactDialHeight
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 TimerLandscapeControlColumn(
                     model: model,
                     layout: layout,
@@ -422,6 +491,7 @@ private struct TimerMachineIOSPortraitCard: View {
     let model: AppModel
     let layout: TimerLayout
     var usesCompactDial = false
+    var portraitContainerSize: CGSize? = nil
     var hinge = TimerHingeLayout(containerSize: .zero, divisions: [])
     var docksPrimaryControl = false
     @State private var asidePanelHeight: CGFloat = 0
@@ -433,13 +503,18 @@ private struct TimerMachineIOSPortraitCard: View {
         )
     }
 
+    private var compactDialMaxWidth: CGFloat? {
+        guard usesCompactDial, let portraitContainerSize else { return nil }
+        return TimerMachineCard.compactPortraitDialMaxWidth(for: portraitContainerSize)
+    }
+
     var body: some View {
         if placesAside {
             bookAsideContent
         } else {
             VStack(spacing: 0) {
                 TimerMachineDialSection(model: model, layout: layout)
-                    .frame(width: usesCompactDial ? 270 : nil)
+                    .frame(maxWidth: compactDialMaxWidth)
                 Spacer(minLength: usesCompactDial ? 8 : 14)
                 VStack(spacing: usesCompactDial ? 8 : 14) {
                     TimerTaskPicker(model: model, layout: layout)
@@ -452,7 +527,7 @@ private struct TimerMachineIOSPortraitCard: View {
                     )
                 }
             }
-            .padding(usesCompactDial ? 14 : TimerPortraitSpacing.controlInset)
+            .padding(usesCompactDial ? TimerPortraitSpacing.compactControlInset : TimerPortraitSpacing.controlInset)
         }
     }
 

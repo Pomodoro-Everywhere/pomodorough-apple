@@ -636,3 +636,103 @@ struct SecondaryButtonContrastTests {
         #expect(light == PomodoroughTheme.porcelainSRGB)
     }
 }
+
+// Pins the R56-AP05 decision: compact portrait dial width and compact
+// landscape/macOS dial height derive proportionally from measured container
+// geometry instead of hardcoded 270pt / 120pt constants.
+@Suite("Compact dial sizing")
+struct CompactDialSizingTests {
+    private static let horizontalInsets =
+        2 * (TimerPortraitSpacing.screenMargin + TimerPortraitSpacing.compactControlInset)
+
+    @Test(arguments: [
+        CGSize(width: 320, height: 568),
+        CGSize(width: 320, height: 500),
+        CGSize(width: 320, height: 420),
+    ])
+    func narrow320ptWidthsNeverExceedInnerCardWidth(container: CGSize) {
+        let innerWidth = container.width - Self.horizontalInsets
+        let maxWidth = TimerMachineCard.compactPortraitDialMaxWidth(for: container)
+        #expect(maxWidth != nil)
+        #expect(maxWidth! > 0)
+        #expect(maxWidth! <= innerWidth)
+        #expect(maxWidth! <= container.height * TimerMachineCard.compactPortraitDialHeightFraction + 0.01)
+    }
+
+    @Test func narrow320ptClampsToInnerWidthInsteadOfOverflowing() {
+        // 320 - 2 * (16 + 14) = 260pt inner width; 568 * 0.48 = 272.64pt,
+        // so the bound clamps to 260pt instead of the old 270pt overflow.
+        let clamped = TimerMachineCard.compactPortraitDialMaxWidth(for: CGSize(width: 320, height: 568))
+        #expect(clamped == 260)
+        // Ultra-narrow containers below the insets floor at zero.
+        let ultraNarrow = TimerMachineCard.compactPortraitDialMaxWidth(for: CGSize(width: 50, height: 400))
+        #expect(ultraNarrow == 0)
+    }
+
+    @Test func iPhoneSE2PortraitUsesProportionalCompactDial() {
+        // iPhone SE 2 (375x667) leaves ~547pt visible between nav and tab bars.
+        let visibleSE2 = CGSize(width: 375, height: 547)
+        #expect(TimerScreen.usesCompactDial(for: visibleSE2))
+        #expect(!TimerScreen.usesCompactDial(for: visibleSE2, usesAccessibleLayout: true))
+        let maxWidth = TimerMachineCard.compactPortraitDialMaxWidth(for: visibleSE2)
+        #expect(maxWidth != nil)
+        #expect(abs(maxWidth! - 547 * TimerMachineCard.compactPortraitDialHeightFraction) < 0.01)
+        #expect(maxWidth! < visibleSE2.width - Self.horizontalInsets)
+
+        // Even at full 375x667 bounds, width stays capped at the 315pt inner card width.
+        let fullSE2 = CGSize(width: 375, height: 667)
+        #expect(TimerMachineCard.compactPortraitDialMaxWidth(for: fullSE2) == 315)
+    }
+
+    @Test func iPhone12MiniPortraitKeepsFullDialUnlessHeightDrops() {
+        // iPhone 12 mini (375x812) has ~635pt visible portrait height.
+        let visible12Mini = CGSize(width: 375, height: 635)
+        #expect(!TimerScreen.usesCompactDial(for: visible12Mini))
+        #expect(!TimerScreen.usesCompactDial(for: CGSize(width: 375, height: 812)))
+
+        // When docked controls or split view drop height under 600pt, sizing scales proportionally.
+        let shortened = CGSize(width: 375, height: 580)
+        #expect(TimerScreen.usesCompactDial(for: shortened))
+        let maxWidth = TimerMachineCard.compactPortraitDialMaxWidth(for: shortened)
+        #expect(maxWidth != nil)
+        #expect(abs(maxWidth! - 580 * TimerMachineCard.compactPortraitDialHeightFraction) < 0.01)
+        #expect(maxWidth! <= shortened.width - Self.horizontalInsets)
+    }
+
+    @Test func proMaxPortraitKeepsFullDialAndScalesProportionallyWhenBound() {
+        let visibleProMax = CGSize(width: 430, height: 755)
+        #expect(!TimerScreen.usesCompactDial(for: visibleProMax))
+        #expect(!TimerScreen.usesCompactDial(for: CGSize(width: 430, height: 932)))
+
+        let proMaxBound = TimerMachineCard.compactPortraitDialMaxWidth(for: visibleProMax)
+        let se2Bound = TimerMachineCard.compactPortraitDialMaxWidth(for: CGSize(width: 375, height: 547))
+        #expect(proMaxBound != nil && se2Bound != nil)
+        #expect(proMaxBound! > se2Bound!)
+        #expect(proMaxBound! <= visibleProMax.width - Self.horizontalInsets)
+    }
+
+    @Test func compactMacOSDialHeightScalesWithHeightAndRespectsAspectRatio() {
+        let compactWindow = TimerMachineCard.compactDialHeight(for: CGSize(width: 600, height: 320))
+        let tallerWindow = TimerMachineCard.compactDialHeight(for: CGSize(width: 800, height: 500))
+        #expect(abs(compactWindow - 120) < 0.01)
+        #expect(abs(tallerWindow - 187.5) < 0.01)
+        #expect(tallerWindow > compactWindow)
+
+        // Narrow window caps height by width / compactDialAspectRatio so the dial stays wide.
+        let narrowTall = TimerMachineCard.compactDialHeight(for: CGSize(width: 270, height: 500))
+        #expect(abs(narrowTall - 270 / TimerMachineCard.compactDialAspectRatio) < 0.01)
+        #expect(narrowTall < 500 * TimerMachineCard.compactDialHeightFraction)
+    }
+
+    @Test(arguments: [
+        CGSize.zero,
+        CGSize(width: 0, height: 547),
+        CGSize(width: 375, height: 0),
+        CGSize(width: -10, height: 547),
+        CGSize(width: 375, height: -10),
+    ])
+    func unmeasuredContainerSizesReturnNilPortraitBoundAndZeroCompactHeight(size: CGSize) {
+        #expect(TimerMachineCard.compactPortraitDialMaxWidth(for: size) == nil)
+        #expect(TimerMachineCard.compactDialHeight(for: size) == 0)
+    }
+}
