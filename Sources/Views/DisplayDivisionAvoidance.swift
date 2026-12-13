@@ -1,10 +1,11 @@
 import SwiftUI
 
 /// Keeps a screen's content off an active display division, such as the
-/// fold of a half-open iPhone Duo (IOS27-22). Timer splits its card around
-/// the fold. Tasks, Pattern and Arrivals have no second pane, so their
-/// content moves into the reading-leading panel beside a vertical fold, or
-/// the top panel above a horizontal one, and the backdrop fills the rest.
+/// fold of a half-open iPhone Duo (IOS27-22, R56-AP07). Timer splits its
+/// card around the fold. Tasks, Pattern, Arrivals, Completed focus
+/// breakdown, and Network have no second pane, so their content moves into
+/// the reading-leading panel beside a vertical fold, or the top panel above
+/// a horizontal one, and the backdrop fills the rest.
 /// The panels come from the same measured geometry as the Timer
 /// (`TimerHingeLayout.usablePanels`). Without an active division every
 /// inset is zero and the layout is unchanged.

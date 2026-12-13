@@ -29,6 +29,7 @@ struct NetworkScreen: View {
             .frame(maxWidth: 760)
             .frame(maxWidth: .infinity)
         }
+        .avoidsDisplayDivisions()
         .background(TimerBackdrop())
         .navigationTitle("Network")
         .inlineNavigationTitleIfSupported()

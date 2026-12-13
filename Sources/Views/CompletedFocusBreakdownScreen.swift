@@ -15,6 +15,8 @@ struct CompletedFocusChartEntry: Identifiable {
 }
 
 struct CompletedFocusBreakdownScreen: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     let model: AppModel
 
     private static let chartColors = [
@@ -70,6 +72,7 @@ struct CompletedFocusBreakdownScreen: View {
                 breakdown(summaries, entries: entries)
             }
         }
+        .avoidsDisplayDivisions()
         .navigationTitle("Completed focus")
         .inlineNavigationTitleIfSupported()
     }
@@ -85,6 +88,10 @@ struct CompletedFocusBreakdownScreen: View {
                     taskList(entries)
                 }
                 .padding()
+                .padding(.bottom, TabBarScrollInset.bottom(
+                    safeBottom: proxy.safeAreaInsets.bottom,
+                    isAccessibilitySize: dynamicTypeSize.isAccessibilitySize
+                ))
                 .frame(maxWidth: 680)
                 .frame(maxWidth: .infinity)
             }
