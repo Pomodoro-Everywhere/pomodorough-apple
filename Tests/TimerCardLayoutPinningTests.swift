@@ -359,6 +359,127 @@ struct AppleHighFindingsTests {
         #expect(TimerTaskPicker.menuTitle(selectedID: long.id, tasks: [short, long]) == long.title)
         #expect(TimerTaskPicker.menuTitle(selectedID: UUID(), tasks: [short, long]) == "No task")
     }
+
+    @Test func pickerMenuTriggerMeetsTouchMinimumAtAccessibilitySizes() {
+        let accessibilitySizes: [DynamicTypeSize] = [
+            .accessibility1, .accessibility2, .accessibility3, .accessibility4, .accessibility5,
+        ]
+        #if os(iOS)
+        #expect(TimerTaskPicker.opensFromWholeRow(for: .large))
+        #expect(TimerTaskPicker.menuTriggerMinHeight(for: .large) == 0)
+        for size in accessibilitySizes {
+            #expect(!TimerTaskPicker.opensFromWholeRow(for: size))
+            let floor = TimerTaskPicker.menuTriggerMinHeight(for: size)
+            #expect(floor >= TimerTaskPicker.minimumTouchTarget)
+            #expect(floor >= TimerTaskPicker.pickerTitleMinHeight(for: size))
+        }
+        #else
+        #expect(!TimerTaskPicker.opensFromWholeRow(for: .large))
+        #expect(TimerTaskPicker.menuTriggerMinHeight(for: .large) == 0)
+        for size in accessibilitySizes {
+            #expect(!TimerTaskPicker.opensFromWholeRow(for: size))
+            #expect(TimerTaskPicker.menuTriggerMinHeight(for: size) == 0)
+        }
+        #endif
+    }
+
+    @Test @MainActor func pickerAccessibilityLayoutAvoidsDuplicateHeaderAndChevron() {
+        let model = AppModel.preview()
+        let selectedTitle = TimerTaskPicker.menuTitle(selectedID: model.selectedTaskID, tasks: model.tasks)
+        #expect(selectedTitle != "No task")
+        let picker = TimerTaskPicker(model: model, layout: .portrait)
+        let sizes: [DynamicTypeSize] = [
+            .accessibility1, .accessibility2, .accessibility3, .accessibility4, .accessibility5,
+        ]
+        for size in sizes {
+            let probe = PickerHierarchyProbe.inspect(picker.pickerBody(for: size), selectedTitle: selectedTitle)
+            #expect(probe.menuCount == 1, "\(size) must render one Menu")
+            #expect(probe.outsideHeaders == 1, "\(size) must keep one FOCUS TASK header outside the Menu")
+            #expect(probe.menuLabelHeaders == 0, "\(size) must not duplicate FOCUS TASK inside the Menu label")
+            #expect(probe.outsideChevrons == 0, "\(size) must not render a non-tappable chevron above the Menu")
+            #expect(probe.menuLabelChevrons == 1, "\(size) must render one chevron inside the Menu label")
+            #expect(probe.outsideTitles == 0, "\(size) must not duplicate the selected title outside the Menu")
+            #expect(probe.menuLabelTitles == 1, "\(size) must wrap the selected title inside the Menu label")
+            #expect(probe.disablesHitTesting == 0, "\(size) must not add a non-tappable faux row")
+        }
+        let duplicated = VStack {
+            Label("FOCUS TASK", systemImage: "checklist")
+            HStack {
+                Text(selectedTitle)
+                Image(systemName: "chevron.up.chevron.down")
+            }
+            .allowsHitTesting(false)
+            Menu {
+                Text("No task")
+            } label: {
+                Label("FOCUS TASK", systemImage: "chevron.up.chevron.down")
+            }
+        }
+        let regression = PickerHierarchyProbe.inspect(duplicated, selectedTitle: selectedTitle)
+        #expect(regression.outsideHeaders == 1)
+        #expect(regression.menuLabelHeaders == 1)
+        #expect(regression.outsideChevrons == 1)
+        #expect(regression.menuLabelChevrons == 1)
+        #expect(regression.outsideTitles == 1)
+        #expect(regression.menuLabelTitles == 0)
+        #expect(regression.disablesHitTesting == 1)
+    }
+}
+
+private struct PickerHierarchyProbe {
+    var menuCount = 0
+    var outsideHeaders = 0
+    var menuLabelHeaders = 0
+    var outsideChevrons = 0
+    var menuLabelChevrons = 0
+    var outsideTitles = 0
+    var menuLabelTitles = 0
+    var disablesHitTesting = 0
+
+    static func inspect(_ root: Any, selectedTitle: String) -> PickerHierarchyProbe {
+        var probe = PickerHierarchyProbe()
+        probe.walk(root, inMenuLabel: false, selectedTitle: selectedTitle)
+        return probe
+    }
+
+    private mutating func walk(_ node: Any, inMenuLabel: Bool, selectedTitle: String) {
+        let typeName = String(describing: type(of: node))
+        if typeName.hasPrefix("Menu<") {
+            menuCount += 1
+            for child in Mirror(reflecting: node).children where child.label == "label" {
+                walk(child.value, inMenuLabel: true, selectedTitle: selectedTitle)
+            }
+            return
+        }
+        if node is Image {
+            if Self.containsString("chevron.up.chevron.down", in: node) {
+                if inMenuLabel { menuLabelChevrons += 1 } else { outsideChevrons += 1 }
+            }
+            return
+        }
+        if node is Text {
+            if Self.containsString("FOCUS TASK", in: node) {
+                if inMenuLabel { menuLabelHeaders += 1 } else { outsideHeaders += 1 }
+            } else if Self.containsString(selectedTitle, in: node) {
+                if inMenuLabel { menuLabelTitles += 1 } else { outsideTitles += 1 }
+            }
+            return
+        }
+        if typeName.contains("AllowsHitTesting"),
+           Mirror(reflecting: node).children.contains(where: { ($0.value as? Bool) == false }) {
+            disablesHitTesting += 1
+        }
+        for child in Mirror(reflecting: node).children {
+            walk(child.value, inMenuLabel: inMenuLabel, selectedTitle: selectedTitle)
+        }
+    }
+
+    private static func containsString(_ target: String, in node: Any) -> Bool {
+        if let string = node as? String {
+            return string == target
+        }
+        return Mirror(reflecting: node).children.contains { containsString(target, in: $0.value) }
+    }
 }
 
 // Pins the Apple MEDIUM/LOW-findings fixes: proportional breakdown chart

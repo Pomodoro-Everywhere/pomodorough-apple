@@ -11,12 +11,17 @@ struct TimerTaskPicker: View {
     let layout: TimerLayout
 
     var body: some View {
-        if opensFromWholeRow {
+        pickerBody(for: dynamicTypeSize)
+    }
+
+    @ViewBuilder
+    func pickerBody(for dynamicTypeSize: DynamicTypeSize) -> some View {
+        if Self.opensFromWholeRow(for: dynamicTypeSize) {
             // IOS27-05: the whole box is the menu's label, so a tap on the
             // caption or the padding opens it, not only the title line.
-            taskMenu(label: pickerBox)
+            taskMenu(label: pickerBox(for: dynamicTypeSize))
         } else {
-            pickerBox
+            pickerBox(for: dynamicTypeSize)
         }
     }
 
@@ -24,9 +29,10 @@ struct TimerTaskPicker: View {
     /// portrait one but never below this (R55-AU10: it was 40 pt).
     static let minimumTouchTarget: CGFloat = 44
 
-    /// iOS at standard text sizes. Accessibility sizes keep the title
-    /// outside the menu (R54-AU02), and macOS keeps its native pull-down.
-    private var opensFromWholeRow: Bool {
+    /// iOS at standard text sizes wraps the whole row in the menu trigger.
+    /// Accessibility sizes keep the single header above the tappable task row
+    /// (R56-AP15), and macOS keeps its native pull-down.
+    static func opensFromWholeRow(for dynamicTypeSize: DynamicTypeSize) -> Bool {
         #if os(iOS)
         !dynamicTypeSize.isAccessibilitySize
         #else
@@ -34,16 +40,24 @@ struct TimerTaskPicker: View {
         #endif
     }
 
-    private var pickerBox: some View {
+    private static func reservesAccessibleTitleLines(for dynamicTypeSize: DynamicTypeSize) -> Bool {
+        #if os(iOS)
+        dynamicTypeSize.isAccessibilitySize
+        #else
+        false
+        #endif
+    }
+
+    private func pickerBox(for dynamicTypeSize: DynamicTypeSize) -> some View {
         Group {
             if dynamicTypeSize.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: 8) {
-                    pickerContent
+                    pickerContent(for: dynamicTypeSize)
                 }
             } else {
                 ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 12) { pickerContent }
-                    VStack(alignment: .leading, spacing: 8) { pickerContent }
+                    HStack(spacing: 12) { pickerContent(for: dynamicTypeSize) }
+                    VStack(alignment: .leading, spacing: 8) { pickerContent(for: dynamicTypeSize) }
                 }
             }
         }
@@ -98,6 +112,19 @@ struct TimerTaskPicker: View {
         #endif
     }
 
+    /// Minimum height for the menu trigger label. At iOS accessibility sizes
+    /// the selected-task row is the tap target and guarantees at least the
+    /// 44 pt system touch minimum alongside the two-line title floor.
+    static func menuTriggerMinHeight(for dynamicTypeSize: DynamicTypeSize) -> CGFloat {
+        #if os(iOS)
+        let titleFloor = pickerTitleMinHeight(for: dynamicTypeSize)
+        guard dynamicTypeSize.isAccessibilitySize else { return titleFloor }
+        return max(minimumTouchTarget, titleFloor)
+        #else
+        return 0
+        #endif
+    }
+
     /// Displayed menu title for a selection. No task covers nil and
     /// stale identifiers so the control never renders a blank title.
     /// Long titles pass through verbatim; wrapping is handled by the
@@ -141,51 +168,21 @@ struct TimerTaskPicker: View {
     #endif
 
     @ViewBuilder
-    private var pickerContent: some View {
+    private func pickerContent(for dynamicTypeSize: DynamicTypeSize) -> some View {
         Label("FOCUS TASK", systemImage: "checklist")
             .font(.caption.monospaced().bold())
             .foregroundStyle(PomodoroughTheme.sky)
             .labelStyle(.titleAndIcon)
             .accessibilityHidden(true)
-        if opensFromWholeRow {
-            menuLabel
+        if Self.opensFromWholeRow(for: dynamicTypeSize) {
+            menuLabel(for: dynamicTypeSize)
         } else {
-            pickerMenu
+            taskMenu(label: menuLabel(for: dynamicTypeSize))
         }
     }
 
     private var selectedTitle: String {
         Self.menuTitle(selectedID: model.selectedTaskID, tasks: model.tasks)
-    }
-
-    private var pickerMenu: some View {
-        VStack(alignment: .leading) {
-            if usesSeparateAccessibleTitle {
-                menuLabel
-                    .accessibilityElement(children: .combine)
-                    .accessibilityIdentifier("Focus task title")
-                    .allowsHitTesting(false)
-            }
-            taskMenu(label: compactMenuLabel)
-        }
-    }
-
-    @ViewBuilder
-    private var compactMenuLabel: some View {
-        if usesSeparateAccessibleTitle {
-            Label("FOCUS TASK", systemImage: "chevron.up.chevron.down")
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-        } else {
-            menuLabel
-        }
-    }
-
-    private var usesSeparateAccessibleTitle: Bool {
-        #if os(iOS)
-        dynamicTypeSize.isAccessibilitySize
-        #else
-        false
-        #endif
     }
 
     private func taskMenu(label: some View) -> some View {
@@ -220,11 +217,13 @@ struct TimerTaskPicker: View {
         )
     }
 
-    private var menuLabel: some View {
+    private func menuLabel(for dynamicTypeSize: DynamicTypeSize) -> some View {
         HStack(spacing: 6) {
             Text(selectedTitle)
                 .lineLimit(Self.pickerLineLimit(for: dynamicTypeSize))
-                .modifier(AccessibleTaskTitleLines(reservesLines: usesSeparateAccessibleTitle))
+                .modifier(AccessibleTaskTitleLines(
+                    reservesLines: Self.reservesAccessibleTitleLines(for: dynamicTypeSize)
+                ))
                 .minimumScaleFactor(Self.pickerScaleFactor(for: dynamicTypeSize))
                 .allowsTightening(true)
                 .multilineTextAlignment(Self.pickerMultilineAlignment(for: dynamicTypeSize))
@@ -236,8 +235,9 @@ struct TimerTaskPicker: View {
         }
         .foregroundStyle(PomodoroughTheme.ticket)
         .frame(maxWidth: .infinity, alignment: Self.pickerAlignment(for: dynamicTypeSize))
-        .frame(minHeight: Self.pickerTitleMinHeight(for: dynamicTypeSize))
+        .frame(minHeight: Self.menuTriggerMinHeight(for: dynamicTypeSize))
         .fixedSize(horizontal: false, vertical: true)
+        .contentShape(.rect)
     }
 }
 

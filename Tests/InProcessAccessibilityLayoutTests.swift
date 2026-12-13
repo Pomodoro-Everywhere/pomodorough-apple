@@ -95,6 +95,29 @@ struct InProcessAccessibilityLayoutTests {
         #expect(long.width <= 346)
     }
 
+    @Test(arguments: [DynamicTypeSize.accessibility4, .accessibility5])
+    func taskPickerRendersSingleHeaderAndTitleAtAccessibilitySizes(size: DynamicTypeSize) throws {
+        let title = "Write release notes"
+        let model = try InProcessUIHost.makeModel(tasks: [title], selectedTaskIndex: 0)
+        let fitting = InProcessUIHost.fittingSize(
+            TimerTaskPicker(model: model, layout: .portrait),
+            width: 345,
+            dynamicType: size
+        )
+        #expect(fitting.width <= 346)
+        #expect(fitting.height >= TimerTaskPicker.minimumTouchTarget)
+
+        let snapshot = try InProcessUIHost.render(
+            TimerTaskPicker(model: model, layout: .portrait),
+            size: CGSize(width: 345, height: max(220, fitting.height + 24)),
+            dynamicType: size
+        )
+        let headerCount = snapshot.drawnTexts.filter { $0 == "len:\("FOCUS TASK".count)" }.count
+        let titleCount = snapshot.drawnTexts.filter { $0 == "len:\(title.count)" }.count
+        #expect(headerCount == 1, "\(size): expected one FOCUS TASK header, got \(snapshot.drawnTexts)")
+        #expect(titleCount == 1, "\(size): expected one selected task title, got \(snapshot.drawnTexts)")
+    }
+
     @Test func padLandscapeTimerRendersInsideRegularBounds() throws {
         #expect(TimerScreen.usesStackedLandscape(horizontal: .regular, vertical: .regular))
         #expect(!TimerScreen.usesStackedLandscape(horizontal: .compact, vertical: .compact))
