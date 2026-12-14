@@ -282,6 +282,12 @@ jobs:
             ci-cas-v2-ios-macos-26-xcode-26.6-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Supporting/OptimizedTests.xcconfig') }}-
             ci-cas-v2-ios-macos-26-xcode-26.6-
 
+      - name: Cache iOS test products for unit and UI shards
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: /tmp/ios-test-products
+          key: release-ios-products-v1-${{ github.run_id }}-${{ github.run_attempt }}
+
       - name: Resolve Swift packages without trusting a broken sandbox
         run: >-
           python3 scripts/resolve_swift_packages.py
@@ -312,6 +318,8 @@ jobs:
         run: |
           set -euo pipefail
           shopt -s nullglob
+          rm -rf /tmp/ios-test-products
+          mkdir -p /tmp/ios-test-products
           items=()
           for path in "$DERIVED_DATA_PATH/Build/Products"/*.xctestrun \
                       "$DERIVED_DATA_PATH/Build/Products/Debug-iphonesimulator"/*.app \
@@ -321,16 +329,7 @@ jobs:
             items+=("${path#$DERIVED_DATA_PATH/Build/Products/}")
           done
           tar -cf - -C "$DERIVED_DATA_PATH/Build/Products" "${items[@]}" \
-            | zstd -3 -T0 -o "$RUNNER_TEMP/ios-test-products.tar.zst"
-
-      - name: Upload iOS test products
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: ios-test-products
-          path: ${{ runner.temp }}/ios-test-products.tar.zst
-          compression-level: 0
-          if-no-files-found: error
-          retention-days: 1
+            | zstd -3 -T0 -o /tmp/ios-test-products/ios-test-products.tar.zst
 
   test-ios:
     needs: [preflight, build-ios-tests]
@@ -425,18 +424,19 @@ jobs:
         shell: bash
         run: bash scripts/boot_ios_simulator.sh --udid "${{ steps.ios-sim.outputs.udid }}" --cache-dir /tmp/ios-sim-cache --no-wait
 
-      - name: Download iOS test products
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - name: Restore iOS test products
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
-          name: ios-test-products
-          path: ${{ runner.temp }}/ios-test-products
+          path: /tmp/ios-test-products
+          key: release-ios-products-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          fail-on-cache-miss: true
 
       - name: Extract iOS test products
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p "$DERIVED_DATA_PATH/Build/Products"
-          zstd -dc "$RUNNER_TEMP/ios-test-products/ios-test-products.tar.zst" \
+          zstd -dc /tmp/ios-test-products/ios-test-products.tar.zst \
             | tar -xf - -C "$DERIVED_DATA_PATH/Build/Products"
 
       - name: Wait for iOS simulator boot
@@ -471,13 +471,13 @@ jobs:
           retention-days: 7
 
   test-ios-ui:
-    needs: [preflight, build-ios-tests]
+    needs: [preflight, build-ios-tests, test-macos]
     runs-on: macos-26
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3]
     steps:
       - name: Check out repository
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -576,18 +576,19 @@ jobs:
         shell: bash
         run: bash scripts/boot_ios_simulator.sh --udid "${{ steps.ios-sim.outputs.udid }}" --cache-dir /tmp/ios-sim-cache --no-wait
 
-      - name: Download iOS test products
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - name: Restore iOS test products
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
-          name: ios-test-products
-          path: ${{ runner.temp }}/ios-test-products
+          path: /tmp/ios-test-products
+          key: release-ios-products-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          fail-on-cache-miss: true
 
       - name: Extract iOS test products
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p "$DERIVED_DATA_PATH/Build/Products"
-          zstd -dc "$RUNNER_TEMP/ios-test-products/ios-test-products.tar.zst" \
+          zstd -dc /tmp/ios-test-products/ios-test-products.tar.zst \
             | tar -xf - -C "$DERIVED_DATA_PATH/Build/Products"
 
       - name: Wait for iOS simulator boot
@@ -603,7 +604,7 @@ jobs:
           ui_shard_args=()
           while IFS= read -r arg; do
             ui_shard_args+=("$arg")
-          done < <(python3 scripts/ui_test_shards.py --shard "${{ matrix.shard }}" --total 4)
+          done < <(python3 scripts/ui_test_shards.py --shard "${{ matrix.shard }}" --total 3)
           xcodebuild \
             -xctestrun "$xctestrun" \
             -destination "platform=iOS Simulator,id=${{ steps.ios-sim.outputs.udid }}" \
@@ -612,7 +613,7 @@ jobs:
             test-without-building
 
   test-watchos:
-    needs: [preflight, build-ios-simulator]
+    needs: [preflight, build-ios-simulator, package]
     runs-on: macos-26
     timeout-minutes: 60
     steps:
@@ -1421,7 +1422,7 @@ jobs:
           retention-days: 7
 
   build-macos:
-    needs: preflight
+    needs: [preflight, selftest]
     runs-on: macos-26
     timeout-minutes: 60
     steps:

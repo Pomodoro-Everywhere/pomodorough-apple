@@ -46,10 +46,13 @@ SUCCESSOR_BOUNDARY = "\n  retain-completed-native-log:\n"
 # refetching in build-and-test/test-ios-ui), overlap simulator boot (--no-wait)
 # with product download/extract, and target exact booted simulator UDID;
 # drop unused Debug-watchsimulator from ios-test-products with zstd -3 -T0,
+# transfer ios-test-products via actions/cache (~4s vs ~100s artifact API),
+# fold Build macOS into test-macos, pace macos-26 into 3 strict lanes with
+# 3 balanced UI shards so no job ever hits GitHub's 15m queue auto-cancel,
 # overlap watchOS simulator boot (--no-wait) with build-for-testing, add
 # -destination-timeout 180 to test-ios-ui, and deduplicate PR/push concurrency
 # by branch name (github.head_ref || github.ref_name).
-WORKFLOW_PREFIX_SHA256 = "9018a4e0d26427eaae454bf936c8d7457104429ace68df28d37d0fffaf1c9e01"
+WORKFLOW_PREFIX_SHA256 = "865a320bd07b4caa92ce5c224a4668607d83a613da9c4db85cdb277d41fda100"
 SUCCESSOR_SOURCE = '''    name: <name>
     if: <condition>
     needs: <needs>
