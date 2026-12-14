@@ -319,12 +319,11 @@ jobs:
                       "$DERIVED_DATA_PATH/Build/Products/Debug-iphonesimulator"/*.app \
                       "$DERIVED_DATA_PATH/Build/Products/Debug-iphonesimulator"/*.appex \
                       "$DERIVED_DATA_PATH/Build/Products/Debug-iphonesimulator"/*.xctest \
-                      "$DERIVED_DATA_PATH/Build/Products/Debug-iphonesimulator/PackageFrameworks" \
-                      "$DERIVED_DATA_PATH/Build/Products/Debug-watchsimulator"/*.app; do
+                      "$DERIVED_DATA_PATH/Build/Products/Debug-iphonesimulator/PackageFrameworks"; do
             items+=("${path#$DERIVED_DATA_PATH/Build/Products/}")
           done
           tar -cf - -C "$DERIVED_DATA_PATH/Build/Products" "${items[@]}" \
-            | zstd -1 -T0 -o "$RUNNER_TEMP/ios-test-products.tar.zst"
+            | zstd -3 -T0 -o "$RUNNER_TEMP/ios-test-products.tar.zst"
 
       - name: Upload iOS test products for UI shards
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -715,42 +714,10 @@ jobs:
       - name: Show Xcode version
         run: xcodebuild -version
 
-      - name: Cache SwiftPM packages
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: |
-            ${{ env.DERIVED_DATA_PATH }}/SourcePackages
-            ~/Library/Caches/org.swift.swiftpm/manifests
-          key: ci-spm-v4-macos-26-xcode-26.6-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
-          restore-keys: |
-            ci-spm-v4-macos-26-xcode-26.6-
-
-      - name: Cache DerivedData compilation and module caches
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: |
-            ${{ env.DERIVED_DATA_PATH }}/CompilationCache.noindex
-            ${{ env.DERIVED_DATA_PATH }}/SDKStatCaches.noindex
-          key: ci-cas-v2-watchos-macos-26-xcode-26.6-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Supporting/OptimizedTests.xcconfig') }}-${{ hashFiles('Watch/**/*.swift', 'Sources/WatchSyncPayload.swift', 'Sources/WatchCommandRefusal.swift', 'WatchTests/**/*.swift', 'WatchUITests/**/*.swift') }}
-          restore-keys: |
-            ci-cas-v2-watchos-macos-26-xcode-26.6-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Supporting/OptimizedTests.xcconfig') }}-
-            ci-cas-v2-watchos-macos-26-xcode-26.6-
-
-      - name: Resolve Swift packages without trusting a broken sandbox
-        run: >-
-          python3 scripts/resolve_swift_packages.py
-          --checkouts-dir "$DERIVED_DATA_PATH/SourcePackages/checkouts"
-          --prune-unused-cache
-          --
-          xcodebuild
-          -project Pomodorough.xcodeproj
-          -scheme Pomodorough-watchOS
-          -derivedDataPath "$DERIVED_DATA_PATH"
-          -resolvePackageDependencies
-
       # R55-AP05: the watch UI tests (WCH-02 to WCH-04) assume the 40 mm
       # watch with no paired iPhone, so the job creates a fresh, unpaired
-      # 40 mm simulator on the newest installed watchOS runtime.
+      # 40 mm simulator on the newest installed watchOS runtime. Boot it
+      # asynchronously before compiling so simulator startup overlaps build.
       - name: Provision 40 mm watchOS simulator
         id: watch-sim
         timeout-minutes: 15
@@ -802,12 +769,44 @@ jobs:
           path: /tmp/watchos-sim-cache
           key: ci-watchos-sim-data-v1-macos-26-xcode-26.6-watch40mm-${{ steps.watch-sim.outputs.runtime_build }}
 
-      - name: Boot watchOS simulator
+      - name: Start watchOS simulator boot
         shell: bash
-        run: bash scripts/boot_ios_simulator.sh --udid "${{ steps.watch-sim.outputs.udid }}" --cache-dir /tmp/watchos-sim-cache
+        run: bash scripts/boot_ios_simulator.sh --udid "${{ steps.watch-sim.outputs.udid }}" --cache-dir /tmp/watchos-sim-cache --no-wait
 
-      - name: Test watchOS
-        timeout-minutes: 15
+      - name: Cache SwiftPM packages
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            ${{ env.DERIVED_DATA_PATH }}/SourcePackages
+            ~/Library/Caches/org.swift.swiftpm/manifests
+          key: ci-spm-v4-macos-26-xcode-26.6-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          restore-keys: |
+            ci-spm-v4-macos-26-xcode-26.6-
+
+      - name: Cache DerivedData compilation and module caches
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            ${{ env.DERIVED_DATA_PATH }}/CompilationCache.noindex
+            ${{ env.DERIVED_DATA_PATH }}/SDKStatCaches.noindex
+          key: ci-cas-v2-watchos-macos-26-xcode-26.6-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Supporting/OptimizedTests.xcconfig') }}-${{ hashFiles('Watch/**/*.swift', 'Sources/WatchSyncPayload.swift', 'Sources/WatchCommandRefusal.swift', 'WatchTests/**/*.swift', 'WatchUITests/**/*.swift') }}
+          restore-keys: |
+            ci-cas-v2-watchos-macos-26-xcode-26.6-${{ hashFiles('Pomodorough.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Supporting/OptimizedTests.xcconfig') }}-
+            ci-cas-v2-watchos-macos-26-xcode-26.6-
+
+      - name: Resolve Swift packages without trusting a broken sandbox
+        run: >-
+          python3 scripts/resolve_swift_packages.py
+          --checkouts-dir "$DERIVED_DATA_PATH/SourcePackages/checkouts"
+          --prune-unused-cache
+          --
+          xcodebuild
+          -project Pomodorough.xcodeproj
+          -scheme Pomodorough-watchOS
+          -derivedDataPath "$DERIVED_DATA_PATH"
+          -resolvePackageDependencies
+
+      - name: Build watchOS for testing
         shell: bash
         run: |
           set -euo pipefail
@@ -817,14 +816,34 @@ jobs:
           xcodebuild \
             -project Pomodorough.xcodeproj \
             -scheme Pomodorough-watchOS \
-            -destination "platform=watchOS Simulator,id=${{ steps.watch-sim.outputs.udid }}" \
+            -destination "generic/platform=watchOS Simulator" \
             -derivedDataPath "$DERIVED_DATA_PATH" \
             -xcconfig Supporting/OptimizedTests.xcconfig \
+            -disableAutomaticPackageResolution \
+            CODE_SIGNING_ALLOWED=NO \
+            SWIFT_SUPPRESS_WARNINGS=NO \
+            build-for-testing
+
+      - name: Wait for watchOS simulator boot
+        shell: bash
+        run: xcrun simctl bootstatus "${{ steps.watch-sim.outputs.udid }}" -b
+
+      - name: Test watchOS
+        timeout-minutes: 15
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project Pomodorough.xcodeproj \
+            -scheme Pomodorough-watchOS \
+            -destination "platform=watchOS Simulator,id=${{ steps.watch-sim.outputs.udid }}" \
+            -destination-timeout 180 \
+            -derivedDataPath "$DERIVED_DATA_PATH" \
             -resultBundlePath /tmp/PomodoroughTestResultsWatch/Pomodorough-watchOS.xcresult \
             -disableAutomaticPackageResolution \
             CODE_SIGNING_ALLOWED=NO \
             SWIFT_SUPPRESS_WARNINGS=NO \
-            test
+            test-without-building
 
       - name: Retain watchOS test evidence
         if: ${{ always() }}
@@ -980,6 +999,7 @@ jobs:
           xcodebuild \
             -xctestrun "$xctestrun" \
             -destination "platform=iOS Simulator,id=${{ steps.ios-sim.outputs.udid }}" \
+            -destination-timeout 180 \
             -resultBundlePath "$UI_RESULT_BUNDLE" \
             "${ui_shard_args[@]}" \
             test-without-building

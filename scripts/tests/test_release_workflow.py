@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[2]
 class ReleaseWorkflowTests(unittest.TestCase):
     def test_release_runs_interface_checker_and_checker_tests_directly(self) -> None:
         workflow = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
-        self.assertIn("python3 -m unittest discover -s scripts/tests -v", workflow)
+        self.assertIn("python3 scripts/run_script_tests.py", workflow)
         self.assertIn("python3 scripts/check_interface_contract.py", workflow)
 
     def test_release_publishes_only_after_exact_verification(self) -> None:
@@ -84,20 +84,38 @@ class ReleaseWorkflowTests(unittest.TestCase):
             workflow,
         )
         self.assertIn("xcode-26.6", workflow)
-        self.assertIn("1.97.1", workflow)
-        # DerivedData keys are unified so the gating shards share
-        # intermediates instead of recompiling per shard.
-        self.assertIn("release-deriveddata-macos-26-xcode-26.6-rust-1.97.1-", workflow)
-        self.assertNotIn("release-deriveddata-test-ios-", workflow)
-        self.assertNotIn("release-deriveddata-test-macos-", workflow)
-        self.assertNotIn("release-deriveddata-build-ios-sim-", workflow)
-        self.assertNotIn("release-deriveddata-build-ios-device-", workflow)
-        self.assertNotIn("release-deriveddata-build-macos-", workflow)
-        selftest = workflow.split("  selftest:")[1].split("\n  test-ios:")[0]
-        self.assertIn("python3 -m unittest discover -s scripts/tests -v", selftest)
+        # SwiftPM checkouts share CI's cache and CAS caches are keyed per SDK
+        # so iOS/macOS/watchOS and Release builds hit instead of clobbering.
+        self.assertIn("ci-spm-v4-macos-26-xcode-26.6-", workflow)
+        for cas_prefix in (
+            "ci-cas-v2-ios-macos-26-xcode-26.6-",
+            "ci-cas-v2-macos-macos-26-xcode-26.6-",
+            "ci-cas-v2-watchos-macos-26-xcode-26.6-",
+            "release-cas-v2-ios-sim-macos-26-xcode-26.6-",
+            "release-cas-v2-ios-device-macos-26-xcode-26.6-",
+            "release-cas-v2-macos-macos-26-xcode-26.6-",
+        ):
+            self.assertIn(cas_prefix, workflow)
+        self.assertNotIn("release-deriveddata-macos-26-xcode-26.6-", workflow)
+        self.assertIn("ci-ios-sim-data-v2-macos-26-xcode-26.6-iphone17-", workflow)
+        self.assertIn("ci-watchos-sim-data-v1-macos-26-xcode-26.6-watch40mm-", workflow)
+        self.assertGreaterEqual(workflow.count("scripts/boot_ios_simulator.sh"), 4)
+        # Non-macOS jobs stay on ubuntu-24.04 so macos-26 runner slots are
+        # reserved exclusively for Xcode builds and tests.
+        for linux_job, next_job in (
+            ("  preflight:", "\n  selftest:"),
+            ("  package-sbom:", "\n  package:"),
+            ("  package-and-release:", None),
+        ):
+            section = workflow.split(linux_job, 1)[1]
+            if next_job is not None:
+                section = section.split(next_job, 1)[0]
+            self.assertIn("runs-on: ubuntu-24.04", section)
+        selftest = workflow.split("  selftest:")[1].split("\n  build-ios-tests:")[0]
+        self.assertIn("python3 scripts/run_script_tests.py", selftest)
         preflight = workflow.split("  preflight:")[1].split("\n  selftest:")[0]
         self.assertIn("python3 scripts/check_interface_contract.py", preflight)
-        self.assertNotIn("python3 -m unittest discover -s scripts/tests -v", preflight)
+        self.assertNotIn("python3 scripts/run_script_tests.py", preflight)
         smoke = workflow.split("Clean-install and launch")[1].split("- name: Refresh checksums with SBOM")[0]
         self.assertIn('ps -p "$launch_pid" >/dev/null 2>&1', smoke)
         self.assertNotIn("state = running", smoke)

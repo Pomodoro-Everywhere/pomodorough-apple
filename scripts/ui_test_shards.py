@@ -15,57 +15,62 @@ TARGET = "PomodoroughUITests"
 SPLIT_THRESHOLD = 1
 DEFAULT_TEST_WEIGHT = 20
 
-# Measured CI runtimes (seconds) used only to pack shards evenly; newly added
-# classes/tests automatically use DEFAULT_TEST_WEIGHT.
+# Measured CI runtimes (seconds, CI run 49265994017 on iPhone 17 / macos-26)
+# used only to pack shards evenly; newly added classes/tests automatically use
+# DEFAULT_TEST_WEIGHT.
 CLASS_WEIGHTS = {
-    "PomodoroughInputRulesUITests": 20,
-    "PomodoroughNetworkFormUITests": 16,
-    "PomodoroughAccountFailureUITests": 22,
-    "PomodoroughHistoryRefreshUITests": 4,
+    "PomodoroughInputRulesUITests": 22,
+    "PomodoroughNetworkFormUITests": 36,
+    "PomodoroughAccountFailureUITests": 15,
+    "PomodoroughHistoryRefreshUITests": 20,
 }
 
 METHOD_WEIGHTS = {
-    "PomodoroughAccessibilityUITests/testTaskDeleteTargetEdgesAndCornersAtAccessibilityXXXL": 45,
-    "PomodoroughAccessibilityUITests/testTaskDeleteTargetEdgesAndCorners": 40,
-    "PomodoroughAccessibilityUITests/testAccessibilityExtraExtraExtraLargeKeepsCoreTasksReachable": 40,
-    "PomodoroughRoomJoinSafetyUITests/testInviteFieldFitsInBothOrientationsAtTheDefaultTextSize": 32,
-    "PomodoroughRoomJoinSafetyUITests/testInviteFieldFitsInBothOrientationsAtTheLargestTextSize": 35,
-    "PomodoroughRoomJoinSafetyUITests/testInviteFieldFitsInBothOrientationsAtTheThirdAccessibilityTextSize": 32,
-    "PomodoroughAccessibilityUITests/testPhoneLandscapeTimerTabSelectionShowsResponsiveCard": 40,
-    "PomodoroughRoomJoinSafetyUITests/testInviteFieldFitsInBothOrientationsAtTheLargestStandardTextSize": 32,
-    "PomodoroughAccessibilityUITests/testTimerControlsFitAboveTabsWithoutScrolling": 22,
-    "PomodoroughAccessibilityUITests/testPhoneLandscapeTimerChromeRestoresNavigationOnPortrait": 30,
-    "PomodoroughAccessibilityUITests/testForcedRTLTestConfigurationMirrorsAndKeepsEnglishRoutesReachable": 25,
-    "PomodoroughAccessibilityUITests/testPhaseRowFrameAndTapsAcrossEdges": 18,
-    "PomodoroughLandscapeChromeUITests/testLandscapeTimerControlsStayApartAndShowTabsRestoresChrome": 16,
-    "PomodoroughLandscapeChromeUITests/testLandscapeTimerControlsStayApartAndInsideWindowAtXXXL": 18,
-    "PomodoroughAU01ComposerFocusUITests/testAU01FocusSubmitAndUnfocusPreserveFullTitle": 28,
-    "PomodoroughAU01ComposerFocusUITests/testAU03AddCollectsHeldInputBeforeStoringTitle": 18,
-    "PomodoroughRoomJoinSafetyUITests/testInviteFieldStaysAboveTheDockWhileTypingAndAfterAFailedJoin": 20,
-    "PomodoroughRoomJoinSafetyUITests/testValidateAndJoinStaysAboveTheKeyboardWithALongInvite": 24,
-    "PomodoroughRoomJoinSafetyUITests/testTypedLineStaysAboveTheDockAtTheLargestTextSize": 22,
-    "PomodoroughTaskRowSwipeUITests/testVerticalDragStartingOnTaskRowScrollsBoardAtAccessibilityXXXL": 26,
-    "PomodoroughTaskDeletionUndoUITests/testUndoBannerOutlastsFormerTimeoutAndCommitsOnBoundaries": 22,
-    "PomodoroughRoomJoinSafetyUITests/testFailedJoinKeepsSheetAndLeavesWorkspaceUnchanged": 18,
-    "PomodoroughRoomJoinSafetyUITests/testSheetOpensAtTheHeadingAtTheLargestTextSize": 14,
+    "PomodoroughAccessibilityUITests/testPhoneLandscapeTimerTabSelectionShowsResponsiveCard": 106,
+    "PomodoroughRoomJoinSafetyUITests/testInviteFieldFitsInBothOrientationsAtTheThirdAccessibilityTextSize": 83,
+    "PomodoroughRoomJoinSafetyUITests/testSheetOpensAtTheHeadingAtTheFirstAccessibilityTextSize": 78,
+    "PomodoroughAccessibilityUITests/testTaskDeleteTargetEdgesAndCornersAtAccessibilityXXXL": 55,
+    "PomodoroughAccessibilityUITests/testCreatingFocusTaskReturnsToIdleTimer": 55,
+    "PomodoroughAU01ComposerFocusUITests/testAU01FocusSubmitAndUnfocusPreserveFullTitle": 54,
+    "PomodoroughAU01ComposerFocusUITests/testAU03AddCollectsHeldInputBeforeStoringTitle": 53,
+    "PomodoroughAccessibilityUITests/testPhoneLandscapeTimerChromeRestoresNavigationOnPortrait": 48,
+    "PomodoroughRoomJoinSafetyUITests/testInviteFieldFitsInBothOrientationsAtTheLargestTextSize": 46,
+    "PomodoroughRoomJoinSafetyUITests/testValidateAndJoinStaysAboveTheKeyboardWithALongInvite": 41,
+    "PomodoroughLandscapeChromeUITests/testLandscapeTimerControlsStayApartAndInsideWindowAtXXXL": 39,
+    "PomodoroughAccessibilityUITests/testTimerProductionDivisionsAvoidCountdownAndActions": 38,
+    "PomodoroughRoomJoinSafetyUITests/testInviteFieldFitsInBothOrientationsAtTheLargestStandardTextSize": 37,
+    "PomodoroughTaskDeletionUndoUITests/testUndoBannerOutlastsFormerTimeoutAndCommitsOnBoundaries": 36,
+    "PomodoroughAccessibilityUITests/testSecondaryButtonsRenderSkipFinishCancel": 32,
+    "PomodoroughRoomJoinSafetyUITests/testInviteFieldFitsInBothOrientationsAtTheDefaultTextSize": 31,
+    "PomodoroughAccessibilityUITests/testAccessibilityExtraExtraExtraLargeKeepsCoreTasksReachable": 30,
+    "PomodoroughAccessibilityUITests/testTaskDeleteTargetEdgesAndCorners": 29,
+    "PomodoroughRoomJoinSafetyUITests/testInviteFieldStaysAboveTheDockWhileTypingAndAfterAFailedJoin": 28,
+    "PomodoroughLandscapeChromeUITests/testLandscapeTimerControlsStayApartAndShowTabsRestoresChrome": 25,
+    "PomodoroughAccessibilityUITests/testMiniTimerFollowsActiveFocusAcrossTabs": 25,
+    "PomodoroughTaskRowSwipeUITests/testRightToLeftSwipeFollowsTheFingerAndRevealsDelete": 24,
+    "PomodoroughRoomJoinSafetyUITests/testFailedJoinKeepsSheetAndLeavesWorkspaceUnchanged": 21,
+    "PomodoroughTaskDeletionUndoUITests/testKillDuringUndoWindowCommitsPendingAndKeepsUndoneTask": 18,
+    "PomodoroughAccessibilityUITests/testTimerControlsFitAboveTabsWithoutScrolling": 17,
+    "PomodoroughAccessibilityUITests/testEveryPrimaryRouteExposesAccountAndNetworkHierarchy": 17,
     "PomodoroughRoomJoinSafetyUITests/testValidateAndJoinAnswersTapsAcrossAllBarEdges": 16,
-    "PomodoroughTaskDeletionUndoUITests/testKillDuringUndoWindowCommitsPendingAndKeepsUndoneTask": 22,
-    "PomodoroughTaskRowSwipeUITests/testPartialAndFullSwipeDeleteActionsAndUndo": 18,
-    "PomodoroughRoomJoinSafetyUITests/testSheetOpensAtTheHeadingAtTheFirstAccessibilityTextSize": 14,
+    "PomodoroughAccessibilityUITests/testForcedRTLTestConfigurationMirrorsAndKeepsEnglishRoutesReachable": 14,
     "PomodoroughTimerAlertsRecoveryUITests/testNotNowAnswersATapBelowItsTextAtAccessibilityXXXL": 14,
+    "PomodoroughAccessibilityUITests/testPhaseRowFrameAndTapsAcrossEdges": 14,
+    "PomodoroughRoomJoinSafetyUITests/testTypedLineStaysAboveTheDockAtTheLargestTextSize": 13,
+    "PomodoroughLandscapeChromeUITests/testTappingRunningLandscapeCountdownRevealsTabsWithoutPausing": 13,
+    "PomodoroughTaskRowSwipeUITests/testVerticalDragStartingOnTaskRowScrollsBoardAtAccessibilityXXXL": 13,
+    "PomodoroughTimerAlertsRecoveryUITests/testAllowTimerAlertsAnswersATapNearTheTopEdgeOfItsBar": 13,
+    "PomodoroughRoomJoinSafetyUITests/testSheetOpensAtTheHeadingAtTheLargestTextSize": 13,
+    "PomodoroughTimerAlertsRecoveryUITests/testSkippingOnboardingStillExposesTimerAlertsRecoveryInAccount": 13,
+    "PomodoroughTaskRowSwipeUITests/testPartialAndFullSwipeDeleteActionsAndUndo": 13,
     "PomodoroughTaskDeletionUndoUITests/testUndoBannerActionsStayReachableAtAccessibilityXXXL": 12,
-    "PomodoroughAccessibilityUITests/testTimerProductionDivisionsAvoidCountdownAndActions": 12,
-    "PomodoroughAccessibilityUITests/testEveryPrimaryRouteExposesAccountAndNetworkHierarchy": 12,
-    "PomodoroughAccessibilityUITests/testSecondaryButtonsRenderSkipFinishCancel": 12,
-    "PomodoroughTaskRowSwipeUITests/testRightToLeftSwipeFollowsTheFingerAndRevealsDelete": 15,
-    "PomodoroughTimerAlertsRecoveryUITests/testSkippingOnboardingStillExposesTimerAlertsRecoveryInAccount": 12,
-    "PomodoroughTimerAlertsRecoveryUITests/testAllowTimerAlertsAnswersATapNearTheLeadingEdgeOfItsBar": 12,
-    "PomodoroughTimerAlertsRecoveryUITests/testAllowTimerAlertsAnswersATapNearTheTopEdgeOfItsBar": 12,
-    "PomodoroughTimerAlertsRecoveryUITests/testNotNowAnswersATapAboveItsText": 8,
-    "PomodoroughTimerAlertsRecoveryUITests/testNotNowAnswersATapBelowItsText": 8,
+    "PomodoroughTaskRowSwipeUITests/testBoardFocusMovesBetweenTasksAndUpdatesTimer": 11,
+    "PomodoroughTimerAlertsRecoveryUITests/testAllowTimerAlertsAnswersATapNearTheTrailingEdgeOfItsBar": 10,
+    "PomodoroughAccessibilityUITests/testVoiceOverUsesOneElementPerTimerTaskAndPhaseControl": 8,
+    "PomodoroughTimerAlertsRecoveryUITests/testNotNowAnswersATapAboveItsText": 7,
     "PomodoroughTimerAlertsRecoveryUITests/testAllowTimerAlertsAnswersATapNearTheBottomEdgeOfItsBar": 6,
-    "PomodoroughAccessibilityUITests/testVoiceOverUsesOneElementPerTimerTaskAndPhaseControl": 3,
-    "PomodoroughTimerAlertsRecoveryUITests/testAllowTimerAlertsAnswersATapNearTheTrailingEdgeOfItsBar": 3,
+    "PomodoroughTimerAlertsRecoveryUITests/testAllowTimerAlertsAnswersATapNearTheLeadingEdgeOfItsBar": 3,
+    "PomodoroughTimerAlertsRecoveryUITests/testNotNowAnswersATapBelowItsText": 2,
     # Duo-only tests skip immediately on non-Duo iPhones.
     "PomodoroughAccessibilityUITests/testDuoClosedToUnfoldedKeepsNavigationReachable": 1,
     "PomodoroughAccessibilityUITests/testDuoBookSelectedTitleAvoidsStartAtXXXL": 1,
@@ -125,6 +130,16 @@ AXXXL_METHODS = frozenset({
 })
 
 
+# Tests that always invalidate sharedResetApp or terminate the app, forcing
+# a cold launch both for themselves and for the immediately following test.
+COLD_RESET_METHODS = frozenset({
+    "PomodoroughAccessibilityUITests/testTimerProductionDivisionsAvoidCountdownAndActions",
+    "PomodoroughAccessibilityUITests/testVoiceOverUsesOneElementPerTimerTaskAndPhaseControl",
+    "PomodoroughTaskDeletionUndoUITests/testKillDuringUndoWindowCommitsPendingAndKeepsUndoneTask",
+    "PomodoroughTimerAlertsRecoveryUITests/testSkippingOnboardingStillExposesTimerAlertsRecoveryInAccount",
+})
+
+
 def launch_group(identifier: str) -> str:
     """Return the process launch profile key so matching tests cluster in one shard."""
     key = identifier.split("/", 1)[1] if "/" in identifier else identifier
@@ -132,6 +147,8 @@ def launch_group(identifier: str) -> str:
         return "skip"
     if key in AXXXL_METHODS:
         return "ax5"
+    if key in COLD_RESET_METHODS:
+        return "cold"
     if "LargestStandard" in key or "AtXXXL" in key:
         return "xxxl"
     if "ThirdAccessibility" in key:
@@ -152,7 +169,7 @@ def _bucket_cost(bucket: list[str], weights: dict[str, int], base_load: int) -> 
         group = launch_group(item)
         if group == "skip":
             continue
-        if previous is not None and (group != previous or group == "rtl"):
+        if previous is not None and (group != previous or group in ("rtl", "cold")):
             total += COLD_SWITCH_WEIGHT
         previous = group
     return total
@@ -176,7 +193,7 @@ def plan_shards(
         raise ValueError(f"initial_loads length {len(base_loads)} != total {total}")
     weights = dict(units)
     cap = ((sum(base_loads) + sum(weights.values())) / total) * 1.05
-    priority = {"ax5": 0, "l": 1, "xxxl": 2, "ax3": 2, "ax1": 2, "rtl": 2, "skip": 3}
+    priority = {"ax5": 0, "l": 1, "xxxl": 2, "ax3": 2, "ax1": 2, "rtl": 2, "cold": 2, "skip": 3}
     ordered = sorted(units, key=lambda item: (priority[launch_group(item[0])], -item[1], item[0]))
     buckets: list[list[str]] = [[] for _ in range(total)]
     for remaining_index, (identifier, _) in enumerate(ordered):

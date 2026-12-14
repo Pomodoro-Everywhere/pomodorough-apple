@@ -44,8 +44,11 @@ SUCCESSOR_BOUNDARY = "\n  retain-completed-native-log:\n"
 # cached post-migration watchOS simulator boot in test-watchos, nightly iOS 18 SE;
 # pack verified SharedCore into ios-test-products (fail-closed install without
 # refetching in build-and-test/test-ios-ui), overlap simulator boot (--no-wait)
-# with product download/extract, and target exact booted simulator UDID.
-WORKFLOW_PREFIX_SHA256 = "89276a0457e9a6ffbfe195f01b843a54a8f90116ab9771d0c6b20bb86e0af241"
+# with product download/extract, and target exact booted simulator UDID;
+# drop unused Debug-watchsimulator from ios-test-products with zstd -3 -T0,
+# overlap watchOS simulator boot (--no-wait) with build-for-testing, and add
+# -destination-timeout 180 to test-ios-ui.
+WORKFLOW_PREFIX_SHA256 = "0cdd8acd9f8ad0ae48af8e2c34f2a624885993b8c9683edc062218118a667794"
 SUCCESSOR_SOURCE = '''    name: <name>
     if: <condition>
     needs: <needs>
