@@ -350,9 +350,10 @@ jobs:
   test-ios-ui:
     needs: [preflight, test-ios]
     runs-on: macos-26
-    timeout-minutes: 20
+    timeout-minutes: 30
     strategy:
       fail-fast: false
+      max-parallel: 2
       matrix:
         shard: [1, 2, 3, 4, 5]
     steps:
@@ -464,7 +465,7 @@ jobs:
             test-without-building
 
   test-watchos:
-    needs: preflight
+    needs: [preflight, build-ios-simulator]
     runs-on: macos-26
     timeout-minutes: 60
     steps:
@@ -615,7 +616,7 @@ jobs:
           test
 
   test-macos:
-    needs: preflight
+    needs: [preflight, package-sbom]
     runs-on: macos-26
     timeout-minutes: 60
     steps:
@@ -765,6 +766,7 @@ jobs:
       - preflight
       - test-ios
       - test-macos
+      - package-and-release
     runs-on: macos-26
     timeout-minutes: 90
     env:
@@ -951,7 +953,7 @@ jobs:
           retention-days: 7
 
   build-ios-simulator:
-    needs: preflight
+    needs: [preflight, build-macos]
     runs-on: macos-26
     timeout-minutes: 60
     steps:
@@ -1381,7 +1383,7 @@ jobs:
   # parallel with the builds/tests instead of serializing package. Package
   # downloads the SBOM artifact and only refreshes checksums.
   package-sbom:
-    needs: preflight
+    needs: [preflight, build-ios-device]
     runs-on: macos-26
     timeout-minutes: 15
     permissions:
