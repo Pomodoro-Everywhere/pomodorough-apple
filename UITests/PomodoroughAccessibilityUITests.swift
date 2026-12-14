@@ -459,6 +459,11 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
         assertButtonsFit(["Start focus", "Skip to Short break"], portraitAppFrame: portraitAppFrame, portraitTabs: portraitTabs, in: app)
         app.buttons["Start focus"].tap()
         assertButtonsFit(["Pause", "Finish timer", "Cancel timer"], allowHiddenTabs: true, portraitAppFrame: portraitAppFrame, portraitTabs: portraitTabs, in: app)
+        // Immersive focus mode hides the interactive task picker alongside the
+        // tab bar on eligible phones; revealing chrome restores it while running.
+        if app.buttons["timer.show-tabs"].exists {
+            app.buttons["timer.show-tabs"].tap()
+        }
         let focusTaskPicker = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Focus task")).firstMatch
         XCTAssertTrue(focusTaskPicker.waitQuickly(timeout: 5))
         XCTAssertTrue(focusTaskPicker.isHittable)
