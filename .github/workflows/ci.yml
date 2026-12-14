@@ -29,7 +29,7 @@ permissions:
   attestations: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ inputs.candidate-request || github.ref }}
+  group: ci-${{ github.workflow }}-${{ inputs.candidate-request || github.head_ref || github.ref_name }}
   cancel-in-progress: true
 
 jobs:
