@@ -14,12 +14,15 @@ struct ModernTabs: View {
             }
             Tab("Tasks", systemImage: "checklist", value: MainTab.tasks) {
                 NavigationStack { TasksScreen(model: model) }
+                    .safeAreaInset(edge: .bottom, spacing: 0) { MiniTimer(model: model) }
             }
             Tab("Pattern", systemImage: "slider.horizontal.3", value: MainTab.pattern) {
                 NavigationStack { ServicePatternScreen(model: model) }
+                    .safeAreaInset(edge: .bottom, spacing: 0) { MiniTimer(model: model) }
             }
             Tab("Arrivals", systemImage: "clock.arrow.trianglehead.counterclockwise.rotate.90", value: MainTab.history) {
                 NavigationStack { HistoryScreen(model: model) }
+                    .safeAreaInset(edge: .bottom, spacing: 0) { MiniTimer(model: model) }
             }
         }
         .animation(reduceMotion ? nil : .default, value: selection)

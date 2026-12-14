@@ -82,6 +82,9 @@ struct MainContainer: View {
 #if os(macOS)
     private var macOSContent: some View {
         macOSDestination
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if destinationState.selectedTab != .timer { MiniTimer(model: model) }
+            }
             .animation(reduceMotion ? nil : .default, value: destinationState.selectedTab)
             .navigationTitle(MacOSSectionTitle.title(for: destinationState.selectedTab))
             .focusedSceneValue(\.macOSDestination, destinationState)

@@ -339,6 +339,35 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
     func testCreatingFocusTaskReturnsToIdleTimer() {
         continueAfterFailure = false
         let app = launchResetTestApplication()
+        createFocusTask(in: app)
+        XCTAssertTrue(app.buttons["Start focus"].exists)
+    }
+
+    func testMiniTimerFollowsActiveFocusAcrossTabs() {
+        continueAfterFailure = false
+        let app = launchResetTestApplication()
+        createFocusTask(in: app)
+        app.buttons["Start focus"].tap()
+        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5))
+        attachNavigationEvidence("focus-deadline", in: app, includeHierarchy: false, force: true)
+        let clock = app.buttons["miniTimer.clock"]
+        XCTAssertFalse(clock.exists)
+        app.buttons["Tasks"].tap()
+        XCTAssertTrue(clock.waitForExistence(timeout: 5))
+        XCTAssertTrue(clock.label.contains("Prepare slides"))
+        attachNavigationEvidence("mini-focus", in: app, includeHierarchy: false, force: true)
+        app.buttons["miniTimer.toggle"].tap()
+        app.buttons["Pattern"].tap()
+        XCTAssertEqual(app.buttons["miniTimer.toggle"].label, "Resume")
+        app.buttons["miniTimer.toggle"].tap()
+        app.buttons["Arrivals"].tap()
+        XCTAssertEqual(app.buttons["miniTimer.toggle"].label, "Pause")
+        clock.tap()
+        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5))
+        XCTAssertFalse(clock.exists)
+    }
+
+    private func createFocusTask(in app: XCUIApplication) {
         let picker = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Focus task,")).firstMatch
         XCTAssertTrue(picker.waitForExistence(timeout: 10))
         picker.tap()
@@ -353,7 +382,6 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
         field.typeText("Prepare slides")
         create.tap()
         XCTAssertTrue(app.buttons["Focus task, Prepare slides"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["Start focus"].exists)
     }
 
     func testVoiceOverUsesOneElementPerTimerTaskAndPhaseControl() {

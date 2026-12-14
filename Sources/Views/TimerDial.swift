@@ -40,7 +40,7 @@ struct TimerDial: View {
         max(1, Int((timer.plannedDurationMs + 59_999) / 60_000))
     }
 
-    private static func timeText(_ duration: TimeInterval) -> String {
+    static func timeText(_ duration: TimeInterval) -> String {
         let seconds = max(0, Int64(ceil(duration)))
         return String.localizedStringWithFormat(
             String(localized: "timer.time.minutes_seconds", defaultValue: "%1$02lld:%2$02lld"),
