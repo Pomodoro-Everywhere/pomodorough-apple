@@ -352,6 +352,8 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
         attachNavigationEvidence("focus-deadline", in: app, includeHierarchy: false, force: true)
         let clock = app.buttons["miniTimer.clock"]
         XCTAssertFalse(clock.exists)
+        revealTimerTabsIfHidden(in: app)
+        waitForHittable(app.buttons["Tasks"], in: app, timeout: 5)
         app.buttons["Tasks"].tap()
         XCTAssertTrue(clock.waitForExistence(timeout: 5))
         XCTAssertTrue(clock.label.contains("Prepare slides"))
@@ -365,6 +367,11 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
         clock.tap()
         XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5))
         XCTAssertFalse(clock.exists)
+    }
+
+    private func revealTimerTabsIfHidden(in app: XCUIApplication) {
+        let showTabs = app.buttons["timer.show-tabs"]
+        if showTabs.exists { showTabs.tap() }
     }
 
     private func createFocusTask(in app: XCUIApplication) {
@@ -509,9 +516,7 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
         assertButtonsFit(["Pause", "Finish timer", "Cancel timer"], allowHiddenTabs: true, portraitAppFrame: portraitAppFrame, portraitTabs: portraitTabs, in: app)
         // Immersive focus mode hides the interactive task picker alongside the
         // tab bar on eligible phones; revealing chrome restores it while running.
-        if app.buttons["timer.show-tabs"].exists {
-            app.buttons["timer.show-tabs"].tap()
-        }
+        revealTimerTabsIfHidden(in: app)
         let focusTaskPicker = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Focus task")).firstMatch
         XCTAssertTrue(focusTaskPicker.waitQuickly(timeout: 5))
         XCTAssertTrue(focusTaskPicker.isHittable)
