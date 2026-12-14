@@ -112,10 +112,24 @@ struct InProcessAccessibilityLayoutTests {
             size: CGSize(width: 345, height: max(220, fitting.height + 24)),
             dynamicType: size
         )
-        let headerCount = snapshot.drawnTexts.filter { $0 == "len:\("FOCUS TASK".count)" }.count
-        let titleCount = snapshot.drawnTexts.filter { $0 == "len:\(title.count)" }.count
-        #expect(headerCount == 1, "\(size): expected one FOCUS TASK header, got \(snapshot.drawnTexts)")
-        #expect(titleCount == 1, "\(size): expected one selected task title, got \(snapshot.drawnTexts)")
+        let headerToken = "len:\("FOCUS TASK".count)"
+        let titleToken = "len:\(title.count)"
+        let headerCount = snapshot.drawnTexts.filter { $0 == headerToken }.count
+        let titleCount = snapshot.drawnTexts.filter { $0 == titleToken }.count
+        // UIWindow.drawHierarchy(afterScreenUpdates: true) may invoke TextRenderer
+        // on both the live update pass and the snapshot pass (e.g. iOS 26.5), so
+        // assert exact 1:1 per-pass parity rather than raw single-pass count.
+        #expect(headerCount >= 1, "\(size): expected FOCUS TASK header, got \(snapshot.drawnTexts)")
+        #expect(headerCount == titleCount, "\(size): expected 1:1 header/title parity, got \(snapshot.drawnTexts)")
+        #expect(
+            snapshot.drawnTexts.count == headerCount + titleCount,
+            "\(size): unexpected extra text in \(snapshot.drawnTexts)"
+        )
+        let expectedPass: Set<String> = [headerToken, titleToken]
+        for index in stride(from: 0, to: snapshot.drawnTexts.count, by: 2) {
+            let pass = Set(snapshot.drawnTexts[index..<min(index + 2, snapshot.drawnTexts.count)])
+            #expect(pass == expectedPass, "\(size): expected one header and one title per pass, got \(snapshot.drawnTexts)")
+        }
     }
 
     @Test func padLandscapeTimerRendersInsideRegularBounds() throws {
