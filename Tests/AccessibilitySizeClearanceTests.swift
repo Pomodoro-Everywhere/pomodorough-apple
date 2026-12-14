@@ -145,11 +145,17 @@ struct R56AP14AccessibilityAndReduceMotionTests {
         let firstArg = try #require(withAnimations.first?.arguments.first)
         #expect(firstArg.hasPrefix("reduceMotion?nil:"))
 
+#if os(iOS)
+        let host = UIHostingController(rootView: JoinIrohRoomView(model: AppModel.preview(.local)))
+        let size = host.sizeThatFits(in: CGSize(width: 520, height: 460))
+        #expect(size.width > 0 && size.height > 0)
+#else
         let view = JoinIrohRoomView(model: AppModel.preview(.local))
             .frame(width: 520, height: 460)
         let renderer = ImageRenderer(content: view)
         renderer.scale = 1
         #expect(renderer.cgImage != nil)
+#endif
     }
 }
 
@@ -303,6 +309,7 @@ private struct FixedFrameBox: Equatable {
 private enum FixedFrameInspector {
     static func fixedFrames(in root: Any) -> [FixedFrameBox] {
         var found: [FixedFrameBox] = []
+        var visited = ViewMirrorVisited()
         var stack: [Any] = [root]
         while let current = stack.popLast() {
             let typeName = String(describing: type(of: current))
@@ -314,6 +321,9 @@ private enum FixedFrameInspector {
                 if box.width != nil || box.height != nil {
                     found.append(box)
                 }
+            }
+            guard visited.shouldDescend(into: current) else {
+                continue
             }
             for child in Mirror(reflecting: current).children {
                 stack.append(child.value)

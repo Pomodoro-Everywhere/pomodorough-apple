@@ -84,17 +84,32 @@ struct R56AP04HistoryResolutionContrastTests {
         #expect(!Self.writesColorScheme(.dark, outsideNavigationStack: true, in: innerOnly))
     }
 
+    @Test @MainActor func writesColorSchemeTerminatesOnCyclicReference() {
+        let cycle = CyclicModifierPayload()
+        cycle.peer = cycle
+        defer { cycle.peer = nil }
+        let plain = Text("Choose synchronized state")
+            .modifier(CyclicPayloadModifier(payload: cycle))
+        let dark = plain.environment(\.colorScheme, .dark)
+        #expect(!Self.writesColorScheme(.light, outsideNavigationStack: true, in: plain))
+        #expect(Self.writesColorScheme(.dark, outsideNavigationStack: true, in: dark))
+    }
+
     private static func writesColorScheme(
         _ expected: ColorScheme,
         outsideNavigationStack: Bool,
         in root: Any
     ) -> Bool {
+        var visited = ViewMirrorVisited()
         var stack: [Any] = [root]
         while let current = stack.popLast() {
             if matchesColorSchemeModifier(current, expected: expected) {
                 return true
             }
             if outsideNavigationStack && isNavigationStack(current) {
+                continue
+            }
+            guard visited.shouldDescend(into: current) else {
                 continue
             }
             for child in Mirror(reflecting: current).children {
@@ -123,5 +138,17 @@ struct R56AP04HistoryResolutionContrastTests {
 
     private static func isNavigationStack(_ value: Any) -> Bool {
         String(describing: type(of: value)).hasPrefix("NavigationStack<")
+    }
+}
+
+private final class CyclicModifierPayload {
+    var peer: CyclicModifierPayload?
+}
+
+private struct CyclicPayloadModifier: ViewModifier {
+    let payload: CyclicModifierPayload
+
+    func body(content: Content) -> some View {
+        content
     }
 }

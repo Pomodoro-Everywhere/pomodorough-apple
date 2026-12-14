@@ -119,20 +119,30 @@ struct LongBreakIndicatorRenderingTests {
 
     private func reflectedValues<T>(of _: T.Type, in value: Any) -> [T] {
         var matches: [T] = []
-        if let match = value as? T { matches.append(match) }
-        for child in Mirror(reflecting: value).children {
-            matches += reflectedValues(of: T.self, in: child.value)
+        var visited = ViewMirrorVisited()
+        var stack: [Any] = [value]
+        while let current = stack.popLast() {
+            if let match = current as? T { matches.append(match) }
+            guard visited.shouldDescend(into: current) else { continue }
+            for child in Mirror(reflecting: current).children {
+                stack.append(child.value)
+            }
         }
         return matches
     }
 
     private func accessibilityTraitDescriptions(in value: Any) -> [String] {
         var matches: [String] = []
-        if String(describing: type(of: value)).contains("AccessibilityTraitSet") {
-            matches.append(String(describing: value))
-        }
-        for child in Mirror(reflecting: value).children {
-            matches += accessibilityTraitDescriptions(in: child.value)
+        var visited = ViewMirrorVisited()
+        var stack: [Any] = [value]
+        while let current = stack.popLast() {
+            if String(describing: type(of: current)).contains("AccessibilityTraitSet") {
+                matches.append(String(describing: current))
+            }
+            guard visited.shouldDescend(into: current) else { continue }
+            for child in Mirror(reflecting: current).children {
+                stack.append(child.value)
+            }
         }
         return matches
     }

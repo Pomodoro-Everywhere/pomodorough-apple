@@ -87,6 +87,7 @@
 		15E2D16BB9DE2462C3ED9001 /* WatchCommandIdentityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20CAF1DC87018D590971EC77 /* WatchCommandIdentityTests.swift */; };
 		16647C16AB8B07E7DE2E87F9 /* GoogleSignInPrompt.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBA95F8D9316122AC7AED209 /* GoogleSignInPrompt.swift */; };
 		167F34974D8151D63A12FBA6 /* PomodoroughNetworkFormUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2F7E9DF15E6A2BEB99F3AB8 /* PomodoroughNetworkFormUITests.swift */; };
+		16C11D8C68C67B950FD8EB52 /* ViewMirrorTraversal.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF809FAF4F1765902E904B7A /* ViewMirrorTraversal.swift */; };
 		16F9187C57B011C7BAEA6BC4 /* WatchDialLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99B4FF937E977F05DDCBEA3C /* WatchDialLayout.swift */; };
 		170CDDA81ED1A2E2A6073FD6 /* TimerWidgetAccessibilityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F84EAC41BC7B63E7D0469A06 /* TimerWidgetAccessibilityTests.swift */; };
 		172BF30840E697CFE12E39A0 /* R55AP10CanonicalHeadFailClosedTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 09E992A2CD96763E4FBE1137 /* R55AP10CanonicalHeadFailClosedTests.swift */; };
@@ -167,6 +168,7 @@
 		30E628A65B1E39F112112726 /* AppVersionFooter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D22FC5B46A2BB3C487141DE /* AppVersionFooter.swift */; };
 		3101CD107A11DC219C0A7E83 /* ServicePatternCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2FE6D3C420FC1AB911E53262 /* ServicePatternCard.swift */; };
 		315B5C374737D5B2EFA639E4 /* TaskSummaryRowTitleWrapTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA870F04D1A90718D60D3519 /* TaskSummaryRowTitleWrapTests.swift */; };
+		3185905B6C85A165446BE1D0 /* ViewMirrorTraversal.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF809FAF4F1765902E904B7A /* ViewMirrorTraversal.swift */; };
 		31AABFCF264DDDC7288E83A3 /* TimerDomainModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5638C8571CF77F2AD16DC44 /* TimerDomainModels.swift */; };
 		3212C562F4AD5B75A6729E64 /* TaskDeletionUndo.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3DC04501D599DBFC20716AA2 /* TaskDeletionUndo.swift */; };
 		326E80EAF8E7EF503296DB33 /* EndpointIdentity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5131154CE2452672A3A4F700 /* EndpointIdentity.swift */; };
@@ -1281,6 +1283,7 @@
 		BB8C8481EAB6EB262147BFEB /* CompletedFocusBreakdownScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompletedFocusBreakdownScreen.swift; sourceTree = "<group>"; };
 		BBC28384B5C2D9155DDCD49E /* IrohEndpointNetworkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IrohEndpointNetworkTests.swift; sourceTree = "<group>"; };
 		BF74F82A1D861E3354B1547E /* BackgroundStaleAlarmTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundStaleAlarmTests.swift; sourceTree = "<group>"; };
+		BF809FAF4F1765902E904B7A /* ViewMirrorTraversal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViewMirrorTraversal.swift; sourceTree = "<group>"; };
 		BFB165522DBB1151AA79C835 /* PendingTaskDeletionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PendingTaskDeletionTests.swift; sourceTree = "<group>"; };
 		C1BF3F7FED0E32F32A493364 /* TimerHingeLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimerHingeLayout.swift; sourceTree = "<group>"; };
 		C1FDB69253E585ECC4340DA2 /* R55AP12MainActorLoadLeaseTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = R55AP12MainActorLoadLeaseTests.swift; sourceTree = "<group>"; };
@@ -1684,6 +1687,7 @@
 				DDC54AA96E93B5ABA535D695 /* UnitPositiveTests.swift */,
 				F54175943C275B92A7E12DA2 /* UserFacingFailureModelTests.swift */,
 				C7C42CE89900DD9A3AC4F49B /* UserFacingFailureTests.swift */,
+				BF809FAF4F1765902E904B7A /* ViewMirrorTraversal.swift */,
 				2F1089A9547802617B029D02 /* VoiceOverCountPluralTests.swift */,
 				B984C6E067218858ECFB2608 /* WatchAlertContractTests.swift */,
 				20CAF1DC87018D590971EC77 /* WatchCommandIdentityTests.swift */,
@@ -2521,6 +2525,7 @@
 				4A9136A6FAC18DF7D451623B /* UnitPositiveTests.swift in Sources */,
 				D56511E3994B20EF48C55A0D /* UserFacingFailureModelTests.swift in Sources */,
 				12293EEAEF3AF0BCDABBC267 /* UserFacingFailureTests.swift in Sources */,
+				16C11D8C68C67B950FD8EB52 /* ViewMirrorTraversal.swift in Sources */,
 				46C295A06D4B28C02FE40945 /* VoiceOverCountPluralTests.swift in Sources */,
 				A72A1C62544B5DCE87A987CA /* WatchAlertContractTests.swift in Sources */,
 				65073F62FDB15993376FBBCF /* WatchCommandIdentityTests.swift in Sources */,
@@ -2686,6 +2691,7 @@
 				05ADF2030E5861781198DA1B /* UnitPositiveTests.swift in Sources */,
 				D8FA7A69070E63F08367D97E /* UserFacingFailureModelTests.swift in Sources */,
 				919E2E28E498216B06B27967 /* UserFacingFailureTests.swift in Sources */,
+				3185905B6C85A165446BE1D0 /* ViewMirrorTraversal.swift in Sources */,
 				36D9A3EEAC69D37D07C1A128 /* VoiceOverCountPluralTests.swift in Sources */,
 				28D8165A0CB06DC9D7AD2963 /* WatchAlertContractTests.swift in Sources */,
 				15E2D16BB9DE2462C3ED9001 /* WatchCommandIdentityTests.swift in Sources */,
@@ -3686,7 +3692,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 71;
+				CURRENT_PROJECT_VERSION = 72;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
@@ -3708,7 +3714,7 @@
 				GOOGLE_REVERSED_CLIENT_ID = "com.googleusercontent.apps.614768274539-7pql3pdu31c8fctsp5ekdc3v2ej8isnr";
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
-				MARKETING_VERSION = 0.60.0;
+				MARKETING_VERSION = 0.60.1;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -3896,7 +3902,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 71;
+				CURRENT_PROJECT_VERSION = 72;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -3912,7 +3918,7 @@
 				GOOGLE_REVERSED_CLIENT_ID = "com.googleusercontent.apps.614768274539-7pql3pdu31c8fctsp5ekdc3v2ej8isnr";
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
-				MARKETING_VERSION = 0.60.0;
+				MARKETING_VERSION = 0.60.1;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
