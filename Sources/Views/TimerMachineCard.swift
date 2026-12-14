@@ -341,12 +341,16 @@ private struct TimerMachineIOSLandscapeCard: View {
             .padding()
         } else {
             HStack(spacing: 14) {
-                TimerMachineDialSection(
-                    model: model,
-                    layout: .landscape,
-                    usesCompactDial: usesCompactDial,
-                    compactHeight: compactDialHeight
-                )
+                // Keep the measured control column free for the picker and touch targets.
+                VStack {
+                    TimerMachineDialSection(
+                        model: model,
+                        layout: .landscape,
+                        usesCompactDial: usesCompactDial,
+                        compactHeight: compactDialHeight
+                    )
+                    TimerRunningHint(model: model)
+                }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 TimerLandscapeControlColumn(
                     model: model,
@@ -504,7 +508,7 @@ private struct TimerLandscapeControlColumn: View {
 
     private func column(_ form: TimerControlColumnForm) -> some View {
         VStack(spacing: TimerControlColumnFit.pickerSpacing) {
-            TimerTaskPicker(model: model, layout: layout)
+            TimerTaskPicker(model: model, layout: layout, showsRunningHint: false)
             controls(form)
         }
     }
@@ -521,7 +525,7 @@ private struct TimerLandscapeControlColumn: View {
 
     private var probes: some View {
         ZStack(alignment: .top) {
-            TimerTaskPicker(model: model, layout: layout)
+            TimerTaskPicker(model: model, layout: layout, showsRunningHint: false)
                 .fixedSize(horizontal: false, vertical: true)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pickerHeight = $0 }
             ForEach(TimerControlColumnForm.measured, id: \.self) { form in

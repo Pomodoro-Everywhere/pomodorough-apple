@@ -4,28 +4,37 @@ import SwiftUI
 import UIKit
 #endif
 
+struct TimerRunningHint: View {
+    let model: AppModel
+
+    var body: some View {
+        if model.activeTimer?.status == .running {
+            TimelineView(.everyMinute) { _ in
+                if let hint = model.runningTimerHint() {
+                    Text(hint)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(PomodoroughTheme.sky)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+    }
+}
+
 struct TimerTaskPicker: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @Environment(\.portraitTimerFocus) private var portraitTimerFocus
     @Bindable var model: AppModel
     let layout: TimerLayout
+    var showsRunningHint = true
 
     @State private var creatingTask = false
 
     var body: some View {
         VStack {
-            if model.activeTimer?.status == .running {
-                TimelineView(.everyMinute) { _ in
-                    if let hint = model.runningTimerHint() {
-                        Text(hint)
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(PomodoroughTheme.sky)
-                            .multilineTextAlignment(.center)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-            }
+            if showsRunningHint { TimerRunningHint(model: model) }
             taskChoice
         }
         .sheet(isPresented: $creatingTask) {
