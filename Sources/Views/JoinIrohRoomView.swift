@@ -67,44 +67,48 @@ struct JoinIrohRoomView: View {
         ZStack {
             RailwayBackdrop()
             ScrollViewReader { scroller in
-                // Keep the action bar outside the scroll view. Its error text
-                // changes the viewport itself, so scrolling to the field uses
-                // the new bottom edge even while the keyboard is moving.
-                VStack(spacing: 0) {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 20) {
-                            heading
-                            Text("Joining saves your current workspace, downloads the room's fixed genesis and operations, then switches views. Leaving restores your previous workspace unchanged.")
-                                .foregroundStyle(PomodoroughTheme.sky)
-                                .fixedSize(horizontal: false, vertical: true)
-                            inviteField
-                                .background(alignment: .top) { minimumInviteFieldProbe }
-                                .id(Self.inviteFieldAnchor)
-                                .onGeometryChange(for: CGFloat.self, of: \.size.height) { _ in
-                                    revealInviteField(with: scroller)
-                                }
-                            if !isJoinActionsDocked { joinActions }
-                            Text("Invite contains room secret and peer addresses. Treat it as sensitive. Endpoint secret key never leaves this device.")
-                                .font(.footnote)
-                                .foregroundStyle(PomodoroughTheme.steel)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        .padding(24)
-                        .frame(maxWidth: 620)
-                        .frame(maxWidth: .infinity)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 20) {
+                        heading
+                        Text("Joining saves your current workspace, downloads the room's fixed genesis and operations, then switches views. Leaving restores your previous workspace unchanged.")
+                            .foregroundStyle(PomodoroughTheme.sky)
+                            .fixedSize(horizontal: false, vertical: true)
+                        inviteField
+                            .background(alignment: .top) { minimumInviteFieldProbe }
+                            .id(Self.inviteFieldAnchor)
+                            .onGeometryChange(for: CGFloat.self, of: \.size.height) { _ in
+                                revealInviteField(with: scroller)
+                            }
+                        if !isJoinActionsDocked { joinActions }
+                        Text("Invite contains room secret and peer addresses. Treat it as sensitive. Endpoint secret key never leaves this device.")
+                            .font(.footnote)
+                            .foregroundStyle(PomodoroughTheme.steel)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                    .scrollDismissesKeyboard(.interactively)
-                    .onGeometryChange(for: CGFloat.self, of: \.size.height) { _ in
-                        revealInviteField(with: scroller)
-                    }
+                    .padding(Self.contentPadding)
+                    .frame(maxWidth: 620)
+                    .frame(maxWidth: .infinity)
+                }
+                .scrollDismissesKeyboard(.interactively)
+                // IOS18-06: the invite field grows to ten lines, which pushed
+                // "Validate and join" under the keyboard. A bottom inset rides
+                // the keyboard's safe area without inflating the ZStack when
+                // docked actions exceed the keyboard-free height on SE landscape.
+                .safeAreaInset(edge: .bottom, spacing: 0) {
                     if isJoinActionsDocked { dockedJoinActions }
+                }
+                .onScrollGeometryChange(for: CGFloat.self, of: \.contentInsets.bottom) { _, _ in
+                    revealInviteField(with: scroller)
+                }
+                .onChange(of: isJoinActionsDocked) {
+                    if joinError == nil { revealInviteField(with: scroller) }
                 }
             }
         }
         // The stack sits inside the safe area, so its height runs from the
         // navigation bar to the keyboard (or the bottom of the sheet). The
-        // dock shares that height with the scroll view, so docking does
-        // not change this measure.
+        // dock is an inset of the scroll view inside it, so docking does not
+        // change this measure.
         .onGeometryChange(for: CGFloat.self, of: \.size.height) { unobscuredHeight = $0 }
     }
 
@@ -121,14 +125,17 @@ struct JoinIrohRoomView: View {
     /// Both placements have the same width, so the measured action height
     /// does not change when they move.
     private var isJoinActionsDocked: Bool {
-        minimumInviteFieldHeight + joinActionsHeight <= unobscuredHeight
+        unobscuredHeight > 0
+            && minimumInviteFieldHeight > 0
+            && minimumInviteFieldHeight + joinActionsHeight <= unobscuredHeight
     }
 
     /// R55-AU15: phone landscape leaves less height than the four-line
-    /// field needs, which hid the typed first line under the navigation
-    /// bar. The field then starts at one line and still grows to ten.
+    /// field and its scroll-container padding need, which hid the typed first
+    /// line under the navigation bar or pushed actions too far under the
+    /// keyboard. The field then starts at one line and still grows to ten.
     private var inviteFieldLineLimit: ClosedRange<Int> {
-        minimumInviteFieldHeight <= unobscuredHeight ? 4...10 : 1...10
+        minimumInviteFieldHeight + Self.contentPadding <= unobscuredHeight ? 4...10 : 1...10
     }
 
     /// The field's height at four lines, whatever it holds: the same font
@@ -201,6 +208,7 @@ struct JoinIrohRoomView: View {
 
     private static let inviteFont = Font.callout.monospaced()
     private static let inviteFieldPadding: CGFloat = 14
+    private static let contentPadding: CGFloat = 24
 
     private var inviteField: some View {
         TextField("pomodorough1.…", text: $inviteText, prompt: invitePrompt, axis: .vertical)

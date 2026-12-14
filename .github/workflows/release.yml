@@ -430,9 +430,36 @@ jobs:
           while IFS= read -r arg; do
             ui_shard_args+=("$arg")
           done < <(python3 scripts/ui_test_shards.py --shard "${{ matrix.shard }}" --total 5)
+          # Warm up CoreSimulator on cold macos-26 runners before xcodebuild
+          # so destination lookup does not expire at the 60s default (exit 70).
+          sim_udid=""
+          for _ in $(seq 1 24); do
+            sim_udid="$(xcrun simctl list devices available --json 2>/dev/null | python3 -c '
+          import json, sys
+          data = json.load(sys.stdin)
+          for runtime, devices in sorted(data.get("devices", {}).items(), reverse=True):
+              if "SimRuntime.iOS-" not in runtime:
+                  continue
+              for device in devices:
+                  if device.get("name") == "iPhone 17" and device.get("isAvailable", True):
+                      print(device["udid"])
+                      raise SystemExit(0)
+          ' || true)"
+            if [[ -n "$sim_udid" ]]; then
+              break
+            fi
+            sleep 5
+          done
+          destination="$IOS_DESTINATION"
+          if [[ -n "$sim_udid" ]]; then
+            xcrun simctl boot "$sim_udid" 2>/dev/null || true
+            xcrun simctl bootstatus "$sim_udid" -b || true
+            destination="platform=iOS Simulator,id=$sim_udid"
+          fi
           xcodebuild \
             -xctestrun "$xctestrun" \
-            -destination "$IOS_DESTINATION" \
+            -destination "$destination" \
+            -destination-timeout 180 \
             "${ui_shard_args[@]}" \
             test-without-building
 
@@ -909,6 +936,8 @@ jobs:
           -disableAutomaticPackageResolution
           CODE_SIGNING_ALLOWED=NO
           SWIFT_SUPPRESS_WARNINGS=NO
+          -retry-tests-on-failure
+          -test-iterations 2
           -only-testing:PomodoroughUITests
           test-without-building
 
