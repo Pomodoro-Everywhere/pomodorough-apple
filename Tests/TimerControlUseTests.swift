@@ -8,6 +8,49 @@ import Testing
 /// controls to the timer's own; see `TimerControlSurfaceTests`.
 @Suite("IOS27-23 timer control use")
 struct TimerControlUseTests {
+    @Test @MainActor
+    func createFromPickerSelectsWithoutStartingAndReusesIdentity() async throws {
+        let fixture = try TimerControlFixture(seededTimerStatus: nil)
+        defer { fixture.cleanUp() }
+        let model = fixture.model
+        #expect(await model.addTask("  ", selectForTimer: true) == false)
+        #expect(await model.addTask("Plan day", selectForTimer: true))
+        let id = try #require(model.tasks.first?.id)
+        #expect(model.selectedTaskID == id)
+        model.selectFocusTask(nil, from: .timerControls)
+        #expect(await model.addTask("Plan day", selectForTimer: true))
+        #expect(model.tasks.count == 1)
+        #expect(model.selectedTaskID == id)
+        #expect(model.activeTimer == nil)
+    }
+
+    @Test @MainActor
+    func runningHintCountsUpcomingFocusOnlyInPreview() throws {
+        var state = TimerControlFixture.state(seededTimerStatus: .running)
+        state.history = (1...3).map {
+            TestFixtures.history(id: "focus-\($0)", durationMs: 60_000, elapsedMs: 60_000, date: TestFixtures.anchor)
+        }
+        let fixture = try TimerControlFixture(state: state, now: TimerControlFixture.launchDate)
+        defer { fixture.cleanUp() }
+        let model = fixture.model
+        let hint = try #require(model.runningTimerHint())
+        #expect(hint.contains(TimerPhase.longBreak.title))
+        #expect(model.history.count == 3)
+    }
+
+    @Test @MainActor
+    func runningHintFollowsPauseAndResume() throws {
+        let fixture = try TimerControlFixture(seededTimerStatus: .running)
+        defer { fixture.cleanUp() }
+        let model = fixture.model
+        let hint = try #require(model.runningTimerHint())
+        #expect(hint.contains(TimerPhase.shortBreak.title))
+        try #require(model.pause())
+        #expect(model.runningTimerHint() == nil)
+        try #require(model.resume())
+        #expect(model.runningTimerHint() == hint)
+    }
+
     @Test(arguments: TimerControlPath.allCases)
     @MainActor
     func timerControlReportsItsUse(_ path: TimerControlPath) throws {

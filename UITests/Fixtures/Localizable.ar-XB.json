@@ -1286,6 +1286,12 @@
         "value": "‏⟦Could not delete “%@”. The task is back in your list.⟧"
       }
     },
+    "Create": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Create⟧"
+      }
+    },
     "Create Iroh room": {
       "stringUnit": {
         "state": "translated",
@@ -1428,6 +1434,18 @@
       "stringUnit": {
         "state": "translated",
         "value": "‏⟦Enabling timer alerts⟧"
+      }
+    },
+    "Ends at %@": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Ends at %@⟧"
+      }
+    },
+    "Ends at %@ · %@ next": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Ends at %@ · %@ next⟧"
       }
     },
     "Exchanging changes": {

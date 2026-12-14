@@ -843,6 +843,43 @@ final class AppModel {
         timer.remaining(at: effectivePhysicalNow() ?? now())
     }
 
+    @ObservationIgnored private var breakPreview: (version: Int, day: Date, phase: TimerPhase?)?
+
+    func runningTimerHint() -> String? {
+        guard let timer = activeTimer, timer.status == .running else { return nil }
+        let reference = effectivePhysicalNow() ?? now()
+        let end = timer.anchorAt.addingTimeInterval(timer.remaining(at: timer.anchorAt))
+        guard end > reference else { return nil }
+        let time = end.formatted(date: .omitted, time: .shortened)
+        guard timer.phase == .focus, selectedPhase == .focus, !timerState.hasExplicitPhaseSelection,
+              Calendar.current.isDate(reference, inSameDayAs: end),
+              let phase = projectedBreak(at: end), phase.isBreak else {
+            return String(localized: "Ends at \(time)")
+        }
+        return String(localized: "Ends at \(time) · \(phase.title) next")
+    }
+
+    private func projectedBreak(at end: Date) -> TimerPhase? {
+        let day = Calendar.current.startOfDay(for: end)
+        let rows = history
+        if let breakPreview, breakPreview.version == historyVersion, breakPreview.day == day {
+            return breakPreview.phase
+        }
+        let phase: TimerPhase?
+        do {
+            let core = try taskIdentityCore ?? taskIdentityCoreProvider()
+            taskIdentityCore = core
+            phase = try TimerSessionController.phaseAfterFocus(
+                history: rows, on: end, core: core, includingUpcomingFocus: true
+            )
+        } catch {
+            Self.logger.error("Break preview unavailable: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
+            phase = nil
+        }
+        breakPreview = (historyVersion, day, phase)
+        return phase
+    }
+
     var pendingCommandCount: Int { timerState.pendingCommands.count }
     var pendingDurationOperationCount: Int { timerState.pendingDurationOperations.count }
     var pendingAutoStartOperationCount: Int { timerState.pendingAutoStartOperations.count }
@@ -1339,7 +1376,7 @@ final class AppModel {
     }
 
     @discardableResult
-    func addTask(_ title: String) async -> Bool {
+    func addTask(_ title: String, selectForTimer: Bool = false) async -> Bool {
         guard !isWorkspaceMutationBlocked else {
             refuseWorkspaceMutationDuringSignOut()
             return false
@@ -1366,8 +1403,10 @@ final class AppModel {
             errorMessage = UserFacingFailure.sentence(for: error, during: .addTask)
             return false
         }
-        guard !tasks.contains(where: { $0.id == task.id }) else { return true }
-        return enqueueTaskOperation(.upsert, task: task)
+        if !tasks.contains(where: { $0.id == task.id }), !enqueueTaskOperation(.upsert, task: task) {
+            return false
+        }
+        return !selectForTimer || selectFocusTask(task.id, from: .timerControls)
     }
 
     /// Returns whether the deletion is complete: the delete was written, or

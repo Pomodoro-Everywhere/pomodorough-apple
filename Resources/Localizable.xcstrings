@@ -1334,6 +1334,16 @@
         }
       }
     },
+    "Create": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Create"
+          }
+        }
+      }
+    },
     "Create Iroh room": {
       "localizations": {
         "en": {
@@ -1571,6 +1581,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Enabling timer alerts"
+          }
+        }
+      }
+    },
+    "Ends at %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ends at %@"
+          }
+        }
+      }
+    },
+    "Ends at %@ · %@ next": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ends at %@ · %@ next"
           }
         }
       }

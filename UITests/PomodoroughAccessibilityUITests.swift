@@ -336,6 +336,26 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
         add(hierarchy)
     }
 
+    func testCreatingFocusTaskReturnsToIdleTimer() {
+        continueAfterFailure = false
+        let app = launchResetTestApplication()
+        let picker = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Focus task,")).firstMatch
+        XCTAssertTrue(picker.waitForExistence(timeout: 10))
+        picker.tap()
+        let newTask = app.buttons["New task"]
+        XCTAssertTrue(newTask.waitForExistence(timeout: 5))
+        newTask.tap()
+        let field = app.textFields["Task name"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        let create = app.buttons["Create"]
+        XCTAssertFalse(create.isEnabled)
+        field.tap()
+        field.typeText("Prepare slides")
+        create.tap()
+        XCTAssertTrue(app.buttons["Focus task, Prepare slides"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Start focus"].exists)
+    }
+
     func testVoiceOverUsesOneElementPerTimerTaskAndPhaseControl() {
         continueAfterFailure = false
         let app = launchResetTestApplication()

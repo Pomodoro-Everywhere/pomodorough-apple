@@ -11,7 +11,30 @@ struct TimerTaskPicker: View {
     @Bindable var model: AppModel
     let layout: TimerLayout
 
+    @State private var creatingTask = false
+
     var body: some View {
+        VStack {
+            if model.activeTimer?.status == .running {
+                TimelineView(.everyMinute) { _ in
+                    if let hint = model.runningTimerHint() {
+                        Text(hint)
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(PomodoroughTheme.sky)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            taskChoice
+        }
+        .sheet(isPresented: $creatingTask) {
+            TimerTaskComposer(model: model)
+        }
+    }
+
+    @ViewBuilder
+    private var taskChoice: some View {
         if portraitTimerFocus.wrappedValue && model.activeTimer?.status == .running {
             if model.selectedTaskID != nil {
                 Text(selectedTitle)
@@ -198,6 +221,9 @@ struct TimerTaskPicker: View {
 
     private func taskMenu(label: some View) -> some View {
         Menu {
+            Button("New task", systemImage: "plus") { creatingTask = true }
+                .disabled(model.isWorkspaceMutationBlocked)
+            Divider()
             menuOptions
         } label: {
             label
@@ -249,6 +275,50 @@ struct TimerTaskPicker: View {
         .frame(minHeight: Self.menuTriggerMinHeight(for: dynamicTypeSize))
         .fixedSize(horizontal: false, vertical: true)
         .contentShape(.rect)
+    }
+}
+
+private struct TimerTaskComposer: View {
+    @Environment(\.dismiss) private var dismiss
+    @FocusState private var focused: Bool
+    @State private var title = ""
+    @State private var saving = false
+    let model: AppModel
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                TextField("Task name", text: $title)
+                    .focused($focused)
+                    .onSubmit(create)
+                    .disabled(saving)
+                if let error = model.errorMessage { Text(error) }
+            }
+            .navigationTitle("New task")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel", role: .cancel) { dismiss() }.disabled(saving)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Create", action: create).disabled(!canCreate)
+                }
+            }
+        }
+        .onAppear { focused = true }
+        .interactiveDismissDisabled(saving)
+    }
+
+    private var canCreate: Bool {
+        !saving && !FocusTask.isBlankDraft(title) && !model.isWorkspaceMutationBlocked
+    }
+
+    private func create() {
+        guard canCreate else { return }
+        saving = true
+        Task {
+            if await model.addTask(title, selectForTimer: true) { dismiss() }
+            saving = false
+        }
     }
 }
 
