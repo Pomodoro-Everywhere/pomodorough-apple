@@ -170,13 +170,15 @@ private struct InspectedBorderedControl {
 private enum BorderedControlInspector {
     static func inspect(_ root: Any) -> [InspectedBorderedControl] {
         var found: [InspectedBorderedControl] = []
-        walk(root, insideBorderedStyle: false, into: &found)
+        var visited = ViewMirrorVisited()
+        walk(root, insideBorderedStyle: false, visited: &visited, into: &found)
         return found
     }
 
     private static func walk(
         _ value: Any,
         insideBorderedStyle: Bool,
+        visited: inout ViewMirrorVisited,
         into found: inout [InspectedBorderedControl]
     ) {
         let typeName = String(describing: type(of: value))
@@ -184,12 +186,12 @@ private enum BorderedControlInspector {
             return
         }
         if let actions = value as? RoomMembershipActions {
-            walk(actions.body, insideBorderedStyle: insideBorderedStyle, into: &found)
+            walk(actions.body, insideBorderedStyle: insideBorderedStyle, visited: &visited, into: &found)
             return
         }
         if isBorderedStyleWrapper(value, typeName: typeName) {
             for child in Mirror(reflecting: value).children where child.label == "content" {
-                walk(child.value, insideBorderedStyle: true, into: &found)
+                walk(child.value, insideBorderedStyle: true, visited: &visited, into: &found)
             }
             return
         }
@@ -197,8 +199,11 @@ private enum BorderedControlInspector {
             found.append(analyzeControl(value))
             return
         }
+        guard visited.shouldDescend(into: value) else {
+            return
+        }
         for child in Mirror(reflecting: value).children {
-            walk(child.value, insideBorderedStyle: insideBorderedStyle, into: &found)
+            walk(child.value, insideBorderedStyle: insideBorderedStyle, visited: &visited, into: &found)
         }
     }
 
@@ -221,6 +226,7 @@ private enum BorderedControlInspector {
         var hasFixedHeight = false
         var hasContentShape = false
         var texts: [String] = []
+        var visited = ViewMirrorVisited()
         var stack: [Any] = [labelRoot]
 
         while let current = stack.popLast() {
@@ -247,6 +253,7 @@ private enum BorderedControlInspector {
                 texts.append(contentsOf: extractTextStrings(current))
                 continue
             }
+            guard visited.shouldDescend(into: current) else { continue }
             for child in Mirror(reflecting: current).children {
                 stack.append(child.value)
             }
@@ -279,6 +286,7 @@ private enum BorderedControlInspector {
 
     private static func extractTextStrings(_ text: Any) -> [String] {
         var found: [String] = []
+        var visited = ViewMirrorVisited()
         var stack: [Any] = [text]
         while let current = stack.popLast() {
             if let key = current as? LocalizedStringKey, let keyString = extractLocalizedKey(key) {
@@ -289,6 +297,7 @@ private enum BorderedControlInspector {
                 found.append(verbatim)
                 continue
             }
+            guard visited.shouldDescend(into: current) else { continue }
             for child in Mirror(reflecting: current).children {
                 stack.append(child.value)
             }

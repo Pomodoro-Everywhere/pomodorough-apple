@@ -442,6 +442,8 @@ private struct PickerHierarchyProbe {
         return probe
     }
 
+    private var visited = ViewMirrorVisited()
+
     private mutating func walk(_ node: Any, inMenuLabel: Bool, selectedTitle: String) {
         let typeName = String(describing: type(of: node))
         if typeName.hasPrefix("Menu<") {
@@ -469,16 +471,26 @@ private struct PickerHierarchyProbe {
            Mirror(reflecting: node).children.contains(where: { ($0.value as? Bool) == false }) {
             disablesHitTesting += 1
         }
+        guard visited.shouldDescend(into: node) else { return }
         for child in Mirror(reflecting: node).children {
             walk(child.value, inMenuLabel: inMenuLabel, selectedTitle: selectedTitle)
         }
     }
 
     private static func containsString(_ target: String, in node: Any) -> Bool {
-        if let string = node as? String {
-            return string == target
+        var visited = ViewMirrorVisited()
+        var stack: [Any] = [node]
+        while let current = stack.popLast() {
+            if let string = current as? String {
+                if string == target { return true }
+                continue
+            }
+            guard visited.shouldDescend(into: current) else { continue }
+            for child in Mirror(reflecting: current).children {
+                stack.append(child.value)
+            }
         }
-        return Mirror(reflecting: node).children.contains { containsString(target, in: $0.value) }
+        return false
     }
 }
 

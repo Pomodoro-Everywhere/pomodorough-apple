@@ -71,9 +71,11 @@ struct HistoryBreakdownContrastTests {
     }
 
     private static func foregroundColor(in view: Any) -> Color? {
+        var visited = ViewMirrorVisited()
         var stack: [Any] = [view]
         while let current = stack.popLast() {
             if let color = current as? Color { return color }
+            guard visited.shouldDescend(into: current) else { continue }
             for child in Mirror(reflecting: current).children {
                 stack.append(child.value)
             }

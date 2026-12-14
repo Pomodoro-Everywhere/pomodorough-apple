@@ -126,9 +126,11 @@ struct R56AP11SyncToolbarStatusContrastTests {
     }
 
     private static func firstColor(in root: Any) -> Color? {
+        var visited = ViewMirrorVisited()
         var stack: [Any] = [root]
         while let current = stack.popLast() {
             if let color = current as? Color { return color }
+            guard visited.shouldDescend(into: current) else { continue }
             for child in Mirror(reflecting: current).children {
                 stack.append(child.value)
             }
