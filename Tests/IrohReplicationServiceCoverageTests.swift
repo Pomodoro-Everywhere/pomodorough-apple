@@ -293,7 +293,7 @@ private final class IncomingMacPeerSession: @unchecked Sendable {
             let endpointTicket = try EndpointTicket.fromAddr(addr: bound.addr()).description
             let ticket = try EndpointTicket.fromString(str: serviceTicket)
             let connected = try await bound.connect(
-                addr: ticket.endpointAddr(),
+                addr: ticket.endpointAddr().localTestPeer(),
                 alpn: IrohProtocolV1.alpn
             )
             connection = connected

@@ -300,7 +300,6 @@ final class AppModel {
     private(set) var lastAccountSync: Date?
     private(set) var completionSyncFailed = false
     private var supportsTaskCompletionSync: Bool?
-    var accountPreview: BootstrapResponse? { accountSessionCoordinator.bootstrapSnapshot }
     /// IOS27-23: the person used a timer control in this process, from the
     /// Timer screen, the menu bar, a widget link or the Watch. A timer change
     /// that sync or automatic completion delivers leaves it false. It never
@@ -332,6 +331,10 @@ final class AppModel {
     private(set) var isHistoryResolutionOfflineEscapeActive = false
     private(set) var localHistoryResolutionCount = 0
     private(set) var remoteHistoryResolutionCount = 0
+    private(set) var accountPreview: CentralizedAccountSessionCoordinator.HistoryPreview?
+    var localPreview: CentralizedAccountSessionCoordinator.HistoryPreview {
+        .init(tasks: tasks, sessionCount: history.count, settings: timerState.settings)
+    }
     private(set) var needsPermissionIntroduction = false
     private(set) var replicationMode: ReplicationMode
     private(set) var irohStatus: IrohConnectionStatus = .stopped
@@ -4654,6 +4657,9 @@ final class AppModel {
         }
         if localHistoryResolutionCount != publication.localHistoryResolutionCount {
             localHistoryResolutionCount = publication.localHistoryResolutionCount
+        }
+        if accountPreview != publication.accountPreview {
+            accountPreview = publication.accountPreview
         }
         if remoteHistoryResolutionCount != publication.remoteHistoryResolutionCount {
             remoteHistoryResolutionCount = publication.remoteHistoryResolutionCount

@@ -5,31 +5,27 @@ struct HistoryConflictPreview: View {
 
     var body: some View {
         VStack(alignment: .leading) {
-            summary("This device", tasks: model.tasks, history: model.history,
-                    minutes: TimerPhase.allCases.map { model.durationMinutes(for: $0) },
-                    autoStart: model.autoStartBreaks)
-            if let snapshot = model.accountPreview {
-                let settings = snapshot.durationsMs
-                summary("Account", tasks: snapshot.tasks, history: snapshot.history,
-                        minutes: [settings.focus, settings.shortBreak, settings.longBreak].map { Int($0 / 60_000) },
-                        autoStart: snapshot.autoStartBreaks)
+            summary("This device", model.localPreview)
+            if let preview = model.accountPreview {
+                summary("Account", preview)
             }
         }
         .foregroundStyle(PomodoroughTheme.porcelain)
     }
 
     private func summary(
-        _ label: LocalizedStringKey, tasks: [FocusTask], history: [HistoryItem], minutes: [Int], autoStart: Bool
+        _ label: LocalizedStringKey, _ preview: CentralizedAccountSessionCoordinator.HistoryPreview
     ) -> some View {
-        VStack(alignment: .leading) {
+        let settings = preview.settings
+        return VStack(alignment: .leading) {
             Text(label).font(.headline)
-            Text("Tasks: \(tasks.count) · Sessions: \(history.count)")
-            if !tasks.isEmpty {
-                Text(tasks.prefix(3).map(\.title).formatted(.list(type: .and)))
+            Text("Tasks: \(preview.taskCount) · Sessions: \(preview.sessionCount)")
+            if !preview.taskTitles.isEmpty {
+                Text(preview.taskTitles.formatted(.list(type: .and)))
                     .lineLimit(3)
             }
-            Text("Focus \(minutes[0]) min · Short break \(minutes[1]) min · Long break \(minutes[2]) min")
-            Text(autoStart ? String(localized: "Breaks start automatically") : String(localized: "Breaks start manually"))
+            Text("Focus \(settings.focusMinutes) min · Short break \(settings.shortBreakMinutes) min · Long break \(settings.longBreakMinutes) min")
+            Text(settings.autoStartBreaks ? String(localized: "Breaks start automatically") : String(localized: "Breaks start manually"))
         }
         .font(.subheadline)
         .accessibilityElement(children: .combine)

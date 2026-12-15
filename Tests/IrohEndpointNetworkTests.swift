@@ -79,3 +79,19 @@ struct IrohEndpointNetworkTests {
         #expect(!directAddresses.isEmpty)
     }
 }
+
+extension EndpointAddr {
+    /// Both real endpoints live in the test process. Dial their advertised UDP
+    /// ports over loopback so VPN routes and local-network consent cannot
+    /// prevent a peer from reaching another socket on the same host.
+    func localTestPeer() throws -> EndpointAddr {
+        let sockets = try directAddresses().map { socket in
+            let suffix = try #require(socket.split(separator: ":").last)
+            let port = try #require(UInt16(suffix))
+            let host = socket.hasPrefix("[") ? "[::1]" : "127.0.0.1"
+            return "\(host):\(port)"
+        }
+        try #require(!sockets.isEmpty)
+        return EndpointAddr(id: id(), relayUrl: nil, addresses: sockets)
+    }
+}

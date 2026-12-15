@@ -23,7 +23,9 @@ final class CentralizedAccountSessionCoordinator {
     private let persistence: AppStatePersistenceCoordinator
     private(set) var publication: PublicationSnapshot
     private var syncOwnership = SyncOwnership()
-    private(set) var bootstrapSnapshot: BootstrapResponse?
+    private var bootstrapSnapshot: BootstrapResponse? {
+        didSet { publication.accountPreview = bootstrapSnapshot.map(HistoryPreview.init) }
+    }
     private var pendingLegacyMigration: AppStatePersistenceCoordinator.LoadTransition?
     private let legacyMigrationRoomStore: IrohRoomStore?
     private var pendingLegacyMigrationRoomID: String?
@@ -45,6 +47,27 @@ final class CentralizedAccountSessionCoordinator {
 }
 
 extension CentralizedAccountSessionCoordinator {
+    struct HistoryPreview: Equatable, Sendable {
+        let taskCount: Int
+        let taskTitles: [String]
+        let sessionCount: Int
+        let settings: TimerSettings
+
+        init(_ response: BootstrapResponse) {
+            var settings = TimerSettings()
+            settings.durationsMs = response.durationsMs
+            settings.autoStartBreaks = response.autoStartBreaks
+            self.init(tasks: response.tasks, sessionCount: response.history.count, settings: settings)
+        }
+
+        init(tasks: [FocusTask], sessionCount: Int, settings: TimerSettings) {
+            taskCount = tasks.count
+            taskTitles = tasks.prefix(3).map(\.title)
+            self.sessionCount = sessionCount
+            self.settings = settings
+        }
+    }
+
     struct PublicationSnapshot: Equatable, Sendable {
         var sessionState: AccountSessionState
         var isSyncing: Bool
@@ -52,6 +75,7 @@ extension CentralizedAccountSessionCoordinator {
         var historyResolutionState: AccountHistoryResolutionState
         var localHistoryResolutionCount: Int
         var remoteHistoryResolutionCount: Int
+        var accountPreview: HistoryPreview?
 
         init(
             sessionState: AccountSessionState,
