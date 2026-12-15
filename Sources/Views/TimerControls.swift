@@ -4,6 +4,20 @@ extension EnvironmentValues {
     @Entry var portraitTimerFocus: Binding<Bool> = .constant(false)
 }
 
+struct TimerCompletionHint: View {
+    let model: AppModel
+
+    var body: some View {
+        if model.activeTimer?.phase == .focus {
+            Text("Finish counts elapsed focus time. Cancel excludes it from totals.")
+                .font(.footnote)
+                .foregroundStyle(PomodoroughTheme.sky)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
 struct TimerControls: View {
     @Environment(\.portraitTimerFocus) private var portraitTimerFocus
 
@@ -26,6 +40,8 @@ struct TimerControls: View {
     /// dock shows `primaryOnly` and the card shows `secondaryOnly`.
     enum ControlGroup: Sendable {
         case all
+        /// The landscape dial column already displays the completion hint.
+        case buttonsOnly
         case primaryOnly
         case secondaryOnly
     }
@@ -134,27 +150,18 @@ struct TimerControls: View {
         switch group {
         case .all:
             VStack {
-                completionHint
+                TimerCompletionHint(model: model)
                 allControls(glass: glass)
             }
+        case .buttonsOnly:
+            allControls(glass: glass)
         case .primaryOnly:
             primaryButton(glass: glass)
         case .secondaryOnly:
             VStack(spacing: 14) {
-                completionHint
+                TimerCompletionHint(model: model)
                 secondaryStackedButtons(glass: glass)
             }
-        }
-    }
-
-    @ViewBuilder
-    private var completionHint: some View {
-        if model.activeTimer?.phase == .focus {
-            Text("Finish counts elapsed focus time. Cancel excludes it from totals.")
-                .font(.footnote)
-                .foregroundStyle(PomodoroughTheme.sky)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
         }
     }
 

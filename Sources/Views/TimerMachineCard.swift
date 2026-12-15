@@ -350,6 +350,7 @@ private struct TimerMachineIOSLandscapeCard: View {
                         compactHeight: compactDialHeight
                     )
                     TimerRunningHint(model: model)
+                    TimerCompletionHint(model: model)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 TimerLandscapeControlColumn(
@@ -518,6 +519,7 @@ private struct TimerLandscapeControlColumn: View {
             model: model,
             layout: layout,
             compact: form.usesCompactControls,
+            group: .buttonsOnly,
             finishCancelArrangement: form.finishCancelArrangement,
             hinge: hinge
         )
