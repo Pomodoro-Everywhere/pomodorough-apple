@@ -632,6 +632,11 @@ jobs:
           retention-days: 14
 
   test-watchos:
+    # Runs on nightly schedule, manual dispatch, or when a PR carries the
+    # `run-full-ui` label (and always gates releases in release.yml). Keeping
+    # routine push/PR runs to contracts + macOS + iOS unit tests keeps hosted
+    # macos-26 usage to 4 jobs in 3 lanes (<10m).
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'run-full-ui')
     needs: contracts
     runs-on: macos-26
     timeout-minutes: 15
@@ -819,6 +824,9 @@ jobs:
   # exactly. It sits before retain-completed-native-log so that job keeps
   # its pinned successor position at the end of the file.
   test-ios-ui:
+    # Runs on nightly schedule, manual dispatch, or when a PR carries the
+    # `run-full-ui` label (and always gates releases in release.yml).
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'run-full-ui')
     needs: [build-ios, test-watchos]
     runs-on: macos-26
     timeout-minutes: 20
