@@ -23,7 +23,7 @@ final class CentralizedAccountSessionCoordinator {
     private let persistence: AppStatePersistenceCoordinator
     private(set) var publication: PublicationSnapshot
     private var syncOwnership = SyncOwnership()
-    private var bootstrapSnapshot: BootstrapResponse?
+    private(set) var bootstrapSnapshot: BootstrapResponse?
     private var pendingLegacyMigration: AppStatePersistenceCoordinator.LoadTransition?
     private let legacyMigrationRoomStore: IrohRoomStore?
     private var pendingLegacyMigrationRoomID: String?

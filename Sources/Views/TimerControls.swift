@@ -133,13 +133,28 @@ struct TimerControls: View {
     private func controls(glass: Bool) -> some View {
         switch group {
         case .all:
-            allControls(glass: glass)
+            VStack {
+                completionHint
+                allControls(glass: glass)
+            }
         case .primaryOnly:
             primaryButton(glass: glass)
         case .secondaryOnly:
             VStack(spacing: 14) {
+                completionHint
                 secondaryStackedButtons(glass: glass)
             }
+        }
+    }
+
+    @ViewBuilder
+    private var completionHint: some View {
+        if model.activeTimer?.phase == .focus {
+            Text("Finish counts elapsed focus time. Cancel excludes it from totals.")
+                .font(.footnote)
+                .foregroundStyle(PomodoroughTheme.sky)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 

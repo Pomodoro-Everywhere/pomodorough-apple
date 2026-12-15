@@ -1551,7 +1551,6 @@ class CompletedNativeLogCaptureTests(unittest.TestCase):
 
     def test_repeating_caller_alarm_phase_is_preserved(self):
         source = textwrap.dedent(f"""
-            import linecache
             import signal
             import sys
             import time
@@ -1567,25 +1566,25 @@ class CompletedNativeLogCaptureTests(unittest.TestCase):
                 hits.append(time.monotonic())
                 if len(hits) == 1:
                     signal.pthread_sigmask(signal.SIG_BLOCK, {{signal.SIGALRM}})
-            def trace(frame, event, argument):
-                line = linecache.getline(frame.f_code.co_filename, frame.f_lineno).strip()
-                if frame.f_code is capture.claim_capture_alarm.__code__ and event == "line" \
-                        and line.startswith("conflict ="):
-                    sys.settrace(None)
-                    time.sleep(0.11)
-                return trace
+            # Pause only after the caller timer is suspended. Tracing every
+            # line can consume the first interval before suspension on CI.
+            prepare = capture.prepare_caller_alarm
+            def suspend(restore):
+                result = prepare(restore)
+                time.sleep(0.31)
+                return result
+            capture.prepare_caller_alarm = suspend
             signal.signal(signal.SIGALRM, caller_expired)
-            signal.setitimer(signal.ITIMER_REAL, 0.02, 0.04)
-            sys.settrace(trace)
+            signal.setitimer(signal.ITIMER_REAL, 0.1, 0.2)
             try:
                 with capture.capture_deadline(Client()):
                     raise AssertionError("caller interval was replaced")
             except capture.CaptureError as error:
                 assert str(error) == "existing process deadline", error
             remaining, interval = signal.getitimer(signal.ITIMER_REAL)
-            assert hits == [hits[0]], hits
-            assert 0.0 < remaining <= 0.04, remaining
-            assert 0.039 <= interval <= 0.041, interval
+            assert len(hits) == 1, hits
+            assert 0.0 < remaining <= 0.2, remaining
+            assert 0.199 <= interval <= 0.201, interval
             signal.pthread_sigmask(signal.SIG_UNBLOCK, {{signal.SIGALRM}})
             deadline = time.monotonic() + 2.0
             while len(hits) < 2 and time.monotonic() < deadline:

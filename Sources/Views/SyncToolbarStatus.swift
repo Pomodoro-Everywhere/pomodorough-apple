@@ -44,7 +44,7 @@ struct SyncToolbarStatus: View {
     /// about 2.3:1. The pinned secondary grey stays above 4.5:1.
     @ViewBuilder
     private var statusText: some View {
-        let text = Text(model.syncLabel.localizedUppercase)
+        let text = Text(model.syncLabel)
             .font(.caption2.monospaced().bold())
             .lineLimit(1)
         if canSync {
@@ -55,7 +55,7 @@ struct SyncToolbarStatus: View {
     }
 
     private var isHealthy: Bool {
-        model.conflictMessage == nil && !model.isHistoryResolutionBlocking
+        model.conflictMessage == nil && !model.isHistoryResolutionBlocking && !model.completionSyncFailed
     }
 }
 

@@ -6,6 +6,7 @@ struct TimerWidgetSnapshot: Codable, Equatable {
     static let kind = "PomodoroughTimer"
 
     let timer: TimerActivityAttributes.ContentState?
+    var timerID: String? = nil
 
     func isComplete(at date: Date) -> Bool {
         guard let timer else { return false }

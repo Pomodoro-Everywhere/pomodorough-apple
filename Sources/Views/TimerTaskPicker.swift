@@ -31,12 +31,28 @@ struct TimerTaskPicker: View {
     var showsRunningHint = true
 
     @State private var creatingTask = false
+    @State private var choice: FocusAssignment?
 
     var body: some View {
         VStack {
             if showsRunningHint { TimerRunningHint(model: model) }
             taskChoice
+            if let timer = model.activeTimer, timer.phase == .focus, displayedTaskID != model.selectedTaskID {
+                let next = Self.menuTitle(selectedID: model.selectedTaskID, tasks: model.tasks)
+                Text("Next focus: \(next)").font(.subheadline).foregroundStyle(PomodoroughTheme.sky)
+            } else if let task = model.continueTask {
+                HStack {
+                    Button("Continue \(task.title)") {
+                        model.selectFocusTask(task.id, from: .timerControls)
+                    }
+                    Button("Dismiss", systemImage: "xmark") { model.dismissContinue() }
+                        .labelStyle(.iconOnly)
+                        .frame(minWidth: 44, minHeight: 44)
+                }
+                .tint(PomodoroughTheme.ticket)
+            }
         }
+        .focusAssignmentDialog(model: model, choice: $choice)
         .sheet(isPresented: $creatingTask) {
             TimerTaskComposer(model: model)
         }
@@ -45,13 +61,12 @@ struct TimerTaskPicker: View {
     @ViewBuilder
     private var taskChoice: some View {
         if portraitTimerFocus.wrappedValue && model.activeTimer?.status == .running {
-            if model.selectedTaskID != nil {
-                Text(selectedTitle)
+            taskMenu(label: Text(selectedTitle)
                     .font(.headline)
                     .lineLimit(2)
                     .multilineTextAlignment(.center)
                     .foregroundStyle(PomodoroughTheme.porcelain)
-            }
+                    .frame(minHeight: 44))
         } else {
             pickerBody(for: dynamicTypeSize)
         }
@@ -212,7 +227,7 @@ struct TimerTaskPicker: View {
 
     @ViewBuilder
     private func pickerContent(for dynamicTypeSize: DynamicTypeSize) -> some View {
-        Label("FOCUS TASK", systemImage: "checklist")
+        Label("Focus task", systemImage: "checklist")
             .font(.caption.monospaced().bold())
             .foregroundStyle(PomodoroughTheme.sky)
             .labelStyle(.titleAndIcon)
@@ -224,8 +239,15 @@ struct TimerTaskPicker: View {
         }
     }
 
+    private var displayedTaskID: UUID? {
+        if let timer = model.activeTimer, timer.phase == .focus {
+            return timer.taskId.flatMap(UUID.init(uuidString:))
+        }
+        return model.selectedTaskID
+    }
+
     private var selectedTitle: String {
-        Self.menuTitle(selectedID: model.selectedTaskID, tasks: model.tasks)
+        Self.menuTitle(selectedID: displayedTaskID, tasks: model.tasks)
     }
 
     private func taskMenu(label: some View) -> some View {
@@ -239,7 +261,7 @@ struct TimerTaskPicker: View {
         }
         .tint(PomodoroughTheme.ticket)
         .accessibilityLabel(String(localized: "Focus task, \(selectedTitle)"))
-        .accessibilityHint("Applies to the current running focus timer and the next timer.")
+        .accessibilityHint("Choose a task for this focus or the next one.")
     }
 
     /// IOS27-18: an inline picker, so the open menu checks the current
@@ -247,7 +269,10 @@ struct TimerTaskPicker: View {
     private var menuOptions: some View {
         Picker("Focus task", selection: focusTaskSelection) {
             Text("No task").tag(UUID?.none)
-            ForEach(model.tasks) { task in
+            ForEach(model.tasks.filter { task in
+                task.id == displayedTaskID || (!model.taskBoardDone.contains(task.id)
+                    && task.id != model.pendingTaskDeletion.entry?.id)
+            }) { task in
                 Text(task.title).tag(Optional(task.id))
             }
         }
@@ -258,8 +283,14 @@ struct TimerTaskPicker: View {
     /// choice counts as timer use; the Tasks screen's choice does not.
     private var focusTaskSelection: Binding<UUID?> {
         Binding(
-            get: { model.selectedTaskID },
-            set: { model.selectFocusTask($0, from: .timerControls) }
+            get: { displayedTaskID },
+            set: { id in
+                if let timer = model.activeTimer, timer.phase == .focus {
+                    choice = FocusAssignment(id: id, timerID: timer.id, surface: .timerControls)
+                } else {
+                    model.selectFocusTask(id, from: .timerControls)
+                }
+            }
         )
     }
 
@@ -292,6 +323,7 @@ private struct TimerTaskComposer: View {
     @FocusState private var focused: Bool
     @State private var title = ""
     @State private var saving = false
+    @State private var assignment: FocusAssignment?
     let model: AppModel
 
     var body: some View {
@@ -313,6 +345,7 @@ private struct TimerTaskComposer: View {
                 }
             }
         }
+        .focusAssignmentDialog(model: model, choice: $assignment) { dismiss() }
         .onAppear { focused = true }
         .interactiveDismissDisabled(saving)
     }
@@ -323,6 +356,11 @@ private struct TimerTaskComposer: View {
 
     private func create() {
         guard canCreate else { return }
+        if let timer = model.activeTimer, timer.phase == .focus {
+            guard let task = model.prepareTask(title) else { return }
+            assignment = FocusAssignment(id: task.id, timerID: timer.id, surface: .timerControls, newTask: task)
+            return
+        }
         saving = true
         Task {
             if await model.addTask(title, selectForTimer: true) { dismiss() }

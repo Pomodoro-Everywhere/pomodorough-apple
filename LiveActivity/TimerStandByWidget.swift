@@ -52,10 +52,6 @@ struct TimerWidgetProvider: TimelineProvider {
 
 private enum WidgetURLs {
     static let open = URL(string: "pomodorough://timer")!
-    static let toggle = URL(string: "pomodorough://timer?toggle=1")!
-    static let finish = URL(string: "pomodorough://timer?action=finish")!
-    static let cancel = URL(string: "pomodorough://timer?action=cancel")!
-    static let skip = URL(string: "pomodorough://timer?action=skip")!
 }
 
 private struct WidgetTimerDisplay {
@@ -198,6 +194,17 @@ private struct TimerWidgetView: View {
         }
     }
 
+    // A snapshot saved by an older build may lack the active timer ID.
+    // Reject its commands instead of targeting whichever session is live now.
+    private var commandTimerID: String? {
+        entry.snapshot.timerID ?? (display.hasTimer ? "unidentified-snapshot" : nil)
+    }
+
+    private var primary: TimerWidgetIntent {
+        let action: TimerWidgetAction = !display.hasTimer || display.complete ? .start : (display.paused ? .resume : .pause)
+        return TimerWidgetIntent(action, timerID: commandTimerID)
+    }
+
     private var smallLayout: some View {
         GeometryReader { geometry in
             // The dial takes the full widget height; the toggle is a
@@ -207,13 +214,14 @@ private struct TimerWidgetView: View {
                 TimerDialView(display: display)
                     .frame(width: diameter, height: diameter)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                Link(destination: WidgetURLs.toggle) {
+                Button(intent: primary) {
                     Image(systemName: display.buttonSymbol)
                         .font(.system(size: diameter * 0.11, weight: .bold))
                         .foregroundStyle(Color.black)
                         .frame(width: diameter * 0.26, height: diameter * 0.26)
                         .background(display.tint, in: Circle())
                 }
+                .buttonStyle(.plain)
                 .accessibilityLabel(display.accessibility.actionLabel)
                 .accessibilityHint(display.accessibility.actionHint)
                 .padding(max(2, diameter * 0.02))
@@ -230,13 +238,14 @@ private struct TimerWidgetView: View {
             let height = geometry.size.height
             ZStack(alignment: .bottomTrailing) {
                 WidgetCompactDial(display: display)
-                Link(destination: WidgetURLs.toggle) {
+                Button(intent: primary) {
                     Image(systemName: display.buttonSymbol)
                         .font(.system(size: height * 0.13, weight: .bold))
                         .foregroundStyle(Color.black)
                         .frame(width: height * 0.3, height: height * 0.3)
                         .background(display.tint, in: Circle())
                 }
+                .buttonStyle(.plain)
                 .accessibilityLabel(display.accessibility.actionLabel)
                 .accessibilityHint(display.accessibility.actionHint)
                 .padding(max(2, height * 0.06))
@@ -251,11 +260,17 @@ private struct TimerWidgetView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             WidgetStatusLines(display: display, centered: true)
                 .accessibilityHidden(true)
-            WidgetToggleButton(display: display, compact: false)
-            HStack(spacing: 8) {
-                WidgetSecondaryButton(title: "Finish", symbol: "checkmark", url: WidgetURLs.finish)
-                WidgetSecondaryButton(title: "Cancel", symbol: "xmark", url: WidgetURLs.cancel)
-                WidgetSecondaryButton(title: "Skip", symbol: "forward.fill", url: WidgetURLs.skip)
+            WidgetToggleButton(display: display, primary: primary)
+            if display.hasTimer, !display.complete, let id = entry.snapshot.timerID {
+                HStack {
+                    WidgetSecondaryButton(title: "Finish", symbol: "checkmark", intent: TimerWidgetIntent(.finish, timerID: id))
+                    WidgetSecondaryButton(title: "Cancel", symbol: "xmark", intent: TimerWidgetIntent(.cancel, timerID: id))
+                }
+                Text("Finish counts elapsed time. Cancel discards it.").font(.caption)
+            } else if !display.hasTimer || display.complete {
+                WidgetSecondaryButton(
+                    title: "Skip", symbol: "forward.fill", intent: TimerWidgetIntent(.skip, timerID: commandTimerID)
+                )
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -271,7 +286,7 @@ private struct TimerWidgetView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             WidgetStatusLines(display: display, centered: true)
                 .accessibilityHidden(true)
-            WidgetToggleButton(display: display, compact: false)
+            WidgetToggleButton(display: display, primary: primary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityElement(children: .contain)
@@ -541,36 +556,36 @@ private struct WidgetStatusLines: View {
 
 private struct WidgetToggleButton: View {
     let display: WidgetTimerDisplay
-    var compact = false
+    let primary: TimerWidgetIntent
 
     var body: some View {
-        Link(destination: WidgetURLs.toggle) {
+        Button(intent: primary) {
             Label(display.buttonTitle, systemImage: display.buttonSymbol)
-                .font(compact ? .subheadline.weight(.semibold) : .headline)
+                .font(.headline)
                 .foregroundStyle(Color.black)
-                .frame(maxWidth: .infinity, minHeight: compact ? 30 : 40)
+                .frame(maxWidth: .infinity, minHeight: 44)
                 .background(display.tint, in: Capsule())
         }
+        .buttonStyle(.plain)
         .accessibilityLabel(display.accessibility.actionLabel)
         .accessibilityHint(display.accessibility.actionHint)
     }
 }
 
-/// Secondary timer actions for the roomy tiles. Each opens the app, which
-/// performs the action on arrival; extensions cannot drive the timer engine.
 private struct WidgetSecondaryButton: View {
     let title: LocalizedStringKey
     let symbol: String
-    let url: URL
+    let intent: TimerWidgetIntent
 
     var body: some View {
-        Link(destination: url) {
+        Button(intent: intent) {
             Label(title, systemImage: symbol)
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.white)
-                .frame(maxWidth: .infinity, minHeight: 34)
+                .frame(maxWidth: .infinity, minHeight: 44)
                 .background(.white.opacity(0.15), in: Capsule())
         }
+        .buttonStyle(.plain)
     }
 }
 

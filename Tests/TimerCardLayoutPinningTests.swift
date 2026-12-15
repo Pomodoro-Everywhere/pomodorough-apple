@@ -403,7 +403,7 @@ struct AppleHighFindingsTests {
             #expect(probe.disablesHitTesting == 0, "\(size) must not add a non-tappable faux row")
         }
         let duplicated = VStack {
-            Label("FOCUS TASK", systemImage: "checklist")
+            Label("Focus task", systemImage: "checklist")
             HStack {
                 Text(selectedTitle)
                 Image(systemName: "chevron.up.chevron.down")
@@ -412,7 +412,7 @@ struct AppleHighFindingsTests {
             Menu {
                 Text("No task")
             } label: {
-                Label("FOCUS TASK", systemImage: "chevron.up.chevron.down")
+                Label("Focus task", systemImage: "chevron.up.chevron.down")
             }
         }
         let regression = PickerHierarchyProbe.inspect(duplicated, selectedTitle: selectedTitle)
@@ -460,7 +460,7 @@ private struct PickerHierarchyProbe {
             return
         }
         if node is Text {
-            if Self.containsString("FOCUS TASK", in: node) {
+            if Self.containsString("Focus task", in: node) {
                 if inMenuLabel { menuLabelHeaders += 1 } else { outsideHeaders += 1 }
             } else if Self.containsString(selectedTitle, in: node) {
                 if inMenuLabel { menuLabelTitles += 1 } else { outsideTitles += 1 }

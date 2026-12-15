@@ -230,7 +230,7 @@ struct NetworkSectionView: View {
 
     private var emptyRoomControls: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("OPEN A PEER ROUTE")
+            Text("Open a peer route")
                 .font(.caption.monospaced().bold())
                 .foregroundStyle(PomodoroughTheme.ticket)
             roomCreationForm()
@@ -266,7 +266,7 @@ struct NetworkSectionView: View {
         VStack(alignment: .leading, spacing: 3) {
             Text(room.roomName ?? String(localized: "Unnamed room"))
                 .font(.headline)
-            Text(String(localized: "Room \(room.roomID.prefix(8))").localizedUppercase)
+            Text(String(localized: "Room \(room.roomID.prefix(8))"))
                 .font(.caption2.monospaced().bold())
                 .foregroundStyle(PomodoroughTheme.steel)
         }
@@ -366,7 +366,7 @@ struct NetworkSectionView: View {
 
     private func invitePanel(_ invite: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("ROOM INVITE")
+            Text("Room invite")
                 .font(.caption2.monospaced().bold())
                 .foregroundStyle(PomodoroughTheme.ticket)
             Text(invite)

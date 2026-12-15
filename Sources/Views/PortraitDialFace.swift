@@ -132,7 +132,7 @@ private struct AlpineSky: View {
     private var horizon: Color {
         switch phase {
         case .focus: Color(red: 1, green: 0.89, blue: 0.68)
-        case .shortBreak: Color(red: 0.10, green: 0.42 + 0.24 * journey, blue: 0.58)
+        case .shortBreak: Color(red: 0.97, green: 0.51 - 0.18 * journey, blue: 0.27)
         case .longBreak: Color(red: 0.30 + 0.22 * journey, green: 0.30, blue: 0.65)
         }
     }
@@ -140,7 +140,7 @@ private struct AlpineSky: View {
     private var light: Color {
         switch phase {
         case .focus: Color(red: 1, green: 0.96, blue: 0.69)
-        case .shortBreak: Color(red: 0.66, green: 0.91, blue: 0.84)
+        case .shortBreak: Color(red: 1, green: 0.68, blue: 0.28)
         case .longBreak: PomodoroughTheme.ticket
         }
     }
@@ -164,26 +164,23 @@ private struct AlpineSky: View {
     private func drawSky(in context: GraphicsContext) {
         let position = journey * 2 - 1
         let x = 50 + 16 * position
-        let y = 16 + 4 * position * position
-        let daylight = phase == .focus ? min(1, max(0, (0.88 - journey) / 0.16)) : 0
-        let night = phase == .focus ? max(0, (journey - 0.88) / 0.12) : 0.55 + 0.45 * (1 - position * position)
+        let y = phase == .shortBreak ? 12 + 10 * journey : 16 + 4 * position * position
+        let night = phase == .longBreak ? 0.55 + 0.45 * (1 - position * position) : 0
         var sky = context
-        if phase == .focus { drawDay(in: context, daylight: daylight) }
+        if phase != .longBreak { drawDay(in: context, daylight: phase == .focus ? 1 : 0) }
         let stars = [(26.0, 20.0, 0.43), (34, 15, 0.32), (38, 18, 0.5), (47, 12, 0.27),
                      (59, 16, 0.26), (67, 21, 0.5), (74, 18, 0.35), (55, 22, 0.25)]
         for (sx, sy, radius) in stars where night > 0 {
-            let distance = phase == .focus ? 1 : min(1, max(0, (hypot(x - sx, y - sy) - 7) / 6))
+            let distance = min(1, max(0, (hypot(x - sx, y - sy) - 7) / 6))
             let star = CGRect(x: sx - radius, y: sy - radius, width: radius * 2, height: radius * 2)
             sky.fill(Path(ellipseIn: star), with: .color(.white.opacity(distance * pow(night, 0.5 / radius) * 0.9)))
         }
         sky.translateBy(x: x, y: y)
-        let visibility = phase == .focus ? daylight : 1
         let glow = phase == .focus ? 0.28 + 0.32 * journey : 0.22 + 0.14 * night
         sky.fill(Path(ellipseIn: CGRect(x: -30, y: -30, width: 60, height: 60)), with: .radialGradient(
-            Gradient(colors: [light.opacity(glow * visibility), light.opacity(0)]),
+            Gradient(colors: [light.opacity(glow), light.opacity(0)]),
             center: .zero, startRadius: 0, endRadius: 30
         ))
-        sky.opacity = visibility
         if showsSymbol { drawPhase(in: &sky) }
     }
 
@@ -191,12 +188,12 @@ private struct AlpineSky: View {
         var sky = context
         let frame = Path(CGRect(x: 0, y: 0, width: 100, height: 100))
         let bottom = CGPoint(x: 0, y: 100)
-        // Keep the dark part of sunset above the text throughout the crossfade.
+        // Keep the center dark behind the light break digits.
         sky.fill(frame, with: .linearGradient(Gradient(stops: [
             .init(color: Color(red: 0.09, green: 0.15, blue: 0.33), location: 0),
             .init(color: Color(red: 0.33, green: 0.33, blue: 0.55), location: 0.16),
-            .init(color: Color(red: 1, green: 0.68, blue: 0.64), location: 0.28),
-            .init(color: horizon, location: 0.67)
+            .init(color: Color(red: 0.18, green: 0.13, blue: 0.32), location: 0.56),
+            .init(color: horizon, location: 0.81)
         ]), startPoint: .zero, endPoint: bottom))
         sky.opacity = daylight
         sky.fill(frame, with: .linearGradient(Gradient(stops: [
@@ -232,10 +229,7 @@ private struct AlpineSky: View {
                 startPoint: CGPoint(x: 0, y: -4), endPoint: CGPoint(x: 0, y: 4)
             ))
         case .shortBreak:
-            sky.fill(disk(3.2), with: .color(light))
-            sky.rotate(by: .degrees(-20))
-            let ring = Path(ellipseIn: CGRect(x: -6, y: -1.3, width: 12, height: 2.6))
-            sky.stroke(ring, with: .color(light), lineWidth: 0.5)
+            sky.fill(disk(4.6), with: .color(light))
         case .longBreak:
             var moon = Path()
             moon.move(to: .init(x: 1, y: -4))

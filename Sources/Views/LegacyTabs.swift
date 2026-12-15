@@ -21,7 +21,7 @@ struct LegacyTabs: View {
                 .tag(MainTab.pattern)
             NavigationStack { HistoryScreen(model: model) }
                 .safeAreaInset(edge: .bottom, spacing: 0) { MiniTimer(model: model) }
-                .tabItem { Label("Arrivals", systemImage: "clock.arrow.circlepath") }
+                .tabItem { Label("History", systemImage: "clock.arrow.circlepath") }
                 .tag(MainTab.history)
         }
         .animation(reduceMotion ? nil : .default, value: selection)

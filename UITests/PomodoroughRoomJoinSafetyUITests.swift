@@ -142,13 +142,13 @@ final class PomodoroughRoomJoinSafetyUITests: XCTestCase {
         let app = launchJoinApp(contentSize: contentSize)
         openJoinSheet(app)
         let field = roomInviteField(in: app)
-        let heading = app.staticTexts["PEER TRANSFER"]
+        let heading = app.staticTexts["Peer transfer"]
         XCTAssertTrue(heading.waitQuickly(timeout: 5))
         let dock = app.otherElements["join-room-actions"]
         XCTAssertTrue(dock.waitQuickly(timeout: 5), "Missing the docked join actions")
         waitUntilFrameSettles(field)
         guard let snap = UITestSnapshot.capture(app) else { return XCTFail("Missing snapshot") }
-        let headingFrame = snap.staticText(matching: "PEER TRANSFER")?.frame ?? .zero
+        let headingFrame = snap.staticText(matching: "Peer transfer")?.frame ?? .zero
         let hasKeyboard = app.keyboards.firstMatch.exists
         let visible = unobscuredRegion(in: snap, app: app, hasKeyboard: hasKeyboard)
         let passed = !hasKeyboard && visible.contains(headingFrame)
@@ -429,8 +429,8 @@ final class PomodoroughRoomJoinSafetyUITests: XCTestCase {
 
     private func openJoinSheet(_ app: XCUIApplication) {
         app.buttons["Account"].tap()
-        XCTAssertTrue(app.buttons["Network"].waitQuickly(timeout: 5))
-        app.buttons["Network"].tap()
+        XCTAssertTrue(app.buttons["Sync"].waitQuickly(timeout: 5))
+        app.buttons["Sync"].tap()
         app.buttons["Join with invite"].tap()
         XCTAssertTrue(app.navigationBars["Join room"].waitQuickly(timeout: 5))
     }

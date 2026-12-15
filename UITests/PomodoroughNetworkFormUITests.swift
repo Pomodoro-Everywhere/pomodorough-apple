@@ -50,7 +50,7 @@ final class PomodoroughNetworkFormUITests: XCTestCase {
         let account = app.buttons["Account"]
         XCTAssertTrue(waitUntilHittable(account))
         account.tap()
-        let network = app.buttons["Network"]
+        let network = app.buttons["Sync"]
         XCTAssertTrue(network.waitQuickly(timeout: 10))
         network.tap()
         XCTAssertTrue(app.buttons["Pomodorough Cloud"].waitQuickly(timeout: 10))

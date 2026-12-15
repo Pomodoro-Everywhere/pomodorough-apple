@@ -13258,7 +13258,7 @@ class XcodeTestRunnerTests(unittest.TestCase):
         deadline = (
             time.monotonic()
             + run_xcode_tests.CONTAINED_JOB_CLEANUP_SECONDS
-            + 4
+            + run_xcode_tests.DIRECT_WRAPPER_HANDSHAKE_SECONDS
         )
         job = run_xcode_tests.spawn_contained_job(
             command,

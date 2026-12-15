@@ -20,7 +20,7 @@ struct ModernTabs: View {
                 NavigationStack { ServicePatternScreen(model: model) }
                     .safeAreaInset(edge: .bottom, spacing: 0) { MiniTimer(model: model) }
             }
-            Tab("Arrivals", systemImage: "clock.arrow.trianglehead.counterclockwise.rotate.90", value: MainTab.history) {
+            Tab("History", systemImage: "clock.arrow.trianglehead.counterclockwise.rotate.90", value: MainTab.history) {
                 NavigationStack { HistoryScreen(model: model) }
                     .safeAreaInset(edge: .bottom, spacing: 0) { MiniTimer(model: model) }
             }

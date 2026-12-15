@@ -1,6 +1,9 @@
 import Foundation
 import OSLog
 import WatchConnectivity
+#if os(watchOS)
+import WidgetKit
+#endif
 
 /// watchOS side of the sync. The iPhone is the source of truth: this service
 /// publishes the latest snapshot and forwards user intents as commands.
@@ -20,6 +23,7 @@ final class WatchSyncService: NSObject, ObservableObject {
         if let data = UserDefaults.standard.data(forKey: storeKey) {
             do {
                 self.snapshot = try JSONDecoder().decode(WatchTimerSnapshot.self, from: data)
+                updateComplication(data)
             } catch {
                 // Corrupt cache: drop silently, log once for dev. No Sentry
                 // on watchOS (no Sentry dependency); delivery stays silent.
@@ -238,6 +242,18 @@ extension WatchSyncService: WCSessionDelegate {
             .error("\(key, privacy: .public)")
     }
 
+    private func updateComplication(_ encoded: Data) {
+        #if os(watchOS)
+        guard let store = UserDefaults(suiteName: WatchTimerSnapshot.complicationGroup) else {
+            Self.logOnce(key: "watch-complication-unavailable")
+            return
+        }
+        let kind = WatchTimerSnapshot.complicationKind
+        store.set(encoded, forKey: kind)
+        WidgetCenter.shared.reloadTimelines(ofKind: kind)
+        #endif
+    }
+
     private func ingest(_ snapshot: WatchTimerSnapshot) {
         // Delayed refresh replies share this path with application-context
         // pushes: reject snapshots older than the adopted one so a late
@@ -251,6 +267,7 @@ extension WatchSyncService: WCSessionDelegate {
         do {
             let data = try JSONEncoder().encode(snapshot)
             UserDefaults.standard.set(data, forKey: storeKey)
+            updateComplication(data)
         } catch {
             // Log-only (no Sentry on watchOS by design); in-memory snapshot
             // is already set, only the disk cache for offline launch is lost.

@@ -10,6 +10,19 @@ struct PermissionIntroductionView: View {
             RailwayBackdrop()
             ScrollView {
                 VStack(spacing: 24) {
+                    if !model.isSignedIn && !model.isTimerActive && !model.isWorkspaceMutationBlocked {
+                        Button("Start focus", systemImage: "play.fill") {
+                            guard model.selectedPhase == .focus || model.selectPhase(.focus, from: .timerControls),
+                                  model.start() else { return }
+                            model.skipTimerAlertPermissions()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.large)
+                        .disabled(isRequesting)
+                        Text("Start on this device. Set up alerts and sync later in Account.")
+                            .multilineTextAlignment(.center)
+                            .foregroundStyle(PomodoroughTheme.sky)
+                    }
                     introduction
                     permissionCards
                     actions

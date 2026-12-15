@@ -55,6 +55,7 @@ final class SynchronizedWorkspaceMutationController {
     enum Intent: Sendable {
         case selectPhase(TimerPhase)
         case selectTask(UUID?)
+        case assignFocus(FocusAssignment, FocusSessionScope)
         case setAutoStartBreaks(Bool)
         case setDurationMinutes(Int, for: TimerPhase)
         case startTimer
@@ -97,6 +98,8 @@ final class SynchronizedWorkspaceMutationController {
             return try planPhase(phase, snapshot: snapshot)
         case .selectTask(let taskID):
             return try planSelectedTask(taskID, snapshot: snapshot)
+        case .assignFocus(let assignment, let scope):
+            return try planAssignment(assignment, scope: scope, snapshot: snapshot)
         case .setAutoStartBreaks(let enabled):
             return try planAutoStart(enabled, snapshot: snapshot)
         case .setDurationMinutes(let minutes, for: let phase):
@@ -162,6 +165,36 @@ private extension SynchronizedWorkspaceMutationController {
             kind: .selectPhase(phase),
             category: .phase
         )
+    }
+
+    func planAssignment(
+        _ assignment: FocusAssignment, scope: FocusSessionScope, snapshot: Snapshot
+    ) throws -> Transition? {
+        guard snapshot.state.hasValidPendingWireOperations, let timer = snapshot.canonicalTimer,
+              assignment.isValid(for: timer, tasks: snapshot.tasks) else { return nil }
+
+        // Stage the upsert without publishing its effects. All operations must
+        // win Core projection before a single durable write makes them visible.
+        var state = snapshot.state
+        var requirements = Requirements()
+        if let task = assignment.newTask, !snapshot.tasks.contains(where: { $0.id == task.id }) {
+            let upsert = try planTask(.upsert, task: task, snapshot: snapshot)
+            state = upsert.state
+            requirements = upsert.requirements
+        }
+        let occurredAt = try occurrenceDate(snapshot)
+        if assignment.id != snapshot.projectedSelectedTaskID {
+            let selection = try appendSelectedTaskOperation(assignment.id, at: occurredAt, to: &state)
+            requirements.selectedTaskOperationIDs.insert(selection)
+        }
+        if scope == .current, timer.taskId.flatMap(UUID.init(uuidString:)) != assignment.id {
+            let change = try makeRetargetCommand(
+                timer: timer, taskID: assignment.id, occurredAt: occurredAt, snapshot: snapshot, state: state
+            )
+            state = change.state
+            requirements.timerCommandIDs.insert(change.command.id)
+        }
+        return try synchronized(state, requirements, snapshot: snapshot)
     }
 
     func planSelectedTask(_ taskID: UUID?, snapshot: Snapshot) throws -> Transition? {
@@ -696,7 +729,7 @@ extension SynchronizedWorkspaceMutationController.Intent {
         switch self {
         case .startTimer, .pauseTimer, .resumeTimer, .cancelTimer, .clearTimer:
             return true
-        case .selectPhase, .selectTask, .setAutoStartBreaks, .setDurationMinutes,
+        case .selectPhase, .selectTask, .assignFocus, .setAutoStartBreaks, .setDurationMinutes,
              .task, .renameTask, .command, .commit:
             return false
         }

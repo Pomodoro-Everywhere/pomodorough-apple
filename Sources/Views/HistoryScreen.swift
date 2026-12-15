@@ -29,10 +29,14 @@ struct HistoryScreen: View {
                 .accessibilityIdentifier("history.empty-scroll")
             } else {
                 List {
+                    HistoryTimetableView(model: model)
                     Section {
                         ForEach(model.history) { item in
-                            HistoryRow(item: item, taskContext: model.taskContext(for: item))
-                                .listRowBackground(Rectangle().fill(.background))
+                            VStack(alignment: .leading) {
+                                HistoryRow(item: item, taskContext: model.taskContext(for: item))
+                                RepeatFocusButton(model: model, item: item)
+                            }
+                            .listRowBackground(Rectangle().fill(.background))
                         }
                     } header: {
                         historyHeader
@@ -45,7 +49,7 @@ struct HistoryScreen: View {
         }
         .avoidsDisplayDivisions()
         .background(TimerBackdrop())
-        .navigationTitle("Arrivals")
+        .navigationTitle("History")
         .inlineNavigationTitleIfSupported()
         .primaryRouteAccountToolbar(model: model)
     }

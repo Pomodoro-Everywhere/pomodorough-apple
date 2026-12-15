@@ -198,7 +198,7 @@ struct TimerLiveActivityModifier: ViewModifier {
 
     private func synchronize() {
         let title = taskTitle
-        publishWidget(taskTitle: title)
+        Self.publishWidget(model: model, taskTitle: title)
         coordinator.synchronize(
             timer: model.canonicalTimer,
             taskTitle: title,
@@ -209,13 +209,14 @@ struct TimerLiveActivityModifier: ViewModifier {
         )
     }
 
-    private func publishWidget(taskTitle: String?) {
+    static func publishWidget(model: AppModel, taskTitle: String?) {
         let timer = model.canonicalTimer.flatMap { timer in
             timer.status == .running || timer.status == .paused
                 ? TimerActivityAttributes.ContentState(timer: timer, taskTitle: taskTitle) : nil
         }
         do {
-            let data = try JSONEncoder().encode(TimerWidgetSnapshot(timer: timer))
+            let snapshot = TimerWidgetSnapshot(timer: timer, timerID: model.activeTimer?.id)
+            let data = try JSONEncoder().encode(snapshot)
             guard let defaults = DefaultStorageLocation.sharedDefaults(appGroup: TimerWidgetSnapshot.appGroup) else { return }
             // AP122: drain the extension-side decode-failure counter even
             // when the snapshot is unchanged, so an idle timer still reports.

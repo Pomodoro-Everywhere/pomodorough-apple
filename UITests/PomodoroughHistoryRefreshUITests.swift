@@ -5,7 +5,7 @@ final class PomodoroughHistoryRefreshUITests: XCTestCase {
     func testEmptyHistoryExposesRefreshableScrollAndSurvivesPull() {
         continueAfterFailure = false
         let app = launchResetTestApplication()
-        app.buttons["Arrivals"].tap()
+        app.buttons["History"].tap()
 
         let emptyLabel = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "No arrivals yet")).firstMatch
         XCTAssertTrue(emptyLabel.waitQuickly(timeout: 5))

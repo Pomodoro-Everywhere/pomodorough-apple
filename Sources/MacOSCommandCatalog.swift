@@ -25,8 +25,8 @@ enum MacOSSectionTitle {
         switch section {
         case .timer: String(localized: "Timer")
         case .tasks: String(localized: "Tasks")
-        case .history: String(localized: "Arrivals")
-        case .network: String(localized: "Network")
+        case .history: String(localized: "History")
+        case .network: String(localized: "Sync")
         case .pattern: String(localized: "Pattern")
         }
     }

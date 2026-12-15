@@ -91,6 +91,8 @@ extension SynchronizedWorkspaceMutationController {
             return (.selectPhase(phase), .phase)
         case .selectTask(let taskID):
             return (.selectTask(taskID?.uuidString.lowercased()), .selectTask)
+        case .assignFocus:
+            return (nil, nil)
         case .setAutoStartBreaks(let enabled):
             return (.setAutoStart(enabled), .setAutoStart)
         case .setDurationMinutes(let minutes, for: let phase):

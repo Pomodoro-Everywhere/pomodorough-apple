@@ -58,6 +58,10 @@ struct WatchTimerSnapshot: Codable, Equatable, Sendable {
     /// Nil when nothing was refused, and in snapshots from older iOS apps.
     var commandRefusal: WatchCommandRefusal? = nil
 
+    static let complicationGroup = "group.me.egigoka.pomodorough"
+    static let complicationKind = "PomodoroughWatchTimer"
+    var upcomingBreak: String? = nil
+
     var isRunning: Bool { status == "running" }
     var isPaused: Bool { status == "paused" }
 
@@ -103,6 +107,7 @@ extension WatchTimerSnapshot {
         shortBreakDurationMs = try container.decode(Int64.self, forKey: .shortBreakDurationMs)
         longBreakDurationMs = try container.decode(Int64.self, forKey: .longBreakDurationMs)
         updatedAt = try container.decode(Date.self, forKey: .updatedAt)
+        upcomingBreak = try container.decodeIfPresent(String.self, forKey: .upcomingBreak)
         commandRefusal = try container
             .decodeIfPresent(WatchCommandRefusalWire.self, forKey: .commandRefusal)?
             .refusal
