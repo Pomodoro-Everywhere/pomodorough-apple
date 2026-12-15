@@ -54,7 +54,9 @@ SUCCESSOR_BOUNDARY = "\n  retain-completed-native-log:\n"
 # by branch name (github.head_ref || github.ref_name), and gate test-watchos
 # and test-ios-ui to schedule/workflow_dispatch/run-full-ui label so routine
 # push/PR runs finish in <10m (4 macos-26 jobs across 3 lanes).
-WORKFLOW_PREFIX_SHA256 = "26bece03e585ce6783860decdadd74b508dcedd6c2292a27b1e384054a75ce8c"
+# The build exports its exact product cache key to all three iOS test jobs
+# so a partial retry can restore products from the successful build attempt.
+WORKFLOW_PREFIX_SHA256 = "500fff3e5f5f1457702984c2e6be02ab7223eda26f8cd02c42f7953df33febdf"
 SUCCESSOR_SOURCE = '''    name: <name>
     if: <condition>
     needs: <needs>
