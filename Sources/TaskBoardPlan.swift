@@ -75,7 +75,7 @@ struct TaskBoardPlan: Codable, Equatable {
         }
         for edit in sent {
             guard let winner = winners[edit.taskId],
-                  winner.updatedAtMs >= edit.updatedAtMs,
+                  (winner.updatedAtMs, winner.editId.uuidString) >= (edit.updatedAtMs, edit.editId.uuidString),
                   winner.editId != edit.editId || winner == edit else {
                 throw AppError.invalidResponse
             }

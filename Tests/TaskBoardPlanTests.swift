@@ -50,12 +50,15 @@ struct TaskBoardPlanTests {
         let id = UUID()
         var initial = TaskBoardPlan()
         initial.setDone(true, id: id, at: 10)
+        initial.pending[id]?.editId = try #require(UUID(uuidString: "aaaaaaaa-0000-4000-8000-000000000000"))
         let sent = initial.batch(for: [id])
         let invalid = TaskCompletionEdit(taskId: id, done: false, updatedAtMs: -1)
         let stale = TaskCompletionEdit(taskId: id, done: false, updatedAtMs: 9)
         let reused = TaskCompletionEdit(taskId: id, done: false, editId: sent[0].editId, updatedAtMs: 10)
         let badMigration = TaskCompletionEdit(taskId: UUID(), done: false, updatedAtMs: 0)
-        for response in [[], sent + sent, [invalid], [stale], [reused], sent + [badMigration]] {
+        let earlierID = try #require(UUID(uuidString: "99999999-0000-4000-8000-000000000000"))
+        let lostTie = TaskCompletionEdit(taskId: id, done: false, editId: earlierID, updatedAtMs: 10)
+        for response in [[], sent + sent, [invalid], [stale], [lostTie], [reused], sent + [badMigration]] {
             var plan = initial
             #expect(throws: AppError.self) {
                 try plan.apply(.init(completions: response), sent: sent, live: [id])
