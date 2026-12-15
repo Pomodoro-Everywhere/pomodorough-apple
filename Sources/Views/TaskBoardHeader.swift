@@ -9,9 +9,9 @@ struct TaskBoardHeader: View {
     var body: some View {
         if showsColumns {
             HStack(spacing: TaskBoardColumns.spacing) {
-                Text("TASK")
+                Text("Task")
                     .frame(maxWidth: .infinity, alignment: .leading)
-                Text("FINISHED")
+                Text("Finished")
                     .containerRelativeFrame(
                         .horizontal,
                         count: TaskBoardColumns.totalSpans,
@@ -19,7 +19,7 @@ struct TaskBoardHeader: View {
                         spacing: TaskBoardColumns.spacing,
                         alignment: .center
                     )
-                Text("TIME")
+                Text("Time")
                     .containerRelativeFrame(
                         .horizontal,
                         count: TaskBoardColumns.totalSpans,
@@ -27,7 +27,7 @@ struct TaskBoardHeader: View {
                         spacing: TaskBoardColumns.spacing,
                         alignment: .center
                     )
-                Text("ACTION")
+                Text("Action")
                     .containerRelativeFrame(
                         .horizontal,
                         count: TaskBoardColumns.totalSpans,

@@ -100,8 +100,8 @@ struct WatchTimerView: View {
         let progress = duration > 0 ? min(1, max(0, 1 - remaining / duration)) : 0
         let phase = snapshot.status == "idle" ? snapshot.selectedPhase : snapshot.phase
         let title = phaseTitle(for: phase)
-        let status = statusCaption(for: snapshot)
-        let spoken = spokenStatus(for: snapshot)
+        let status = statusCaption(for: snapshot, at: date)
+        let spoken = snapshot.isRunning && !status.isEmpty ? status : spokenStatus(for: snapshot)
 
         return GeometryReader { geometry in
             let layout = WatchDialLayout(available: geometry.size)
@@ -140,9 +140,13 @@ struct WatchTimerView: View {
         }
     }
 
-    private func statusCaption(for snapshot: WatchTimerSnapshot) -> String {
+    private func statusCaption(for snapshot: WatchTimerSnapshot, at date: Date) -> String {
         if snapshot.isPaused { return String(localized: "Paused") }
-        if snapshot.isRunning { return "" }
+        if snapshot.isRunning {
+            guard sync.isReachable, snapshot.remaining(at: date) > 0 else { return "" }
+            let end = snapshot.anchorAt.addingTimeInterval(snapshot.remaining(at: snapshot.anchorAt))
+            return String(localized: "Ends at \(end.formatted(date: .omitted, time: .shortened))")
+        }
         return String(localized: "Ready")
     }
 

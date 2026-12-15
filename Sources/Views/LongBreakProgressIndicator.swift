@@ -18,7 +18,12 @@ struct LongBreakProgressIndicator: View {
     }
 
     var body: some View {
-        Text(verbatim: progressDots)
+        VStack(spacing: 0) {
+            Text(verbatim: progressDots)
+            Text(countdown)
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+        }
         .font(font)
         .foregroundStyle(color)
         .accessibilityElement(children: .ignore)
@@ -36,10 +41,16 @@ struct LongBreakProgressIndicator: View {
         return progress > 0 ? "\(dots)  \(progress) / 4" : dots
     }
 
-    /// What VoiceOver reads after the label: the dots' position first,
-    /// then the day's count.
+    var countdown: String {
+        switch progress {
+        case 4: String(localized: "Long break due")
+        case 3: String(localized: "One focus until a long break")
+        default: String(localized: "\(4 - progress) focuses until a long break")
+        }
+    }
+
     var spokenValue: String {
-        String(localized: "\(progress) of 4 toward the next long break, \(completedToday) completed today")
+        String(localized: "\(countdown), \(completedToday) completed today")
     }
 }
 

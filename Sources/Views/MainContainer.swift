@@ -82,6 +82,9 @@ struct MainContainer: View {
 #if os(macOS)
     private var macOSContent: some View {
         macOSDestination
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if destinationState.selectedTab != .timer { MiniTimer(model: model) }
+            }
             .animation(reduceMotion ? nil : .default, value: destinationState.selectedTab)
             .navigationTitle(MacOSSectionTitle.title(for: destinationState.selectedTab))
             .focusedSceneValue(\.macOSDestination, destinationState)
@@ -157,13 +160,13 @@ struct MainContainer: View {
             Text("Timer").tag(MainTab.timer)
             Text("Tasks").tag(MainTab.tasks)
             Text("Pattern").tag(MainTab.pattern)
-            Text("Arrivals").tag(MainTab.history)
-            Text("Network").tag(MainTab.network)
+            Text("History").tag(MainTab.history)
+            Text("Sync").tag(MainTab.network)
         }
         .pickerStyle(.segmented)
         .labelsHidden()
         .accessibilityLabel("Section")
-        .help("Navigate between Timer, Tasks, Pattern, Arrivals, and Network")
+        .help("Navigate between Timer, Tasks, Pattern, History, and Sync")
     }
 #endif
 }

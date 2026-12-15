@@ -606,11 +606,11 @@ extension TimerSessionController {
         }
     }
 
-    static func phaseAfterFocus(
+    func phaseAfterFocus(
         history: [HistoryItem],
         on referenceDate: Date,
         calendar: Calendar = .current,
-        core: SharedCore
+        includingUpcomingFocus: Bool = false
     ) throws -> TimerPhase {
         let source = HistoryItem(
             id: "completion-display",
@@ -623,12 +623,13 @@ extension TimerSessionController {
             completedAt: referenceDate,
             endedAt: referenceDate
         )
-        return try selectedPhase(
+        return try Self.selectedPhase(
             after: source,
-            in: history,
+            // finishApplied counts the just-completed focus in its history.
+            in: includingUpcomingFocus ? history + [source] : history,
             at: referenceDate,
             calendar: calendar,
-            core: core
+            core: loadCore()
         )
     }
 

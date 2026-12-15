@@ -101,6 +101,16 @@
         }
       }
     },
+    "%@ · %@ · %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · %@ · %@"
+          }
+        }
+      }
+    },
     "%@, %@": {
       "localizations": {
         "en": {
@@ -147,6 +157,28 @@
           "stringUnit": {
             "state": "new",
             "value": "%1$@, %2$@, %3$@, %4$@ minutes"
+          }
+        }
+      }
+    },
+    "%@, %lld completed today": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%@, %lld completed today"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%@, %lld completed today"
+                }
+              }
+            }
           }
         }
       }
@@ -273,6 +305,28 @@
         }
       }
     },
+    "%lld changes waiting": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld change waiting"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld changes waiting"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld completed": {
       "localizations": {
         "en": {
@@ -383,6 +437,16 @@
         }
       }
     },
+    "%lld focuses until a long break": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld focuses until a long break"
+          }
+        }
+      }
+    },
     "%lld history entries": {
       "extractionState": "stale",
       "localizations": {
@@ -488,6 +552,16 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "%lld of %lld · %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld of %lld · %@"
           }
         }
       }
@@ -654,6 +728,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lldm"
+          }
+        }
+      }
+    },
+    "1 change waiting": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 change waiting"
           }
         }
       }
@@ -878,6 +962,16 @@
         }
       }
     },
+    "Action": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Action"
+          }
+        }
+      }
+    },
     "Active timer task": {
       "extractionState": "stale",
       "localizations": {
@@ -982,6 +1076,16 @@
         }
       }
     },
+    "Assign focus time": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Assign focus time"
+          }
+        }
+      }
+    },
     "Auto-start breaks": {
       "localizations": {
         "en": {
@@ -1002,12 +1106,42 @@
         }
       }
     },
+    "Backlog (%lld)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Backlog (%lld)"
+          }
+        }
+      }
+    },
     "Both": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Both"
+          }
+        }
+      }
+    },
+    "Breaks start automatically": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Breaks start automatically"
+          }
+        }
+      }
+    },
+    "Breaks start manually": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Breaks start manually"
           }
         }
       }
@@ -1048,6 +1182,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Cancel account switch"
+          }
+        }
+      }
+    },
+    "Cancel and discard time": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancel and discard time"
           }
         }
       }
@@ -1108,6 +1252,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "Checking…"
+          }
+        }
+      }
+    },
+    "Checkmarks saved on this device": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checkmarks saved on this device"
+          }
+        }
+      }
+    },
+    "Checkmarks waiting. Retry sync.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checkmarks waiting. Retry sync."
+          }
+        }
+      }
+    },
+    "Choose a task for this focus or the next one.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a task for this focus or the next one."
+          }
+        }
+      }
+    },
+    "Choose a timer action for Control Center.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a timer action for Control Center."
           }
         }
       }
@@ -1283,6 +1467,16 @@
         }
       }
     },
+    "Continue %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continue %@"
+          }
+        }
+      }
+    },
     "Continue offline": {
       "localizations": {
         "en": {
@@ -1303,12 +1497,32 @@
         }
       }
     },
+    "Control timer": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Control timer"
+          }
+        }
+      }
+    },
     "Controls the break after the current focus. Short after focus. Long every fourth completed focus.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Controls the break after the current focus. Short after focus. Long every fourth completed focus."
+          }
+        }
+      }
+    },
+    "Controls the timer without opening the app": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Controls the timer without opening the app"
           }
         }
       }
@@ -1330,6 +1544,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Could not delete “%@”. The task is back in your list."
+          }
+        }
+      }
+    },
+    "Couldn’t load task preferences. Restored saved checkmarks.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t load task preferences. Restored saved checkmarks."
+          }
+        }
+      }
+    },
+    "Couldn’t save task preferences.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t save task preferences."
+          }
+        }
+      }
+    },
+    "Create": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Create"
           }
         }
       }
@@ -1410,6 +1654,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Current timer"
+          }
+        }
+      }
+    },
+    "Dashes mark interruptions. When start time is missing, bars show counted time only.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dashes mark interruptions. When start time is missing, bars show counted time only."
           }
         }
       }
@@ -1555,6 +1809,16 @@
         }
       }
     },
+    "Edit estimated focus sessions": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit estimated focus sessions"
+          }
+        }
+      }
+    },
     "Enable timer alerts": {
       "localizations": {
         "en": {
@@ -1571,6 +1835,56 @@
           "stringUnit": {
             "state": "translated",
             "value": "Enabling timer alerts"
+          }
+        }
+      }
+    },
+    "Ended %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ended %@"
+          }
+        }
+      }
+    },
+    "Ends at %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ends at %@"
+          }
+        }
+      }
+    },
+    "Ends at %@ · %@ next": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ends at %@ · %@ next"
+          }
+        }
+      }
+    },
+    "Estimate": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estimate"
+          }
+        }
+      }
+    },
+    "Estimated focus sessions: %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estimated focus sessions: %lld"
           }
         }
       }
@@ -1645,6 +1959,36 @@
         }
       }
     },
+    "Finish and count time": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finish and count time"
+          }
+        }
+      }
+    },
+    "Finish counts elapsed focus time. Cancel excludes it from totals.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finish counts elapsed focus time. Cancel excludes it from totals."
+          }
+        }
+      }
+    },
+    "Finish counts elapsed time. Cancel discards it.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finish counts elapsed time. Cancel discards it."
+          }
+        }
+      }
+    },
     "Finish this timer?": {
       "localizations": {
         "en": {
@@ -1661,6 +2005,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Finish timer"
+          }
+        }
+      }
+    },
+    "Finished": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finished"
           }
         }
       }
@@ -1691,6 +2045,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Focus"
+          }
+        }
+      }
+    },
+    "Focus %lld min · Short break %lld min · Long break %lld min": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Focus %lld min · Short break %lld min · Long break %lld min"
           }
         }
       }
@@ -1736,6 +2100,28 @@
         }
       }
     },
+    "Focused %@ · Completed sessions: %lld": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Focused %@ · Completed sessions: %lld"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Focused %@ · Completed sessions: %lld"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "Google Sign-In is not configured for this build.": {
       "localizations": {
         "en": {
@@ -1762,6 +2148,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Hear when time is up"
+          }
+        }
+      }
+    },
+    "History": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "History"
           }
         }
       }
@@ -2056,6 +2452,16 @@
         }
       }
     },
+    "Keep both": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep both"
+          }
+        }
+      }
+    },
     "Keep changes and recover": {
       "localizations": {
         "en": {
@@ -2206,6 +2612,26 @@
         }
       }
     },
+    "Long break due": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Long break due"
+          }
+        }
+      }
+    },
+    "Long break next": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Long break next"
+          }
+        }
+      }
+    },
     "Mark complete": {
       "localizations": {
         "en": {
@@ -2222,6 +2648,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Menu bar display"
+          }
+        }
+      }
+    },
+    "Merge queued local changes into account data. Conflicts or rejected changes are possible.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Merge queued local changes into account data. Conflicts or rejected changes are possible."
+          }
+        }
+      }
+    },
+    "More tasks": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "More tasks"
+          }
+        }
+      }
+    },
+    "Most time spent": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Most time spent"
           }
         }
       }
@@ -2252,6 +2708,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Navigate between Timer, Tasks, Pattern, Arrivals, and Network"
+          }
+        }
+      }
+    },
+    "Navigate between Timer, Tasks, Pattern, History, and Sync": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Navigate between Timer, Tasks, Pattern, History, and Sync"
           }
         }
       }
@@ -2297,6 +2763,16 @@
         }
       }
     },
+    "Next focus: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Next focus: %@"
+          }
+        }
+      }
+    },
     "No arrivals yet": {
       "localizations": {
         "en": {
@@ -2313,6 +2789,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "No completed focus yet"
+          }
+        }
+      }
+    },
+    "No estimate": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No estimate"
+          }
+        }
+      }
+    },
+    "No matching tasks": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No matching tasks"
+          }
+        }
+      }
+    },
+    "No sessions on this day.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No sessions on this day."
           }
         }
       }
@@ -2467,6 +2973,16 @@
         }
       }
     },
+    "One focus until a long break": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "One focus until a long break"
+          }
+        }
+      }
+    },
     "One through 64 characters. Room name is display-only.": {
       "extractionState": "stale",
       "localizations": {
@@ -2515,6 +3031,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Open Settings"
+          }
+        }
+      }
+    },
+    "Open a peer route": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open a peer route"
           }
         }
       }
@@ -2699,6 +3225,16 @@
         }
       }
     },
+    "Peer transfer": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Peer transfer"
+          }
+        }
+      }
+    },
     "Peers may see each other's IP addresses. Relays keep content encrypted but can observe endpoint IDs, addresses, timing, and traffic volume. Anyone with an invite has full room access; v1 has no member revocation.": {
       "localizations": {
         "en": {
@@ -2745,6 +3281,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Persisted timer state contained corrupt operations that were skipped."
+          }
+        }
+      }
+    },
+    "Pin for today": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pin for today"
           }
         }
       }
@@ -2825,6 +3371,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Pomodorough requests an operating-system notification when a focus run or break ends. Delivery requires your authorization and remains subject to the operating system's delivery policy."
+          }
+        }
+      }
+    },
+    "Pomodorough timer": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pomodorough timer"
           }
         }
       }
@@ -2995,6 +3551,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Repair required"
+          }
+        }
+      }
+    },
+    "Repeat focus": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Repeat focus"
+          }
+        }
+      }
+    },
+    "Replace account data with this device's timer, history, tasks, settings, and queued changes.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Replace account data with this device's timer, history, tasks, settings, and queued changes."
+          }
+        }
+      }
+    },
+    "Replace this device's timer, history, tasks, settings, and queued changes with account data.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Replace this device's timer, history, tasks, settings, and queued changes with account data."
           }
         }
       }
@@ -3259,6 +3845,16 @@
         }
       }
     },
+    "Saved on this device": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saved on this device"
+          }
+        }
+      }
+    },
     "Saved sequence or trusted-time state is invalid. No local change was saved.": {
       "localizations": {
         "en": {
@@ -3269,12 +3865,32 @@
         }
       }
     },
+    "Search tasks": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search tasks"
+          }
+        }
+      }
+    },
     "Section": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Section"
+          }
+        }
+      }
+    },
+    "See time remaining and the next break.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "See time remaining and the next break."
           }
         }
       }
@@ -3395,6 +4011,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Server returned an invalid response."
+          }
+        }
+      }
+    },
+    "Session": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Session"
           }
         }
       }
@@ -3599,6 +4225,16 @@
         }
       }
     },
+    "Short break next": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Short break next"
+          }
+        }
+      }
+    },
     "Shows completed focus time by task": {
       "localizations": {
         "en": {
@@ -3780,12 +4416,52 @@
         }
       }
     },
+    "Start focus": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start focus"
+          }
+        }
+      }
+    },
     "Start focus, %@": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Start focus, %@"
+          }
+        }
+      }
+    },
+    "Start on this device. Set up alerts and sync later in Account.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start on this device. Set up alerts and sync later in Account."
+          }
+        }
+      }
+    },
+    "Start time unavailable": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start time unavailable"
+          }
+        }
+      }
+    },
+    "Started %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Started %@"
           }
         }
       }
@@ -3840,12 +4516,32 @@
         }
       }
     },
+    "Switch current session": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switch current session"
+          }
+        }
+      }
+    },
     "Switch to %@?": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Switch to %@?"
+          }
+        }
+      }
+    },
+    "Switching moves all elapsed time to the new task. Choosing next keeps this session on its current task.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switching moves all elapsed time to the new task. Choosing next keeps this session on its current task."
           }
         }
       }
@@ -3992,6 +4688,16 @@
         }
       }
     },
+    "Synced just now": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Synced just now"
+          }
+        }
+      }
+    },
     "Synchronization limit exceeded: %@": {
       "localizations": {
         "en": {
@@ -4008,6 +4714,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Synchronized State"
+          }
+        }
+      }
+    },
+    "Synchronized state": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Synchronized state"
           }
         }
       }
@@ -4102,12 +4818,32 @@
         }
       }
     },
+    "Task unavailable": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Task unavailable"
+          }
+        }
+      }
+    },
     "Tasks": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Tasks"
+          }
+        }
+      }
+    },
+    "Tasks: %lld · Sessions: %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tasks: %lld · Sessions: %lld"
           }
         }
       }
@@ -4149,6 +4885,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "These changes do not alter the running or paused timer."
+          }
+        }
+      }
+    },
+    "This device": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This device"
           }
         }
       }
@@ -4246,6 +4992,16 @@
         }
       }
     },
+    "Time": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Time"
+          }
+        }
+      }
+    },
     "Time not recorded": {
       "localizations": {
         "en": {
@@ -4282,6 +5038,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Timer"
+          }
+        }
+      }
+    },
+    "Timer action": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Timer action"
           }
         }
       }
@@ -4348,12 +5114,42 @@
         }
       }
     },
+    "Timer unavailable or changed. Check the latest timer.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Timer unavailable or changed. Check the latest timer."
+          }
+        }
+      }
+    },
     "Timer works without internet": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Timer works without internet"
+          }
+        }
+      }
+    },
+    "Timetable": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Timetable"
+          }
+        }
+      }
+    },
+    "Today": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Today"
           }
         }
       }
@@ -4458,6 +5254,46 @@
         }
       }
     },
+    "Unpin": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unpin"
+          }
+        }
+      }
+    },
+    "Use account history": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use account history"
+          }
+        }
+      }
+    },
+    "Use next session": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use next session"
+          }
+        }
+      }
+    },
+    "Use this device": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use this device"
+          }
+        }
+      }
+    },
     "Uses the local timer offline and keeps account recovery pending": {
       "localizations": {
         "en": {
@@ -4544,6 +5380,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Watch Start not applied."
+          }
+        }
+      }
+    },
+    "Week in review": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Week in review"
           }
         }
       }

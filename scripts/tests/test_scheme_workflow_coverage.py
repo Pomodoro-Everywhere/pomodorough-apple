@@ -217,6 +217,22 @@ class SchemeWorkflowCoverageTests(unittest.TestCase):
     def test_ci_runs_every_scheme_test_target_exactly_once_per_destination(self) -> None:
         self.assertEqual(coverage_problems(self.project, self.ci), [])
 
+    def test_partial_ci_retries_use_the_ios_build_cache_key(self) -> None:
+        jobs = child_blocks(yaml_block(self.ci, "jobs", 0), 2)
+        build = jobs["build-ios"]
+        self.assertEqual(environment(build, 4)["IOS_PRODUCTS_KEY"],
+                         "ci-ios-products-v1-${{ github.run_id }}-${{ github.run_attempt }}")
+        self.assertIn("products-key: ${{ env.IOS_PRODUCTS_KEY }}", yaml_block(build, "outputs", 4))
+        self.assertIn("path: /tmp/ios-test-products\n          key: ${{ env.IOS_PRODUCTS_KEY }}", build)
+        for name in ("build-and-test", "test-ios-ui", "test-ios-18-se"):
+            with self.subTest(job=name):
+                self.assertIn(
+                    "path: /tmp/ios-test-products\n"
+                    "          key: ${{ needs.build-ios.outputs.products-key }}\n"
+                    "          fail-on-cache-miss: true",
+                    jobs[name],
+                )
+
     def test_release_runs_every_scheme_test_target_exactly_once_per_destination(self) -> None:
         self.assertEqual(coverage_problems(self.project, self.release, RELEASE_EXEMPT_SCHEMES), [])
 

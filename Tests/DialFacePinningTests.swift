@@ -43,9 +43,9 @@ struct DialFacePinningTests {
     @MainActor
     @Test func longBreakIndicatorReadsItsPositionBeforeTheDayCount() {
         #expect(LongBreakProgressIndicator(completedToday: 7).spokenValue
-                == "3 of 4 toward the next long break, 7 completed today")
+                == "One focus until a long break, 7 completed today")
         #expect(LongBreakProgressIndicator(progress: 2, completedToday: 6).spokenValue
-                == "2 of 4 toward the next long break, 6 completed today")
+                == "2 focuses until a long break, 6 completed today")
     }
 
     @Test func longBreakIndicatorMatchesAppModelProgressFormula() {

@@ -32,7 +32,9 @@ final class PomodoroughLandscapeChromeUITests: XCTestCase {
         XCTAssertTrue(waitUntil(timeout: 10) {
             app.frame.width > app.frame.height && app.buttons["timer.show-tabs"].isHittable
         })
-        app.descendants(matching: .any)["Focus timer"].firstMatch.tap()
+        let countdown = app.descendants(matching: .any)["Focus timer"].firstMatch
+        assertSettled(countdown)
+        countdown.tap()
         XCTAssertTrue(app.tabBars.buttons["Tasks"].waitQuickly(timeout: 10))
         XCTAssertTrue(app.buttons["Pause"].isHittable)
     }
@@ -68,6 +70,7 @@ final class PomodoroughLandscapeChromeUITests: XCTestCase {
         XCTAssertEqual(showLabel, "Show tabs")
         XCTAssertGreaterThanOrEqual(showFrame.width, Self.minimumTouchTarget)
         XCTAssertGreaterThanOrEqual(showFrame.height, Self.minimumTouchTarget)
+        assertSettled(app.buttons["Finish timer"])
         assertControlsApart(["Pause", "Finish timer", "Cancel timer"], state: "running", in: app)
         tapControl("Pause", expecting: "Resume", in: app)
         assertControlsApart(["Resume", "Finish timer", "Cancel timer"], state: "paused", in: app)
@@ -90,6 +93,16 @@ final class PomodoroughLandscapeChromeUITests: XCTestCase {
             app.tabBars.buttons["Tasks"].tap()
             XCTAssertTrue(app.descendants(matching: .any)["New task"].waitQuickly(timeout: 10))
         }
+    }
+
+    // iOS 18 exposes the landscape hierarchy while the window is still rotating.
+    private func assertSettled(_ element: XCUIElement) {
+        var previous = CGRect.zero
+        XCTAssertTrue(waitUntil {
+            let frame = element.frame
+            defer { previous = frame }
+            return !frame.isEmpty && frame == previous && element.isHittable
+        }, "The rotated control must settle and accept taps")
     }
 
     private func tapControl(_ label: String, expecting successor: String, in app: XCUIApplication) {
@@ -119,7 +132,13 @@ final class PomodoroughLandscapeChromeUITests: XCTestCase {
             (label, snap.all(type: .button) { $0.label == label })
         }
         let controls = controlMatches.map { ($0.0, $0.1.first?.frame ?? .zero) }
-        let placed = [("Focus task picker", pickers.first?.frame ?? .zero)] + controls
+        let hints = snap.all(type: .staticText) { $0.label.hasPrefix("Ends at ") }
+        XCTAssertEqual(hints.count, labels.contains("Pause") ? 1 : 0, "end time while \(state)")
+        let completionHints = snap.all(type: .staticText) { $0.label.hasPrefix("Finish counts elapsed focus time.") }
+        XCTAssertEqual(completionHints.count, labels.contains("Finish timer") ? 1 : 0, "completion hint while \(state)")
+        var placed = [("Focus task picker", pickers.first?.frame ?? .zero)] + controls
+        placed.append(contentsOf: hints.map { ("End time", $0.frame) })
+        placed.append(contentsOf: completionHints.map { ("Completion hint", $0.frame) })
         let geometry = snap.staticText(matching: "AP01-layout")?.value as? String ?? ""
         print("AU01_OBSERVED \(state) geometry=\(geometry) window=\(window) floor=\(floor) frames=\(placed)")
         if isUITestEvidenceRequested() {

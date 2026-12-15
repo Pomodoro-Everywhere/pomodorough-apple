@@ -67,7 +67,7 @@ struct TimerWidgetAccessibility: Equatable, Sendable {
     }
 
     var actionHint: String {
-        String(localized: "Opens the app and toggles the timer")
+        String(localized: "Controls the timer without opening the app")
     }
 
     /// Safe countdown range for `Text(timerInterval:)` (R56-AP14).

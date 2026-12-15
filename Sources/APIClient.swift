@@ -104,6 +104,20 @@ actor APIClient: LogoutRevoking, LogoutSessionDetaching {
         }
     }
 
+    func syncTaskCompletions(
+        _ edits: [TaskCompletionEdit], incarnation: String
+    ) async throws -> TaskCompletionSnapshot? {
+        do {
+            let result = try await perform(
+                "/api/v1/task-completions", method: "POST", body: ["changes": edits],
+                authenticated: true, reportsMissingRoute: true, incarnation: incarnation
+            )
+            return try JSONDecoder.apiResponse(TaskCompletionSnapshot.self, from: result.data)
+        } catch is MissingRouteError {
+            return nil
+        }
+    }
+
     func bootstrap(_: SyncRequest) async throws -> TimedHTTPResponse<BootstrapResponse> {
         do {
             let response: TimedHTTPResponse<BootstrapResponse> = try await sendTimed(
@@ -432,7 +446,8 @@ actor APIClient: LogoutRevoking, LogoutSessionDetaching {
             value: try JSONDecoder.apiResponse(Response.self, from: result.data),
             requestWall: requestWall,
             requestUptime: requestUptime,
-            responseUptime: responseUptime
+            responseUptime: responseUptime,
+            supportsTaskCompletions: result.supportsTaskCompletions
         )
     }
 
@@ -443,7 +458,8 @@ actor APIClient: LogoutRevoking, LogoutSessionDetaching {
         authenticated: Bool,
         reportsMissingRoute: Bool = false,
         capturesTiming: Bool = false,
-        bearerToken: String? = nil
+        bearerToken: String? = nil,
+        incarnation: String? = nil
     ) async throws -> HTTPResult {
         var request = URLRequest(url: baseURL.appending(path: path))
         request.httpMethod = method
@@ -451,6 +467,9 @@ actor APIClient: LogoutRevoking, LogoutSessionDetaching {
         if let body {
             request.httpBody = try JSONEncoder.api.encode(body)
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        if let incarnation {
+            request.setValue(incarnation, forHTTPHeaderField: "X-Pomodorough-Account-Incarnation")
         }
         if let bearerToken {
             request.setValue("Bearer \(bearerToken)", forHTTPHeaderField: "Authorization")
@@ -472,6 +491,7 @@ actor APIClient: LogoutRevoking, LogoutSessionDetaching {
             throw AppError.server(message)
         }
         return HTTPResult(
+            supportsTaskCompletions: http.value(forHTTPHeaderField: "X-Pomodorough-Task-Completions") == "1",
             data: data,
             requestWall: requestWall,
             requestUptime: requestUptime,
@@ -582,18 +602,21 @@ struct TimedHTTPResponse<Value: Sendable>: Sendable {
     let requestWall: Date
     let requestUptime: TimeInterval
     let responseUptime: TimeInterval
+    var supportsTaskCompletions = false
 
     func map<Mapped: Sendable>(_ transform: (Value) throws -> Mapped) rethrows -> TimedHTTPResponse<Mapped> {
         TimedHTTPResponse<Mapped>(
             value: try transform(value),
             requestWall: requestWall,
             requestUptime: requestUptime,
-            responseUptime: responseUptime
+            responseUptime: responseUptime,
+            supportsTaskCompletions: supportsTaskCompletions
         )
     }
 }
 
 private struct HTTPResult: Sendable {
+    let supportsTaskCompletions: Bool
     let data: Data
     let requestWall: Date?
     let requestUptime: TimeInterval?

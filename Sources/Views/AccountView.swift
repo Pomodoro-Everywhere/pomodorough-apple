@@ -286,9 +286,9 @@ struct AccountView: View {
             NavigationLink {
                 NetworkScreen(model: model)
             } label: {
-                LabeledContent("Network", value: networkSummary)
+                LabeledContent("Sync", value: networkSummary)
             }
-            .accessibilityLabel("Network")
+            .accessibilityLabel("Sync")
             .accessibilityValue(networkSummary)
             .accessibilityHint("Opens cloud synchronization and Iroh room controls.")
         }

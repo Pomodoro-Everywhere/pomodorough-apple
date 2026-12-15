@@ -131,6 +131,8 @@ struct SharedCoreFallbackTests {
         defer { harness.cleanUp() }
 
         #expect(harness.model.start())
+        // macOS does not automatically publish the Watch snapshot on start.
+        #expect(harness.model.makeWatchSnapshot().upcomingBreak == TimerPhase.shortBreak.rawValue)
         #expect(loads == 1)
         #expect(!harness.model.hasCachedTaskIdentityCore)
         #expect(!harness.model.hasCachedAccountSyncCore)
@@ -194,7 +196,10 @@ private struct SignedOutMemoryPressureFixture {
         let durableStore = AtomicDurableFileStore(
             fileURL: directory.appendingPathComponent("timer-state-v2.json")
         )
-        let now = Date(timeIntervalSince1970: 1_710_000_000)
+        // A preview is available only when the focus ends on the same local day.
+        let now = try #require(Calendar.current.date(
+            bySettingHour: 12, minute: 0, second: 0, of: Date(timeIntervalSince1970: 1_710_000_000)
+        ))
         if let sharedCoreProvider {
             model = AppModel(
                 api: APIClient(session: .shared, keychain: EmptyTokenStore()),

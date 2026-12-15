@@ -375,13 +375,13 @@ class LocalizationContractTests(unittest.TestCase):
     def test_tagged_primary_destination_requires_matching_text_and_tab(self) -> None:
         source = '''
         Picker("Section", selection: $selectedTab) {
-            Text("Network")
+            Text("Sync")
                 .tag(MainTab.network)
             Text("Network status")
         }
         '''
-        self.assertTrue(checker.has_tagged_primary_destination(source, "Network", "network"))
-        self.assertFalse(checker.has_tagged_primary_destination(source, "Network", "history"))
+        self.assertTrue(checker.has_tagged_primary_destination(source, "Sync", "network"))
+        self.assertFalse(checker.has_tagged_primary_destination(source, "Sync", "history"))
 
     def test_macos_navigation_offers_pattern_and_menu_commands(self) -> None:
         root = Path(__file__).resolve().parents[2]
@@ -395,8 +395,8 @@ class LocalizationContractTests(unittest.TestCase):
         Picker("Section", selection: $selectedTab) {
             Text("Timer").tag(MainTab.timer)
             Text("Tasks").tag(MainTab.tasks)
-            Text("Arrivals").tag(MainTab.history)
-            Text("Network").tag(MainTab.network)
+            Text("History").tag(MainTab.history)
+            Text("Sync").tag(MainTab.network)
         }
         .inspector(isPresented: $showsSettings) { ServicePatternScreen(model: model) }
         window.setFrame(targetFrame, display: true, animate: true)
@@ -411,7 +411,7 @@ class LocalizationContractTests(unittest.TestCase):
         self.assertIn("macOS Settings command lacks Command-comma", failures)
         self.assertIn("macOS Timer menu missing", failures)
         self.assertIn("macOS section commands do nothing without a focused window", failures)
-        self.assertNotIn("macOS Network primary destination missing", failures)
+        self.assertNotIn("macOS Sync primary destination missing", failures)
 
     def test_shipping_catalog_rejects_non_english_locales(self) -> None:
         catalog = {
@@ -476,6 +476,8 @@ class LocalizationContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "Watch").mkdir()
+            (root / "WatchComplication").mkdir()
+            (root / "WatchComplication/Timer.swift").write_text('Text("Next break")', encoding="utf-8")
             (root / "LiveActivity").mkdir()
             (root / "Watch/WatchTimerView.swift").write_text(
                 'Button("Try again") {}\n.accessibilityLabel(ready ? "Ready" : "Running")\n',
@@ -489,6 +491,7 @@ class LocalizationContractTests(unittest.TestCase):
             failures = checker.validate_source_coverage(root, {"sourceLanguage": "en", "strings": {}})
             self.assertIn("uncatalogued production-visible key: Watch/WatchTimerView.swift: Try again", failures)
             self.assertIn("raw a11y conditional literal: Watch/WatchTimerView.swift:2", failures)
+            self.assertIn("uncatalogued production-visible key: WatchComplication/Timer.swift: Next break", failures)
             self.assertIn("uncatalogued production-visible key: LiveActivity/TimerLiveActivity.swift: Open timer", failures)
             self.assertIn("raw a11y conditional literal: LiveActivity/TimerLiveActivity.swift:2", failures)
 
@@ -504,10 +507,12 @@ class LocalizationContractTests(unittest.TestCase):
         failures = checker.validate_target_catalog_membership(stripped_yml, pbx)
         self.assertTrue(any("PomodoroughLiveActivity" in failure for failure in failures))
         self.assertTrue(any("Pomodorough-watchOS" in failure for failure in failures))
+        self.assertTrue(any("PomodoroughWatchComplication" in failure for failure in failures))
         stripped_pbx = pbx.replace("Localizable.xcstrings in Resources", "Removed.xcstrings in Resources")
         pbx_failures = checker.validate_target_catalog_membership(project_yml, stripped_pbx)
         self.assertTrue(any("generated project target PomodoroughLiveActivity" in failure for failure in pbx_failures))
         self.assertTrue(any("generated project target Pomodorough-watchOS" in failure for failure in pbx_failures))
+        self.assertTrue(any("generated project target PomodoroughWatchComplication" in failure for failure in pbx_failures))
 
     def test_computed_user_visible_literal_must_use_localization_api(self) -> None:
         source = '''

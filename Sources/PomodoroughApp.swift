@@ -30,6 +30,9 @@ struct PomodoroughApp: App {
 #if os(macOS)
         appModel.observeApplicationTermination()
 #endif
+#if os(iOS)
+        appModel.registerWidgetActions()
+#endif
         _model = State(initialValue: appModel)
     }
 
@@ -49,7 +52,7 @@ struct PomodoroughApp: App {
         } label: {
             MenuBarTimerLiveLabel(model: model)
         }
-        .menuBarExtraStyle(.menu)
+        .menuBarExtraStyle(.window)
 #endif
     }
 
@@ -142,6 +145,7 @@ struct PomodoroughApp: App {
         let roomStore = UITestUnavailableRoomSecretStore.roomStore(environment: env)
         let fresh = AppModel(roomStore: roomStore)
         fresh.presentUITestConflictIfRequested(environment: env)
+        fresh.registerWidgetActions()
         model = fresh
         uiTestResetGeneration += 1
     }

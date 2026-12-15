@@ -58,7 +58,7 @@ struct HistoryResolutionView: View {
     private var chooser: some View {
         VStack(alignment: .leading, spacing: 16) {
             Group {
-                Text(String(localized: "Synchronized State").localizedUppercase)
+                Text("Synchronized state")
                     .font(.caption.monospaced().bold())
                     .tracking(1.4)
                     .foregroundStyle(PomodoroughTheme.ticket)
@@ -70,18 +70,16 @@ struct HistoryResolutionView: View {
             }
             .accessibilityHidden(true)
 
+            HistoryConflictPreview(model: model)
             resolutionButton(
-                title: "Keep Local",
                 detail: "Replace account data with this device's timer, history, tasks, settings, and queued changes.",
                 strategy: .replaceRemote
             )
             resolutionButton(
-                title: "Keep Remote",
                 detail: "Replace this device's timer, history, tasks, settings, and queued changes with account data.",
                 strategy: .keepRemote
             )
             resolutionButton(
-                title: "Keep Both",
                 detail: "Merge queued local changes into account data. Conflicts or rejected changes are possible.",
                 strategy: .merge
             )
@@ -93,15 +91,14 @@ struct HistoryResolutionView: View {
     }
 
     private func resolutionButton(
-        title: String,
-        detail: String,
+        detail: LocalizedStringKey,
         strategy: BootstrapResolutionStrategy
     ) -> some View {
         Button {
             model.requestHistoryResolution(strategy)
         } label: {
             VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(.headline)
+                Text(strategy.title).font(.headline)
                 Text(detail).font(.subheadline)
                     // IOS27-08: the card is porcelain in both appearances.
                     .foregroundStyle(PomodoroughTheme.secondaryTextOnLightSurface)
@@ -115,7 +112,7 @@ struct HistoryResolutionView: View {
         .buttonStyle(.plain)
         .foregroundStyle(PomodoroughTheme.track)
         .background(PomodoroughTheme.porcelain, in: .rect(cornerRadius: 14))
-        .accessibilityHint(detail)
+        .accessibilityHint(Text(detail))
     }
 
     private func confirmation(for strategy: BootstrapResolutionStrategy) -> some View {
@@ -132,6 +129,7 @@ struct HistoryResolutionView: View {
                 .multilineTextAlignment(.center)
                 .foregroundStyle(PomodoroughTheme.sky)
                 .accessibilityHidden(true)
+            HistoryConflictPreview(model: model)
             Button(strategy.title, role: strategy == .merge ? nil : .destructive) {
                 Task { await model.confirmHistoryResolution() }
             }

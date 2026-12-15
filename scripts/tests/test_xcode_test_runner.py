@@ -13258,7 +13258,7 @@ class XcodeTestRunnerTests(unittest.TestCase):
         deadline = (
             time.monotonic()
             + run_xcode_tests.CONTAINED_JOB_CLEANUP_SECONDS
-            + 4
+            + run_xcode_tests.DIRECT_WRAPPER_HANDSHAKE_SECONDS
         )
         job = run_xcode_tests.spawn_contained_job(
             command,
@@ -14000,43 +14000,20 @@ class XcodeTestRunnerTests(unittest.TestCase):
         self.assertIn("classification=test-execution-timeout", result.stderr)
 
     def test_wall_timeout_writes_both_timeout_evidence_files(self) -> None:
-        wall_timeout = 5.0
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            child = root / "fake_xcode.py"
-            log = root / "xcodebuild.log"
-            diagnostics = root / "diagnostics"
-            child.write_text("import time\ntime.sleep(60)\n", encoding="utf-8")
-            argv = [
-                "--idle-timeout", "60",
-                "--wall-timeout", str(wall_timeout),
-                "--log-path", str(log),
-                "--diagnostics-dir", str(diagnostics),
-                "--completion-marker", "Test Suite 'PomodoroughUITests.xctest' passed",
-                "--", sys.executable, str(child),
-            ]
-            stderr = io.StringIO()
-            started = time.monotonic()
-            with mock.patch.multiple(
-                run_xcode_tests,
-                CONTAINED_JOB_CLEANUP_SECONDS=1.5,
-                TIMEOUT_EVIDENCE_SECONDS=1.0,
-                LAUNCHCTL_AUTHENTICATION_SECONDS=0.5,
-                LIFECYCLE_BOOTSTRAP_SECONDS=0.5,
-                LAUNCHCTL_PROCESS_CLEANUP_SECONDS=0.5,
-                CONTAINMENT_HANDSHAKE_SECONDS=0.5,
-            ), mock.patch.object(
-                sys, "argv", [str(RUNNER), *argv]
-            ), redirect_stderr(stderr):
-                returncode = run_xcode_tests.main()
-            elapsed = time.monotonic() - started
-            evidence = {
-                path.name: path.read_text(encoding="utf-8")
-                for path in diagnostics.glob("*.txt")
-            }
+        # A 0.5s launchctl authentication limit failed before the test process
+        # started on hosted run 49612097176. Keep the real setup and cleanup
+        # budgets and let the wall deadline expire before idle or child exit.
+        wall_timeout = HOSTED_ATTEMPT_WALL_TIMEOUT
+        started = time.monotonic()
+        result, _, evidence = self.run_fake_xcode(
+            f"import time\ntime.sleep({wall_timeout + 60})\n",
+            idle_timeout=wall_timeout + 60,
+            wall_timeout=wall_timeout,
+        )
+        elapsed = time.monotonic() - started
         expected = {"attempt-1-timeout.txt", "timeout.txt"}
-        self.assertEqual(returncode, run_xcode_tests.TEST_EXECUTION_TIMEOUT, stderr.getvalue())
-        self.assertIn("classification=test-execution-timeout", stderr.getvalue())
+        self.assertEqual(result.returncode, run_xcode_tests.TEST_EXECUTION_TIMEOUT, result.stderr)
+        self.assertIn("classification=test-execution-timeout", result.stderr)
         self.assertEqual(set(evidence), expected)
         for content in evidence.values():
             self.assertIn("classification=test-execution-timeout", content)

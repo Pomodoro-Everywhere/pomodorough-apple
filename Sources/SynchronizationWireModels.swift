@@ -68,9 +68,9 @@ enum BootstrapResolutionStrategy: String, Codable, Equatable, Sendable {
 
     var title: String {
         switch self {
-        case .keepRemote: String(localized: "Keep Remote")
-        case .replaceRemote: String(localized: "Keep Local")
-        case .merge: String(localized: "Keep Both")
+        case .keepRemote: String(localized: "Use account history")
+        case .replaceRemote: String(localized: "Use this device")
+        case .merge: String(localized: "Keep both")
         }
     }
 }
@@ -149,6 +149,7 @@ struct SyncResponse: CarriesCanonicalHeadPair, Sendable {
     let serverTime: Date
     let serverHlcWallMs: Int64
     let serverHlcCounter: Int64
+    let accountIncarnation: String?
     /// Canonical head pair; nil when an older server omits it.
     let canonicalHlc: CoreHLC?
 
@@ -157,7 +158,7 @@ struct SyncResponse: CarriesCanonicalHeadPair, Sendable {
         case selectedTaskAcknowledgements, durationsMs, autoStartBreaks, selectedTaskId
         case revision, canonicalTimer
         case history, tasks, serverTime, serverHlcWallMs, serverHlcCounter
-        case canonicalHlcWallMs, canonicalHlcCounter
+        case canonicalHlcWallMs, canonicalHlcCounter, accountIncarnation
     }
 
     init(from decoder: Decoder) throws {
@@ -186,6 +187,7 @@ struct SyncResponse: CarriesCanonicalHeadPair, Sendable {
         serverTime = try values.decode(Date.self, forKey: .serverTime)
         serverHlcWallMs = try values.decode(Int64.self, forKey: .serverHlcWallMs)
         serverHlcCounter = try values.decode(Int64.self, forKey: .serverHlcCounter)
+        accountIncarnation = try values.decodeIfPresent(String.self, forKey: .accountIncarnation)
         canonicalHlc = try CanonicalHeadReceiverRule.decode(
             from: values, wallKey: .canonicalHlcWallMs, counterKey: .canonicalHlcCounter,
             server: CoreHLC(wallMs: serverHlcWallMs, counter: serverHlcCounter)

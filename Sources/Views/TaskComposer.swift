@@ -14,7 +14,7 @@ struct TaskComposer: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("ADD TASK")
+            Text("Add task")
                 .font(.caption2.monospaced().bold())
                 .tracking(1.2)
                 .foregroundStyle(PomodoroughTheme.signalText)

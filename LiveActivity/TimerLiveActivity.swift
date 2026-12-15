@@ -7,6 +7,7 @@ import WidgetKit
 struct PomodoroughActivityBundle: WidgetBundle {
     var body: some Widget {
         TimerStandByWidget()
+        TimerControl()
         TimerLiveActivity()
         if #available(iOS 26.0, *) {
             TimerAlarmLiveActivity()

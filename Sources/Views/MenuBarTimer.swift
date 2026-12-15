@@ -158,6 +158,15 @@ struct MenuBarTimerMenu: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
+        VStack(alignment: .leading) {
+            MenuBarTimerLiveLabel(model: model)
+            controls
+        }
+        .padding()
+    }
+
+    @ViewBuilder
+    private var controls: some View {
         Text(model.activeTimer?.phase.title ?? model.selectedPhase.title)
         if let timer = model.activeTimer,
            let task = model.displayTask(for: timer) {
@@ -176,6 +185,8 @@ struct MenuBarTimerMenu: View {
             }
         }
         .disabled(!model.acceptsTimerMenuCommands)
+        Divider()
+        MenuBarTaskSearch(model: model)
         Divider()
         MenuBarTimerPicker()
         Text("Total includes today’s completed Pomodoros and the current focus session.")

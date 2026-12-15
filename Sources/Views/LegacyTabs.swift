@@ -12,13 +12,16 @@ struct LegacyTabs: View {
                 .tabItem { Label("Timer", systemImage: "timer") }
                 .tag(MainTab.timer)
             NavigationStack { TasksScreen(model: model) }
+                .safeAreaInset(edge: .bottom, spacing: 0) { MiniTimer(model: model) }
                 .tabItem { Label("Tasks", systemImage: "checklist") }
                 .tag(MainTab.tasks)
             NavigationStack { ServicePatternScreen(model: model) }
+                .safeAreaInset(edge: .bottom, spacing: 0) { MiniTimer(model: model) }
                 .tabItem { Label("Pattern", systemImage: "slider.horizontal.3") }
                 .tag(MainTab.pattern)
             NavigationStack { HistoryScreen(model: model) }
-                .tabItem { Label("Arrivals", systemImage: "clock.arrow.circlepath") }
+                .safeAreaInset(edge: .bottom, spacing: 0) { MiniTimer(model: model) }
+                .tabItem { Label("History", systemImage: "clock.arrow.circlepath") }
                 .tag(MainTab.history)
         }
         .animation(reduceMotion ? nil : .default, value: selection)

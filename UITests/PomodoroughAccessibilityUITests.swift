@@ -203,7 +203,7 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
         )
         defer { XCUIDevice.shared.orientation = .portrait }
         var expectedControl = "Start focus"
-        for route in ["Tasks", "Pattern", "Arrivals", "Tasks", "Pattern", "Arrivals"] {
+        for route in ["Tasks", "Pattern", "History", "Tasks", "Pattern", "History"] {
             app.buttons[route].tap()
             XCUIDevice.shared.orientation = .landscapeLeft
             expectedControl = try selectTimerTabInPhoneLandscape(
@@ -302,7 +302,7 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
 
     private func assertPrimaryNavigationReachable(in app: XCUIApplication) {
         let destinations = [("Tasks", "Task board"), ("Pattern", "Focus duration"),
-                            ("Arrivals", "No arrivals yet"), ("Timer", "Focus timer")]
+                            ("History", "No arrivals yet"), ("Timer", "Focus timer")]
         for (route, content) in destinations {
             app.buttons[route].tap()
             let routeReady = waitForSnapshot(timeout: 5, in: app) { snap in
@@ -313,7 +313,7 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
             app.buttons["Account"].tap()
             let accountReady = waitForSnapshot(timeout: 5, in: app) { snap in
                 snap.navigationBar(matching: "Account") != nil
-                    && snap.button(matching: "Network") != nil ? true : nil
+                    && snap.button(matching: "Sync") != nil ? true : nil
             }
             XCTAssertEqual(accountReady, true, "Missing Account sheet or Network on \(route)")
             app.buttons["Done"].tap()
@@ -336,6 +336,61 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
         add(hierarchy)
     }
 
+    func testCreatingFocusTaskReturnsToIdleTimer() {
+        continueAfterFailure = false
+        let app = launchResetTestApplication()
+        createFocusTask(in: app)
+        XCTAssertTrue(app.buttons["Start focus"].exists)
+    }
+
+    func testMiniTimerFollowsActiveFocusAcrossTabs() {
+        continueAfterFailure = false
+        let app = launchResetTestApplication()
+        createFocusTask(in: app)
+        app.buttons["Start focus"].tap()
+        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5))
+        attachNavigationEvidence("focus-deadline", in: app, includeHierarchy: false, force: true)
+        let clock = app.buttons["miniTimer.clock"]
+        XCTAssertFalse(clock.exists)
+        revealTimerTabsIfHidden(in: app)
+        waitForHittable(app.buttons["Tasks"], in: app, timeout: 5)
+        app.buttons["Tasks"].tap()
+        XCTAssertTrue(clock.waitForExistence(timeout: 5))
+        XCTAssertTrue(clock.label.contains("Prepare slides"))
+        attachNavigationEvidence("mini-focus", in: app, includeHierarchy: false, force: true)
+        app.buttons["miniTimer.toggle"].tap()
+        app.buttons["Pattern"].tap()
+        XCTAssertEqual(app.buttons["miniTimer.toggle"].label, "Resume")
+        app.buttons["miniTimer.toggle"].tap()
+        app.buttons["History"].tap()
+        XCTAssertEqual(app.buttons["miniTimer.toggle"].label, "Pause")
+        clock.tap()
+        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5))
+        XCTAssertFalse(clock.exists)
+    }
+
+    private func revealTimerTabsIfHidden(in app: XCUIApplication) {
+        let showTabs = app.buttons["timer.show-tabs"]
+        if showTabs.exists { showTabs.tap() }
+    }
+
+    private func createFocusTask(in app: XCUIApplication) {
+        let picker = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Focus task,")).firstMatch
+        XCTAssertTrue(picker.waitForExistence(timeout: 10))
+        picker.tap()
+        let newTask = app.buttons["New task"]
+        XCTAssertTrue(newTask.waitForExistence(timeout: 5))
+        newTask.tap()
+        let field = app.textFields["Task name"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        let create = app.buttons["Create"]
+        XCTAssertFalse(create.isEnabled)
+        field.tap()
+        field.typeText("Prepare slides")
+        create.tap()
+        XCTAssertTrue(app.buttons["Focus task, Prepare slides"].waitForExistence(timeout: 5))
+    }
+
     func testVoiceOverUsesOneElementPerTimerTaskAndPhaseControl() {
         continueAfterFailure = false
         let app = launchResetTestApplication()
@@ -344,7 +399,7 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
             XCTAssertEqual(snap.all { $0.label == "Focus timer" }.count, 1)
             XCTAssertNotNil(snap.button(matching: "Start focus"))
             XCTAssertEqual(snap.all(type: .button) { $0.label.hasPrefix("Focus task") }.count, 1)
-            for label in ["Timer", "Tasks", "Pattern", "Arrivals"] {
+            for label in ["Timer", "Tasks", "Pattern", "History"] {
                 XCTAssertEqual(snap.all(type: .button) { $0.label == label }.count, 1, "Expected one accessibility action for \(label)")
             }
         } else {
@@ -436,7 +491,7 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
             return XCTFail("Missing Timer tab")
         }
         let portraitAppFrame = initial.frame
-        let portraitTabs: [(String, CGRect)] = ["Timer", "Tasks", "Pattern", "Arrivals"].compactMap { route in
+        let portraitTabs: [(String, CGRect)] = ["Timer", "Tasks", "Pattern", "History"].compactMap { route in
             initial.button(matching: route).map { (route, $0.frame) }
         }
 
@@ -461,9 +516,7 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
         assertButtonsFit(["Pause", "Finish timer", "Cancel timer"], allowHiddenTabs: true, portraitAppFrame: portraitAppFrame, portraitTabs: portraitTabs, in: app)
         // Immersive focus mode hides the interactive task picker alongside the
         // tab bar on eligible phones; revealing chrome restores it while running.
-        if app.buttons["timer.show-tabs"].exists {
-            app.buttons["timer.show-tabs"].tap()
-        }
+        revealTimerTabsIfHidden(in: app)
         let focusTaskPicker = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Focus task")).firstMatch
         XCTAssertTrue(focusTaskPicker.waitQuickly(timeout: 5))
         XCTAssertTrue(focusTaskPicker.isHittable)
@@ -595,7 +648,7 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
         guard let finalSnap = UITestSnapshot.capture(app) else { return XCTFail("Missing final snapshot") }
         let progress = finalSnap.first { $0.label == "Pomodoro progress" }
         XCTAssertEqual(progress?.value as? String,
-                       "1 of 4 toward the next long break, 1 completed today",
+                       "3 focuses until a long break, 1 completed today",
                        "Finish records one focus; Cancel must not complete another")
         XCTAssertNil(finalSnap.button(matching: "Pause"))
         XCTAssertNil(finalSnap.button(matching: "Resume"))
@@ -619,7 +672,7 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
         var right = scrollFrame.maxX
         var chrome = ""
         var seen: [CGRect] = []
-        for route in ["Timer", "Tasks", "Pattern", "Arrivals"] {
+        for route in ["Timer", "Tasks", "Pattern", "History"] {
             guard let frame = snap.button(matching: route)?.frame,
                   frame.width > 0, frame.height > 0 else { continue }
             seen.append(frame)
@@ -741,7 +794,7 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
         continueAfterFailure = false
         let app = launchResetTestApplication()
 
-        for route in ["Timer", "Tasks", "Pattern", "Arrivals"] {
+        for route in ["Timer", "Tasks", "Pattern", "History"] {
             app.buttons[route].tap()
             XCTAssertTrue(app.buttons["Account"].waitQuickly(timeout: 5), "Missing Account on \(route)")
             app.buttons["Account"].tap()
@@ -749,7 +802,7 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
                 snap.navigationBar(matching: "Account") != nil ? snap : nil
             }
             XCTAssertNotNil(sheetSnap, "Missing Account sheet on \(route)")
-            XCTAssertNotNil(sheetSnap?.button(matching: "Network"))
+            XCTAssertNotNil(sheetSnap?.button(matching: "Sync"))
             if sheetSnap?.first(where: { $0.identifier == "account.timer-alert-limits" }) == nil {
                 let timerAlertLimits = app.descendants(matching: .any)["account.timer-alert-limits"]
                 scrollIntoHierarchy(timerAlertLimits, in: app)
@@ -772,10 +825,10 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
         app.launch()
 
         XCTAssertTrue(app.buttons["Account"].waitQuickly(timeout: 10))
-        for route in ["Timer", "Tasks", "Pattern", "Arrivals"] {
+        for route in ["Timer", "Tasks", "Pattern", "History"] {
             XCTAssertTrue(app.buttons[route].exists, "Missing RTL route \(route)")
         }
-        XCTAssertGreaterThan(app.buttons["Timer"].frame.midX, app.buttons["Arrivals"].frame.midX)
+        XCTAssertGreaterThan(app.buttons["Timer"].frame.midX, app.buttons["History"].frame.midX)
     }
 
     func testTaskDeleteTargetEdgesAndCorners() {

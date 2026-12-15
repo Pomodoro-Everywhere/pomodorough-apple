@@ -284,9 +284,22 @@ final class AppModel {
     @ObservationIgnored let watchSync = WatchSyncService()
 
     private(set) var sessionState: SessionState = .restoring
-    private(set) var canonicalTimer: CanonicalTimer?
+    private(set) var canonicalTimer: CanonicalTimer? {
+        didSet {
+            guard let timer = canonicalTimer, let start = timer.lastIntent, start.type == .start,
+                  historyStarts[timer.id] != start.occurredAt else { return }
+            historyStarts[timer.id] = start.occurredAt
+            defaults.set(historyStarts, forKey: Self.historyStartsKey)
+        }
+    }
+    private static let historyStartsKey = "observed-session-starts-v1"
+    private(set) var historyStarts: [String: Date] = [:]
     private(set) var taskBoardOrder: [UUID] = []
-    private(set) var taskBoardDone: Set<UUID> = []
+    private(set) var taskBoardPlan = TaskBoardPlan()
+    var taskBoardDone: Set<UUID> { taskBoardPlan.done }
+    private(set) var lastAccountSync: Date?
+    private(set) var completionSyncFailed = false
+    private var supportsTaskCompletionSync: Bool?
     /// IOS27-23: the person used a timer control in this process, from the
     /// Timer screen, the menu bar, a widget link or the Watch. A timer change
     /// that sync or automatic completion delivers leaves it false. It never
@@ -318,6 +331,10 @@ final class AppModel {
     private(set) var isHistoryResolutionOfflineEscapeActive = false
     private(set) var localHistoryResolutionCount = 0
     private(set) var remoteHistoryResolutionCount = 0
+    private(set) var accountPreview: CentralizedAccountSessionCoordinator.HistoryPreview?
+    var localPreview: CentralizedAccountSessionCoordinator.HistoryPreview {
+        .init(tasks: tasks, sessionCount: history.count, settings: timerState.settings)
+    }
     private(set) var needsPermissionIntroduction = false
     private(set) var replicationMode: ReplicationMode
     private(set) var irohStatus: IrohConnectionStatus = .stopped
@@ -843,6 +860,41 @@ final class AppModel {
         timer.remaining(at: effectivePhysicalNow() ?? now())
     }
 
+    @ObservationIgnored private var breakPreview: (version: Int, day: Date, phase: TimerPhase?)?
+
+    func runningTimerHint() -> String? {
+        guard let timer = activeTimer, timer.status == .running else { return nil }
+        let reference = effectivePhysicalNow() ?? now()
+        let end = timer.anchorAt.addingTimeInterval(timer.remaining(at: timer.anchorAt))
+        guard end > reference else { return nil }
+        let time = end.formatted(date: .omitted, time: .shortened)
+        guard timer.phase == .focus, selectedPhase == .focus, !timerState.hasExplicitPhaseSelection,
+              Calendar.current.isDate(reference, inSameDayAs: end),
+              let phase = projectedBreak(at: end), phase.isBreak else {
+            return String(localized: "Ends at \(time)")
+        }
+        return String(localized: "Ends at \(time) · \(phase.title) next")
+    }
+
+    private func projectedBreak(at end: Date) -> TimerPhase? {
+        let day = Calendar.current.startOfDay(for: end)
+        let rows = history
+        if let breakPreview, breakPreview.version == historyVersion, breakPreview.day == day {
+            return breakPreview.phase
+        }
+        let phase: TimerPhase?
+        do {
+            phase = try timerSessionController.phaseAfterFocus(
+                history: rows, on: end, includingUpcomingFocus: true
+            )
+        } catch {
+            Self.logger.error("Break preview unavailable: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
+            phase = nil
+        }
+        breakPreview = (historyVersion, day, phase)
+        return phase
+    }
+
     var pendingCommandCount: Int { timerState.pendingCommands.count }
     var pendingDurationOperationCount: Int { timerState.pendingDurationOperations.count }
     var pendingAutoStartOperationCount: Int { timerState.pendingAutoStartOperations.count }
@@ -923,7 +975,7 @@ final class AppModel {
             if activeRoom?.conflict != nil { return String(localized: "Room repair needed") }
             return irohStatus.label
         }
-        if replicationMode == .offline { return String(localized: "On device") }
+        if replicationMode == .offline { return String(localized: "Saved on this device") }
         // IOS27-12: Cloud is the selected line but has no account, so the
         // label names the missing sign-in instead of the on-device label.
         if !isSignedIn { return String(localized: "Signed out") }
@@ -937,9 +989,17 @@ final class AppModel {
             }
         }
         if conflictMessage != nil { return String(localized: "Review conflict") }
-        if pendingChangeCount > 0 { return String(localized: "\(pendingChangeCount) queued") }
+        if completionSyncFailed { return String(localized: "Checkmarks waiting. Retry sync.") }
+        let localOnly = supportsTaskCompletionSync == false && !taskBoardPlan.pending.isEmpty
+        let waiting = pendingChangeCount + (localOnly ? 0 : taskBoardPlan.pending.count)
+        if waiting == 1 { return String(localized: "1 change waiting") }
+        if waiting > 1 { return String(localized: "\(waiting) changes waiting") }
         if isOffline { return String(localized: "Offline") }
         if isSyncing { return String(localized: "Syncing") }
+        if localOnly { return String(localized: "Checkmarks saved on this device") }
+        if let lastAccountSync, now().timeIntervalSince(lastAccountSync) < 60 {
+            return String(localized: "Synced just now")
+        }
         return String(localized: "In sync")
     }
 
@@ -966,6 +1026,8 @@ final class AppModel {
         let created = UUID()
         defaults.set(created.uuidString, forKey: Self.watchWorkspaceGenerationKey)
         cachedWatchWorkspaceGeneration = created
+        historyStarts = [:]
+        defaults.removeObject(forKey: Self.historyStartsKey)
         clearTaskBoardPreferences()
     }
 
@@ -978,40 +1040,79 @@ final class AppModel {
     }
 
     func toggleTaskBoardDone(_ id: UUID) {
-        let liveIDs = Set(tasks.map(\.id))
-        var updated = taskBoardDone.intersection(liveIDs)
-        if liveIDs.contains(id) {
-            updated.formSymmetricDifference([id])
+        guard !isWorkspaceMutationBlocked, tasks.contains(where: { $0.id == id }) else { return }
+        let date = effectivePhysicalNow() ?? now()
+        guard let timestamp = WireBounds.physicalMilliseconds(for: date) else {
+            reportInvalidLocalClock()
+            return
         }
-        taskBoardDone = updated
+        taskBoardPlan.setDone(!taskBoardDone.contains(id), id: id, at: timestamp)
+        saveTaskBoardPreferences()
+        if replicationMode == .centralized, isSignedIn {
+            Task { await sync(force: true) }
+        }
+    }
+
+    func togglePin(_ id: UUID, on date: Date) {
+        guard !isWorkspaceMutationBlocked, tasks.contains(where: { $0.id == id }) else { return }
+        let pinned = taskBoardPlan.isPinned(id, on: date)
+        taskBoardPlan.pinned[id] = pinned ? nil : date
+        saveTaskBoardPreferences()
+    }
+
+    func setEstimate(_ count: Int, for id: UUID) {
+        guard !isWorkspaceMutationBlocked, tasks.contains(where: { $0.id == id }), (0...99).contains(count) else { return }
+        taskBoardPlan.estimates[id] = count == 0 ? nil : count
         saveTaskBoardPreferences()
     }
 
     func clearTaskBoardPreferences() {
         taskBoardOrder = []
-        taskBoardDone = []
+        taskBoardPlan = TaskBoardPlan()
+        lastAccountSync = nil
+        supportsTaskCompletionSync = nil
+        completionSyncFailed = false
+        defaults.removeObject(forKey: TaskBoardPlan.storageKey)
         defaults.removeObject(forKey: Self.taskBoardOrderKey)
         defaults.removeObject(forKey: Self.taskBoardDoneKey)
     }
 
     private func loadTaskBoardPreferences() {
+        historyStarts = defaults.dictionary(forKey: Self.historyStartsKey) as? [String: Date] ?? [:]
         let rawOrder = defaults.string(forKey: Self.taskBoardOrderKey) ?? ""
         let rawDone = defaults.string(forKey: Self.taskBoardDoneKey) ?? ""
         taskBoardOrder = Self.parseTaskBoardUUIDs(rawOrder)
-        taskBoardDone = Set(Self.parseTaskBoardUUIDs(rawDone))
+        if let stored = defaults.data(forKey: TaskBoardPlan.storageKey) {
+            do {
+                taskBoardPlan = try JSONDecoder().decode(TaskBoardPlan.self, from: stored)
+                return
+            } catch {
+                Self.logger.error("Task plan unavailable: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
+                errorMessage = String(localized: "Couldn’t load task preferences. Restored saved checkmarks.")
+            }
+        }
+        taskBoardPlan = TaskBoardPlan(legacyDone: Set(Self.parseTaskBoardUUIDs(rawDone)))
+        if !taskBoardDone.isEmpty { saveTaskBoardPreferences() }
     }
 
     private func pruneTaskBoardPreferences() {
         let liveIDs = Set(tasks.map(\.id))
         let prunedOrder = taskBoardOrder.filter { liveIDs.contains($0) }
-        let prunedDone = taskBoardDone.intersection(liveIDs)
-        guard prunedOrder != taskBoardOrder || prunedDone != taskBoardDone else { return }
+        let previous = taskBoardPlan
+        taskBoardPlan.keepOnly(liveIDs)
+        guard prunedOrder != taskBoardOrder || taskBoardPlan != previous else { return }
         taskBoardOrder = prunedOrder
-        taskBoardDone = prunedDone
         saveTaskBoardPreferences()
     }
 
     private func saveTaskBoardPreferences() {
+        do {
+            defaults.set(try JSONEncoder().encode(taskBoardPlan), forKey: TaskBoardPlan.storageKey)
+        } catch {
+            Self.logger.error("Task plan save failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
+            errorMessage = String(localized: "Couldn’t save task preferences.")
+            return
+        }
         let orderValue = taskBoardOrder.map(\.uuidString).joined(separator: ",")
         let doneValue = taskBoardDone.map(\.uuidString).sorted().joined(separator: ",")
         defaults.set(orderValue, forKey: Self.taskBoardOrderKey)
@@ -1025,6 +1126,15 @@ final class AppModel {
     func makeWatchSnapshot() -> WatchTimerSnapshot {
         var snapshot = makeWatchTimerSnapshot()
         snapshot.commandRefusal = watchCommandRefusal?.refusal(for: snapshot)
+        if let timer = activeTimer, timer.phase == .focus, selectedPhase == .focus,
+           !timerState.hasExplicitPhaseSelection {
+            let reference = effectivePhysicalNow() ?? now()
+            let end = reference.addingTimeInterval(timer.remaining(at: reference))
+            if end > reference, Calendar.current.isDate(reference, inSameDayAs: end),
+               let phase = projectedBreak(at: end), phase.isBreak {
+                snapshot.upcomingBreak = phase.rawValue
+            }
+        }
         return snapshot
     }
 
@@ -1327,6 +1437,25 @@ final class AppModel {
         return performWorkspaceMutation(.selectTask(taskID))
     }
 
+    @discardableResult
+    func assignFocus(_ assignment: FocusAssignment, scope: FocusSessionScope) -> Bool {
+        guard assignment.isValid(for: activeTimer, tasks: tasks) else { return false }
+        reportTimerControlUse(on: assignment.surface)
+        return performWorkspaceMutation(.assignFocus(assignment, scope))
+    }
+
+    private(set) var didDismissContinue = false
+    func dismissContinue() { didDismissContinue = true }
+
+    var continueTask: FocusTask? {
+        guard !didDismissContinue, selectedTaskID == nil, activeTimer == nil, !timerControlUsedInProcess else { return nil }
+        return history.lazy.compactMap { item -> FocusTask? in
+            guard item.phase == .focus, let id = item.taskId.flatMap(UUID.init(uuidString:)),
+                  !self.taskBoardDone.contains(id), self.pendingTaskDeletion.entry?.id != id else { return nil }
+            return self.tasks.first { $0.id == id }
+        }.first
+    }
+
     /// IOS27-24: a phase or focus task choice is timer control use only
     /// when the timer's own controls made it.
     private func reportTimerControlUse(on surface: TimerSelectionSurface) {
@@ -1338,15 +1467,14 @@ final class AppModel {
         performWorkspaceMutation(.setDurationMinutes(minutes, for: phase))
     }
 
-    @discardableResult
-    func addTask(_ title: String) async -> Bool {
+    func prepareTask(_ title: String) -> FocusTask? {
         guard !isWorkspaceMutationBlocked else {
             refuseWorkspaceMutationDuringSignOut()
-            return false
+            return nil
         }
         guard !FocusTask.isBlankDraft(title) else {
             Self.logger.info("addTask refused a blank draft")
-            return false
+            return nil
         }
         let task: FocusTask
         do {
@@ -1364,10 +1492,18 @@ final class AppModel {
             Self.logger.error("addTask failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
             SentryCapture.capture(error, operation: .mutation)
             errorMessage = UserFacingFailure.sentence(for: error, during: .addTask)
+            return nil
+        }
+        return task
+    }
+
+    @discardableResult
+    func addTask(_ title: String, selectForTimer: Bool = false) async -> Bool {
+        guard let task = prepareTask(title) else { return false }
+        if !tasks.contains(where: { $0.id == task.id }), !enqueueTaskOperation(.upsert, task: task) {
             return false
         }
-        guard !tasks.contains(where: { $0.id == task.id }) else { return true }
-        return enqueueTaskOperation(.upsert, task: task)
+        return !selectForTimer || selectFocusTask(task.id, from: .timerControls)
     }
 
     /// Returns whether the deletion is complete: the delete was written, or
@@ -1566,16 +1702,44 @@ final class AppModel {
         )
     }
 
-    func taskContext(for item: HistoryItem) -> String {
-        guard item.taskId != nil else { return String(localized: "Unassigned") }
+    func canRepeatTask(of item: HistoryItem) -> Bool {
+        guard item.phase == .focus else { return false }
+        guard let raw = item.taskId else { return true }
+        guard let id = UUID(uuidString: raw), !taskBoardDone.contains(id),
+              pendingTaskDeletion.entry?.id != id else { return false }
+        return tasks.contains(where: { $0.id == id })
+    }
+
+    func repeatFocus(_ item: HistoryItem) -> Bool {
+        let task = item.taskId.flatMap(UUID.init(uuidString:))
+        guard activeTimer == nil, !isWorkspaceMutationBlocked,
+              history.contains(item), canRepeatTask(of: item),
+              selectedTaskID == task || selectFocusTask(task, from: .timerControls),
+              selectedPhase == .focus || selectPhase(.focus, from: .timerControls),
+              selectedPhase == .focus, selectedTaskID == task else { return false }
+        return start()
+    }
+
+    private var historyTaskLookup: [UUID: FocusTask] {
         _ = knownTasksRevision
-        let lookup = derivedCache.taskLookup(
+        return derivedCache.taskLookup(
             version: taskLookupVersion,
             knownTasks: timerState.knownTasks,
             tasks: tasks,
             publisher: statePublisher
         )
-        return statePublisher.taskContext(for: item, taskByID: lookup)
+    }
+
+    func focusWeek(_ interval: DateInterval) -> FocusWeek {
+        let tasks = historyTaskLookup
+        return FocusWeek(history: history, interval: interval) { item in
+            item.taskId.flatMap(UUID.init(uuidString:)).flatMap { tasks[$0] }
+        }
+    }
+
+    func taskContext(for item: HistoryItem) -> String {
+        guard item.taskId != nil else { return String(localized: "Unassigned") }
+        return statePublisher.taskContext(for: item, taskByID: historyTaskLookup)
     }
 
     private var publicationSnapshot: AppStatePublisher.Snapshot {
@@ -2975,7 +3139,58 @@ final class AppModel {
         if let message = transition.conflictMessage { conflictMessage = message }
         attempt.stage = .commit
         try commitSyncedState(transition.state, previousTimer: previousTimer, receivedAt: receivedAt)
+        if !centralizedWorkspace.hasPendingOperations {
+            lastAccountSync = now()
+            await syncTaskCompletions(sampledResponse, lease: lease)
+        }
         return true
+    }
+
+    private func syncTaskCompletions(
+        _ response: TimedHTTPResponse<SyncResponse>, lease: CentralizedAccountSessionCoordinator.SyncLease
+    ) async {
+        guard let account = response.value.accountIncarnation,
+              account.utf8.count == 64, account.allSatisfy(\.isHexDigit) else {
+            supportsTaskCompletionSync = false
+            completionSyncFailed = false
+            return
+        }
+        let live = Set(response.value.tasks.map(\.id))
+        if taskBoardPlan.incarnation != account {
+            taskBoardPlan.bind(to: account)
+            saveTaskBoardPreferences()
+        }
+        supportsTaskCompletionSync = response.supportsTaskCompletions
+        guard response.supportsTaskCompletions else {
+            completionSyncFailed = false
+            return
+        }
+        do {
+            repeat {
+                let sent = taskBoardPlan.batch(for: live)
+                let snapshot = try await api.syncTaskCompletions(sent, incarnation: account)
+                guard ownsCompletionSync(lease, account: account) else { return }
+                guard let snapshot else {
+                    supportsTaskCompletionSync = false
+                    completionSyncFailed = false
+                    return
+                }
+                try taskBoardPlan.apply(snapshot, sent: sent, live: live.intersection(tasks.map(\.id)))
+                saveTaskBoardPreferences()
+                completionSyncFailed = false
+            } while !taskBoardPlan.batch(for: live).isEmpty && !centralizedWorkspace.hasPendingOperations
+        } catch {
+            guard ownsCompletionSync(lease, account: account) else { return }
+            completionSyncFailed = true
+            Self.logger.error("Task completion sync failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
+        }
+    }
+
+    private func ownsCompletionSync(_ lease: CentralizedAccountSessionCoordinator.SyncLease, account: String) -> Bool {
+        taskBoardPlan.incarnation == account && accountSessionCoordinator.ownsSyncLease(lease)
+            && accountSessionCoordinator.ownsCentralizedReplication(
+                lease.operation, modeGeneration: lease.modeGeneration, workspace: centralizedWorkspace
+            )
     }
 
     private func restorePreSendClaim(
@@ -3440,12 +3655,9 @@ final class AppModel {
 
     func nextBreakPhase() -> TimerPhase {
         do {
-            let core = try taskIdentityCore ?? taskIdentityCoreProvider()
-            taskIdentityCore = core
-            return try TimerSessionController.phaseAfterFocus(
+            return try timerSessionController.phaseAfterFocus(
                 history: history,
-                on: effectivePhysicalNow() ?? now(),
-                core: core
+                on: effectivePhysicalNow() ?? now()
             )
         } catch {
             Self.logger.error("nextBreakPhase fallback: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
@@ -3517,6 +3729,8 @@ final class AppModel {
     ) -> Bool {
         let timerTask = canonicalTimer?.taskId.flatMap(UUID.init(uuidString:))
         switch intent {
+        case .assignFocus(let assignment, _):
+            return assignment.id == hidden
         case .selectTask(let id):
             return id == hidden
         case .startTimer:
@@ -4234,7 +4448,20 @@ final class AppModel {
             state: timerState,
             user: bootstrapUser
         )
+        let localPlan = taskBoardPlan
+        let localOrder = taskBoardOrder
         try installBootstrapResolution(transition.state)
+        if request.strategy != .keepRemote {
+            taskBoardPlan = localPlan
+            taskBoardPlan.incarnation = nil
+            taskBoardPlan.acceptedAtMs = [:]
+            taskBoardOrder = localOrder
+            for id in localPlan.done where localPlan.pending[id] == nil {
+                taskBoardPlan.setDone(true, id: id, at: 0)
+            }
+            pruneTaskBoardPreferences()
+            saveTaskBoardPreferences()
+        }
         reconcileAlarm(from: previousTimer, to: activeTimer, at: receivedAt)
         watchSync.push()
         await sync(force: true)
@@ -4425,6 +4652,9 @@ final class AppModel {
         }
         if localHistoryResolutionCount != publication.localHistoryResolutionCount {
             localHistoryResolutionCount = publication.localHistoryResolutionCount
+        }
+        if accountPreview != publication.accountPreview {
+            accountPreview = publication.accountPreview
         }
         if remoteHistoryResolutionCount != publication.remoteHistoryResolutionCount {
             remoteHistoryResolutionCount = publication.remoteHistoryResolutionCount

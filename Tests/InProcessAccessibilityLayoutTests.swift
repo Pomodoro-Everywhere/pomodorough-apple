@@ -112,7 +112,7 @@ struct InProcessAccessibilityLayoutTests {
             size: CGSize(width: 345, height: max(220, fitting.height + 24)),
             dynamicType: size
         )
-        let headerToken = "len:\("FOCUS TASK".count)"
+        let headerToken = "len:\("Focus task".count)"
         let titleToken = "len:\(title.count)"
         let headerCount = snapshot.drawnTexts.filter { $0 == headerToken }.count
         let titleCount = snapshot.drawnTexts.filter { $0 == titleToken }.count

@@ -76,7 +76,7 @@ struct HistoryRow: View {
     }
 
     private var durationPill: some View {
-        Text(item.durationText.localizedUppercase)
+        Text(item.durationText)
             .font(.caption.monospaced().bold())
             .foregroundStyle(PomodoroughTheme.porcelain)
             .padding(8)

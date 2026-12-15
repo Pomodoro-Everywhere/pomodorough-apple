@@ -105,7 +105,7 @@ def macos_navigation_failures(main_container: str, app: str, commands: str) -> l
     focused window (menu bar only), the commands open the main window."""
     failures: list[str] = []
     for title, tab in (("Timer", "timer"), ("Tasks", "tasks"), ("Pattern", "pattern"),
-                       ("Arrivals", "history"), ("Network", "network")):
+                       ("History", "history"), ("Sync", "network")):
         require(has_tagged_primary_destination(main_container, title, tab),
                 f"macOS {title} primary destination missing", failures)
     require(".inspector(" not in main_container, "macOS Pattern must not open as an inspector", failures)
@@ -633,7 +633,7 @@ def validate_source_coverage(root: Path, catalog: dict[str, Any]) -> list[str]:
     catalog_keys = {normalize_key(key) for key in strings} if isinstance(strings, dict) else set()
     paths = sorted({
         path
-        for directory_name in ("Sources", "Watch", "LiveActivity")
+        for directory_name in ("Sources", "Watch", "LiveActivity", "WatchComplication", "Shared")
         if (root / directory_name).is_dir()
         for path in (root / directory_name).rglob("*.swift")
     })
@@ -684,7 +684,7 @@ def validate_target_catalog_membership(project_yml: str, pbx: str) -> list[str]:
     """R56-AP13: Watch and LiveActivity/Widget targets must bundle Localizable.xcstrings."""
     failures: list[str] = []
     resource_re = re.compile(r"path:\s*Resources/Localizable\.xcstrings\s*\n\s*buildPhase:\s*resources")
-    for target in ("PomodoroughLiveActivity", "Pomodorough-watchOS"):
+    for target in ("PomodoroughLiveActivity", "Pomodorough-watchOS", "PomodoroughWatchComplication"):
         block = yaml_target_block(project_yml, target)
         require(
             block is not None and resource_re.search(block) is not None,
@@ -697,6 +697,7 @@ def validate_target_catalog_membership(project_yml: str, pbx: str) -> list[str]:
         "Pomodorough-macOS",
         "PomodoroughMacTestHost",
         "Pomodorough-watchOS",
+        "PomodoroughWatchComplication",
     ):
         require(
             pbx_target_has_catalog_resource(pbx, target),
@@ -740,8 +741,8 @@ def main() -> int:
         require(tabs.count('"Timer"') == 1, f"{name} Timer route mismatch", failures)
         require(tabs.count('"Tasks"') == 1, f"{name} Tasks route mismatch", failures)
         require(tabs.count('"Pattern"') == 1, f"{name} Pattern route mismatch", failures)
-        require(tabs.count('"Arrivals"') == 1, f"{name} Arrivals route mismatch", failures)
-        require('"Network"' not in tabs, f"{name} must not add Network as a fifth mobile tab", failures)
+        require(tabs.count('"History"') == 1, f"{name} History route mismatch", failures)
+        require('"Sync"' not in tabs, f"{name} must not add Sync as a fifth mobile tab", failures)
 
     failures.extend(macos_navigation_failures(
         read("Sources/Views/MainContainer.swift"),

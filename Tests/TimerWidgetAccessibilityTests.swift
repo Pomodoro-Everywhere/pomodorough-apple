@@ -12,7 +12,7 @@ struct TimerWidgetAccessibilityTests {
         #expect(a11y.dialLabel == "Pomodorough timer")
         #expect(a11y.dialValue == "Idle")
         #expect(a11y.actionLabel == "Start")
-        #expect(a11y.actionHint == "Opens the app and toggles the timer")
+        #expect(a11y.actionHint == "Controls the timer without opening the app")
     }
 
     @Test(arguments: [

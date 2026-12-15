@@ -31,7 +31,7 @@ struct NetworkScreen: View {
         }
         .avoidsDisplayDivisions()
         .background(TimerBackdrop())
-        .navigationTitle("Network")
+        .navigationTitle("Sync")
         .inlineNavigationTitleIfSupported()
         .sheet(isPresented: $showsJoinRoom) {
             JoinIrohRoomView(model: model)

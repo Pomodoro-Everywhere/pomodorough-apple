@@ -27,7 +27,7 @@ struct TaskBoardHero: View {
                     Spacer(minLength: 0)
                 }
             }
-            FocusTotalsMetrics(countLabel: "FINISHED", count: finishedPomodoros, timeSpentMs: timeSpentMs)
+            FocusTotalsMetrics(countLabel: "Finished", count: finishedPomodoros, timeSpentMs: timeSpentMs)
         }
         .padding(18)
         .foregroundStyle(PomodoroughTheme.porcelain)
@@ -46,7 +46,7 @@ struct TaskBoardHero: View {
 
     private var heroTitle: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text("TASK BOARD")
+            Text("Task board")
                 .font(.caption.monospaced().bold())
                 .tracking(1.4)
                 .foregroundStyle(PomodoroughTheme.ticket)

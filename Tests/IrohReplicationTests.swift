@@ -1618,7 +1618,7 @@ struct IrohReplicationTests {
             client = endpoint
             let echo = Task { try await echoTestConnection(on: server) }
             accepting = echo
-            let connection = try await endpoint.connect(addr: server.addr(), alpn: IrohProtocolV1.alpn)
+            let connection = try await endpoint.connect(addr: server.addr().localTestPeer(), alpn: IrohProtocolV1.alpn)
             #expect(connection.remoteId() == server.id())
             let stream = try await connection.openBi()
             try await stream.send().writeAll(buf: Data("pomodorough".utf8))
@@ -1808,7 +1808,7 @@ struct IrohReplicationTests {
             relayMode: RelayMode.disabled()
         ))
         do {
-            let peerTicket = try EndpointTicket.fromAddr(addr: peer.addr()).description
+            let peerTicket = try EndpointTicket.fromAddr(addr: peer.addr().localTestPeer()).description
             let invite = try IrohRoomInvite(
                 roomID: roomID,
                 roomName: nil,

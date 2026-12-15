@@ -49,7 +49,7 @@ final class PomodoroughInputRulesUITests: XCTestCase {
         XCTAssertTrue(waitUntilHittable(cancel))
         cancel.tap()
         XCTAssertTrue(app.buttons["Start focus"].waitQuickly(timeout: 10))
-        app.tabBars.buttons["Arrivals"].tap()
+        app.tabBars.buttons["History"].tap()
         let row = app.descendants(matching: .any)
             .matching(NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS %@", "Focus, ", ", Cancelled, "))
             .firstMatch

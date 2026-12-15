@@ -195,7 +195,7 @@ struct JoinIrohRoomView: View {
         HStack(spacing: 14) {
             RouteClockMark(compact: true)
             VStack(alignment: .leading, spacing: 3) {
-                Text("PEER TRANSFER")
+                Text("Peer transfer")
                     .font(.caption.monospaced().bold())
                     .tracking(1.2)
                     .foregroundStyle(PomodoroughTheme.ticket)

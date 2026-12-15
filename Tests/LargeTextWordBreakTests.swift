@@ -30,7 +30,7 @@ struct LargeTextWordBreakTests {
     @Test(arguments: [DynamicTypeSize.large, .xxxLarge, .accessibility1, .accessibility3])
     func networkModeTitlesBreakOnlyBetweenWords(size: DynamicTypeSize) throws {
         let layouts = try drawnTextLayouts(of: NetworkScreen(model: AppModel.preview(.local)), size: size)
-        // "OPEN A PEER ROUTE" has as many characters as "Pomodorough Cloud",
+        // "Open a peer route" has as many characters as "Pomodorough Cloud",
         // and at AX3 a title broken as "Pomodor|ough Cloud" breaks at the
         // same offset as "OPEN A |PEER ROUTE". So only texts drawn in the
         // titles' headline font count as titles.

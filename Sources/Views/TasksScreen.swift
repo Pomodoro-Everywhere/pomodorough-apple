@@ -8,6 +8,10 @@ struct TasksScreen: View {
     @Environment(\.mainTabSelection) private var mainTabSelection
     @Environment(\.portraitTimerFocus) private var focusedTimer
     @State private var showsCompleted = false
+    @State private var showsBacklog = true
+    @State private var search = ""
+    @State private var choice: FocusAssignment?
+    @State private var estimateTask: FocusTask?
 
     private var done: Set<UUID> { model.taskBoardDone }
 
@@ -15,6 +19,7 @@ struct TasksScreen: View {
         var sorted = summaries.map(\.id)
         guard let item = items.first, let id = UUID(uuidString: item), id != target,
               done.contains(id) == done.contains(target),
+              model.taskBoardPlan.isPinned(id, on: today) == model.taskBoardPlan.isPinned(target, on: today),
               let from = sorted.firstIndex(of: id), let to = sorted.firstIndex(of: target) else { return false }
         sorted.insert(sorted.remove(at: from), at: to)
         model.setTaskBoardOrder(sorted)
@@ -84,6 +89,8 @@ struct TasksScreen: View {
         .inlineNavigationTitleIfSupported()
         .primaryRouteAccountToolbar(model: model)
         .taskDeletionUndoWindow()
+        .focusAssignmentDialog(model: model, choice: $choice)
+        .sheet(item: $estimateTask) { task in TaskEstimateEditor(model: model, task: task) }
         .taskRenameDialog(draft: $renameDraft, rename: commitRename)
         .modifier(TaskBoardDayRefresh(today: $today))
     }
@@ -94,11 +101,16 @@ struct TasksScreen: View {
             if visibleSummaries.isEmpty {
                 TaskBoardEmptyState()
             } else {
-                let finished = done
-                rows(visibleSummaries.filter { !finished.contains($0.id) })
-                let folded = visibleSummaries.filter { finished.contains($0.id) }
+                TextField("Search tasks", text: $search)
+                    .textFieldStyle(.roundedBorder)
+                    .padding(.horizontal)
+                    .padding(.bottom)
+                let matches = visibleSummaries.filter { search.isEmpty || $0.task.title.localizedStandardContains(search) }
+                if matches.isEmpty { Text("No matching tasks").padding() }
+                openTasks(matches.filter { !done.contains($0.id) })
+                let folded = matches.filter { done.contains($0.id) }
                 if !folded.isEmpty {
-                    DisclosureGroup(isExpanded: $showsCompleted) {
+                    DisclosureGroup(isExpanded: search.isEmpty ? $showsCompleted : .constant(true)) {
                         rows(folded)
                     } label: {
                         Label("Completed (\(folded.count))", systemImage: "checkmark.circle")
@@ -117,10 +129,52 @@ struct TasksScreen: View {
     }
 
     @ViewBuilder
+    private func openTasks(_ open: [TaskDailySummary]) -> some View {
+        let todayTasks = open.filter { model.taskBoardPlan.isPinned($0.id, on: today) }
+        let backlog = open.filter { !model.taskBoardPlan.isPinned($0.id, on: today) }
+        if !todayTasks.isEmpty {
+            Label("Today", systemImage: "pin.fill").font(.headline).padding()
+            rows(todayTasks)
+        }
+        if !backlog.isEmpty {
+            DisclosureGroup(isExpanded: search.isEmpty ? $showsBacklog : .constant(true)) {
+                rows(backlog)
+            } label: {
+                Label("Backlog (\(backlog.count))", systemImage: "tray")
+            }
+            .padding(.horizontal)
+            .padding(.vertical)
+        }
+    }
+
+    private var selectedID: UUID? {
+        if let timer = model.activeTimer, timer.phase == .focus {
+            return timer.taskId.flatMap(UUID.init(uuidString:))
+        }
+        return model.selectedTaskID
+    }
+
+    private func select(_ id: UUID) {
+        if let timer = model.activeTimer, timer.phase == .focus {
+            choice = FocusAssignment(id: id, timerID: timer.id, surface: .tasksScreen)
+        } else {
+            model.selectFocusTask(id, from: .tasksScreen)
+        }
+    }
+
+    @ViewBuilder
     private func rows(_ summaries: [TaskDailySummary]) -> some View {
+        let totals = Dictionary(uniqueKeysWithValues: model.completedFocusSummaries().map { ($0.id, $0) })
         ForEach(summaries) { summary in
             Divider().overlay(PomodoroughTheme.steel.opacity(0.45))
-            taskRow(for: summary)
+            VStack(alignment: .leading) {
+                taskRow(for: summary)
+                TaskPlanningActions(
+                    model: model, task: summary.task, today: today,
+                    totals: totals[summary.id.uuidString.lowercased()],
+                    editEstimate: { estimateTask = summary.task }
+                )
+            }
                 .contextMenu { taskRowMenu(for: summary) }
                 .dropDestination(for: String.self) { items, _ in move(items, to: summary.id) }
         }
@@ -130,8 +184,8 @@ struct TasksScreen: View {
     private func taskRow(for summary: TaskDailySummary) -> some View {
         let row = TaskSummaryRow(
             summary: summary,
-            isFocusTask: model.selectedTaskID == summary.id,
-            selectFocus: { model.selectFocusTask(summary.id, from: .tasksScreen) },
+            isFocusTask: selectedID == summary.id,
+            selectFocus: { select(summary.id) },
             start: model.isTimerActive || done.contains(summary.id) ? nil : { startFocus(summary.id) },
             inlineRename: coreCapabilities.supportsTaskRename ? { commitRename(id: summary.id, title: $0) } : nil,
             delete: { requestDelete(summary) }
@@ -151,9 +205,9 @@ struct TasksScreen: View {
             Button("Mark complete", systemImage: "checkmark.circle.fill") { toggleDone(summary.id) }
         }
         Button("Set as focus task", systemImage: "checkmark.circle") {
-            model.selectFocusTask(summary.id, from: .tasksScreen)
+            select(summary.id)
         }
-        .disabled(model.selectedTaskID == summary.id)
+        .disabled(selectedID == summary.id)
         if coreCapabilities.supportsTaskRename {
             Button("Rename task…", systemImage: "pencil") {
                 beginRename(summary)
