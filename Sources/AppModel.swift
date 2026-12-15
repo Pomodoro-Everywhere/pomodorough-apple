@@ -884,10 +884,8 @@ final class AppModel {
         }
         let phase: TimerPhase?
         do {
-            let core = try taskIdentityCore ?? taskIdentityCoreProvider()
-            taskIdentityCore = core
-            phase = try TimerSessionController.phaseAfterFocus(
-                history: rows, on: end, core: core, includingUpcomingFocus: true
+            phase = try timerSessionController.phaseAfterFocus(
+                history: rows, on: end, includingUpcomingFocus: true
             )
         } catch {
             Self.logger.error("Break preview unavailable: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
@@ -3657,12 +3655,9 @@ final class AppModel {
 
     func nextBreakPhase() -> TimerPhase {
         do {
-            let core = try taskIdentityCore ?? taskIdentityCoreProvider()
-            taskIdentityCore = core
-            return try TimerSessionController.phaseAfterFocus(
+            return try timerSessionController.phaseAfterFocus(
                 history: history,
-                on: effectivePhysicalNow() ?? now(),
-                core: core
+                on: effectivePhysicalNow() ?? now()
             )
         } catch {
             Self.logger.error("nextBreakPhase fallback: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")

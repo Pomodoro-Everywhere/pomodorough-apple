@@ -49,18 +49,25 @@ struct InProcessLargeTextAndArrivalsTests {
     @Test func finishAndCancelStackAtAX5AndShareRowAtDefault() throws {
         let model = try InProcessUIHost.makeModel(runningFocus: true)
         let width: CGFloat = 345
-        let std = InProcessUIHost.fittingSize(
-            TimerControls(model: model, layout: .portrait, group: .secondaryOnly),
-            width: width,
-            dynamicType: .large
-        )
-        let ax5 = InProcessUIHost.fittingSize(
-            TimerControls(model: model, layout: .portrait, group: .secondaryOnly),
-            width: width,
-            dynamicType: .accessibility5
-        )
-        #expect(std.height < 80, "Default Finish+Cancel share one row: \(std)")
-        #expect(ax5.height >= std.height * 1.8, "AX5 Finish+Cancel stack into two rows: \(ax5) vs \(std)")
+        // The completion hint wraps independently of the buttons. Compare
+        // against the same hint and font with the pair forced onto one row.
+        func measure(_ size: DynamicTypeSize, _ arrangement: TimerControls.FinishCancelArrangement) -> CGSize {
+            InProcessUIHost.fittingSize(
+                TimerControls(model: model, layout: .portrait, group: .secondaryOnly,
+                              finishCancelArrangement: arrangement),
+                width: width,
+                dynamicType: size
+            )
+        }
+        let standard = measure(.large, .fitted)
+        let accessible = measure(.accessibility5, .fitted)
+        #expect(standard.width <= width + 1)
+        #expect(accessible.width <= width + 1)
+        #expect(abs(standard.height - measure(.large, .oneRow).height) <= 1)
+        // In one row the labels can wrap to two lines, so the extra height
+        // from stacking need not equal the full height of another button.
+        #expect(accessible.height > measure(.accessibility5, .oneRow).height + 1)
+        #expect(accessible.height >= standard.height * 1.8)
     }
 
     @Test(arguments: [DynamicTypeSize.large, .xxxLarge, .accessibility5])
