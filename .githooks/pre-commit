@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Preserve global GitGuardian secret scanning hook when core.hooksPath is .githooks.
+set -euo pipefail
+
+GGSHIELD_HOOK="${GGSHIELD_PRE_COMMIT_HOOK:-$HOME/Library/Application Support/ggshield/git-hooks/pre-commit}"
+if [[ -x "$GGSHIELD_HOOK" ]]; then
+  exec "$GGSHIELD_HOOK" "$@"
+elif command -v ggshield >/dev/null 2>&1; then
+  exec ggshield secret scan pre-commit "$@"
+fi

@@ -44,8 +44,17 @@ SUCCESSOR_BOUNDARY = "\n  retain-completed-native-log:\n"
 # cached post-migration watchOS simulator boot in test-watchos, nightly iOS 18 SE;
 # pack verified SharedCore into ios-test-products (fail-closed install without
 # refetching in build-and-test/test-ios-ui), overlap simulator boot (--no-wait)
-# with product download/extract, and target exact booted simulator UDID.
-WORKFLOW_PREFIX_SHA256 = "89276a0457e9a6ffbfe195f01b843a54a8f90116ab9771d0c6b20bb86e0af241"
+# with product download/extract, and target exact booted simulator UDID;
+# drop unused Debug-watchsimulator from ios-test-products with zstd -3 -T0,
+# transfer ios-test-products via actions/cache (~4s vs ~100s artifact API),
+# fold Build macOS into test-macos, pace macos-26 into 3 strict lanes with
+# 3 balanced UI shards so no job ever hits GitHub's 15m queue auto-cancel,
+# overlap watchOS simulator boot (--no-wait) with build-for-testing, add
+# -destination-timeout 180 to test-ios-ui, deduplicate PR/push concurrency
+# by branch name (github.head_ref || github.ref_name), and gate test-watchos
+# and test-ios-ui to schedule/workflow_dispatch/run-full-ui label so routine
+# push/PR runs finish in <10m (4 macos-26 jobs across 3 lanes).
+WORKFLOW_PREFIX_SHA256 = "26bece03e585ce6783860decdadd74b508dcedd6c2292a27b1e384054a75ce8c"
 SUCCESSOR_SOURCE = '''    name: <name>
     if: <condition>
     needs: <needs>

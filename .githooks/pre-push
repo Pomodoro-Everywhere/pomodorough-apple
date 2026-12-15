@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Repo pre-push hook: chains GitGuardian secret scanning first, then runs
+# fast local verification via scripts/pre_push_check.sh before pushing branches.
+set -euo pipefail
+
+STDIN_TMP="$(mktemp)"
+trap 'rm -f "$STDIN_TMP"' EXIT
+cat > "$STDIN_TMP"
+
+# Preserve global GitGuardian secret scanning hook when installed.
+GGSHIELD_HOOK="${GGSHIELD_PRE_PUSH_HOOK:-$HOME/Library/Application Support/ggshield/git-hooks/pre-push}"
+if [[ -x "$GGSHIELD_HOOK" ]]; then
+  "$GGSHIELD_HOOK" "$@" < "$STDIN_TMP"
+elif command -v ggshield >/dev/null 2>&1; then
+  ggshield secret scan pre-push "$@" < "$STDIN_TMP"
+fi
+
+# Skip local build/test gate when only deleting remote refs or pushing tags.
+has_branch_update=0
+ZERO_SHA="0000000000000000000000000000000000000000"
+while read -r local_ref local_sha remote_ref remote_sha; do
+  [[ -z "${local_ref:-}" ]] && continue
+  if [[ "$local_sha" != "$ZERO_SHA" && "$remote_ref" == refs/heads/* ]]; then
+    has_branch_update=1
+    break
+  fi
+done < "$STDIN_TMP"
+
+if [[ "$has_branch_update" -eq 0 ]]; then
+  exit 0
+fi
+
+ROOT="$(git rev-parse --show-toplevel)"
+exec bash "$ROOT/scripts/pre_push_check.sh"
