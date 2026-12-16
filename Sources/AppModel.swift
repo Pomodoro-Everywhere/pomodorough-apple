@@ -406,7 +406,7 @@ final class AppModel {
         googleIdentityProvider: any GoogleIdentityProviding = GoogleIdentityProviderDefault.resolve(),
         retryDelay: Duration = .seconds(5),
         now: @escaping () -> Date = { .now },
-        uptime: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
+        uptime: @escaping () -> TimeInterval = { MonotonicClock.continuousUptime() },
         sharedCoreProvider: @escaping @MainActor () throws -> SharedCore = { try SharedCore.bundled() }
     ) {
         let startup = Self.makeStartup(
@@ -3262,7 +3262,12 @@ final class AppModel {
         )
         if let message = transition.conflictMessage { conflictMessage = message }
         attempt.stage = .commit
-        try commitSyncedState(transition.state, previousTimer: previousTimer, receivedAt: receivedAt)
+        try commitSyncedState(
+            transition.state,
+            previousTimer: previousTimer,
+            receivedAt: receivedAt,
+            clockSample: sampledResponse
+        )
         drainDeferredTimerControl(after: sampledResponse.value.acknowledgements)
         if !centralizedWorkspace.hasPendingOperations {
             lastAccountSync = now()
@@ -3376,7 +3381,8 @@ final class AppModel {
     private func commitSyncedState(
         _ state: PersistedTimerState,
         previousTimer: CanonicalTimer?,
-        receivedAt: Date
+        receivedAt: Date,
+        clockSample: TimedHTTPResponse<SyncResponse>
     ) throws {
         let projection = try project(state)
         let previousState = timerState
@@ -3388,8 +3394,9 @@ final class AppModel {
         guard persistAtomically(previous: previousState, rebuildsOnRollback: false) else {
             throw AppError.invalidResponse
         }
+        reanchorPhysicalClock(from: clockSample)
         installPreparedPublication(publication)
-        reconcileAlarm(from: previousTimer, to: activeTimer, at: receivedAt)
+        reconcileAlarm(from: previousTimer, to: activeTimer, at: effectivePhysicalNow() ?? receivedAt)
         applyCoordinatorPublication(accountSessionCoordinator.markSyncSucceeded())
         errorMessage = nil
         foregroundSyncPending = false
@@ -4361,6 +4368,23 @@ final class AppModel {
         return candidate
     }
 
+    private func reanchorPhysicalClock<Response>(from response: TimedHTTPResponse<Response>) {
+        let currentUptime = uptime()
+        let postResponseElapsed = currentUptime - response.responseUptime
+        let expectedWall = response.requestWall.addingTimeInterval(
+            response.responseUptime - response.requestUptime + postResponseElapsed
+        )
+        let wallAgreement = abs(now().timeIntervalSince(expectedWall))
+        guard WireBounds.physicalMilliseconds(for: response.requestWall) != nil,
+              response.requestUptime.isFinite, response.requestUptime >= 0,
+              response.responseUptime.isFinite, response.responseUptime >= response.requestUptime,
+              currentUptime.isFinite, postResponseElapsed >= 0,
+              let elapsedMs = WireBounds.nonnegativeMilliseconds(for: postResponseElapsed),
+              elapsedMs <= WireBounds.maxServerTimeUncertaintyMs,
+              wallAgreement.isFinite, wallAgreement <= 60 else { return }
+        physicalAnchor = (wall: response.requestWall, uptime: response.requestUptime)
+    }
+
     private func completeAuthenticatedSession(
         user: User,
         operation: AccountLifecycleController.Operation
@@ -4450,6 +4474,7 @@ final class AppModel {
         guard persistAtomically(previous: previousState, rebuildsOnRollback: false) else {
             throw AppError.invalidResponse
         }
+        reanchorPhysicalClock(from: sampledResponse)
         return transition
     }
 
@@ -4578,7 +4603,7 @@ final class AppModel {
         )
         let localPlan = taskBoardPlan
         let localOrder = taskBoardOrder
-        try installBootstrapResolution(transition.state)
+        try installBootstrapResolution(transition.state, clockSample: sampledResponse)
         if request.strategy != .keepRemote {
             taskBoardPlan = localPlan
             taskBoardPlan.incarnation = nil
@@ -4590,7 +4615,7 @@ final class AppModel {
             pruneTaskBoardPreferences()
             saveTaskBoardPreferences()
         }
-        reconcileAlarm(from: previousTimer, to: activeTimer, at: receivedAt)
+        reconcileAlarm(from: previousTimer, to: activeTimer, at: effectivePhysicalNow() ?? receivedAt)
         watchSync.push()
         await sync(force: true)
     }
@@ -4623,7 +4648,10 @@ final class AppModel {
         }
     }
 
-    private func installBootstrapResolution(_ resolved: PersistedTimerState) throws {
+    private func installBootstrapResolution(
+        _ resolved: PersistedTimerState,
+        clockSample: TimedHTTPResponse<BootstrapResponse>
+    ) throws {
         // R50-AP02: prepare/commit/install. Never publish the proposed
         // projection or effects before the durable commit. Mirrors
         // commitSyncedState. Uncertain replacement keeps observed
@@ -4637,6 +4665,7 @@ final class AppModel {
             reportBootstrapInstallPersistFailure()
             throw AppError.invalidResponse
         }
+        reanchorPhysicalClock(from: clockSample)
         // R54-AP02: the durable install replaced the workspace; rotate before
         // installPreparedPublication pushes the first post-install snapshot,
         // so deferred Watch settings from the replaced workspace are stale.

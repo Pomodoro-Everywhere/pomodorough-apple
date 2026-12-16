@@ -398,6 +398,53 @@ struct UnitPositiveTests {
         #expect(state.serverTimeUncertaintyMs == 1)
     }
 
+    @Test func continuousMonotonicClockIsPositiveNonDecreasingAndAtLeastAwakeUptime() {
+        let awakeBefore = ProcessInfo.processInfo.systemUptime
+        let first = MonotonicClock.continuousUptime()
+        let second = MonotonicClock.continuousUptime()
+
+        #expect(first.isFinite && first > 0)
+        #expect(second >= first)
+        // CLOCK_MONOTONIC_RAW includes sleep so it is >= CLOCK_UPTIME_RAW.
+        #expect(first + 0.05 >= awakeBefore)
+    }
+
+    @Test func legacyAwakeUptimeSampleFallsBackToWallRecoveryUntilContinuousResample() throws {
+        var legacy = PersistedTimerState.fresh()
+        legacy.serverTimeOffsetMs = 0
+        legacy.serverTimeUncertaintyMs = 10
+        legacy.serverTimeAnchorMs = 2_000_000
+        legacy.serverTimeAnchorUptime = 100
+        legacy.lastTrustedTimeMs = 2_000_000
+        let decoded = try JSONDecoder.api.decode(
+            PersistedTimerState.self,
+            from: JSONEncoder.api.encode(legacy)
+        )
+        #expect(decoded.serverTimeAnchorUptimeDomain == nil)
+
+        // Upgrading from CLOCK_UPTIME_RAW (100s) to CLOCK_MONOTONIC_RAW (100_000s)
+        // must not add 99_900s of prior sleep time before the next server sync.
+        let localDate = Date(timeIntervalSince1970: 2_005)
+        let recovered = try decoded.trustedOccurrenceDate(for: localDate, uptime: 100_000)
+        #expect(recovered == localDate)
+
+        var resampled = decoded
+        try resampled.mergeClock(
+            serverWallMs: 2_005_000,
+            serverCounter: 0,
+            serverTime: localDate,
+            requestWall: localDate,
+            requestUptime: 100_000,
+            responseUptime: 100_000
+        )
+        #expect(resampled.serverTimeAnchorUptimeDomain == .continuous)
+        let advanced = try resampled.trustedOccurrenceDate(
+            for: Date(timeIntervalSince1970: 1_000),
+            uptime: 100_012
+        )
+        #expect(advanced == localDate.addingTimeInterval(12))
+    }
+
     @Test func retainedOperationsRebaseAfterCanonicalClockWithoutChangingIntent() throws {
         let task = try #require(FocusTask(title: "Retained task"))
         let command = TestFixtures.command(.start, sequence: 1, elapsed: 0)

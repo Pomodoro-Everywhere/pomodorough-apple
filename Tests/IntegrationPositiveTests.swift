@@ -535,6 +535,46 @@ struct IntegrationPositiveTests {
     }
 
     @Test @MainActor
+    func syncedRunningTimerCountsDownAfterWallClockAdvancesAheadOfLaunchAnchor() async throws {
+        let launchWall = Date(timeIntervalSince1970: 1_784_620_800)
+        let resumedAt = launchWall.addingTimeInterval(2 * 3_600)
+        let wallClock = LockedTestValue(launchWall)
+        let uptime = LockedTestValue<TimeInterval>(100)
+        let scenario = "clock-reanchor-\(UUID().uuidString)"
+        let session = SyncedTimerClockProtocol.session(scenario: scenario, resumedAt: resumedAt)
+        defer {
+            session.invalidateAndCancel()
+            SyncedTimerClockProtocol.remove(scenario)
+        }
+        let suiteName = "PomodoroughTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        var state = PersistedTimerState.fresh()
+        state.cachedUser = TestFixtures.user
+        defaults.set(try JSONEncoder.api.encode(state), forKey: "timer-state-v2")
+        let model = AppModel(
+            api: APIClient(
+                session: session, keychain: StaticTokenStore(),
+                wallNow: { wallClock.value }, uptime: { uptime.value }
+            ),
+            defaults: defaults, alarmScheduler: RecordingAlarmScheduler(),
+            now: { wallClock.value }, uptime: { uptime.value }
+        )
+
+        wallClock.value = resumedAt
+        uptime.value = 105
+        await model.restore()
+
+        let synced = try #require(model.canonicalTimer)
+        #expect(synced.status == .running)
+        let remainingAtSync = model.remainingForDisplay(synced)
+        uptime.value = 115
+        let remainingAfterTenSeconds = model.remainingForDisplay(synced)
+        #expect(abs(remainingAtSync - (900 - 138.383)) < 0.05)
+        #expect(abs((remainingAtSync - remainingAfterTenSeconds) - 10) < 0.05)
+    }
+
+    @Test @MainActor
     func optimisticTimerWorkflowSurvivesPersistenceRoundTrip() throws {
         let suiteName = "PomodoroughTests.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suiteName))
@@ -5618,5 +5658,80 @@ struct IntegrationPositiveTests {
         Issue.record(
             "Sync did not drain queued changes: pending=\(model.pendingChangeCount), timerCommands=\(model.pendingCommandCount), syncing=\(model.isSyncing), offline=\(model.isOffline), error=\(error)"
         )
+    }
+}
+
+private final class SyncedTimerClockProtocol: URLProtocol, @unchecked Sendable {
+    private static let header = "X-Clock-Reanchor-Scenario"
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var bodies: [String: Data] = [:]
+
+    static func session(scenario: String, resumedAt: Date) -> URLSession {
+        let iso = APIDateCodec.string(from: resumedAt) ?? ""
+        let wallMs = Int64((resumedAt.timeIntervalSince1970 * 1_000).rounded())
+        let payload: [String: Any] = [
+            "revision": 837,
+            "canonicalTimer": [
+                "id": "76f3a662-2288-46e5-ae16-2e4742a98072",
+                "phase": "focus",
+                "status": "running",
+                "plannedDurationMs": 900_000,
+                "elapsedAtAnchorMs": 138_383,
+                "anchorAt": iso,
+                "startedByDeviceId": "desktop-steamdeck",
+                "lastIntent": [
+                    "type": "resume",
+                    "commandId": "01a27f33-c64d-77ca-8747-f312e8c20ff3",
+                    "deviceId": "desktop-steamdeck",
+                    "occurredAt": iso,
+                ],
+            ],
+            "history": [], "tasks": [],
+            "durationsMs": ["focus": 900_000, "short_break": 300_000, "long_break": 900_000],
+            "autoStartBreaks": false, "selectedTaskId": NSNull(),
+            "acknowledgements": [], "taskAcknowledgements": [],
+            "durationAcknowledgements": [], "autoStartAcknowledgements": [],
+            "selectedTaskAcknowledgements": [],
+            "serverTime": iso, "serverHlcWallMs": wallMs, "serverHlcCounter": 0,
+            "canonicalHlcWallMs": wallMs, "canonicalHlcCounter": 0,
+        ]
+        let body = (try? JSONSerialization.data(withJSONObject: payload)) ?? Data()
+        lock.withLock { bodies[scenario] = body }
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [SyncedTimerClockProtocol.self]
+        configuration.httpAdditionalHeaders = [header: scenario]
+        return URLSession(configuration: configuration)
+    }
+
+    static func remove(_ scenario: String) {
+        lock.withLock { bodies[scenario] = nil }
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool {
+        request.value(forHTTPHeaderField: header) != nil
+    }
+
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+
+    override func startLoading() {
+        let scenario = request.value(forHTTPHeaderField: Self.header) ?? ""
+        let body: Data
+        if request.url?.path == "/api/v1/me" {
+            body = R48AP04StubProtocol.meBody
+        } else if request.url?.path == "/api/v1/sync",
+                  let syncBody = Self.lock.withLock({ Self.bodies[scenario] }) {
+            body = syncBody
+        } else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badURL))
+            return
+        }
+        let response = HTTPURLResponse(
+            url: request.url!, statusCode: 200, httpVersion: nil,
+            headerFields: ["Content-Type": "application/json"]
+        )!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: body)
+        client?.urlProtocolDidFinishLoading(self)
     }
 }
