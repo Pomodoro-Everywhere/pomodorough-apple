@@ -167,7 +167,17 @@ struct MenuBarTimerMenu: View {
 
     @ViewBuilder
     private var controls: some View {
-        Text(model.activeTimer?.phase.title ?? model.selectedPhase.title)
+        if let timer = model.activeTimer {
+            Text(timer.phase.title)
+        } else {
+            Picker("Phase", selection: Binding(
+                get: { model.selectedPhase },
+                set: { model.selectPhase($0, from: .timerControls) }
+            )) {
+                ForEach(TimerPhase.allCases) { phase in Text(phase.title).tag(phase) }
+            }
+            .disabled(!model.acceptsTimerMenuCommands)
+        }
         if let timer = model.activeTimer,
            let task = model.displayTask(for: timer) {
             Text(verbatim: task.title)
@@ -175,10 +185,17 @@ struct MenuBarTimerMenu: View {
         Group {
             if model.canonicalTimer?.status == .running {
                 Button("Pause timer", systemImage: "pause.fill") { model.pause() }
+                    .keyboardShortcut(TimerMenuAction.pause.shortcut)
             } else if model.canonicalTimer?.status == .paused {
                 Button("Resume timer", systemImage: "play.fill") { model.resume() }
+                    .keyboardShortcut(TimerMenuAction.resume.shortcut)
             } else {
                 Button("Start \(model.selectedPhase.title.lowercased())", systemImage: "play.fill") { _ = model.start() }
+                    .keyboardShortcut(TimerMenuAction.start.shortcut)
+            }
+            if model.isTimerActive {
+                Button("Finish timer", systemImage: "flag.fill") { model.finish() }
+                    .keyboardShortcut(TimerMenuAction.finish.shortcut)
             }
             if model.hasActiveCompletionAlert {
                 Button("Stop sound", systemImage: "speaker.slash", action: model.stopSound)

@@ -1,0 +1,126 @@
+import SwiftUI
+
+struct SessionFeedback: ViewModifier {
+    let model: AppModel
+    @Environment(\.scenePhase) private var scene
+    @AppStorage(FocusRain.storageKey, store: DefaultStorageLocation.defaults) private var rain = false
+    @State private var audio: FocusRain?
+    @State private var completedID: String?
+
+    func body(content: Content) -> some View {
+        let play = FocusRain.shouldPlay(enabled: rain, foreground: scene == .active, timer: model.activeTimer)
+        content
+            .onChange(of: play, initial: true) { _, enabled in
+                if enabled && audio == nil { audio = FocusRain() }
+                audio?.setPlaying(enabled)
+            }
+            .onDisappear { audio?.setPlaying(false) }
+            .onChange(of: model.activeTimer?.id) { previous, _ in
+                completedID = Self.completion(for: previous, in: model.history)?.id
+            }
+            .safeAreaInset(edge: .top) {
+                if let completedID, let item = model.history.first(where: { $0.id == completedID }) {
+                    SessionSummary(model: model, item: item) { self.completedID = nil }
+                }
+            }
+    }
+
+    static func completion(for previous: String?, in history: [HistoryItem]) -> HistoryItem? {
+        guard let previous else { return nil }
+        return history.first { $0.timerId == previous && $0.status == CanonicalTimer.Status.completed.rawValue }
+    }
+}
+
+private struct SessionSummary: View {
+    let model: AppModel
+    let item: HistoryItem
+    let dismiss: () -> Void
+#if os(iOS)
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.verticalSizeClass) private var heightClass
+#endif
+
+    private var compact: Bool {
+#if os(iOS)
+        typeSize.isAccessibilitySize || heightClass == .compact
+#else
+        false
+#endif
+    }
+
+    private var time: String {
+        Duration.milliseconds(item.recordedElapsedMs).formatted(.time(pattern: .minuteSecond))
+    }
+
+    private var title: Text {
+        Text("\(item.phase.title) · \(item.statusText) · \(time)")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading) {
+            HStack {
+                if compact {
+                    compactSummary
+                } else {
+                    title.font(.headline)
+                }
+                Spacer()
+                Button(action: dismiss) {
+                    Label("Dismiss summary", systemImage: "xmark")
+                        .labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)
+                }
+            }
+            if !compact {
+                VStack(alignment: .leading) { handoff }
+                    .buttonStyle(.borderedProminent)
+                    .padding(.bottom)
+            }
+        }
+        .padding(.horizontal)
+        .background(.regularMaterial)
+    }
+
+    // Leave the timer scrollable even when a full summary would fill the screen.
+    private var compactSummary: some View {
+        Menu {
+            title
+            handoff
+        } label: {
+            HStack {
+                Image(systemName: "checkmark.circle.fill")
+                Text(verbatim: time).monospacedDigit()
+                Image(systemName: "chevron.down").font(.caption)
+            }
+            .frame(minHeight: 44)
+        }
+        .accessibilityLabel(title)
+    }
+
+    @ViewBuilder
+    private var handoff: some View {
+        if item.phase == .focus { taskProgress }
+        if let timer = model.activeTimer {
+            Text("Now: \(timer.phase.title)")
+        } else {
+            Button("Start next: \(model.selectedPhase.title)") {
+                if model.start() { dismiss() }
+            }
+            .disabled(model.isWorkspaceMutationBlocked)
+        }
+    }
+
+    @ViewBuilder
+    private var taskProgress: some View {
+        if let id = item.taskId.flatMap(UUID.init(uuidString:)),
+           let total = model.completedFocusSummaries().first(where: { UUID(uuidString: $0.id) == id }) {
+            let title = model.taskContext(for: item)
+            if let estimate = model.taskBoardPlan.estimates[id] {
+                Text("\(title) · \(total.completedPomodoros) of \(estimate)").lineLimit(2)
+            } else {
+                Text("\(title) · \(total.completedPomodoros) sessions").lineLimit(2)
+            }
+        } else {
+            Text(model.taskContext(for: item)).lineLimit(2)
+        }
+    }
+}

@@ -9,6 +9,15 @@ struct HistoryBlock: Identifiable {
     var id: String { item.id }
     var interrupted: Bool { item.status != CanonicalTimer.Status.completed.rawValue || item.isFinishedEarly }
 
+    static func activeInterval(for blocks: [Self], day: DateInterval) -> DateInterval {
+        guard let first = blocks.map(\.visibleStart).min(),
+              let last = blocks.map(\.visibleEnd).max() else { return day }
+        // Leave context on either side, even for a single zero-length session.
+        let margin = max(last.timeIntervalSince(first) / 10, 60)
+        return DateInterval(start: max(day.start, first.addingTimeInterval(-margin)),
+                            end: min(day.end, last.addingTimeInterval(margin)))
+    }
+
     func distance(to instant: Date) -> TimeInterval {
         max(0, visibleStart.timeIntervalSince(instant), instant.timeIntervalSince(visibleEnd))
     }
@@ -30,6 +39,7 @@ struct HistoryBlock: Identifiable {
 
 struct FocusWeek {
     let tasks: [CompletedFocusSummary]
+    let dailyTimeMs: [Date: Int64]
 
     var sessions: Int { tasks.reduce(0) { $0 + $1.completedPomodoros } }
     var milliseconds: Int64 { tasks.reduce(0) { $0 + $1.timeSpentMs } }
@@ -39,11 +49,20 @@ struct FocusWeek {
         }.prefix(3))
     }
 
-    init(history: [HistoryItem], interval: DateInterval, lookup: (HistoryItem) -> FocusTask?) {
+    init(
+        history: [HistoryItem], interval: DateInterval, calendar: Calendar = .current,
+        lookup: (HistoryItem) -> FocusTask?
+    ) {
         let entries = history.filter { item in
             guard let date = item.date else { return false }
             return date >= interval.start && date < interval.end
         }
         tasks = HistoryAnalytics.completedFocusSummaries(from: entries, taskForItem: lookup)
+        // Limit the chart to this week's entries, preserving the selected day's cache.
+        dailyTimeMs = entries.reduce(into: [:]) { totals, item in
+            guard item.phase == .focus, item.status == CanonicalTimer.Status.completed.rawValue,
+                  let completion = item.completedAt else { return }
+            totals[calendar.startOfDay(for: completion), default: 0] += item.recordedElapsedMs
+        }
     }
 }

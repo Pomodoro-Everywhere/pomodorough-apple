@@ -13,21 +13,14 @@ struct TaskComposer: View {
     let add: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Add task")
-                .font(.caption2.monospaced().bold())
-                .tracking(1.2)
-                .foregroundStyle(PomodoroughTheme.signalText)
-                .accessibilityHidden(true)
-            Group {
-                if dynamicTypeSize.isAccessibilitySize {
-                    VStack(alignment: .leading, spacing: 10) { composerControls }
-                } else {
-                    HStack(spacing: 10) { composerControls }
-                }
+        Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading) { composerControls }
+            } else {
+                HStack { composerControls }
             }
         }
-        .padding(16)
+        .padding()
         .background(.background, in: .rect(cornerRadius: 18))
         .overlay {
             RoundedRectangle(cornerRadius: 18)

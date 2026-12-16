@@ -50,17 +50,31 @@ struct TasksScreen: View {
     @State private var renameDraft: TaskRenameDraft?
     private let suppliedNewTaskTitle: Binding<String>?
 
-    init(model: AppModel, newTaskTitle: Binding<String>? = nil) {
+    private let embedded: Bool
+
+    init(model: AppModel, newTaskTitle: Binding<String>? = nil, embedded: Bool = false) {
+        self.embedded = embedded
         self.model = model
         suppliedNewTaskTitle = newTaskTitle
     }
 
     var body: some View {
+        if embedded {
+            board
+        } else {
+            board
+                .navigationTitle("Tasks")
+                .inlineNavigationTitleIfSupported()
+                .primaryRouteAccountToolbar(model: model)
+        }
+    }
+
+    private var board: some View {
         let totals = dayTotals
         let visibleSummaries = summaries
-        GeometryReader { proxy in
+        return GeometryReader { proxy in
             ScrollView {
-                LazyVStack(spacing: 18) {
+                LazyVStack() {
                     TaskBoardHero(
                         finishedPomodoros: totals.finishedPomodoros,
                         timeSpentMs: totals.timeSpentMs,
@@ -79,15 +93,11 @@ struct TasksScreen: View {
                     safeBottom: proxy.safeAreaInsets.bottom,
                     isAccessibilitySize: dynamicTypeSize.isAccessibilitySize
                 ))
-                .frame(maxWidth: 760)
                 .frame(maxWidth: .infinity)
             }
         }
         .avoidsDisplayDivisions()
         .background(TimerBackdrop())
-        .navigationTitle("Tasks")
-        .inlineNavigationTitleIfSupported()
-        .primaryRouteAccountToolbar(model: model)
         .taskDeletionUndoWindow()
         .focusAssignmentDialog(model: model, choice: $choice)
         .sheet(item: $estimateTask) { task in TaskEstimateEditor(model: model, task: task) }
@@ -97,14 +107,13 @@ struct TasksScreen: View {
 
     private func taskBoard(_ visibleSummaries: [TaskDailySummary]) -> some View {
         LazyVStack(spacing: 0) {
-            TaskBoardHeader()
             if visibleSummaries.isEmpty {
                 TaskBoardEmptyState()
             } else {
                 TextField("Search tasks", text: $search)
                     .textFieldStyle(.roundedBorder)
-                    .padding(.horizontal)
-                    .padding(.bottom)
+                    .padding()
+                TaskBoardHeader()
                 let matches = visibleSummaries.filter { search.isEmpty || $0.task.title.localizedStandardContains(search) }
                 if matches.isEmpty { Text("No matching tasks").padding() }
                 openTasks(matches.filter { !done.contains($0.id) })
@@ -167,55 +176,46 @@ struct TasksScreen: View {
         let totals = Dictionary(uniqueKeysWithValues: model.completedFocusSummaries().map { ($0.id, $0) })
         ForEach(summaries) { summary in
             Divider().overlay(PomodoroughTheme.steel.opacity(0.45))
-            VStack(alignment: .leading) {
-                taskRow(for: summary)
-                TaskPlanningActions(
-                    model: model, task: summary.task, today: today,
-                    totals: totals[summary.id.uuidString.lowercased()],
-                    editEstimate: { estimateTask = summary.task }
-                )
-            }
-                .contextMenu { taskRowMenu(for: summary) }
+            taskRow(for: summary, totals: totals[summary.id.uuidString.lowercased()])
                 .dropDestination(for: String.self) { items, _ in move(items, to: summary.id) }
         }
     }
 
+    private func useNext(_ id: UUID) {
+        if let timer = model.activeTimer, timer.phase == .focus {
+            let assignment = FocusAssignment(id: id, timerID: timer.id, surface: .tasksScreen)
+            model.assignFocus(assignment, scope: .next)
+        } else {
+            model.selectFocusTask(id, from: .tasksScreen)
+        }
+    }
+
     @ViewBuilder
-    private func taskRow(for summary: TaskDailySummary) -> some View {
+    private func taskRow(for summary: TaskDailySummary, totals: CompletedFocusSummary?) -> some View {
+        let planning = TaskPlanningActions(
+            model: model, task: summary.task, today: today,
+            select: { select(summary.id) }, editEstimate: { estimateTask = summary.task },
+            rename: coreCapabilities.supportsTaskRename ? { beginRename(summary) } : nil
+        )
         let row = TaskSummaryRow(
             summary: summary,
             isFocusTask: selectedID == summary.id,
-            selectFocus: { select(summary.id) },
-            start: model.isTimerActive || done.contains(summary.id) ? nil : { startFocus(summary.id) },
+            isDone: done.contains(summary.id),
+            isNext: model.isTimerActive && model.selectedTaskID == summary.id,
+            totals: totals,
+            planning: planning,
+            toggleDone: { toggleDone(summary.id) },
+            useNext: model.isTimerActive ? { useNext(summary.id) } : nil,
+            start: { startFocus(summary.id) },
             inlineRename: coreCapabilities.supportsTaskRename ? { commitRename(id: summary.id, title: $0) } : nil,
             delete: { requestDelete(summary) }
         )
+        .disabled(model.isWorkspaceMutationBlocked)
 #if os(iOS)
         SwipeToDeleteRow(delete: { requestDelete(summary) }) { row }
 #else
         row
 #endif
-    }
-
-    @ViewBuilder
-    private func taskRowMenu(for summary: TaskDailySummary) -> some View {
-        if done.contains(summary.id) {
-            Button("Reopen", systemImage: "arrow.uturn.backward") { toggleDone(summary.id) }
-        } else {
-            Button("Mark complete", systemImage: "checkmark.circle.fill") { toggleDone(summary.id) }
-        }
-        Button("Set as focus task", systemImage: "checkmark.circle") {
-            select(summary.id)
-        }
-        .disabled(selectedID == summary.id)
-        if coreCapabilities.supportsTaskRename {
-            Button("Rename task…", systemImage: "pencil") {
-                beginRename(summary)
-            }
-        }
-        Button("Delete task", systemImage: "trash", role: .destructive) {
-            requestDelete(summary)
-        }
     }
 
     /// Pending deletion leaves the board immediately; the mutation runs when

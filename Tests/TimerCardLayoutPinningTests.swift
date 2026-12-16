@@ -296,15 +296,13 @@ struct AppleHighFindingsTests {
         let wide = TaskBoardColumns.widths(for: 700)
         #expect(abs(wide.finished - narrow.finished * 2) < 0.01)
         #expect(abs(wide.time - narrow.time * 2) < 0.01)
-        #expect(abs(wide.action - narrow.action * 2) < 0.01)
-        #expect(narrow.finished + narrow.time + narrow.action < 350)
+        #expect(narrow.finished + narrow.time < 350)
     }
 
     @Test func boardColumnsShareOneDefinition() {
         #expect(TaskBoardColumns.finishedSpan == 17)
         #expect(TaskBoardColumns.timeSpan == 19)
-        #expect(TaskBoardColumns.actionSpan == 13)
-        #expect(TaskBoardColumns.widths(for: 0) == TaskBoardColumns.Widths(finished: 0, time: 0, action: 0))
+        #expect(TaskBoardColumns.widths(for: 0) == TaskBoardColumns.Widths(finished: 0, time: 0))
     }
 
     @Test func pickerSupportsFullDynamicTypeRange() {
@@ -565,19 +563,24 @@ struct AppleMediumLowFindingsTests {
     }
 
     @Test func landscapeCardHeightKeepsShortScreensUsable() {
-        #expect(TimerScreen.landscapeCardHeight(for: CGSize(width: 667, height: 375)) == 275)
-        #expect(TimerScreen.landscapeCardHeight(for: CGSize(width: 712, height: 278)) == 220)
-        #expect(TimerScreen.landscapeCardHeight(for: CGSize(width: 932, height: 430)) == 330)
-        #expect(TimerScreen.landscapeCardHeight(for: CGSize(width: 832, height: 326)) == 226)
+        #expect(TimerScreen.landscapeCardHeight(for: CGSize(width: 667, height: 375)) == 323)
+        #expect(TimerScreen.landscapeCardHeight(for: CGSize(width: 712, height: 278)) == 226)
+        #expect(TimerScreen.landscapeCardHeight(for: CGSize(width: 932, height: 430)) == 378)
+        #expect(TimerScreen.landscapeCardHeight(for: CGSize(width: 832, height: 326)) == 274)
     }
 
     // R55-AU01: SE landscape with "Show tabs" on leaves 233 pt between the
-    // bars. The 220 pt floor plus both paddings ran the card under the tab
-    // bar; the floor now stops at the row height the paddings leave.
+    // bars. Leaving out both paddings keeps the card above the tab bar.
     @Test func landscapeCardHeightFloorStaysAboveTheTabBar() {
         #expect(TimerScreen.landscapeCardHeight(for: CGSize(width: 667, height: 233)) == 181)
         #expect(TimerScreen.landscapeCardHeight(for: CGSize(width: 800, height: 200)) == 148)
         #expect(TimerScreen.landscapeCardHeight(for: .zero) == 0)
+    }
+
+    @Test func landscapeContentWidthReclaimsTrailingSafeArea() {
+        let insets = EdgeInsets(top: 0, leading: 62, bottom: 20, trailing: 62)
+        #expect(TimerScreen.landscapeContentWidth(for: CGSize(width: 750, height: 382), safeAreaInsets: insets) == 812)
+        #expect(TimerScreen.landscapeContentWidth(for: CGSize(width: 667, height: 375), safeAreaInsets: EdgeInsets()) == 667)
     }
 
     @Test func landscapeColumnWidensOnNarrowCards() {
@@ -971,6 +974,17 @@ struct PortraitTimerTabsAndToolbarTests {
         #expect(toolbar.components(separatedBy: "ToolbarItem(placement: .primaryAction)").count == 2)
         #expect(toolbar.contains(".labelStyle(.iconOnly)"))
         #expect(toolbar.contains(".accessibilityIdentifier(PrimaryRouteShowTabsAction.accessibilityIdentifier)"))
+    }
+
+    @Test func landscapeShowTabsLivesInsideControlColumn() throws {
+        let timerScreen = try sourceFile("Sources/Views/TimerScreen.swift")
+        let timerControls = try sourceFile("Sources/Views/TimerControls.swift")
+        #expect(!timerScreen.contains("TimerShowChromeButton"))
+        #expect(timerScreen.contains("onShowTabs: showsChrome ? nil : { showsChrome = true }"))
+        #expect(timerScreen.contains("static let hideTabsIdentifier = \"timer.hide-tabs\""))
+        #expect(timerScreen.contains(".padding(.trailing, -trailingSafeArea)"))
+        #expect(timerControls.contains("showTabsButton(glass: glass, action: onShowTabs)"))
+        #expect(timerControls.contains(".accessibilityIdentifier(PrimaryRouteShowTabsAction.accessibilityIdentifier)"))
     }
 
     private func sourceFile(_ relativePath: String) throws -> String {

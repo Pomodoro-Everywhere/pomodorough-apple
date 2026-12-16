@@ -27,7 +27,7 @@ enum MacOSSectionTitle {
         case .tasks: String(localized: "Tasks")
         case .history: String(localized: "History")
         case .network: String(localized: "Sync")
-        case .pattern: String(localized: "Pattern")
+        case .pattern: String(localized: "Settings")
         }
     }
 }

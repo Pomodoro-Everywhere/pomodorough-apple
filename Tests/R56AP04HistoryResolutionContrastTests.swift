@@ -2,10 +2,7 @@ import SwiftUI
 import Testing
 @testable import Pomodorough
 
-// Pins R56-AP04: sheets and full-screen views rendered over the always-navy
-// RailwayBackdrop must enforce `.environment(\.colorScheme, .dark)` outside
-// any NavigationStack so Light Mode never draws black-on-navy navigation
-// titles (~1.3:1) or light-surface `.bordered` controls on dark cards.
+// Navigation titles and controls must follow the same scheme as the adaptive backdrop.
 @Suite("R56-AP04 HistoryResolutionView contrast")
 struct R56AP04HistoryResolutionContrastTests {
     private typealias RGB = (red: Double, green: Double, blue: Double)
@@ -54,21 +51,52 @@ struct R56AP04HistoryResolutionContrastTests {
         #expect(ratio(darkRGB, on: PomodoroughTheme.platformDeepSRGB) >= 4.5)
     }
 
-    @Test @MainActor func historyResolutionEnforcesDarkSchemeOutsideNavigationStack() {
+    @Test @MainActor func panelsUseSkyAndNavyInLightModeAndKeepDarkColors() {
+        var light = EnvironmentValues()
+        light.colorScheme = .light
+        var dark = EnvironmentValues()
+        dark.colorScheme = .dark
+        func rgb(_ color: Color, _ environment: EnvironmentValues) -> RGB {
+            let resolved = color.resolve(in: environment)
+            return (Double(resolved.red), Double(resolved.green), Double(resolved.blue))
+        }
+        let sky = rgb(PomodoroughTheme.panel, light)
+        #expect(abs(sky.red - 215.0 / 255) < 0.005)
+        #expect(abs(sky.green - 239.0 / 255) < 0.005)
+        #expect(abs(sky.blue - 1) < 0.005)
+        for ink in [PomodoroughTheme.panelInk, PomodoroughTheme.panelDetail, PomodoroughTheme.panelAccent] {
+            for fill in [PomodoroughTheme.panel, PomodoroughTheme.panelEdge, PomodoroughTheme.panelEnd] {
+                #expect(ratio(rgb(ink, light), on: rgb(fill, light)) >= 4.5)
+                #expect(ratio(rgb(ink, dark), on: rgb(fill, dark)) >= 4.5)
+            }
+        }
+        // Bridging through UIColor and NSColor can change the final float bit.
+        for (adaptive, original) in [(PomodoroughTheme.panel, PomodoroughTheme.platform),
+                                     (PomodoroughTheme.panelEdge, PomodoroughTheme.platformDeep),
+                                     (PomodoroughTheme.panelAccent, PomodoroughTheme.ticket)] {
+            let actual = rgb(adaptive, dark)
+            let expected = rgb(original, dark)
+            #expect(abs(actual.red - expected.red) < 0.0001)
+            #expect(abs(actual.green - expected.green) < 0.0001)
+            #expect(abs(actual.blue - expected.blue) < 0.0001)
+        }
+    }
+
+    @Test @MainActor func historyResolutionInheritsSchemeOutsideNavigationStack() {
         let view = HistoryResolutionView(model: AppModel.preview(.resolving))
-        #expect(Self.writesColorScheme(.dark, outsideNavigationStack: true, in: view.body))
+        #expect(!Self.writesColorScheme(.dark, outsideNavigationStack: true, in: view.body))
         #expect(!Self.writesColorScheme(.light, outsideNavigationStack: true, in: view.body))
     }
 
-    @Test @MainActor func permissionIntroductionEnforcesDarkSchemeOverRailwayBackdrop() {
+    @Test @MainActor func permissionIntroductionInheritsSchemeOverRailwayBackdrop() {
         let view = PermissionIntroductionView(model: AppModel.preview(.local))
-        #expect(Self.writesColorScheme(.dark, outsideNavigationStack: false, in: view.body))
+        #expect(!Self.writesColorScheme(.dark, outsideNavigationStack: false, in: view.body))
     }
 
 #if os(iOS)
-    @Test @MainActor func joinIrohRoomEnforcesDarkSchemeOutsideNavigationStack() {
+    @Test @MainActor func joinIrohRoomInheritsSchemeOutsideNavigationStack() {
         let view = JoinIrohRoomView(model: AppModel.preview(.local))
-        #expect(Self.writesColorScheme(.dark, outsideNavigationStack: true, in: view.body))
+        #expect(!Self.writesColorScheme(.dark, outsideNavigationStack: true, in: view.body))
     }
 #endif
 

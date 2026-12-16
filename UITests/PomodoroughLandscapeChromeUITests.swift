@@ -71,17 +71,30 @@ final class PomodoroughLandscapeChromeUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(showFrame.width, Self.minimumTouchTarget)
         XCTAssertGreaterThanOrEqual(showFrame.height, Self.minimumTouchTarget)
         assertSettled(app.buttons["Finish timer"])
-        assertControlsApart(["Pause", "Finish timer", "Cancel timer"], state: "running", in: app)
+        assertControlsApart(["Pause", "Finish timer", "Cancel timer", "Show tabs"], state: "running", in: app)
         tapControl("Pause", expecting: "Resume", in: app)
-        assertControlsApart(["Resume", "Finish timer", "Cancel timer"], state: "paused", in: app)
+        assertControlsApart(["Resume", "Finish timer", "Cancel timer", "Show tabs"], state: "paused", in: app)
         show.tap()
         XCTAssertNotNil(waitForSnapshot(timeout: 10, in: app) { snap in
             snap.button(matching: "Account") != nil
                 && snap.button(matching: "timer.show-tabs") == nil
+                && snap.button(matching: "timer.hide-tabs") != nil
                 && snap.first(type: .tabBar).flatMap({ UITestSnapshot(root: $0).button(matching: "Tasks") }) != nil
                 ? true : nil
-        }, "Show tabs restores the tab bar and toolbar and hides itself")
+        }, "Show tabs restores the tab bar, toolbar, and Hide tabs button while hiding itself")
         assertControlsApart(["Resume", "Finish timer", "Cancel timer"], state: "paused-tabs", in: app)
+        app.buttons["timer.hide-tabs"].tap()
+        XCTAssertNotNil(waitForSnapshot(timeout: 10, in: app) { snap in
+            snap.button(matching: "timer.show-tabs") != nil
+                && snap.button(matching: "timer.hide-tabs") == nil
+                ? true : nil
+        }, "Hide tabs hides the tab bar and toolbar and restores Show tabs")
+        show.tap()
+        XCTAssertNotNil(waitForSnapshot(timeout: 10, in: app) { snap in
+            snap.button(matching: "timer.hide-tabs") != nil
+                && snap.first(type: .tabBar).flatMap({ UITestSnapshot(root: $0).button(matching: "Tasks") }) != nil
+                ? true : nil
+        })
         tapControl("Resume", expecting: "Pause", in: app)
         assertControlsApart(["Pause", "Finish timer", "Cancel timer"], state: "running-tabs", in: app)
         // The lowest band of Finish is where Cancel used to take the tap.
@@ -160,6 +173,15 @@ final class PomodoroughLandscapeChromeUITests: XCTestCase {
         }
         assertNoOverlap(placed, state: state)
         assertFinishPrecedesCancel(controls, state: state)
+        assertShowTabsBelowControls(controls, state: state)
+    }
+
+    private func assertShowTabsBelowControls(_ controls: [(String, CGRect)], state: String) {
+        guard let showTabs = controls.first(where: { $0.0 == "Show tabs" })?.1,
+              let finish = controls.first(where: { $0.0 == "Finish timer" })?.1,
+              let cancel = controls.first(where: { $0.0 == "Cancel timer" })?.1 else { return }
+        XCTAssertGreaterThanOrEqual(showTabs.minY, finish.maxY, "Show tabs must sit below Finish while \(state)")
+        XCTAssertGreaterThanOrEqual(showTabs.minY, cancel.maxY, "Show tabs must sit below Cancel while \(state)")
     }
 
     private func assertNoOverlap(_ placed: [(String, CGRect)], state: String) {

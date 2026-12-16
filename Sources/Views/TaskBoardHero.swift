@@ -1,8 +1,6 @@
 import SwiftUI
 
 struct TaskBoardHero: View {
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
     let finishedPomodoros: Int
     let timeSpentMs: Int64
     let date: Date
@@ -14,26 +12,23 @@ struct TaskBoardHero: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            if dynamicTypeSize.isAccessibilitySize {
-                // IOS27-16: no decorative clock mark at accessibility sizes,
-                // and the metrics share a line whenever they fit, so the
-                // card leaves the task list on the first screen.
-                VStack(alignment: .leading, spacing: 8) { heroTitle }
-            } else {
-                HStack(spacing: 12) {
-                    RouteClockMark(compact: true)
-                    heroTitle
-                    Spacer(minLength: 0)
-                }
+        ViewThatFits(in: .horizontal) {
+            HStack {
+                day
+                Spacer()
+                totals
             }
-            FocusTotalsMetrics(countLabel: "Finished", count: finishedPomodoros, timeSpentMs: timeSpentMs)
+            VStack(alignment: .leading) {
+                day
+                totals
+            }
         }
-        .padding(18)
-        .foregroundStyle(PomodoroughTheme.porcelain)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding()
+        .foregroundStyle(PomodoroughTheme.panelInk)
         .background {
             RoundedRectangle(cornerRadius: 22)
-                .fill(PomodoroughTheme.platform)
+                .fill(PomodoroughTheme.panel)
                 .shadow(color: PomodoroughTheme.signal.opacity(0.9), radius: 0, x: 6, y: 6)
         }
         .accessibilityRepresentation {
@@ -44,15 +39,15 @@ struct TaskBoardHero: View {
         }
     }
 
-    private var heroTitle: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text("Task board")
-                .font(.caption.monospaced().bold())
-                .tracking(1.4)
-                .foregroundStyle(PomodoroughTheme.ticket)
-            Text(date, format: .dateTime.weekday(.wide).month(.abbreviated).day())
-                .font(.title3.weight(.bold))
-        }
+    private var day: some View {
+        Text(date, format: .dateTime.weekday(.wide).month(.abbreviated).day())
+            .font(.headline)
+    }
+
+    private var totals: some View {
+        Text("\(finishedPomodoros) sessions · \(TaskTimeText.compact(timeSpentMs))")
+            .font(.subheadline.monospacedDigit().bold())
+            .foregroundStyle(PomodoroughTheme.panelAccent)
     }
 
     /// Composed from single-count strings so the pomodoro count pluralizes

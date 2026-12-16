@@ -5,26 +5,35 @@ struct HistoryTimetableView: View {
     @Environment(\.calendar) private var calendar
     @State private var date = Date.now
     @State private var selection: String?
+    @State private var fullDay = false
 
     var body: some View {
         VStack(alignment: .leading) {
-            DatePicker("Timetable", selection: $date, displayedComponents: .date)
+            DatePicker("Sessions", selection: $date, displayedComponents: .date)
                 .font(.headline)
                 .onChange(of: date) { selection = nil }
             if let day = calendar.dateInterval(of: .day, for: date) {
+                let totals = model.dayFocusTotals(for: date, calendar: calendar)
+                let time = TaskTimeText.compact(totals.timeSpentMs)
+                Text("Focused \(time) · Completed sessions: \(totals.finishedPomodoros)")
+                    .font(.headline.monospacedDigit())
                 let blocks = model.history.compactMap {
                     HistoryBlock(item: $0, day: day, observedStart: model.historyStarts[$0.timerId])
                 }
                 if blocks.isEmpty {
                     Text("No sessions on this day.").foregroundStyle(.secondary)
                 } else {
-                    dayStrip(blocks, day: day)
+                    Toggle("Show full day", isOn: $fullDay)
+                        .toggleStyle(.switch)
+                    dayStrip(blocks, day: fullDay ? day : HistoryBlock.activeInterval(for: blocks, day: day))
                     sessionChooser(blocks)
                 }
             }
             Divider()
             if let week = calendar.dateInterval(of: .weekOfYear, for: date) {
-                weeklySummary(model.focusWeek(week))
+                let summary = model.focusWeek(week, calendar: calendar)
+                weeklySummary(summary)
+                weeklyTrend(week, summary: summary)
             }
         }
         .padding(.vertical)
@@ -109,6 +118,26 @@ struct HistoryTimetableView: View {
             }
             .font(.subheadline)
             .accessibilityElement(children: .combine)
+        }
+    }
+
+    private func weeklyTrend(_ week: DateInterval, summary: FocusWeek) -> some View {
+        let days = (0..<7).compactMap { calendar.date(byAdding: .day, value: $0, to: week.start) }
+        let totals = days.map { summary.dailyTimeMs[calendar.startOfDay(for: $0), default: 0] }
+        let maximum = max(1, totals.max() ?? 0)
+        return Grid(alignment: .leading) {
+            ForEach(days.indices, id: \.self) { index in
+                GridRow {
+                    Text(days[index], format: .dateTime.weekday(.abbreviated))
+                    ProgressView(value: Double(totals[index]), total: Double(maximum))
+                        .accessibilityHidden(true)
+                    Text(TaskTimeText.compact(totals[index]))
+                }
+                .font(.caption.monospacedDigit())
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(days[index].formatted(.dateTime.weekday(.wide).month().day()))
+                .accessibilityValue(TaskTimeText.spoken(totals[index]))
+            }
         }
     }
 

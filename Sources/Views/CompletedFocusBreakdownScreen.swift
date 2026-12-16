@@ -115,8 +115,8 @@ struct CompletedFocusBreakdownScreen: View {
         return FocusTotalsMetrics(countLabel: "COMPLETED", count: totalPomodoros, timeSpentMs: totalTimeMs)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(18)
-        .foregroundStyle(PomodoroughTheme.porcelain)
-        .background(PomodoroughTheme.platform, in: .rect(cornerRadius: 20))
+        .foregroundStyle(PomodoroughTheme.panelInk)
+        .background(PomodoroughTheme.panel, in: .rect(cornerRadius: 20))
         .accessibilityRepresentation {
             Text("Completed focus summary")
                 .accessibilityValue(

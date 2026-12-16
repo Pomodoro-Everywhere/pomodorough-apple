@@ -402,7 +402,7 @@ class LocalizationContractTests(unittest.TestCase):
         window.setFrame(targetFrame, display: true, animate: true)
         '''
         failures = checker.macos_navigation_failures(main_container, ".windowResizability(.contentMinSize)", "")
-        self.assertIn("macOS Pattern primary destination missing", failures)
+        self.assertIn("macOS Settings primary destination missing", failures)
         self.assertIn("macOS Pattern must not open as an inspector", failures)
         self.assertIn("macOS navigation must not resize the window", failures)
         self.assertIn("macOS window does not publish its sections to the menu commands", failures)

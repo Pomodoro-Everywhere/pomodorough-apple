@@ -64,13 +64,13 @@ struct HistoryScreen: View {
         let total = model.history.count
         return ViewThatFits(in: .horizontal) {
             HStack(alignment: .firstTextBaseline) {
-                Text("\(total) arrivals")
+                Text("\(total) sessions")
                     .foregroundStyle(PomodoroughTheme.secondaryText)
                 Spacer(minLength: 8)
                 completedFocusBreakdownControl(completed: completed, total: total)
             }
             VStack(alignment: .leading, spacing: 4) {
-                Text("\(total) arrivals")
+                Text("\(total) sessions")
                     .foregroundStyle(PomodoroughTheme.secondaryText)
                 completedFocusBreakdownControl(completed: completed, total: total)
             }
@@ -93,20 +93,20 @@ struct HistoryScreen: View {
     private func emptyHistory(topPadding: CGFloat, bottomInset: CGFloat) -> some View {
         ScrollView {
             ContentUnavailableView(
-                "No arrivals yet",
+                "No sessions yet",
                 systemImage: "clock.badge.questionmark",
-                description: Text("Your first run appears here.")
+                description: Text("Your first session appears here.")
             )
             .frame(maxWidth: .infinity)
             .padding(.top, topPadding)
             .padding(.bottom, bottomInset)
             .accessibilityRepresentation {
-                Text("No arrivals yet")
-                    .accessibilityValue("Your first run appears here.")
+                Text("No sessions yet")
+                    .accessibilityValue("Your first session appears here.")
             }
         }
         .refreshable { await model.refreshForPull() }
-        .accessibilityAction(named: Text("Refresh arrivals")) {
+        .accessibilityAction(named: Text("Refresh sessions")) {
             Task { await model.refreshForPull() }
         }
     }

@@ -19,15 +19,7 @@ struct HistoryResolutionView: View {
             }
             .navigationTitle("Choose synchronized state")
             .inlineNavigationTitleIfSupported()
-#if os(iOS)
-            .toolbarColorScheme(.dark, for: .navigationBar)
-#endif
         }
-        // R56-AP04: the sheet always draws the navy railway backdrop and dark
-        // cards, so both appearances use the dark scheme. In light mode the
-        // system title was black on navy (~1.3:1) and `.bordered` controls
-        // took light-surface styling.
-        .environment(\.colorScheme, .dark)
         .modifier(ErrorMessageAlert(model: model, host: .historyResolutionSheet))
     }
 
@@ -61,12 +53,12 @@ struct HistoryResolutionView: View {
                 Text("Synchronized state")
                     .font(.caption.monospaced().bold())
                     .tracking(1.4)
-                    .foregroundStyle(PomodoroughTheme.ticket)
+                    .foregroundStyle(PomodoroughTheme.panelAccent)
                 Text("Choose synchronized state")
                     .font(.title.bold())
-                    .foregroundStyle(PomodoroughTheme.porcelain)
+                    .foregroundStyle(PomodoroughTheme.panelInk)
                 Text("This device has \(model.localHistoryResolutionCount) completed entries. Your account has \(model.remoteHistoryResolutionCount). Timers, tasks, or settings may also differ.")
-                    .foregroundStyle(PomodoroughTheme.sky)
+                    .foregroundStyle(PomodoroughTheme.panelDetail)
             }
             .accessibilityHidden(true)
 
@@ -85,7 +77,7 @@ struct HistoryResolutionView: View {
             )
         }
         .padding(20)
-        .background(PomodoroughTheme.platform.opacity(0.94), in: .rect(cornerRadius: 22))
+        .background(PomodoroughTheme.panel.opacity(0.94), in: .rect(cornerRadius: 22))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("History conflict. This device has \(model.localHistoryResolutionCount) completed entries. Your account has \(model.remoteHistoryResolutionCount).")
     }
@@ -119,15 +111,15 @@ struct HistoryResolutionView: View {
         VStack(spacing: 18) {
             Image(systemName: strategy == .merge ? "arrow.trianglehead.merge" : "exclamationmark.triangle.fill")
                 .font(.largeTitle)
-                .foregroundStyle(PomodoroughTheme.signal)
+                .foregroundStyle(PomodoroughTheme.signalText)
                 .accessibilityHidden(true)
             Text("Confirm \(strategy.title)")
                 .font(.title.bold())
-                .foregroundStyle(PomodoroughTheme.porcelain)
+                .foregroundStyle(PomodoroughTheme.panelInk)
                 .accessibilityHidden(true)
             Text(confirmationMessage(for: strategy))
                 .multilineTextAlignment(.center)
-                .foregroundStyle(PomodoroughTheme.sky)
+                .foregroundStyle(PomodoroughTheme.panelDetail)
                 .accessibilityHidden(true)
             HistoryConflictPreview(model: model)
             Button(strategy.title, role: strategy == .merge ? nil : .destructive) {
@@ -144,7 +136,7 @@ struct HistoryResolutionView: View {
         }
         .padding(20)
         .frame(maxWidth: .infinity)
-        .background(PomodoroughTheme.platform.opacity(0.94), in: .rect(cornerRadius: 22))
+        .background(PomodoroughTheme.panel.opacity(0.94), in: .rect(cornerRadius: 22))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Confirm \(strategy.title). \(confirmationMessage(for: strategy))")
     }
@@ -164,18 +156,18 @@ struct HistoryResolutionView: View {
         VStack(spacing: 16) {
             ProgressView()
                 .controlSize(.large)
-                .tint(PomodoroughTheme.ticket)
+                .tint(PomodoroughTheme.panelAccent)
                 .accessibilityLabel(title)
             Text(title)
                 .font(.title2.bold())
-                .foregroundStyle(PomodoroughTheme.porcelain)
+                .foregroundStyle(PomodoroughTheme.panelInk)
             Text(message)
                 .multilineTextAlignment(.center)
-                .foregroundStyle(PomodoroughTheme.sky)
+                .foregroundStyle(PomodoroughTheme.panelDetail)
         }
         .padding(24)
         .frame(maxWidth: .infinity)
-        .background(PomodoroughTheme.platform.opacity(0.94), in: .rect(cornerRadius: 22))
+        .background(PomodoroughTheme.panel.opacity(0.94), in: .rect(cornerRadius: 22))
         .accessibilityRepresentation {
             Text("History resolution in progress")
                 .accessibilityValue(title)
@@ -186,15 +178,15 @@ struct HistoryResolutionView: View {
         VStack(spacing: 16) {
             Image(systemName: "wifi.exclamationmark")
                 .font(.largeTitle)
-                .foregroundStyle(PomodoroughTheme.ticket)
+                .foregroundStyle(PomodoroughTheme.panelAccent)
                 .accessibilityHidden(true)
             Text("History setup needs a retry")
                 .font(.title2.bold())
-                .foregroundStyle(PomodoroughTheme.porcelain)
+                .foregroundStyle(PomodoroughTheme.panelInk)
                 .accessibilityHidden(true)
             Text(retryMessage(for: strategy))
                 .multilineTextAlignment(.center)
-                .foregroundStyle(PomodoroughTheme.sky)
+                .foregroundStyle(PomodoroughTheme.panelDetail)
                 .accessibilityHidden(true)
             retryFailureDetail
             Button("Retry", systemImage: "arrow.clockwise") {
@@ -214,7 +206,7 @@ struct HistoryResolutionView: View {
         }
         .padding(24)
         .frame(maxWidth: .infinity)
-        .background(PomodoroughTheme.platform.opacity(0.94), in: .rect(cornerRadius: 22))
+        .background(PomodoroughTheme.panel.opacity(0.94), in: .rect(cornerRadius: 22))
         .accessibilityElement(children: .contain)
         .accessibilityLabel(retryAccessibilityLabel(for: strategy))
     }
@@ -242,7 +234,7 @@ struct HistoryResolutionView: View {
         }
         .font(.footnote)
         .multilineTextAlignment(.center)
-        .foregroundStyle(PomodoroughTheme.porcelain.opacity(0.75))
+        .foregroundStyle(PomodoroughTheme.panelInk.opacity(0.75))
         .accessibilityHidden(true)
     }
 

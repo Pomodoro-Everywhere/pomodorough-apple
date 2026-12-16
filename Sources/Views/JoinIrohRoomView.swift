@@ -34,16 +34,9 @@ struct JoinIrohRoomView: View {
                 ToolbarItem(placement: .cancellationAction) { cancelButton }
             }
 #if os(iOS)
-            .toolbarColorScheme(.dark, for: .navigationBar)
             .interactiveDismissDisabled(isJoining)
 #endif
         }
-#if os(iOS)
-        // IOS27-02: the sheet always draws the navy railway backdrop, so the
-        // bar uses the dark scheme in both appearances. In light mode the
-        // system title was black on navy (about 1.3:1).
-        .environment(\.colorScheme, .dark)
-#endif
         .modifier(ErrorMessageAlert(model: model, host: .joinRoomSheet))
 #if os(macOS)
         .frame(minWidth: 520, minHeight: 460)
@@ -55,7 +48,7 @@ struct JoinIrohRoomView: View {
 #if os(iOS)
             // IOS27-02: the accent tint is 3.7:1 on the navy bar glass.
             Text("Cancel")
-                .foregroundStyle(PomodoroughTheme.porcelain.opacity(isJoining ? 0.4 : 1))
+                .foregroundStyle(PomodoroughTheme.panelInk.opacity(isJoining ? 0.4 : 1))
 #else
             Text("Cancel")
 #endif
@@ -71,18 +64,18 @@ struct JoinIrohRoomView: View {
                     VStack(alignment: .leading, spacing: 20) {
                         heading
                         Text("Joining saves your current workspace, downloads the room's fixed genesis and operations, then switches views. Leaving restores your previous workspace unchanged.")
-                            .foregroundStyle(PomodoroughTheme.sky)
+                            .foregroundStyle(PomodoroughTheme.panelDetail)
                             .fixedSize(horizontal: false, vertical: true)
                         inviteField
                             .background(alignment: .top) { minimumInviteFieldProbe }
                             .id(Self.inviteFieldAnchor)
                             .onGeometryChange(for: CGFloat.self, of: \.size.height) { _ in
-                                revealInviteField(with: scroller)
+                                revealInviteField(with: scroller, fieldResized: true)
                             }
                         if !isJoinActionsDocked { joinActions }
                         Text("Invite contains room secret and peer addresses. Treat it as sensitive. Endpoint secret key never leaves this device.")
                             .font(.footnote)
-                            .foregroundStyle(PomodoroughTheme.steel)
+                            .foregroundStyle(PomodoroughTheme.panelMuted)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     .padding(Self.contentPadding)
@@ -157,11 +150,12 @@ struct JoinIrohRoomView: View {
     /// Aligning the field's bottom with the top of the dock leaves taller
     /// phones still: there the target offset clamps to the top of the
     /// content, because the field already fits.
-    private func revealInviteField(with scroller: ScrollViewProxy) {
+    private func revealInviteField(with scroller: ScrollViewProxy, fieldResized: Bool = false) {
         guard isInviteFocused || joinError != nil else { return }
-        // Keep inline errors in view when the dock no longer fits.
+        // Keep a new inline error visible. A subsequent rotation can shrink
+        // the focused field to one line and leave it above the viewport.
         if joinError != nil {
-            guard isJoinActionsDocked else { return }
+            guard isJoinActionsDocked || (fieldResized && isInviteFocused) else { return }
             scroller.scrollTo(Self.inviteFieldAnchor, anchor: .bottom)
         } else {
             withAnimation(reduceMotion ? nil : .default) {
@@ -177,7 +171,7 @@ struct JoinIrohRoomView: View {
             .frame(maxWidth: .infinity)
             // Matches the bottom of RailwayBackdrop, so scrolled text never
             // shows through the action.
-            .background(PomodoroughTheme.platform)
+            .background(PomodoroughTheme.panel)
     }
 
     private var joinActions: some View {
@@ -198,10 +192,10 @@ struct JoinIrohRoomView: View {
                 Text("Peer transfer")
                     .font(.caption.monospaced().bold())
                     .tracking(1.2)
-                    .foregroundStyle(PomodoroughTheme.ticket)
+                    .foregroundStyle(PomodoroughTheme.panelAccent)
                 Text("Join an Iroh room")
                     .font(.title.bold())
-                    .foregroundStyle(PomodoroughTheme.porcelain)
+                    .foregroundStyle(PomodoroughTheme.panelInk)
             }
         }
     }
@@ -276,7 +270,7 @@ struct JoinIrohRoomView: View {
         if let joinError {
             Text(joinError)
                 .font(.footnote)
-                .foregroundStyle(PomodoroughTheme.signal)
+                .foregroundStyle(PomodoroughTheme.signalText)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("Join room error")
         }

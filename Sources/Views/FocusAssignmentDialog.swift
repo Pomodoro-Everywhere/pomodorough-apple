@@ -17,8 +17,14 @@ extension View {
                 if model.assignFocus(assignment, scope: .next) { onAssigned() }
             }
             Button("Cancel", role: .cancel) {}
-        } message: { _ in
-            Text("Switching moves all elapsed time to the new task. Choosing next keeps this session on its current task.")
+        } message: { assignment in
+            if let timer = model.activeTimer, assignment.timerID == timer.id {
+                let elapsed = Duration.seconds(model.elapsedForDisplay(timer)).formatted(.time(pattern: .minuteSecond))
+                let current = model.displayTask(for: timer)?.title ?? String(localized: "No task")
+                let target = assignment.newTask?.title ?? model.tasks.first { $0.id == assignment.id }?.title
+                let next = target ?? String(localized: "No task")
+                Text("Switching moves \(elapsed) from “\(current)” to “\(next)”. Use next to keep this time on “\(current)”.")
+            }
         }
     }
 }

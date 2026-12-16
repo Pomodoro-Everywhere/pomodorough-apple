@@ -11,7 +11,7 @@ struct TimerCompletionHint: View {
         if model.activeTimer?.phase == .focus {
             Text("Finish counts elapsed focus time. Cancel excludes it from totals.")
                 .font(.footnote)
-                .foregroundStyle(PomodoroughTheme.sky)
+                .foregroundStyle(PomodoroughTheme.panelDetail)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -27,6 +27,7 @@ struct TimerControls: View {
         case stopSound
         case cancel
         case skip
+        case showTabs
     }
 
     private enum ControlState: Hashable {
@@ -62,6 +63,7 @@ struct TimerControls: View {
     var group = ControlGroup.all
     var finishCancelArrangement = FinishCancelArrangement.fitted
     var hinge = TimerHingeLayout(containerSize: .zero, divisions: [])
+    var onShowTabs: (() -> Void)? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -89,13 +91,17 @@ struct TimerControls: View {
     }
 
     /// One button row where it fits (mac, iPad, regular-width phones);
-    /// phones otherwise stack the primary control full-width on its own
-    /// first row with the rest on the second, so Finish/Cancel never
+    /// idle phones try the same for Start and Skip. Active phones keep a
+    /// full-width primary button, so Finish/Cancel never
     /// share the primary row or get squeezed into a "..." truncation.
     private var singleRow: Bool {
 #if os(macOS)
         return true
 #else
+        if layout == .portrait, horizontalSizeClass == .compact,
+           !dynamicTypeSize.isAccessibilitySize, !model.isTimerActive, hinge.divisions.isEmpty {
+            return true
+        }
         return Self.shouldUseSingleRow(
             horizontal: horizontalSizeClass,
             vertical: verticalSizeClass,
@@ -154,7 +160,14 @@ struct TimerControls: View {
                 allControls(glass: glass)
             }
         case .buttonsOnly:
-            allControls(glass: glass)
+            if let onShowTabs {
+                VStack(spacing: 14) {
+                    allControls(glass: glass)
+                    showTabsButton(glass: glass, action: onShowTabs)
+                }
+            } else {
+                allControls(glass: glass)
+            }
         case .primaryOnly:
             primaryButton(glass: glass)
         case .secondaryOnly:
@@ -199,7 +212,7 @@ struct TimerControls: View {
 
     @ViewBuilder
     private func finishCancelButtons(glass: Bool) -> some View {
-        controlButton(String(localized: "Finish"), symbol: "checkmark", glassID: .finish, prominent: false, glass: glass) { model.finish() }
+        controlButton(String(localized: "Finish"), symbol: "flag.fill", glassID: .finish, prominent: false, glass: glass) { model.finish() }
         controlButton(String(localized: "Cancel"), symbol: "xmark", glassID: .cancel, prominent: false, glass: glass) { model.cancel() }
     }
 
@@ -267,6 +280,19 @@ struct TimerControls: View {
                 model.skipSelectedPhase()
             }
         }
+    }
+
+    private func showTabsButton(glass: Bool, action: @escaping () -> Void) -> some View {
+        controlButton(
+            PrimaryRouteShowTabsAction.accessibilityLabel,
+            symbol: PrimaryRouteShowTabsAction.symbolName,
+            glassID: .showTabs,
+            prominent: false,
+            glass: glass,
+            action: action
+        )
+        .accessibilityHint(String(localized: "Shows the tab bar and the toolbar"))
+        .accessibilityIdentifier(PrimaryRouteShowTabsAction.accessibilityIdentifier)
     }
 
     private var skipTitle: String {

@@ -34,6 +34,47 @@ struct WatchCommandIdentityTests {
     }
 #endif
     @Test @MainActor
+    func activeTitleTracksRunningTaskAndStaysOutOfCachedSnapshot() async throws {
+        let (model, defaults, suite) = makeModel()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        #expect(await model.addTask("Outline"))
+        let task = try #require(model.tasks.first)
+        #expect(model.selectFocusTask(task.id, from: .tasksScreen))
+        let idle = model.makeWatchSnapshot()
+        #expect(idle.activeTaskTitle == nil)
+        #expect(model.start())
+        let running = model.makeWatchSnapshot()
+        #expect(running.activeTaskTitle == "Outline")
+        let decoded = try JSONDecoder().decode(WatchTimerSnapshot.self, from: JSONEncoder().encode(running))
+        #expect(decoded == running)
+        let cache = try JSONDecoder().decode(WatchTimerSnapshot.self, from: JSONEncoder().encode(running.forCache))
+        #expect(cache.activeTaskTitle == nil)
+        #expect(cache.timerId == running.timerId)
+        #expect(running.phaseCue(after: idle, at: running.updatedAt) == .focus)
+        #expect(running.phaseCue(after: running, at: running.updatedAt) == nil)
+        #expect(running.phaseCue(after: nil, at: running.updatedAt) == nil)
+        #expect(running.phaseCue(after: idle, at: running.updatedAt.addingTimeInterval(120)) == nil)
+    }
+
+    @Test @MainActor
+    func watchCueDistinguishesBreaksAndIgnoresWorkspaceSwitches() {
+        let (model, defaults, suite) = makeModel()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let idle = model.makeWatchSnapshot()
+        #expect(model.start())
+        var running = model.makeWatchSnapshot()
+        running.phase = "short_break"
+        #expect(running.phaseCue(after: idle, at: running.updatedAt) == .shortBreak)
+        running.phase = "long_break"
+        #expect(running.phaseCue(after: idle, at: running.updatedAt) == .longBreak)
+        var reconnect = running
+        reconnect.anchorAt = running.updatedAt.addingTimeInterval(-120)
+        #expect(reconnect.phaseCue(after: idle, at: running.updatedAt) == nil)
+        running.workspaceGeneration = UUID()
+        #expect(running.phaseCue(after: idle, at: running.updatedAt) == nil)
+    }
+
+    @Test @MainActor
     func deferredStartCannotRunAfterNewerPhoneActivityOrReplay() {
         let (model, defaults, suite) = makeModel()
         defer { defaults.removePersistentDomain(forName: suite) }

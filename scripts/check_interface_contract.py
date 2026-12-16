@@ -104,7 +104,7 @@ def macos_navigation_failures(main_container: str, app: str, commands: str) -> l
     Pattern in the window instead of an inspector that resizes it. With no
     focused window (menu bar only), the commands open the main window."""
     failures: list[str] = []
-    for title, tab in (("Timer", "timer"), ("Tasks", "tasks"), ("Pattern", "pattern"),
+    for title, tab in (("Timer", "timer"), ("Tasks", "tasks"), ("Settings", "pattern"),
                        ("History", "history"), ("Sync", "network")):
         require(has_tagged_primary_destination(main_container, title, tab),
                 f"macOS {title} primary destination missing", failures)
@@ -740,7 +740,7 @@ def main() -> int:
     for tabs, name in ((modern_tabs, "ModernTabs"), (legacy_tabs, "LegacyTabs")):
         require(tabs.count('"Timer"') == 1, f"{name} Timer route mismatch", failures)
         require(tabs.count('"Tasks"') == 1, f"{name} Tasks route mismatch", failures)
-        require(tabs.count('"Pattern"') == 1, f"{name} Pattern route mismatch", failures)
+        require(tabs.count('"Settings"') == 1, f"{name} Pattern route mismatch", failures)
         require(tabs.count('"History"') == 1, f"{name} History route mismatch", failures)
         require('"Sync"' not in tabs, f"{name} must not add Sync as a fifth mobile tab", failures)
 

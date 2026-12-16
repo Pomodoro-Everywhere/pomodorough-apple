@@ -13,7 +13,7 @@ struct TimerRunningHint: View {
                 if let hint = model.runningTimerHint() {
                     Text(hint)
                         .font(.subheadline.weight(.medium))
-                        .foregroundStyle(PomodoroughTheme.sky)
+                        .foregroundStyle(PomodoroughTheme.panelDetail)
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -39,7 +39,7 @@ struct TimerTaskPicker: View {
             taskChoice
             if let timer = model.activeTimer, timer.phase == .focus, displayedTaskID != model.selectedTaskID {
                 let next = Self.menuTitle(selectedID: model.selectedTaskID, tasks: model.tasks)
-                Text("Next focus: \(next)").font(.subheadline).foregroundStyle(PomodoroughTheme.sky)
+                Text("Next focus: \(next)").font(.subheadline).foregroundStyle(PomodoroughTheme.panelDetail)
             } else if let task = model.continueTask {
                 HStack {
                     Button("Continue \(task.title)") {
@@ -49,7 +49,7 @@ struct TimerTaskPicker: View {
                         .labelStyle(.iconOnly)
                         .frame(minWidth: 44, minHeight: 44)
                 }
-                .tint(PomodoroughTheme.ticket)
+                .tint(PomodoroughTheme.panelAccent)
             }
         }
         .focusAssignmentDialog(model: model, choice: $choice)
@@ -65,7 +65,7 @@ struct TimerTaskPicker: View {
                     .font(.headline)
                     .lineLimit(2)
                     .multilineTextAlignment(.center)
-                    .foregroundStyle(PomodoroughTheme.porcelain)
+                    .foregroundStyle(PomodoroughTheme.panelInk)
                     .frame(minHeight: 44))
         } else {
             pickerBody(for: dynamicTypeSize)
@@ -122,7 +122,7 @@ struct TimerTaskPicker: View {
         .padding(.horizontal, 14)
         .fixedSize(horizontal: false, vertical: true)
         .frame(minHeight: layout == .landscape ? Self.minimumTouchTarget : 48)
-        .background(PomodoroughTheme.track.opacity(0.58), in: .rect(cornerRadius: 12))
+        .background(PomodoroughTheme.panelInset.opacity(0.58), in: .rect(cornerRadius: 12))
         .contentShape(.rect(cornerRadius: 12))
     }
 
@@ -229,7 +229,7 @@ struct TimerTaskPicker: View {
     private func pickerContent(for dynamicTypeSize: DynamicTypeSize) -> some View {
         Label("Focus task", systemImage: "checklist")
             .font(.caption.monospaced().bold())
-            .foregroundStyle(PomodoroughTheme.sky)
+            .foregroundStyle(PomodoroughTheme.panelDetail)
             .labelStyle(.titleAndIcon)
             .accessibilityHidden(true)
         if Self.opensFromWholeRow(for: dynamicTypeSize) {
@@ -259,7 +259,7 @@ struct TimerTaskPicker: View {
         } label: {
             label
         }
-        .tint(PomodoroughTheme.ticket)
+        .tint(PomodoroughTheme.panelAccent)
         .accessibilityLabel(String(localized: "Focus task, \(selectedTitle)"))
         .accessibilityHint("Choose a task for this focus or the next one.")
     }
@@ -310,7 +310,7 @@ struct TimerTaskPicker: View {
                 .font(.footnote.bold())
                 .accessibilityHidden(true)
         }
-        .foregroundStyle(PomodoroughTheme.ticket)
+        .foregroundStyle(PomodoroughTheme.panelAccent)
         .frame(maxWidth: .infinity, alignment: Self.pickerAlignment(for: dynamicTypeSize))
         .frame(minHeight: Self.menuTriggerMinHeight(for: dynamicTypeSize))
         .fixedSize(horizontal: false, vertical: true)

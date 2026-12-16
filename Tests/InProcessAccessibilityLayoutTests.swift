@@ -10,8 +10,27 @@ import UIKit
 @MainActor
 @Suite("In-process accessibility layout and contrast", .serialized)
 struct InProcessAccessibilityLayoutTests {
-    @Test func portraitFocusLabelAndAccessibleReadoutKeepVividPhaseAccents() throws {
-        // Focus readout in dark mode keeps vivid signal accent (#FF604F) clearing 4.5:1.
+    @Test func portraitSkyFollowsPhaseAcrossThemesAndSessionProgress() throws {
+        for theme in DialTheme.allCases {
+            for phase in TimerPhase.allCases {
+                for progress in [0.0, 0.5, 1.0] {
+                    let sky = try InProcessUIHost.render(
+                        AlpineSky(theme: theme, phase: phase, progress: progress).ignoresSafeArea(),
+                        size: CGSize(width: 300, height: 300),
+                        style: phase.isBreak ? .light : .dark
+                    )
+                    let center = sky.bounds.insetBy(dx: sky.bounds.width * 0.42, dy: sky.bounds.height * 0.45)
+                    let matching = try RenderedImagePixels.count(in: center, of: sky) { red, green, blue in
+                        phase.isBreak ? max(red, green, blue) < 125 : min(red, green, blue) > 125
+                    }
+                    #expect(Double(matching) > center.width * center.height * 0.95,
+                            "Unexpected sky for \(theme), \(phase) at \(progress)")
+                }
+            }
+        }
+    }
+
+    @Test func accessibleReadoutKeepsDaytimeFocusAndVividBreakAccents() throws {
         let focus = try InProcessUIHost.render(
             AccessibleDialFace(progress: 0.5, phase: .focus, status: "Running", timeText: "25:00")
                 .padding(16)
@@ -20,12 +39,10 @@ struct InProcessAccessibilityLayoutTests {
             dynamicType: .accessibility5,
             style: .dark
         )
-        let focusRatio = RenderedImagePixels.contrastRatio(0x142C5C, 0xFF604F)
-        #expect(focusRatio >= 4.5)
-        let focusRedPixels = try RenderedImagePixels.count(in: focus.bounds, of: focus) { r, g, b in
-            r >= 230 && g >= 70 && g <= 130 && b >= 60 && b <= 110
+        let skyPixels = try RenderedImagePixels.count(in: focus.bounds, of: focus) { red, green, blue in
+            green > 155 && blue > 220 && red < 240
         }
-        #expect(focusRedPixels > 30, "Vivid focus accent drawn: \(focusRedPixels) px")
+        #expect(skyPixels > 1_000, "Bright sky behind focus digits: \(skyPixels) px")
 
         let shortBreak = try InProcessUIHost.render(
             AccessibleDialFace(progress: 0.5, phase: .shortBreak, status: "Running", timeText: "05:00")

@@ -16,7 +16,7 @@ struct ModernTabs: View {
                 NavigationStack { TasksScreen(model: model) }
                     .safeAreaInset(edge: .bottom, spacing: 0) { MiniTimer(model: model) }
             }
-            Tab("Pattern", systemImage: "slider.horizontal.3", value: MainTab.pattern) {
+            Tab("Settings", systemImage: "slider.horizontal.3", value: MainTab.pattern) {
                 NavigationStack { ServicePatternScreen(model: model) }
                     .safeAreaInset(edge: .bottom, spacing: 0) { MiniTimer(model: model) }
             }

@@ -8,8 +8,13 @@ struct TaskSummaryRow: View {
 
     let summary: TaskDailySummary
     var isFocusTask = false
-    var selectFocus: () -> Void = {}
-    var start: (() -> Void)?
+    var isDone = false
+    var isNext = false
+    var totals: CompletedFocusSummary?
+    var planning: TaskPlanningActions?
+    var toggleDone: () -> Void = {}
+    var useNext: (() -> Void)?
+    var start: () -> Void = {}
     var inlineRename: ((String) -> Void)?
     @State private var editing = false
     @State private var draft = ""
@@ -17,81 +22,138 @@ struct TaskSummaryRow: View {
     let delete: () -> Void
 
     var body: some View {
-        Group {
-            if dynamicTypeSize.isAccessibilitySize {
-                accessibilityRow
-            } else if usesStackedLayout {
-                stackedRow
+        VStack(alignment: .leading) {
+            if usesStackedLayout {
+                taskTitle
+                dailyTotal
             } else {
-                columnRow
+                wideRow
             }
+            if !editing { controls }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
+        .padding(.horizontal)
+        .padding(.vertical)
         .monospacedDigit()
         .accessibilityElement(children: .contain)
+        .contextMenu { menuItems }
     }
 
-    private var stackedRow: some View {
+    private var wideRow: some View {
         HStack(spacing: TaskBoardColumns.spacing) {
-            focusControl
-            VStack(alignment: .leading, spacing: 6) {
-                taskTitle
-                Text("\(summary.finishedPomodoros) pomodoros · \(TaskTimeText.shortMinutes(spentMinutes))")
-                    .accessibilityLabel(summaryAccessibilityLabel)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            deleteButton
-        }
-    }
-
-    /// IOS27-13: at accessibility sizes the title takes the full row width.
-    /// The summary and the controls follow it on their own
-    /// lines, so the trash button sits at the end of the row, not halfway
-    /// down a long title.
-    private var accessibilityRow: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            taskTitle
-            Text("\(summary.finishedPomodoros) pomodoros · \(TaskTimeText.shortMinutes(spentMinutes))")
-                .accessibilityLabel(summaryAccessibilityLabel)
-            focusControl
-            deleteControl
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private var columnRow: some View {
-        HStack(spacing: TaskBoardColumns.spacing) {
-            // IOS27-21: no line limit. A two-line cap cut long titles off
-            // on the open Duo and iPad, the only places this layout shows,
-            // and no other screen there shows the whole title.
-            HStack {
-                focusControl
-                taskTitle
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            taskTitle.frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: TaskBoardColumns.spacing) {
                 Text("\(summary.finishedPomodoros)")
                     .containerRelativeFrame(
-                        .horizontal,
-                        count: TaskBoardColumns.totalSpans,
-                        span: TaskBoardColumns.finishedSpan,
-                        spacing: TaskBoardColumns.spacing,
-                        alignment: .center
-                    )
+                        .horizontal, count: TaskBoardColumns.totalSpans,
+                        span: TaskBoardColumns.finishedSpan, spacing: TaskBoardColumns.spacing)
                 Text(TaskTimeText.compact(summary.timeSpentMs))
                     .containerRelativeFrame(
-                        .horizontal,
-                        count: TaskBoardColumns.totalSpans,
-                        span: TaskBoardColumns.timeSpan,
-                        spacing: TaskBoardColumns.spacing,
-                        alignment: .center
-                    )
+                        .horizontal, count: TaskBoardColumns.totalSpans,
+                        span: TaskBoardColumns.timeSpan, spacing: TaskBoardColumns.spacing)
             }
             .accessibilityElement(children: .combine)
-            .accessibilityLabel(summaryAccessibilityLabel)
-            deleteButton
+            .accessibilityLabel(Self.accessibilityLabel(for: summary))
         }
+    }
+
+    private var dailyTotal: some View {
+        Text("\(summary.finishedPomodoros) sessions · \(TaskTimeText.compact(summary.timeSpentMs))")
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .accessibilityLabel(Self.accessibilityLabel(for: summary))
+    }
+
+    private var controls: some View {
+        ViewThatFits(in: .horizontal) {
+            actionRow
+            actionRow.labelStyle(.iconOnly)
+            VStack(alignment: .leading) {
+                focusAction
+                HStack {
+                    completion
+                    Spacer()
+                    moreMenu
+                }
+            }
+        }
+        .buttonStyle(.borderless)
+    }
+
+    private var actionRow: some View {
+        HStack {
+            completion
+            focusAction.labelStyle(.titleAndIcon)
+            Spacer()
+            moreMenu
+        }
+    }
+
+    private var completion: some View {
+        Button(action: toggleDone) {
+            Label {
+                Text(isDone ? String(localized: "Reopen") : String(localized: "Complete"))
+                    .font(.subheadline)
+            } icon: {
+                Image(systemName: isDone ? "checkmark.circle.fill" : "circle")
+                    .font(.title2)
+            }
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(.rect)
+        }
+        .accessibilityLabel(isDone ? String(localized: "Reopen \(summary.task.title)")
+                                  : String(localized: "Complete \(summary.task.title)"))
+        .help(isDone ? String(localized: "Reopen") : String(localized: "Mark complete"))
+    }
+
+    @ViewBuilder
+    private var focusAction: some View {
+        if !isDone {
+            if let useNext {
+                Button(action: useNext) {
+                    Label(isNext ? String(localized: "Up next") : String(localized: "Use next"),
+                          systemImage: "forward.end")
+                        .frame(minHeight: 44)
+                }
+                .accessibilityLabel(isNext ? String(localized: "Up next, \(summary.task.title)")
+                                           : String(localized: "Use next, \(summary.task.title)"))
+                .disabled(isNext)
+                .accessibilityHint("Keeps elapsed time on the current task.")
+            } else {
+                Button(action: start) {
+                    HStack {
+                        Image(systemName: "play.fill").accessibilityHidden(true)
+                        Text("Start focus")
+                    }
+                    .font(.subheadline.bold())
+                    .foregroundStyle(PomodoroughTheme.platform)
+                    .padding(.horizontal)
+                    .frame(minHeight: 44)
+                    .background(PomodoroughTheme.ticket, in: .capsule)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Start focus, \(summary.task.title)")
+                .accessibilityAddTraits(isFocusTask ? .isSelected : [])
+            }
+        }
+    }
+
+    private var moreMenu: some View {
+        Menu { menuItems } label: {
+            Image(systemName: "ellipsis.circle")
+                .font(.title2)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(.rect)
+        }
+#if os(macOS)
+        .menuStyle(.borderlessButton)
+#endif
+        .accessibilityLabel("More actions, \(summary.task.title)")
+    }
+
+    @ViewBuilder
+    private var menuItems: some View {
+        planning
+        Button("Delete task", systemImage: "trash", role: .destructive, action: delete)
     }
 
     @ViewBuilder
@@ -103,7 +165,7 @@ struct TaskSummaryRow: View {
                     .onAppear { focused = true }
                     .onSubmit(save)
                 Button(action: save) {
-                    Label("Rename", systemImage: "checkmark")
+                    Label("Rename", systemImage: "return")
                         .labelStyle(.iconOnly)
                         .frame(minWidth: 44, minHeight: 44)
                         .contentShape(.rect)
@@ -119,14 +181,28 @@ struct TaskSummaryRow: View {
                 }
             }
         } else {
-            Text(summary.task.title)
-                .font(.body.weight(.semibold))
-                .onTapGesture(count: 2) {
-                    guard inlineRename != nil else { return }
-                    draft = summary.task.title
-                    editing = true
+            VStack(alignment: .leading) {
+                if isFocusTask {
+                    Label("Focus task", systemImage: "timer")
+                        .font(.caption.bold())
+                        .foregroundStyle(PomodoroughTheme.signalText)
                 }
-                .draggable(summary.id.uuidString)
+                Text(summary.task.title)
+                    .font(.body.weight(.semibold))
+                    .strikethrough(isDone)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .onTapGesture(count: 2) {
+                        guard inlineRename != nil else { return }
+                        draft = summary.task.title
+                        editing = true
+                    }
+                    .draggable(summary.id.uuidString)
+                if let estimate = planning?.estimate {
+                    let count = totals?.completedPomodoros ?? 0
+                    let time = TaskTimeText.compact(totals?.timeSpentMs ?? 0)
+                    Text("\(count) of \(estimate) · \(time)").font(.caption)
+                }
+            }
         }
     }
 
@@ -134,43 +210,6 @@ struct TaskSummaryRow: View {
         guard FocusTask.acceptsDraft(draft) else { return }
         editing = false
         if draft != summary.task.title { inlineRename?(draft) }
-    }
-
-    @ViewBuilder
-    private var focusControl: some View {
-        if let start, !editing {
-            Button(action: start) {
-                Image(systemName: "play.circle.fill")
-                    .font(.title2)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(.rect)
-            }
-            .accessibilityLabel("Start focus, \(summary.task.title)")
-        }
-        Button(action: selectFocus) {
-            VStack(spacing: 0) {
-                Image(systemName: isFocusTask ? "checkmark.circle.fill" : "timer")
-                Text("Focus")
-                    .font(.caption.weight(.semibold))
-            }
-            .foregroundStyle(isFocusTask ? PomodoroughTheme.signalText : PomodoroughTheme.secondaryText)
-            .frame(minWidth: 44, minHeight: 44)
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(String(localized: "Focus task, \(summary.task.title)"))
-        .accessibilityAddTraits(isFocusTask ? .isSelected : [])
-        .accessibilityHint("Applies to the current running focus timer and the next timer.")
-        .help("Set as focus task")
-        .disabled(isFocusTask)
-    }
-
-    private var spentMinutes: Int {
-        Int(summary.timeSpentMs / 60_000)
-    }
-
-    private var summaryAccessibilityLabel: String {
-        Self.accessibilityLabel(for: summary)
     }
 
     /// Composed from single-count strings so the pomodoro count pluralizes
@@ -187,33 +226,6 @@ struct TaskSummaryRow: View {
 #else
         dynamicTypeSize.isAccessibilitySize
 #endif
-    }
-
-    @ViewBuilder
-    private var deleteButton: some View {
-        if usesStackedLayout {
-            deleteControl
-        } else {
-            deleteControl
-                .containerRelativeFrame(
-                    .horizontal,
-                    count: TaskBoardColumns.totalSpans,
-                    span: TaskBoardColumns.actionSpan,
-                    spacing: TaskBoardColumns.spacing,
-                    alignment: .center
-                )
-        }
-    }
-
-    private var deleteControl: some View {
-        Button(role: .destructive, action: delete) {
-            Label("Delete \(summary.task.title)", systemImage: "trash")
-                .labelStyle(.iconOnly)
-                // The system minimum touch target must belong to the label.
-                .frame(minWidth: 44, minHeight: 44)
-                .contentShape(.rect)
-        }
-        .foregroundStyle(PomodoroughTheme.danger)
     }
 }
 

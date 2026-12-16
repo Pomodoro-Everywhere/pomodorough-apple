@@ -265,7 +265,7 @@ extension WatchSyncService: WCSessionDelegate {
         self.snapshot = snapshot
         presentRefusal(in: snapshot)
         do {
-            let data = try JSONEncoder().encode(snapshot)
+            let data = try JSONEncoder().encode(snapshot.forCache)
             UserDefaults.standard.set(data, forKey: storeKey)
             updateComplication(data)
         } catch {

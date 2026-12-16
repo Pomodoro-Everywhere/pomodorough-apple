@@ -30,6 +30,7 @@ struct MainContainer: View {
                 }
             }
 #endif
+            .modifier(SessionFeedback(model: model))
             .disabled(model.isHistoryResolutionBlocking)
             .confirmationDialog(
                 "Switch to \(model.pendingAccountSwitchUser?.email ?? "this account")?",
@@ -159,14 +160,14 @@ struct MainContainer: View {
         Picker("Section", selection: destinationBinding(\.selectedTab)) {
             Text("Timer").tag(MainTab.timer)
             Text("Tasks").tag(MainTab.tasks)
-            Text("Pattern").tag(MainTab.pattern)
+            Text("Settings").tag(MainTab.pattern)
             Text("History").tag(MainTab.history)
             Text("Sync").tag(MainTab.network)
         }
         .pickerStyle(.segmented)
         .labelsHidden()
         .accessibilityLabel("Section")
-        .help("Navigate between Timer, Tasks, Pattern, History, and Sync")
+        .help("Navigate between Timer, Tasks, Settings, History, and Sync")
     }
 #endif
 }

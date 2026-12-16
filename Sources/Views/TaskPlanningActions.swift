@@ -4,41 +4,33 @@ struct TaskPlanningActions: View {
     let model: AppModel
     let task: FocusTask
     let today: Date
-    let totals: CompletedFocusSummary?
+    let select: () -> Void
     let editEstimate: () -> Void
 
-    var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack { actions }
-            VStack(alignment: .leading) { actions }
-        }
-        .font(.subheadline)
-        .padding(.horizontal)
-        .disabled(model.isWorkspaceMutationBlocked)
-    }
+    let rename: (() -> Void)?
 
-    @ViewBuilder
-    private var actions: some View {
+    var estimate: Int? { model.taskBoardPlan.estimates[task.id] }
+
+    var body: some View {
         if !model.taskBoardDone.contains(task.id) {
+            if model.activeTimer?.phase == .focus {
+                Button("Assign focus time", systemImage: "timer", action: select)
+            } else {
+                Button("Set as focus task", systemImage: "timer", action: select)
+                    .disabled(model.selectedTaskID == task.id)
+            }
             let pinned = model.taskBoardPlan.isPinned(task.id, on: today)
             Button {
                 model.togglePin(task.id, on: today)
             } label: {
                 Label(pinned ? String(localized: "Unpin") : String(localized: "Pin for today"),
                       systemImage: pinned ? "pin.slash" : "pin")
-                    .frame(minHeight: 44)
             }
         }
-        Button(action: editEstimate) {
-            if let estimate = model.taskBoardPlan.estimates[task.id] {
-                let count = totals?.completedPomodoros ?? 0
-                let time = TaskTimeText.compact(totals?.timeSpentMs ?? 0)
-                Text("\(count) of \(estimate) · \(time)").frame(minHeight: 44)
-            } else {
-                Label("Estimate", systemImage: "scope").frame(minHeight: 44)
-            }
+        Button("Estimate", systemImage: "scope", action: editEstimate)
+        if let rename {
+            Button("Rename task…", systemImage: "pencil", action: rename)
         }
-        .accessibilityHint("Edit estimated focus sessions")
     }
 }
 

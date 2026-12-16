@@ -30,7 +30,7 @@ final class PomodoroughInputRulesUITests: XCTestCase {
     }
 
     private func assertReduceStopsAtMinimumDuration(in app: XCUIApplication) {
-        app.tabBars.buttons["Pattern"].tap()
+        app.tabBars.buttons["Settings"].tap()
         let reduce = app.buttons["Reduce Short break duration"]
         let minutes = app.staticTexts["Short break duration"]
         XCTAssertTrue(reduce.waitQuickly(timeout: 10))

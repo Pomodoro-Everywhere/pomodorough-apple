@@ -61,6 +61,29 @@ struct WatchTimerSnapshot: Codable, Equatable, Sendable {
     static let complicationGroup = "group.me.egigoka.pomodorough"
     static let complicationKind = "PomodoroughWatchTimer"
     var upcomingBreak: String? = nil
+    var activeTaskTitle: String? = nil
+
+    var forCache: Self {
+        var copy = self
+        copy.activeTaskTitle = nil
+        return copy
+    }
+
+    enum PhaseCue { case focus, shortBreak, longBreak }
+
+    func phaseCue(after previous: Self?, at now: Date) -> PhaseCue? {
+        guard let previous, workspaceGeneration == previous.workspaceGeneration,
+              isRunning, let timerId, timerId != previous.timerId,
+              abs(now.timeIntervalSince(updatedAt)) < 10,
+              abs(now.timeIntervalSince(anchorAt)) < 10, elapsedAtAnchorMs < 10_000,
+              remaining(at: now) > 0 else { return nil }
+        switch phase {
+        case "focus": return .focus
+        case "short_break": return .shortBreak
+        case "long_break": return .longBreak
+        default: return nil
+        }
+    }
 
     var isRunning: Bool { status == "running" }
     var isPaused: Bool { status == "paused" }
@@ -107,6 +130,7 @@ extension WatchTimerSnapshot {
         shortBreakDurationMs = try container.decode(Int64.self, forKey: .shortBreakDurationMs)
         longBreakDurationMs = try container.decode(Int64.self, forKey: .longBreakDurationMs)
         updatedAt = try container.decode(Date.self, forKey: .updatedAt)
+        activeTaskTitle = try container.decodeIfPresent(String.self, forKey: .activeTaskTitle)
         upcomingBreak = try container.decodeIfPresent(String.self, forKey: .upcomingBreak)
         commandRefusal = try container
             .decodeIfPresent(WatchCommandRefusalWire.self, forKey: .commandRefusal)?

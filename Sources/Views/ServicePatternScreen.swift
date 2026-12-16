@@ -6,7 +6,7 @@ struct ServicePatternScreen: View {
     @Bindable var model: AppModel
 
     var body: some View {
-        content.navigationTitle("Pattern")
+        content.navigationTitle("Settings")
     }
 
     private var content: some View {
@@ -14,6 +14,7 @@ struct ServicePatternScreen: View {
             ScrollView {
                 VStack(spacing: 12) {
                     ServicePatternCard(model: model)
+                    TimerPreferences(model: model)
 #if os(macOS)
                     VStack(alignment: .leading, spacing: 8) {
                         MenuBarTimerPicker()

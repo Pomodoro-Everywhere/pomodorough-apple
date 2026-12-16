@@ -40,10 +40,10 @@ struct NetworkSectionView: View {
             privacyNote
         }
         .padding(20)
-        .foregroundStyle(PomodoroughTheme.porcelain)
+        .foregroundStyle(PomodoroughTheme.panelInk)
         .background {
             RoundedRectangle(cornerRadius: 24)
-                .fill(PomodoroughTheme.platformDeep.gradient)
+                .fill(PomodoroughTheme.panelEdge.gradient)
                 .overlay {
                     RailwayNetworkLines()
                         .clipShape(.rect(cornerRadius: 24))
@@ -55,7 +55,7 @@ struct NetworkSectionView: View {
         }
         .padding(.vertical, 4)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Network replication")
+        .accessibilityLabel("Sync settings")
         .confirmationDialog(
             "Leave this Iroh room?",
             isPresented: Binding(
@@ -86,15 +86,15 @@ struct NetworkSectionView: View {
     private var headerContent: some View {
         headerBadge
         VStack(alignment: .leading, spacing: 3) {
-            Text("NETWORK SWITCHBOARD")
+            Text("SYNC")
                 .font(.caption.monospaced().bold())
                 .tracking(1.2)
-                .foregroundStyle(PomodoroughTheme.ticket)
-            Text("Choose one replication line")
+                .foregroundStyle(PomodoroughTheme.panelAccent)
+            Text("Choose how to sync")
                 .font(.title3.bold())
             Text("Timer stays usable and saved on this device in every mode.")
                 .font(.subheadline)
-                .foregroundStyle(PomodoroughTheme.sky)
+                .foregroundStyle(PomodoroughTheme.panelDetail)
         }
     }
 
@@ -113,14 +113,14 @@ struct NetworkSectionView: View {
             modeButton(
                 .offline,
                 symbol: "iphone",
-                detail: "No remote endpoint. Local work continues."
+                detail: String(localized: "Save only on this device.")
             )
             modeButton(
                 .iroh,
                 symbol: "point.3.filled.connected.trianglepath.dotted",
                 detail: model.hasIrohRoom
-                    ? "Equal-peer room. No Pomodorough server required."
-                    : "Create or join a room before selecting this line."
+                    ? String(localized: "Sync directly with devices in your room.")
+                    : String(localized: "Create or join a room to use this option.")
             )
             modeButton(
                 .centralized,
@@ -130,13 +130,13 @@ struct NetworkSectionView: View {
         }
         .onPreferenceChange(ReplicationModeIconWidthKey.self) { modeIconColumnWidth = $0 }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Replication mode")
+        .accessibilityLabel("Sync mode")
     }
 
     /// IOS27-12: a selected but signed-out Cloud line says that it waits for
     /// sign-in, so it never reads as syncing next to a "Signed out" status.
     private var cloudDetail: String {
-        if model.isSignedIn { return String(localized: "Existing HTTPS account synchronization.") }
+        if model.isSignedIn { return String(localized: "Sync through your Pomodorough account.") }
         if model.replicationMode == .centralized {
             return String(localized: "Selected, waiting for sign-in. Sign in with Google to start cloud sync. The timer keeps working on this device.")
         }
@@ -167,9 +167,9 @@ struct NetworkSectionView: View {
             )
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .foregroundStyle(selected ? PomodoroughTheme.platformDeep : PomodoroughTheme.porcelain)
+            .foregroundStyle(selected ? PomodoroughTheme.platformDeep : PomodoroughTheme.panelInk)
             .background(
-                selected ? PomodoroughTheme.ticket : PomodoroughTheme.platform.opacity(0.72),
+                selected ? PomodoroughTheme.ticket : PomodoroughTheme.panel.opacity(0.72),
                 in: .rect(cornerRadius: 14)
             )
         }
@@ -205,7 +205,7 @@ struct NetworkSectionView: View {
             if room.conflict != nil {
                 Label("Immutable-ID conflict. Iroh sync is stopped; rotate to a new room to repair.", systemImage: "exclamationmark.octagon.fill")
                     .font(.footnote.weight(.semibold))
-                    .foregroundStyle(PomodoroughTheme.signal)
+                    .foregroundStyle(PomodoroughTheme.signalText)
                 roomCreationForm(replacingConflict: true)
             } else if model.replicationMode == .iroh {
                 createInviteButton
@@ -230,9 +230,9 @@ struct NetworkSectionView: View {
 
     private var emptyRoomControls: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Open a peer route")
+            Text("Create or join a room")
                 .font(.caption.monospaced().bold())
-                .foregroundStyle(PomodoroughTheme.ticket)
+                .foregroundStyle(PomodoroughTheme.panelAccent)
             roomCreationForm()
             Button { join() } label: {
                 // IOS27-18: the label fills the 44 pt touch minimum;
@@ -268,14 +268,14 @@ struct NetworkSectionView: View {
                 .font(.headline)
             Text(String(localized: "Room \(room.roomID.prefix(8))"))
                 .font(.caption2.monospaced().bold())
-                .foregroundStyle(PomodoroughTheme.steel)
+                .foregroundStyle(PomodoroughTheme.panelMuted)
         }
     }
 
     private func roomStatusLabel(_ room: IrohRoomSnapshot) -> some View {
         Text(model.replicationMode == .iroh ? model.irohStatusLabel : String(localized: "Saved"))
             .font(.caption.monospaced().bold())
-            .foregroundStyle(room.conflict == nil ? PomodoroughTheme.mint : PomodoroughTheme.signal)
+            .foregroundStyle(room.conflict == nil ? PomodoroughTheme.panelHealthy : PomodoroughTheme.signalText)
     }
 
     private func roomMetrics(_ room: IrohRoomSnapshot) -> some View {
@@ -287,7 +287,7 @@ struct NetworkSectionView: View {
             }
         }
         .font(.caption)
-        .foregroundStyle(PomodoroughTheme.sky)
+        .foregroundStyle(PomodoroughTheme.panelDetail)
     }
 
     @ViewBuilder
@@ -368,12 +368,12 @@ struct NetworkSectionView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Room invite")
                 .font(.caption2.monospaced().bold())
-                .foregroundStyle(PomodoroughTheme.ticket)
+                .foregroundStyle(PomodoroughTheme.panelAccent)
             Text(invite)
                 .font(.caption.monospaced())
                 .lineLimit(3)
                 .textSelection(.enabled)
-                .foregroundStyle(PomodoroughTheme.sky)
+                .foregroundStyle(PomodoroughTheme.panelDetail)
             ShareLink(item: invite) {
                 // R56-AP09: the touch-target minimum belongs on the label;
                 // the bordered capsule alone was ~34-36 pt tall on iOS.
@@ -385,7 +385,7 @@ struct NetworkSectionView: View {
             .accessibilityHint("Invite grants full read and write access to this room")
         }
         .padding(12)
-        .background(PomodoroughTheme.track.opacity(0.58), in: .rect(cornerRadius: 12))
+        .background(PomodoroughTheme.panelInset.opacity(0.58), in: .rect(cornerRadius: 12))
     }
 
     private var privacyNote: some View {
@@ -395,9 +395,9 @@ struct NetworkSectionView: View {
                 .fixedSize(horizontal: false, vertical: true)
         } icon: {
             Image(systemName: "eye.trianglebadge.exclamationmark")
-                .foregroundStyle(PomodoroughTheme.ticket)
+                .foregroundStyle(PomodoroughTheme.panelAccent)
         }
-        .foregroundStyle(PomodoroughTheme.sky)
+        .foregroundStyle(PomodoroughTheme.panelDetail)
         .accessibilityElement(children: .combine)
     }
 }
@@ -417,7 +417,7 @@ private struct ReplicationModeIconWidthKey: PreferenceKey {
 /// column as wide as the widest of them, so the titles line up. At
 /// accessibility text sizes the icon sits above the text, which then gets
 /// the full row width and wraps between words.
-private struct ReplicationModeRowLabel: View {
+struct ReplicationModeRowLabel: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     let symbol: String
@@ -449,7 +449,7 @@ private struct ReplicationModeRowLabel: View {
     private var icon: some View {
         Image(systemName: symbol)
             .font(.headline)
-            .foregroundStyle(isSelected ? PomodoroughTheme.platformDeep : PomodoroughTheme.ticket)
+            .foregroundStyle(isSelected ? PomodoroughTheme.platformDeep : PomodoroughTheme.panelAccent)
             .background {
                 GeometryReader { proxy in
                     Color.clear.preference(key: ReplicationModeIconWidthKey.self, value: proxy.size.width)
@@ -465,7 +465,7 @@ private struct ReplicationModeRowLabel: View {
                 .fixedSize(horizontal: false, vertical: true)
             Text(detail)
                 .font(.caption)
-                .foregroundStyle(isSelected ? PomodoroughTheme.platform : PomodoroughTheme.sky)
+                .foregroundStyle(isSelected ? PomodoroughTheme.platform : PomodoroughTheme.panelDetail)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }

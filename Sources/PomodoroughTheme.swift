@@ -267,3 +267,31 @@ enum PomodoroughTheme {
         (lighter + 0.05) / (darker + 0.05)
     }
 }
+
+extension PomodoroughTheme {
+    // The surfaces inherit the system appearance. Keep the fixed palette for
+    // accents and artwork with their own opaque backgrounds.
+    private static let daylight = Color(red: 215 / 255, green: 239 / 255, blue: 1)
+    private static let haze = Color(red: 236 / 255, green: 249 / 255, blue: 1)
+    static let panel = adaptive(light: daylight, dark: platform)
+    static let panelEdge = adaptive(light: haze, dark: platformDeep)
+    static let panelEnd = adaptive(light: daylight, dark: night)
+    static let panelInset = adaptive(light: .white, dark: track)
+    static let panelInk = adaptive(light: platform, dark: porcelain)
+    static let panelDetail = adaptive(light: platform, dark: sky)
+    static let panelAccent = adaptive(light: platform, dark: ticket)
+    static let panelMuted = adaptive(light: platform, dark: steel)
+    static let panelHealthy = adaptive(light: platform, dark: mint)
+
+    private static func adaptive(light: Color, dark: Color) -> Color {
+#if os(iOS)
+        Color(UIColor { traits in
+            UIColor(traits.userInterfaceStyle == .dark ? dark : light)
+        })
+#elseif os(macOS)
+        Color(NSColor(name: nil) { appearance in
+            NSColor(appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light)
+        })
+#endif
+    }
+}

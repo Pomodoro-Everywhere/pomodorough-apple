@@ -27,20 +27,12 @@ struct TaskBoardHeader: View {
                         spacing: TaskBoardColumns.spacing,
                         alignment: .center
                     )
-                Text("Action")
-                    .containerRelativeFrame(
-                        .horizontal,
-                        count: TaskBoardColumns.totalSpans,
-                        span: TaskBoardColumns.actionSpan,
-                        spacing: TaskBoardColumns.spacing,
-                        alignment: .center
-                    )
             }
             .font(.caption2.monospaced().bold())
-            .foregroundStyle(PomodoroughTheme.sky)
-            .padding(.horizontal, 14)
-            .frame(minHeight: 42)
-            .background(PomodoroughTheme.track)
+            .foregroundStyle(PomodoroughTheme.panelDetail)
+            .padding(.horizontal)
+            .padding(.vertical)
+            .background(PomodoroughTheme.panelInset)
             .accessibilityHidden(true)
         }
     }
@@ -63,7 +55,6 @@ enum TaskBoardColumns {
     static let totalSpans = 100
     static let finishedSpan = 17
     static let timeSpan = 19
-    static let actionSpan = 13
 
     static var finishedFraction: CGFloat {
         CGFloat(finishedSpan) / CGFloat(totalSpans)
@@ -73,22 +64,16 @@ enum TaskBoardColumns {
         CGFloat(timeSpan) / CGFloat(totalSpans)
     }
 
-    static var actionFraction: CGFloat {
-        CGFloat(actionSpan) / CGFloat(totalSpans)
-    }
-
     struct Widths: Equatable {
         let finished: CGFloat
         let time: CGFloat
-        let action: CGFloat
     }
 
     static func widths(for totalWidth: CGFloat) -> Widths {
-        guard totalWidth > 0 else { return Widths(finished: 0, time: 0, action: 0) }
+        guard totalWidth > 0 else { return Widths(finished: 0, time: 0) }
         return Widths(
             finished: totalWidth * finishedFraction,
-            time: totalWidth * timeFraction,
-            action: totalWidth * actionFraction
+            time: totalWidth * timeFraction
         )
     }
 }

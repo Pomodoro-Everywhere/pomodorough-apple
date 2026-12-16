@@ -68,6 +68,60 @@
         "value": "‏⟦%@ · %@ · %@⟧"
       }
     },
+    "%@ · %lld of %lld": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦%@ · %lld of %lld⟧"
+      }
+    },
+    "%@ · %lld sessions": {
+      "variations": {
+        "plural": {
+          "zero": {
+            "stringUnit": {
+              "state": "translated",
+              "value": "‏⟦%@ · %lld sessions⟧"
+            }
+          },
+          "one": {
+            "stringUnit": {
+              "state": "translated",
+              "value": "‏⟦%@ · %lld session⟧"
+            }
+          },
+          "two": {
+            "stringUnit": {
+              "state": "translated",
+              "value": "‏⟦%@ · %lld sessions⟧"
+            }
+          },
+          "few": {
+            "stringUnit": {
+              "state": "translated",
+              "value": "‏⟦%@ · %lld sessions⟧"
+            }
+          },
+          "many": {
+            "stringUnit": {
+              "state": "translated",
+              "value": "‏⟦%@ · %lld sessions⟧"
+            }
+          },
+          "other": {
+            "stringUnit": {
+              "state": "translated",
+              "value": "‏⟦%@ · %lld sessions⟧"
+            }
+          }
+        }
+      }
+    },
+    "%@ · Σ %@": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦%@ · Σ %@⟧"
+      }
+    },
     "%@, %@": {
       "stringUnit": {
         "state": "translated",
@@ -938,6 +992,132 @@
         }
       }
     },
+    "%lld sessions": {
+      "variations": {
+        "plural": {
+          "zero": {
+            "stringUnit": {
+              "state": "translated",
+              "value": "‏⟦%lld sessions⟧"
+            }
+          },
+          "one": {
+            "stringUnit": {
+              "state": "translated",
+              "value": "‏⟦%lld session⟧"
+            }
+          },
+          "two": {
+            "stringUnit": {
+              "state": "translated",
+              "value": "‏⟦%lld sessions⟧"
+            }
+          },
+          "few": {
+            "stringUnit": {
+              "state": "translated",
+              "value": "‏⟦%lld sessions⟧"
+            }
+          },
+          "many": {
+            "stringUnit": {
+              "state": "translated",
+              "value": "‏⟦%lld sessions⟧"
+            }
+          },
+          "other": {
+            "stringUnit": {
+              "state": "translated",
+              "value": "‏⟦%lld sessions⟧"
+            }
+          }
+        }
+      }
+    },
+    "%lld sessions until a long break": {
+      "variations": {
+        "plural": {
+          "zero": {
+            "stringUnit": {
+              "state": "translated",
+              "value": "‏⟦%lld sessions until a long break⟧"
+            }
+          },
+          "one": {
+            "stringUnit": {
+              "state": "translated",
+              "value": "‏⟦%lld session until a long break⟧"
+            }
+          },
+          "two": {
+            "stringUnit": {
+              "state": "translated",
+              "value": "‏⟦%lld sessions until a long break⟧"
+            }
+          },
+          "few": {
+            "stringUnit": {
+              "state": "translated",
+              "value": "‏⟦%lld sessions until a long break⟧"
+            }
+          },
+          "many": {
+            "stringUnit": {
+              "state": "translated",
+              "value": "‏⟦%lld sessions until a long break⟧"
+            }
+          },
+          "other": {
+            "stringUnit": {
+              "state": "translated",
+              "value": "‏⟦%lld sessions until a long break⟧"
+            }
+          }
+        }
+      }
+    },
+    "%lld sessions · %@": {
+      "variations": {
+        "plural": {
+          "zero": {
+            "stringUnit": {
+              "state": "translated",
+              "value": "‏⟦%lld sessions · %@⟧"
+            }
+          },
+          "one": {
+            "stringUnit": {
+              "state": "translated",
+              "value": "‏⟦%lld session · %@⟧"
+            }
+          },
+          "two": {
+            "stringUnit": {
+              "state": "translated",
+              "value": "‏⟦%lld sessions · %@⟧"
+            }
+          },
+          "few": {
+            "stringUnit": {
+              "state": "translated",
+              "value": "‏⟦%lld sessions · %@⟧"
+            }
+          },
+          "many": {
+            "stringUnit": {
+              "state": "translated",
+              "value": "‏⟦%lld sessions · %@⟧"
+            }
+          },
+          "other": {
+            "stringUnit": {
+              "state": "translated",
+              "value": "‏⟦%lld sessions · %@⟧"
+            }
+          }
+        }
+      }
+    },
     "%lld total": {
       "variations": {
         "plural": {
@@ -1002,6 +1182,12 @@
       "stringUnit": {
         "state": "translated",
         "value": "‏⟦A task you deleted could not be removed yet. Pomodorough will try again the next time it opens.⟧"
+      }
+    },
+    "ACCOUNT SYNC": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦ACCOUNT SYNC⟧"
       }
     },
     "ACTION": {
@@ -1160,6 +1346,12 @@
         "value": "‏⟦Allow timer alerts⟧"
       }
     },
+    "Alpine": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Alpine⟧"
+      }
+    },
     "Applies to next timer": {
       "stringUnit": {
         "state": "translated",
@@ -1182,6 +1374,12 @@
       "stringUnit": {
         "state": "translated",
         "value": "‏⟦Applies to the next focus timer and does not reassign the active timer.⟧"
+      }
+    },
+    "Apply preset %@": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Apply preset %@⟧"
       }
     },
     "Arrivals": {
@@ -1328,6 +1526,12 @@
         "value": "‏⟦Choose history⟧"
       }
     },
+    "Choose how to sync": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Choose how to sync⟧"
+      }
+    },
     "Choose one replication line": {
       "stringUnit": {
         "state": "translated",
@@ -1344,6 +1548,12 @@
       "stringUnit": {
         "state": "translated",
         "value": "‏⟦Complete⟧"
+      }
+    },
+    "Complete %@": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Complete %@⟧"
       }
     },
     "Completed": {
@@ -1400,6 +1610,48 @@
         "value": "‏⟦Completed focus: %arg⟧"
       }
     },
+    "Completed focus: %lld": {
+      "variations": {
+        "plural": {
+          "zero": {
+            "stringUnit": {
+              "state": "translated",
+              "value": "‏⟦Completed focus: %lld⟧"
+            }
+          },
+          "one": {
+            "stringUnit": {
+              "state": "translated",
+              "value": "‏⟦Completed focus: %lld⟧"
+            }
+          },
+          "two": {
+            "stringUnit": {
+              "state": "translated",
+              "value": "‏⟦Completed focus: %lld⟧"
+            }
+          },
+          "few": {
+            "stringUnit": {
+              "state": "translated",
+              "value": "‏⟦Completed focus: %lld⟧"
+            }
+          },
+          "many": {
+            "stringUnit": {
+              "state": "translated",
+              "value": "‏⟦Completed focus: %lld⟧"
+            }
+          },
+          "other": {
+            "stringUnit": {
+              "state": "translated",
+              "value": "‏⟦Completed focus: %lld⟧"
+            }
+          }
+        }
+      }
+    },
     "Confirm %@": {
       "stringUnit": {
         "state": "translated",
@@ -1454,6 +1706,12 @@
         "value": "‏⟦Controls the break after the current focus. Short after focus. Long every fourth completed focus.⟧"
       }
     },
+    "Controls the break after the current focus. Take a long break every 4 focus sessions. Other breaks are short.": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Controls the break after the current focus. Take a long break every 4 focus sessions. Other breaks are short.⟧"
+      }
+    },
     "Controls the timer without opening the app": {
       "stringUnit": {
         "state": "translated",
@@ -1472,10 +1730,28 @@
         "value": "‏⟦Could not delete “%@”. The task is back in your list.⟧"
       }
     },
+    "Couldn’t apply all durations. Check timer settings and try again.": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Couldn’t apply all durations. Check timer settings and try again.⟧"
+      }
+    },
     "Couldn’t load task preferences. Restored saved checkmarks.": {
       "stringUnit": {
         "state": "translated",
         "value": "‏⟦Couldn’t load task preferences. Restored saved checkmarks.⟧"
+      }
+    },
+    "Couldn’t read presets. Saving a new preset will replace them.": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Couldn’t read presets. Saving a new preset will replace them.⟧"
+      }
+    },
+    "Couldn’t save presets. Try again.": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Couldn’t save presets. Try again.⟧"
       }
     },
     "Couldn’t save task preferences.": {
@@ -1512,6 +1788,18 @@
       "stringUnit": {
         "state": "translated",
         "value": "‏⟦Create invite⟧"
+      }
+    },
+    "Create or join a room": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Create or join a room⟧"
+      }
+    },
+    "Create or join a room to use this option.": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Create or join a room to use this option.⟧"
       }
     },
     "Create or join an Iroh room before selecting Iroh mode.": {
@@ -1592,10 +1880,22 @@
         "value": "‏⟦Device⟧"
       }
     },
+    "Dial theme": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Dial theme⟧"
+      }
+    },
     "Dismiss": {
       "stringUnit": {
         "state": "translated",
         "value": "‏⟦Dismiss⟧"
+      }
+    },
+    "Dismiss summary": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Dismiss summary⟧"
       }
     },
     "Done": {
@@ -1626,6 +1926,24 @@
       "stringUnit": {
         "state": "translated",
         "value": "‏⟦Duration changes do not alter the running or paused timer. Auto-start controls the break after the current focus.⟧"
+      }
+    },
+    "Duration presets": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Duration presets⟧"
+      }
+    },
+    "Durations and auto-start sync when you sign in.": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Durations and auto-start sync when you sign in.⟧"
+      }
+    },
+    "Dusk": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Dusk⟧"
       }
     },
     "Edit estimated focus sessions": {
@@ -1802,6 +2120,12 @@
         "value": "‏⟦Focus task: %@⟧"
       }
     },
+    "Focus · Short break · Long break, in minutes. Applying a preset updates synced durations.": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Focus · Short break · Long break, in minutes. Applying a preset updates synced durations.⟧"
+      }
+    },
     "Focused %@ · Completed sessions: %lld": {
       "variations": {
         "plural": {
@@ -1860,6 +2184,12 @@
       "stringUnit": {
         "state": "translated",
         "value": "‏⟦Hear when time is up⟧"
+      }
+    },
+    "Hides the tab bar and the toolbar": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Hides the tab bar and the toolbar⟧"
       }
     },
     "History": {
@@ -2060,6 +2390,12 @@
         "value": "‏⟦Keeping local history requires a server update. Your saved choice and local data remain on this device.⟧"
       }
     },
+    "Keeps elapsed time on the current task.": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Keeps elapsed time on the current task.⟧"
+      }
+    },
     "Keychain %@ failed (OSStatus %d): %@": {
       "stringUnit": {
         "state": "translated",
@@ -2168,6 +2504,12 @@
         "value": "‏⟦Merge queued local changes into account data. Conflicts or rejected changes are possible.⟧"
       }
     },
+    "More actions, %@": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦More actions, %@⟧"
+      }
+    },
     "More tasks": {
       "stringUnit": {
         "state": "translated",
@@ -2202,6 +2544,12 @@
       "stringUnit": {
         "state": "translated",
         "value": "‏⟦Navigate between Timer, Tasks, Pattern, History, and Sync⟧"
+      }
+    },
+    "Navigate between Timer, Tasks, Settings, History, and Sync": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Navigate between Timer, Tasks, Settings, History, and Sync⟧"
       }
     },
     "Network": {
@@ -2264,6 +2612,12 @@
         "value": "‏⟦No sessions on this day.⟧"
       }
     },
+    "No sessions yet": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦No sessions yet⟧"
+      }
+    },
     "No task": {
       "stringUnit": {
         "state": "translated",
@@ -2312,6 +2666,12 @@
         "value": "‏⟦Not selected⟧"
       }
     },
+    "Now: %@": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Now: %@⟧"
+      }
+    },
     "OK": {
       "stringUnit": {
         "state": "translated",
@@ -2348,6 +2708,12 @@
         "value": "‏⟦On device⟧"
       }
     },
+    "On this device": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦On this device⟧"
+      }
+    },
     "On-device mode": {
       "stringUnit": {
         "state": "translated",
@@ -2358,6 +2724,12 @@
       "stringUnit": {
         "state": "translated",
         "value": "‏⟦One focus until a long break⟧"
+      }
+    },
+    "One session until a long break": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦One session until a long break⟧"
       }
     },
     "One through 64 characters. Room name is display-only.": {
@@ -2540,10 +2912,22 @@
         "value": "‏⟦Persisted timer state contained corrupt operations that were skipped.⟧"
       }
     },
+    "Phase": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Phase⟧"
+      }
+    },
     "Pin for today": {
       "stringUnit": {
         "state": "translated",
         "value": "‏⟦Pin for today⟧"
+      }
+    },
+    "Plays while the app is active. Pauses with the timer and stops for breaks.": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Plays while the app is active. Pauses with the timer and stops for breaks.⟧"
       }
     },
     "Pomodoro progress": {
@@ -2666,10 +3050,22 @@
         "value": "‏⟦Refresh arrivals⟧"
       }
     },
+    "Refresh sessions": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Refresh sessions⟧"
+      }
+    },
     "Remote history could not be checked. Local data remains unchanged.": {
       "stringUnit": {
         "state": "translated",
         "value": "‏⟦Remote history could not be checked. Local data remains unchanged.⟧"
+      }
+    },
+    "Remove preset %@": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Remove preset %@⟧"
       }
     },
     "Rename": {
@@ -2694,6 +3090,12 @@
       "stringUnit": {
         "state": "translated",
         "value": "‏⟦Reopen⟧"
+      }
+    },
+    "Reopen %@": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Reopen %@⟧"
       }
     },
     "Repair required": {
@@ -2864,6 +3266,24 @@
         "value": "‏⟦Running⟧"
       }
     },
+    "SYNC": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦SYNC⟧"
+      }
+    },
+    "Save current durations": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Save current durations⟧"
+      }
+    },
+    "Save only on this device.": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Save only on this device.⟧"
+      }
+    },
     "Saved": {
       "stringUnit": {
         "state": "translated",
@@ -2990,6 +3410,12 @@
         "value": "‏⟦Session expired. Sign in again.⟧"
       }
     },
+    "Sessions": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Sessions⟧"
+      }
+    },
     "Set as focus task": {
       "stringUnit": {
         "state": "translated",
@@ -3110,6 +3536,12 @@
         "value": "‏⟦Short break next⟧"
       }
     },
+    "Show full day": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Show full day⟧"
+      }
+    },
     "Shows completed focus time by task": {
       "stringUnit": {
         "state": "translated",
@@ -3200,10 +3632,22 @@
         "value": "‏⟦Skip⟧"
       }
     },
+    "Skip to %@": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Skip to %@⟧"
+      }
+    },
     "Skip to %arg": {
       "stringUnit": {
         "state": "translated",
         "value": "‏⟦Skip to %arg⟧"
+      }
+    },
+    "Soft rain during focus": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Soft rain during focus⟧"
       }
     },
     "Start": {
@@ -3230,6 +3674,12 @@
         "value": "‏⟦Start focus, %@⟧"
       }
     },
+    "Start next: %@": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Start next: %@⟧"
+      }
+    },
     "Start on this device. Set up alerts and sync later in Account.": {
       "stringUnit": {
         "state": "translated",
@@ -3252,6 +3702,12 @@
       "stringUnit": {
         "state": "translated",
         "value": "‏⟦Starts the break after the current focus automatically. Short after focus. Long every fourth completed focus.⟧"
+      }
+    },
+    "Starts the break after the current focus automatically. Take a long break every 4 focus sessions. Other breaks are short.": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Starts the break after the current focus automatically. Take a long break every 4 focus sessions. Other breaks are short.⟧"
       }
     },
     "Stop sound": {
@@ -3290,6 +3746,12 @@
         "value": "‏⟦Switch to %@?⟧"
       }
     },
+    "Switching moves %@ from “%@” to “%@”. Use next to keep this time on “%@”.": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Switching moves %@ from “%@” to “%@”. Use next to keep this time on “%@”.⟧"
+      }
+    },
     "Switching moves all elapsed time to the new task. Choosing next keeps this session on its current task.": {
       "stringUnit": {
         "state": "translated",
@@ -3314,10 +3776,22 @@
         "value": "‏⟦Sync %@, device %@, %@⟧"
       }
     },
+    "Sync directly with devices in your room.": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Sync directly with devices in your room.⟧"
+      }
+    },
     "Sync is already running.": {
       "stringUnit": {
         "state": "translated",
         "value": "‏⟦Sync is already running.⟧"
+      }
+    },
+    "Sync mode": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Sync mode⟧"
       }
     },
     "Sync needs attention": {
@@ -3404,10 +3878,22 @@
         "value": "‏⟦Sync paused: timer actions are waiting for a dependency. Queued changes remain saved.⟧"
       }
     },
+    "Sync settings": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Sync settings⟧"
+      }
+    },
     "Sync status, %@": {
       "stringUnit": {
         "state": "translated",
         "value": "‏⟦Sync status, %@⟧"
+      }
+    },
+    "Sync through your Pomodorough account.": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Sync through your Pomodorough account.⟧"
       }
     },
     "Synced just now": {
@@ -3464,6 +3950,12 @@
         "value": "‏⟦TIME⟧"
       }
     },
+    "Take a long break every 4 focus sessions. Other breaks are short.": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Take a long break every 4 focus sessions. Other breaks are short.⟧"
+      }
+    },
     "Task": {
       "stringUnit": {
         "state": "translated",
@@ -3480,6 +3972,12 @@
       "stringUnit": {
         "state": "translated",
         "value": "‏⟦Task name⟧"
+      }
+    },
+    "Task order, pins, estimates and completed checkmarks also stay on this device.": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Task order, pins, estimates and completed checkmarks also stay on this device.⟧"
       }
     },
     "Task title": {
@@ -3686,6 +4184,12 @@
         "value": "‏⟦Timer control⟧"
       }
     },
+    "Timer settings": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Timer settings⟧"
+      }
+    },
     "Timer stays usable and saved on this device in every mode.": {
       "stringUnit": {
         "state": "translated",
@@ -3782,16 +4286,40 @@
         "value": "‏⟦Unpin⟧"
       }
     },
+    "Up next": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Up next⟧"
+      }
+    },
+    "Up next, %@": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Up next, %@⟧"
+      }
+    },
     "Use account history": {
       "stringUnit": {
         "state": "translated",
         "value": "‏⟦Use account history⟧"
       }
     },
+    "Use next": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Use next⟧"
+      }
+    },
     "Use next session": {
       "stringUnit": {
         "state": "translated",
         "value": "‏⟦Use next session⟧"
+      }
+    },
+    "Use next, %@": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Use next, %@⟧"
       }
     },
     "Use this device": {
@@ -3906,6 +4434,12 @@
       "stringUnit": {
         "state": "translated",
         "value": "‏⟦Your first run appears here.⟧"
+      }
+    },
+    "Your first session appears here.": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Your first session appears here.⟧"
       }
     },
     "Your next Pomodorough interval is ready.": {
@@ -4190,6 +4724,12 @@
         "value": "‏⟦Delete now⟧"
       }
     },
+    "timer.hide-tabs": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Hide tabs⟧"
+      }
+    },
     "timer.show-tabs": {
       "stringUnit": {
         "state": "translated",
@@ -4314,6 +4854,12 @@
       "stringUnit": {
         "state": "translated",
         "value": "‏⟦Open Pomodorough\non iPhone⟧"
+      }
+    },
+    "Σ %@": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Σ %@⟧"
       }
     },
     "Σ %arg": {

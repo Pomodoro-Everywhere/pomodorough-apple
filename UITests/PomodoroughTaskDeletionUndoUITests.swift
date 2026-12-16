@@ -154,18 +154,19 @@ final class PomodoroughTaskDeletionUndoUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Start focus"].waitQuickly(timeout: 30))
     }
 
-    /// Deletes a seeded task with its row trash button, and returns the
+    /// Deletes a seeded task with its row menu, and returns the
     /// row title element, which the open undo window hides.
     private func deleteSeededTask(named title: String, in app: XCUIApplication) -> XCUIElement {
         let row = app.staticTexts[title]
-        let trash = app.buttons["Delete \(title)"]
+        let more = app.buttons["More actions, \(title)"]
         // At accessibility sizes the lazy board may not create the row until we scroll.
-        for _ in 0..<4 where !trash.isHittable { app.swipeUp() }
+        for _ in 0..<4 where !more.isHittable { app.swipeUp() }
         XCTAssertNotNil(waitForSnapshot(timeout: 10, in: app) { snap in
             snap.staticText(matching: title) != nil ? true : nil
         })
-        XCTAssertTrue(trash.isHittable, "the row's Delete button must be reachable")
-        trash.tap()
+        XCTAssertTrue(more.isHittable, "the row's Delete button must be reachable")
+        more.tap()
+        app.buttons["Delete task"].tap()
         let deleted = waitForSnapshot(timeout: 5, in: app) { snap in
             snap.button(matching: "task-deletion.undo") != nil
                 && snap.staticText(matching: title) == nil ? true : nil

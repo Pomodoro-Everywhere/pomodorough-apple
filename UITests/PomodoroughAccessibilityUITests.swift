@@ -203,7 +203,7 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
         )
         defer { XCUIDevice.shared.orientation = .portrait }
         var expectedControl = "Start focus"
-        for route in ["Tasks", "Pattern", "History", "Tasks", "Pattern", "History"] {
+        for route in ["Tasks", "Settings", "History", "Tasks", "Settings", "History"] {
             app.buttons[route].tap()
             XCUIDevice.shared.orientation = .landscapeLeft
             expectedControl = try selectTimerTabInPhoneLandscape(
@@ -301,8 +301,8 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
     }
 
     private func assertPrimaryNavigationReachable(in app: XCUIApplication) {
-        let destinations = [("Tasks", "Task board"), ("Pattern", "Focus duration"),
-                            ("History", "No arrivals yet"), ("Timer", "Focus timer")]
+        let destinations = [("Tasks", "Task board"), ("Settings", "Focus duration"),
+                            ("History", "No sessions yet"), ("Timer", "Focus timer")]
         for (route, content) in destinations {
             app.buttons[route].tap()
             let routeReady = waitForSnapshot(timeout: 5, in: app) { snap in
@@ -359,7 +359,7 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
         XCTAssertTrue(clock.label.contains("Prepare slides"))
         attachNavigationEvidence("mini-focus", in: app, includeHierarchy: false, force: true)
         app.buttons["miniTimer.toggle"].tap()
-        app.buttons["Pattern"].tap()
+        app.buttons["Settings"].tap()
         XCTAssertEqual(app.buttons["miniTimer.toggle"].label, "Resume")
         app.buttons["miniTimer.toggle"].tap()
         app.buttons["History"].tap()
@@ -399,7 +399,7 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
             XCTAssertEqual(snap.all { $0.label == "Focus timer" }.count, 1)
             XCTAssertNotNil(snap.button(matching: "Start focus"))
             XCTAssertEqual(snap.all(type: .button) { $0.label.hasPrefix("Focus task") }.count, 1)
-            for label in ["Timer", "Tasks", "Pattern", "History"] {
+            for label in ["Timer", "Tasks", "Settings", "History"] {
                 XCTAssertEqual(snap.all(type: .button) { $0.label == label }.count, 1, "Expected one accessibility action for \(label)")
             }
         } else {
@@ -414,7 +414,7 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
         XCTAssertEqual(tasksSnap?.all { $0.label == "New task" }.count, 1)
         XCTAssertEqual(tasksSnap?.all { $0.label == "No tasks yet" }.count, 1)
 
-        app.buttons["Pattern"].tap()
+        app.buttons["Settings"].tap()
         let patternSnap = waitForSnapshot(timeout: 5, in: app) { snap in
             snap.button(matching: "Focus") != nil ? snap : nil
         }
@@ -467,7 +467,7 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
     /// Opens the Pattern tab and brings the unselected Long break row and
     /// its stepper wholly on screen.
     private func openLongBreakRow(_ app: XCUIApplication) -> (phase: XCUIElement, stepper: XCUIElement) {
-        app.buttons["Pattern"].tap()
+        app.buttons["Settings"].tap()
         let phase = app.buttons.matching(NSPredicate(format: "label == %@", "Long break")).firstMatch
         let stepper = app.buttons["Reduce Long break duration"]
         XCTAssertTrue(phase.waitQuickly(timeout: 5))
@@ -491,7 +491,7 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
             return XCTFail("Missing Timer tab")
         }
         let portraitAppFrame = initial.frame
-        let portraitTabs: [(String, CGRect)] = ["Timer", "Tasks", "Pattern", "History"].compactMap { route in
+        let portraitTabs: [(String, CGRect)] = ["Timer", "Tasks", "Settings", "History"].compactMap { route in
             initial.button(matching: route).map { (route, $0.frame) }
         }
 
@@ -501,10 +501,10 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
         app.buttons["Skip to Focus"].tap()
         assertButtonsFit(["Start focus"], portraitAppFrame: portraitAppFrame, portraitTabs: portraitTabs, in: app)
         // Breaks return to focus: long break is selectable from Pattern.
-        app.buttons["Pattern"].tap()
+        app.buttons["Settings"].tap()
         // Slow simulators can swallow a tab tap; retapping is idempotent.
         if !app.buttons["Long break"].waitQuickly(timeout: 10) {
-            app.buttons["Pattern"].tap()
+            app.buttons["Settings"].tap()
         }
         XCTAssertTrue(app.buttons["Long break"].waitQuickly(timeout: 10))
         app.buttons["Long break"].tap()
@@ -603,7 +603,7 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
         }
         XCTAssertEqual(tasksOK, true)
 
-        app.buttons["Pattern"].tap()
+        app.buttons["Settings"].tap()
         let patternSnap = waitForSnapshot(timeout: 5, in: app) { snap in
             snap.first { $0.label == "Focus duration" } != nil ? snap : nil
         }
@@ -648,7 +648,7 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
         guard let finalSnap = UITestSnapshot.capture(app) else { return XCTFail("Missing final snapshot") }
         let progress = finalSnap.first { $0.label == "Pomodoro progress" }
         XCTAssertEqual(progress?.value as? String,
-                       "3 focuses until a long break, 1 completed today",
+                       "3 sessions until a long break, 1 completed today",
                        "Finish records one focus; Cancel must not complete another")
         XCTAssertNil(finalSnap.button(matching: "Pause"))
         XCTAssertNil(finalSnap.button(matching: "Resume"))
@@ -672,7 +672,7 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
         var right = scrollFrame.maxX
         var chrome = ""
         var seen: [CGRect] = []
-        for route in ["Timer", "Tasks", "Pattern", "History"] {
+        for route in ["Timer", "Tasks", "Settings", "History"] {
             guard let frame = snap.button(matching: route)?.frame,
                   frame.width > 0, frame.height > 0 else { continue }
             seen.append(frame)
@@ -794,7 +794,7 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
         continueAfterFailure = false
         let app = launchResetTestApplication()
 
-        for route in ["Timer", "Tasks", "Pattern", "History"] {
+        for route in ["Timer", "Tasks", "Settings", "History"] {
             app.buttons[route].tap()
             XCTAssertTrue(app.buttons["Account"].waitQuickly(timeout: 5), "Missing Account on \(route)")
             app.buttons["Account"].tap()
@@ -825,7 +825,7 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
         app.launch()
 
         XCTAssertTrue(app.buttons["Account"].waitQuickly(timeout: 10))
-        for route in ["Timer", "Tasks", "Pattern", "History"] {
+        for route in ["Timer", "Tasks", "Settings", "History"] {
             XCTAssertTrue(app.buttons[route].exists, "Missing RTL route \(route)")
         }
         XCTAssertGreaterThan(app.buttons["Timer"].frame.midX, app.buttons["History"].frame.midX)
@@ -917,7 +917,7 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
         scrollHeight: CGFloat,
         in app: XCUIApplication
     ) -> CGRect {
-        let deleteID = "Delete \(title)"
+        let deleteID = "More actions, \(title)"
         let button = app.buttons[deleteID]
         let scroll = app.scrollViews.firstMatch
         let midVisibleY = (visibleTop + visibleBottom) / 2
@@ -955,6 +955,7 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
                                 dy: frame.midY + (point.dy - 0.5) * height)
         print("AP03 title=\(title) frame=\(frame) tap=\(location)")
         app.coordinate(withNormalizedOffset: .zero).withOffset(location).tap()
+        app.buttons["Delete task"].tap()
         let deleted = waitForSnapshot(timeout: 5, in: app) { snap in
             snap.button(matching: "Undo") != nil
                 && snap.staticText(matching: "Deleted “\(title)”") != nil ? true : nil
@@ -967,7 +968,7 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
             add(attachment)
         }
         app.buttons["Undo"].tap()
-        let deleteID = "Delete \(title)"
+        let deleteID = "More actions, \(title)"
         let restoredFrame = waitForSnapshot(timeout: 5, in: app) { snap -> CGRect? in
             guard snap.button(matching: "Undo") == nil,
                   snap.staticText(matching: title) != nil,

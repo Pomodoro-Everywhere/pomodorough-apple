@@ -17,7 +17,7 @@ struct LegacyTabs: View {
                 .tag(MainTab.tasks)
             NavigationStack { ServicePatternScreen(model: model) }
                 .safeAreaInset(edge: .bottom, spacing: 0) { MiniTimer(model: model) }
-                .tabItem { Label("Pattern", systemImage: "slider.horizontal.3") }
+                .tabItem { Label("Settings", systemImage: "slider.horizontal.3") }
                 .tag(MainTab.pattern)
             NavigationStack { HistoryScreen(model: model) }
                 .safeAreaInset(edge: .bottom, spacing: 0) { MiniTimer(model: model) }

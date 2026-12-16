@@ -28,6 +28,7 @@ struct DialFacePinningTests {
         for item in cases {
             let indicator = LongBreakProgressIndicator(completedToday: item.completed)
             #expect(indicator.progress == item.progress)
+            #expect(indicator.progressDots == ["○○○○", "●○○○", "●●○○", "●●●○", "●●●●"][item.progress])
             #expect(indicator.completedToday == item.completed)
         }
     }
@@ -43,9 +44,9 @@ struct DialFacePinningTests {
     @MainActor
     @Test func longBreakIndicatorReadsItsPositionBeforeTheDayCount() {
         #expect(LongBreakProgressIndicator(completedToday: 7).spokenValue
-                == "One focus until a long break, 7 completed today")
+                == "One session until a long break, 7 completed today")
         #expect(LongBreakProgressIndicator(progress: 2, completedToday: 6).spokenValue
-                == "2 focuses until a long break, 6 completed today")
+                == "2 sessions until a long break, 6 completed today")
     }
 
     @Test func longBreakIndicatorMatchesAppModelProgressFormula() {

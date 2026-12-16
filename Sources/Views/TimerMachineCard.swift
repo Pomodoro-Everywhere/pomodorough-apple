@@ -26,6 +26,9 @@ struct TimerMachineCard: View {
     /// Optional tap action attached only to the non-interactive portrait dial
     /// so revealing hidden tabs never competes with buttons or menus (R56-AP08).
     var onDialTap: (() -> Void)? = nil
+    /// Optional action to restore hidden phone-landscape chrome, placed below
+    /// the timer buttons so it takes no vertical band above the card.
+    var onShowTabs: (() -> Void)? = nil
 
     /// iOS stretch rule: landscape fills the parent-measured bounded height;
     /// portrait sizes to content inside the vertical ScrollView, where an
@@ -92,20 +95,19 @@ struct TimerMachineCard: View {
             landscapeWidth: landscapeWidth,
             hinge: hinge,
             docksPrimaryControl: docksPrimaryControl,
-            onDialTap: onDialTap
+            onDialTap: onDialTap,
+            onShowTabs: onShowTabs
         )
         #if os(macOS)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         #else
         .frame(maxWidth: .infinity, minHeight: minimumHeight, maxHeight: Self.iOSCardMaxHeight(for: layout))
         #endif
-        // The timer sits on navy in both appearances, including its glass controls.
-        .environment(\.colorScheme, .dark)
-        .foregroundStyle(PomodoroughTheme.porcelain)
+        .foregroundStyle(PomodoroughTheme.panelInk)
         .background {
             RoundedRectangle(cornerRadius: 24)
                 .fill(LinearGradient(
-                    colors: [PomodoroughTheme.platform, PomodoroughTheme.platformDeep, PomodoroughTheme.night],
+                    colors: [PomodoroughTheme.panel, PomodoroughTheme.panelEdge, PomodoroughTheme.panelEnd],
                     startPoint: .topLeading, endPoint: .bottomTrailing
                 ))
                 .shadow(color: PomodoroughTheme.night.opacity(0.22), radius: 16, y: 7)
@@ -127,6 +129,7 @@ private struct TimerMachineCardContent: View {
     var hinge = TimerHingeLayout(containerSize: .zero, divisions: [])
     var docksPrimaryControl = false
     var onDialTap: (() -> Void)? = nil
+    var onShowTabs: (() -> Void)? = nil
 
     var body: some View {
         Group {
@@ -140,7 +143,8 @@ private struct TimerMachineCardContent: View {
                     usesCompactDial: usesCompactDial,
                     landscapeHeight: landscapeHeight,
                     landscapeWidth: landscapeWidth,
-                    hinge: hinge
+                    hinge: hinge,
+                    onShowTabs: onShowTabs
                 )
             } else {
                 TimerMachineIOSPortraitCard(
@@ -169,7 +173,9 @@ private struct TimerMachineDialSection: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            sizedDial
+            DialSkyTransition(phase: model.activeTimer?.phase ?? model.selectedPhase) { frame in
+                sizedDial.environment(\.dialSkyFrame, frame)
+            }
                 .overlay { sunriseOverlay }
                 .sensoryFeedback(.success, trigger: model.completionAlertTimerID) { _, id in id != nil }
                 .task(id: model.completionAlertTimerID) { await animateCompletionSunrise() }
@@ -282,7 +288,7 @@ private struct TimerMachineMacOSAside: View {
         }
         .padding(18)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(PomodoroughTheme.track.opacity(0.42), in: .rect(cornerRadius: 18))
+        .background(PomodoroughTheme.panelInset.opacity(0.42), in: .rect(cornerRadius: 18))
         .overlay {
             RoundedRectangle(cornerRadius: 18)
                 .stroke(.white.opacity(0.14), lineWidth: 1)
@@ -297,6 +303,7 @@ private struct TimerMachineIOSLandscapeCard: View {
     var landscapeHeight: CGFloat? = nil
     var landscapeWidth: CGFloat? = nil
     var hinge = TimerHingeLayout(containerSize: .zero, divisions: [])
+    var onShowTabs: (() -> Void)? = nil
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
@@ -357,7 +364,8 @@ private struct TimerMachineIOSLandscapeCard: View {
                     model: model,
                     layout: layout,
                     availableHeight: landscapeHeight,
-                    hinge: hinge
+                    hinge: hinge,
+                    onShowTabs: onShowTabs
                 )
                 // Proportional share of the measured card width; nil falls
                 // back to content sizing. Narrow landscape (SE/12 mini)
@@ -485,6 +493,7 @@ private struct TimerLandscapeControlColumn: View {
     let layout: TimerLayout
     let availableHeight: CGFloat?
     let hinge: TimerHingeLayout
+    var onShowTabs: (() -> Void)? = nil
     @State private var pickerHeight: CGFloat?
     @State private var controlHeights: [TimerControlColumnForm: CGFloat] = [:]
 
@@ -521,7 +530,8 @@ private struct TimerLandscapeControlColumn: View {
             compact: form.usesCompactControls,
             group: .buttonsOnly,
             finishCancelArrangement: form.finishCancelArrangement,
-            hinge: hinge
+            hinge: hinge,
+            onShowTabs: onShowTabs
         )
     }
 

@@ -7,7 +7,7 @@ final class PomodoroughHistoryRefreshUITests: XCTestCase {
         let app = launchResetTestApplication()
         app.buttons["History"].tap()
 
-        let emptyLabel = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "No arrivals yet")).firstMatch
+        let emptyLabel = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "No sessions yet")).firstMatch
         XCTAssertTrue(emptyLabel.waitQuickly(timeout: 5))
 
         // Keep the refresh host accessible, not replaced by static text.

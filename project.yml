@@ -288,6 +288,9 @@ targets:
         buildPhase: resources
       - path: Sources/WatchSyncPayload.swift
       - path: Sources/WatchCommandRefusal.swift
+      - path: Sources/TimerPhase.swift
+      - path: Sources/Views/DialTheme.swift
+      - path: Sources/Views/DialSkyTransition.swift
       - path: Resources/Localizable.xcstrings
         buildPhase: resources
     dependencies:

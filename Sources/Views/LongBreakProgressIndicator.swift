@@ -20,9 +20,6 @@ struct LongBreakProgressIndicator: View {
     var body: some View {
         VStack(spacing: 0) {
             Text(verbatim: progressDots)
-            Text(countdown)
-                .lineLimit(1)
-                .minimumScaleFactor(0.5)
         }
         .font(font)
         .foregroundStyle(color)
@@ -36,16 +33,15 @@ struct LongBreakProgressIndicator: View {
         .accessibilityValue(spokenValue)
     }
 
-    private var progressDots: String {
-        let dots = String(repeating: "●", count: progress) + String(repeating: "○", count: 4 - progress)
-        return progress > 0 ? "\(dots)  \(progress) / 4" : dots
+    var progressDots: String {
+        String(repeating: "●", count: progress) + String(repeating: "○", count: 4 - progress)
     }
 
-    var countdown: String {
+    private var countdown: String {
         switch progress {
         case 4: String(localized: "Long break due")
-        case 3: String(localized: "One focus until a long break")
-        default: String(localized: "\(4 - progress) focuses until a long break")
+        case 3: String(localized: "One session until a long break")
+        default: String(localized: "\(4 - progress) sessions until a long break")
         }
     }
 

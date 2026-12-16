@@ -1003,6 +1003,17 @@ final class AppModel {
         return String(localized: "In sync")
     }
 
+    var currentDurations: DurationValues { timerState.settings.durationsMs }
+
+    func applyDurationPreset(_ preset: DurationValues) -> Bool {
+        guard preset.isValid, !isWorkspaceMutationBlocked else { return false }
+        for phase in TimerPhase.allCases {
+            let value = Int(preset.durationMs(for: phase) / DurationValues.wireUnitMs)
+            if durationMinutes(for: phase) != value, !setDurationMinutes(value, for: phase) { return false }
+        }
+        return true
+    }
+
     func durationMinutes(for phase: TimerPhase) -> Int { timerState.settings.minutes(for: phase) }
 
     // R52-AP03: current workspace epoch for deferred Watch settings. Created
@@ -1125,6 +1136,9 @@ final class AppModel {
 
     func makeWatchSnapshot() -> WatchTimerSnapshot {
         var snapshot = makeWatchTimerSnapshot()
+        if let timer = activeTimer, timer.phase == .focus {
+            snapshot.activeTaskTitle = displayTask(for: timer)?.title
+        }
         snapshot.commandRefusal = watchCommandRefusal?.refusal(for: snapshot)
         if let timer = activeTimer, timer.phase == .focus, selectedPhase == .focus,
            !timerState.hasExplicitPhaseSelection {
@@ -1730,9 +1744,9 @@ final class AppModel {
         )
     }
 
-    func focusWeek(_ interval: DateInterval) -> FocusWeek {
+    func focusWeek(_ interval: DateInterval, calendar: Calendar = .current) -> FocusWeek {
         let tasks = historyTaskLookup
-        return FocusWeek(history: history, interval: interval) { item in
+        return FocusWeek(history: history, interval: interval, calendar: calendar) { item in
             item.taskId.flatMap(UUID.init(uuidString:)).flatMap { tasks[$0] }
         }
     }

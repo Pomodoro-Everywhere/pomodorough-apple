@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Always-navy station wall behind setup and resolution flows. It reuses
+/// Station wall behind setup and resolution flows. It reuses
 /// the timer backdrop's glow and band geometry so full-screen surfaces
 /// read as the same place as the timer, whatever the OS appearance.
 struct RailwayBackdrop: View {
@@ -8,7 +8,7 @@ struct RailwayBackdrop: View {
         GeometryReader { proxy in
             ZStack {
                 LinearGradient(
-                    colors: [PomodoroughTheme.platformDeep, PomodoroughTheme.platform],
+                    colors: [PomodoroughTheme.panelEdge, PomodoroughTheme.panel],
                     startPoint: .top,
                     endPoint: .bottom
                 )

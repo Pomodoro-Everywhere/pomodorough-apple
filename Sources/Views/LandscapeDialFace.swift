@@ -1,6 +1,12 @@
 import SwiftUI
 
 struct LandscapeDialFace: View {
+    @Environment(\.dialSkyFrame) private var skyFrame
+    private var sky: DialSkyFrame { skyFrame ?? DialSkyFrame(phase: phase) }
+    @AppStorage(DialTheme.storageKey, store: DefaultStorageLocation.defaults) private var theme = DialTheme.alpine
+    private var daylight: Bool { !sky.dark }
+    private var readoutInk: Color { daylight ? PomodoroughTheme.platformDeep : PomodoroughTheme.ticket }
+
     @ScaledMetric(relativeTo: .caption) private var captionSize: CGFloat = 12
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let progress: Double
@@ -15,14 +21,7 @@ struct LandscapeDialFace: View {
             readout(size: geometry.size)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(
-            LinearGradient(
-                colors: [PomodoroughTheme.platformDeep, PomodoroughTheme.platform,
-                         PomodoroughTheme.accent(for: phase).opacity(0.18)],
-                startPoint: .topLeading, endPoint: .bottomTrailing
-            ),
-            in: .rect(cornerRadius: 24)
-        )
+        .background { sky.background(theme).clipShape(.rect(cornerRadius: 24)) }
         .overlay {
             RoundedRectangle(cornerRadius: 24)
                 .stroke(PomodoroughTheme.porcelain.opacity(0.22), lineWidth: 1.5)
@@ -51,12 +50,12 @@ struct LandscapeDialFace: View {
                 if !isIdle {
                     Text(status)
                         .font(labelFont)
-                        .foregroundStyle(PomodoroughTheme.sky)
+                        .foregroundStyle(daylight ? PomodoroughTheme.platformDeep : PomodoroughTheme.sky)
                         .lineLimit(1)
                         .minimumScaleFactor(0.5)
                         .accessibilityHidden(true)
                 }
-                LongBreakProgressIndicator(completedToday: completedFocusCount, font: labelFont)
+                LongBreakProgressIndicator(completedToday: completedFocusCount, color: readoutInk, font: labelFont)
             }
 
             Spacer(minLength: 0)
@@ -67,9 +66,10 @@ struct LandscapeDialFace: View {
 
     private func countdown(size: CGSize, labelFont: Font, spacing: CGFloat) -> some View {
         VStack(spacing: spacing) {
-            Text(phase.title)
+            Label { Text(phase.title) } icon: { DialSkySymbol(frame: sky) }
+                .labelStyle(.titleAndIcon)
                 .font(labelFont)
-                .foregroundStyle(PomodoroughTheme.accent(for: phase))
+                .foregroundStyle(daylight ? PomodoroughTheme.platformDeep : PomodoroughTheme.accent(for: sky.breakPhase))
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
 
@@ -86,7 +86,7 @@ struct LandscapeDialFace: View {
                 .monospacedDigit()
                 .minimumScaleFactor(0.45)
                 .lineLimit(1)
-                .foregroundStyle(PomodoroughTheme.ticket)
+                .foregroundStyle(readoutInk)
                 .accessibilityIdentifier("AP08-countdown-digits")
         }
         .timerAccessibilityElement(phase: phase, status: status, timeText: timeText)

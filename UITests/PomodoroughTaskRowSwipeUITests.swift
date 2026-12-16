@@ -11,15 +11,31 @@ final class PomodoroughTaskRowSwipeUITests: XCTestCase {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
         let app = launchBoard(with: ["Outline", "Review"], contentSize: "UICTContentSizeCategoryL")
-        let outline = app.buttons["Focus task, Outline"]
-        let review = app.buttons["Focus task, Review"]
+        let outline = app.buttons["Start focus, Outline"]
+        let review = app.buttons["Start focus, Review"]
         XCTAssertTrue(outline.waitQuickly(timeout: 10))
-        outline.tap()
+        app.buttons["More actions, Outline"].tap()
+        app.buttons["Set as focus task"].tap()
         waitUntil("Outline should be selected") { outline.isSelected }
-        review.tap()
+        app.buttons["More actions, Review"].tap()
+        app.buttons["Set as focus task"].tap()
         waitUntil("Only Review should be selected") { review.isSelected && !outline.isSelected }
         app.tabBars.buttons["Timer"].tap()
-        XCTAssertTrue(review.waitQuickly(timeout: 10))
+        XCTAssertTrue(app.buttons["Focus task, Review"].waitQuickly(timeout: 10))
+    }
+
+    func testTaskCompletionAndStartingFocusAreSeparateActions() {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        let app = launchBoard(with: ["Outline", "Review"], contentSize: "UICTContentSizeCategoryL")
+        let complete = app.buttons["Complete Outline"]
+        XCTAssertTrue(complete.waitQuickly(timeout: 10))
+        complete.tap()
+        let start = app.buttons["Start focus, Review"]
+        XCTAssertTrue(start.waitQuickly(timeout: 10))
+        start.tap()
+        XCTAssertTrue(app.buttons["Pause"].waitQuickly(timeout: 10))
+        XCTAssertTrue(app.buttons["Focus task, Review"].waitQuickly(timeout: 10))
     }
 
     func testVerticalDragStartingOnTaskRowScrollsBoardAtAccessibilityXXXL() {

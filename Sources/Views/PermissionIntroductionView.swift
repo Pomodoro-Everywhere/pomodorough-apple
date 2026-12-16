@@ -21,7 +21,7 @@ struct PermissionIntroductionView: View {
                         .disabled(isRequesting)
                         Text("Start on this device. Set up alerts and sync later in Account.")
                             .multilineTextAlignment(.center)
-                            .foregroundStyle(PomodoroughTheme.sky)
+                            .foregroundStyle(PomodoroughTheme.panelDetail)
                     }
                     introduction
                     permissionCards
@@ -33,10 +33,6 @@ struct PermissionIntroductionView: View {
                 .frame(maxWidth: .infinity)
             }
         }
-        // R56-AP04: this view always draws the navy railway backdrop, so
-        // system controls and scroll chrome use the dark scheme in both
-        // appearances.
-        .environment(\.colorScheme, .dark)
     }
 
     private var introduction: some View {
@@ -45,15 +41,15 @@ struct PermissionIntroductionView: View {
             Text("BEFORE DEPARTURE")
                 .font(.caption.monospaced().bold())
                 .tracking(2)
-                .foregroundStyle(PomodoroughTheme.ticket)
+                .foregroundStyle(PomodoroughTheme.panelAccent)
             Text("Hear when time is up")
                 .font(.largeTitle.bold())
                 .multilineTextAlignment(.center)
-                .foregroundStyle(PomodoroughTheme.porcelain)
+                .foregroundStyle(PomodoroughTheme.panelInk)
             Text(TimerAlertCopy.current.introductionSummary)
                 .font(.body)
                 .multilineTextAlignment(.center)
-                .foregroundStyle(PomodoroughTheme.sky)
+                .foregroundStyle(PomodoroughTheme.panelDetail)
         }
         .accessibilityRepresentation {
             Text("Hear when time is up")
@@ -110,7 +106,7 @@ struct PermissionIntroductionView: View {
             Text("Permissions are optional. The timer still works while Pomodorough is open.")
                 .font(.footnote)
                 .multilineTextAlignment(.center)
-                .foregroundStyle(PomodoroughTheme.steel)
+                .foregroundStyle(PomodoroughTheme.panelMuted)
                 .accessibilityHidden(true)
         }
     }
@@ -129,7 +125,7 @@ struct PermissionIntroductionView: View {
 #endif
         }
         .font(.headline)
-        .foregroundStyle(PomodoroughTheme.porcelain)
+        .foregroundStyle(PomodoroughTheme.panelInk)
 #if os(macOS)
         .frame(minHeight: 44)
 #endif

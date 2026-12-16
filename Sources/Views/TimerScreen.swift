@@ -30,11 +30,6 @@ struct TimerScreen: View {
         horizontal == .regular && vertical == .regular
     }
 
-    /// Floor for the phone-landscape card height: short landscape
-    /// screens (SE/12 mini, ~375pt) keep a usable dial instead of
-    /// collapsing to the raw geometry remainder.
-    static let landscapeMinimumHeight: CGFloat = 220
-
     /// Width below which the side column takes a larger share: a fixed
     /// third of SE/12-mini landscape (~667-740pt) squeezes the picker
     /// and controls, so narrow cards give the column 42% and the dial
@@ -43,20 +38,24 @@ struct TimerScreen: View {
     static let narrowColumnFraction: CGFloat = 0.42
 
     /// Vertical padding of the phone-landscape scroll content and of the
-    /// card around its dial row. Named so the card-height floor below
-    /// leaves out the same insets the views draw.
+    /// card around its dial row. Named so the card height below leaves out
+    /// the same insets the views draw.
     static let landscapeScrollPadding: CGFloat = 12
     static let landscapeCardPadding: CGFloat = 14
 
     /// Bounded phone-landscape card height from available geometry.
     /// GeometryReader dials need a bounded height; inside the vertical
-    /// ScrollView they collapse to zero without it. The floor never
-    /// exceeds the row height the geometry leaves once both paddings are
-    /// drawn: with "Show tabs" on, the SE's 233 pt otherwise put the
-    /// bottom of the card and its controls under the tab bar (R55-AU01).
+    /// ScrollView they collapse to zero without it. Leaves out the scroll
+    /// and card vertical paddings so the card fills the visible area without
+    /// extending past the window or under a shown tab bar (R55-AU01).
     static func landscapeCardHeight(for size: CGSize) -> CGFloat {
-        let visibleRowHeight = size.height - 2 * (landscapeScrollPadding + landscapeCardPadding)
-        return max(0, min(landscapeMinimumHeight, visibleRowHeight), size.height - 100)
+        max(0, size.height - 2 * (landscapeScrollPadding + landscapeCardPadding))
+    }
+
+    /// Available width for phone landscape once the trailing safe area is
+    /// reclaimed, keeping the leading inset clear of the Dynamic Island / notch.
+    static func landscapeContentWidth(for size: CGSize, safeAreaInsets: EdgeInsets) -> CGFloat {
+        size.width + safeAreaInsets.trailing
     }
 
     /// Proportional side-column share of the measured card width. Nil
@@ -147,14 +146,28 @@ struct TimerScreen: View {
             if layout == .landscape {
 #if os(iOS)
                 Group {
-                    if Self.usesStackedLandscape(horizontal: horizontalSizeClass, vertical: verticalSizeClass) {
+                    if Self.usesStackedLandscape(horizontal: horizontalSizeClass, vertical: verticalSizeClass),
+                       hinge.divisions.isEmpty {
+                        HStack(spacing: 0) {
+                            ScrollView { TimerScreenIPadLandscapeContent(model: model, layout: .portrait) }
+                                .frame(maxWidth: .infinity)
+                            Divider()
+                            TasksScreen(model: model, embedded: true)
+                                .frame(maxWidth: .infinity)
+                        }
+                        .timerChromeHidden(false)
+                    } else if Self.usesStackedLandscape(horizontal: horizontalSizeClass, vertical: verticalSizeClass) {
                         TimerScreenIPadLandscapeContent(model: model, hinge: hinge)
                     } else {
                         TimerScreenIOSLandscapeContent(
                             model: model,
                             layout: layout,
                             landscapeHeight: Self.landscapeCardHeight(for: geometry.size),
-                            landscapeWidth: geometry.size.width,
+                            landscapeWidth: Self.landscapeContentWidth(
+                                for: geometry.size,
+                                safeAreaInsets: geometry.safeAreaInsets
+                            ),
+                            trailingSafeArea: geometry.safeAreaInsets.trailing,
                             hinge: hinge
                         )
                     }
@@ -389,6 +402,7 @@ private struct TimerScreenMacOSContent: View {
 
 private struct TimerScreenIPadLandscapeContent: View {
     let model: AppModel
+    var layout: TimerLayout = .landscape
     var hinge = TimerHingeLayout(containerSize: .zero, divisions: [])
 
     var body: some View {
@@ -396,7 +410,7 @@ private struct TimerScreenIPadLandscapeContent: View {
             if let conflict = model.conflictMessage {
                 ConflictBanner(message: conflict, dismiss: model.dismissConflict)
             }
-            TimerMachineCard(model: model, layout: .landscape, hinge: hinge)
+            TimerMachineCard(model: model, layout: layout, hinge: hinge)
         }
         .padding()
         // Regular-size landscape keeps the native adaptive tabs and Account
@@ -406,10 +420,12 @@ private struct TimerScreenIPadLandscapeContent: View {
 }
 
 private struct TimerScreenIOSLandscapeContent: View {
+    static let hideTabsIdentifier = "timer.hide-tabs"
     let model: AppModel
     let layout: TimerLayout
     var landscapeHeight: CGFloat
     var landscapeWidth: CGFloat
+    var trailingSafeArea: CGFloat = 0
     var hinge = TimerHingeLayout(containerSize: .zero, divisions: [])
     /// IOS27-19: the card hides the tab bar and toolbar until the person
     /// asks for them. A choice, not a measurement, so showing the bars
@@ -422,9 +438,6 @@ private struct TimerScreenIOSLandscapeContent: View {
         // of extending past the visible area.
         ScrollView {
             VStack(spacing: 10) {
-                if !showsChrome {
-                    TimerShowChromeButton { showsChrome = true }
-                }
                 if let conflict = model.conflictMessage {
                     ConflictBanner(message: conflict, dismiss: { model.dismissConflict() })
                 }
@@ -433,19 +446,41 @@ private struct TimerScreenIOSLandscapeContent: View {
                     layout: layout,
                     landscapeHeight: landscapeHeight,
                     landscapeWidth: landscapeWidth,
-                    hinge: hinge
+                    hinge: hinge,
+                    onShowTabs: showsChrome ? nil : { showsChrome = true }
                 )
             }
             .padding(.horizontal, 16)
             .padding(.vertical, TimerScreen.landscapeScrollPadding)
-            .frame(maxWidth: 760)
             .frame(maxWidth: .infinity)
             // Let the timer buttons consume their taps without also revealing the bars.
             .contentShape(.rect)
             .gesture(TapGesture().onEnded { showsChrome = true },
                      isEnabled: !showsChrome && model.activeTimer?.status == .running)
         }
+        .padding(.trailing, -trailingSafeArea)
         .timerChromeHidden(!showsChrome)
+        .toolbar {
+            if showsChrome {
+                ToolbarItem(placement: .primaryAction) {
+                    hideTabsButton
+                }
+            }
+        }
+    }
+
+    private var hideTabsButton: some View {
+        Button {
+            showsChrome = false
+        } label: {
+            Label(
+                String(localized: "timer.hide-tabs", defaultValue: "Hide tabs"),
+                systemImage: PrimaryRouteShowTabsAction.symbolName
+            )
+            .labelStyle(.titleAndIcon)
+        }
+        .accessibilityHint(String(localized: "Hides the tab bar and the toolbar"))
+        .accessibilityIdentifier(Self.hideTabsIdentifier)
     }
 }
 
@@ -552,26 +587,6 @@ private struct PortraitTimerTabs: ViewModifier {
 }
 
 #endif
-/// The phone landscape Timer's way back to the tabs without rotating.
-private struct TimerShowChromeButton: View {
-    static let identifier = PrimaryRouteShowTabsAction.accessibilityIdentifier
-    let show: () -> Void
-
-    var body: some View {
-        Button(action: show) {
-            Label(
-                PrimaryRouteShowTabsAction.accessibilityLabel,
-                systemImage: PrimaryRouteShowTabsAction.symbolName
-            )
-            .frame(minWidth: 44, minHeight: 44)
-            .contentShape(.rect)
-        }
-        .buttonStyle(.bordered)
-        .accessibilityHint(String(localized: "Shows the tab bar and the toolbar"))
-        .accessibilityIdentifier(Self.identifier)
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
 
 #if DEBUG
 #Preview {

@@ -1,4 +1,5 @@
 import SwiftUI
+import WatchKit
 
 /// The phone owns timer transitions; the watch only displays and controls them.
 struct WatchTimerView: View {
@@ -18,6 +19,7 @@ struct WatchTimerView: View {
                 } else {
                     VStack(spacing: 4) {
                         if !sync.isReachable { WatchConnectionNotice() }
+                        taskTitle(snapshot)
                         liveDial(snapshot)
                         controls(snapshot)
                     }
@@ -30,6 +32,15 @@ struct WatchTimerView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(.black)
         .onAppear { sync.requestSync() }
+        .onChange(of: sync.snapshot) { previous, current in
+            guard scenePhase == .active, sync.isReachable,
+                  let cue = current?.phaseCue(after: previous, at: .now) else { return }
+            switch cue {
+            case .focus: WKInterfaceDevice.current().play(.start)
+            case .shortBreak: WKInterfaceDevice.current().play(.click)
+            case .longBreak: WKInterfaceDevice.current().play(.directionDown)
+            }
+        }
         .alert("Timer control", isPresented: Binding(
             get: { sync.commandError != nil },
             set: { if !$0 { sync.commandError = nil } }
@@ -40,6 +51,16 @@ struct WatchTimerView: View {
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { sync.requestSync() }
+        }
+    }
+
+    @ViewBuilder
+    private func taskTitle(_ snapshot: WatchTimerSnapshot) -> some View {
+        if let title = snapshot.activeTaskTitle, !isLuminanceReduced {
+            Text(verbatim: title)
+                .font(.caption.bold())
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                .privacySensitive()
         }
     }
 
@@ -67,6 +88,7 @@ struct WatchTimerView: View {
         ScrollView {
             VStack(spacing: 8) {
                 if !sync.isReachable { WatchConnectionNotice() }
+                taskTitle(snapshot)
                 liveDial(snapshot)
                     .aspectRatio(1, contentMode: .fit)
                 controls(snapshot)
@@ -74,22 +96,24 @@ struct WatchTimerView: View {
         }
     }
 
-    @ViewBuilder
     private func liveDial(_ snapshot: WatchTimerSnapshot) -> some View {
-        if !snapshot.isRunning {
-            dial(snapshot, at: snapshot.updatedAt)
-        } else if isLuminanceReduced {
-            TimelineView(.everyMinute) { context in
-                dial(snapshot, at: context.date)
-            }
-        } else {
-            TimelineView(.periodic(from: .now, by: 1)) { context in
-                dial(snapshot, at: context.date)
+        let phase = TimerPhase(rawValue: snapshot.status == "idle" ? snapshot.selectedPhase : snapshot.phase) ?? .focus
+        return DialSkyTransition(phase: phase, isDimmed: isLuminanceReduced) { sky in
+            if !snapshot.isRunning {
+                dial(snapshot, phase: phase, sky: sky, at: snapshot.updatedAt)
+            } else if isLuminanceReduced {
+                TimelineView(.everyMinute) { context in
+                    dial(snapshot, phase: phase, sky: sky, at: context.date)
+                }
+            } else {
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    dial(snapshot, phase: phase, sky: sky, at: context.date)
+                }
             }
         }
     }
 
-    private func dial(_ snapshot: WatchTimerSnapshot, at date: Date) -> some View {
+    private func dial(_ snapshot: WatchTimerSnapshot, phase: TimerPhase, sky: DialSkyFrame, at date: Date) -> some View {
         let remaining = snapshot.remaining(at: date)
         let readout = WatchTimerFormatting.readout(
             remaining: remaining,
@@ -98,46 +122,41 @@ struct WatchTimerView: View {
         )
         let duration = Double(snapshot.plannedDurationMs) / 1_000
         let progress = duration > 0 ? min(1, max(0, 1 - remaining / duration)) : 0
-        let phase = snapshot.status == "idle" ? snapshot.selectedPhase : snapshot.phase
-        let title = phaseTitle(for: phase)
+        let daylight = !sky.dark && !isLuminanceReduced
         let status = statusCaption(for: snapshot, at: date)
         let spoken = snapshot.isRunning && !status.isEmpty ? status : spokenStatus(for: snapshot)
 
         return GeometryReader { geometry in
             let layout = WatchDialLayout(available: geometry.size)
             ZStack {
-                ring(progress: progress)
+                ring(progress: progress, phase: phase)
                 VStack(spacing: 0) {
-                    dialCaption(title, font: .caption.weight(.medium), in: layout.caption)
+                    dialCaption(phase.title, sky: sky, font: .caption.weight(.medium), in: layout.caption)
                     Text(readout.displayText)
                         // The ring bounds the digits at every text size, so
                         // their size comes from the ring, not from Dynamic
                         // Type. Long countdowns shrink to stay whole.
                         .font(.system(size: layout.countdown.height, weight: .bold, design: .rounded))
                         .monospacedDigit()
-                        .foregroundStyle(timerYellow)
+                        .foregroundStyle(daylight ? .black : timerYellow)
                         // WCH-03: an unreachable phone dims the cached countdown.
-                        .opacity(sync.isReachable ? 1 : 0.6)
+                        .opacity(sync.isReachable ? 1 : 0.75)
                         .lineLimit(1)
                         .minimumScaleFactor(0.2)
                         .frame(width: layout.countdown.width, height: layout.countdown.height)
                     dialCaption(status, font: .caption2, in: layout.caption)
                 }
+                .foregroundStyle(daylight ? Color.black : .white)
             }
             .frame(width: layout.diameter, height: layout.diameter)
+            .background {
+                if !isLuminanceReduced { sky.background(.alpine).clipShape(Circle()) }
+            }
             .frame(width: geometry.size.width, height: geometry.size.height)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(String(localized: "\(title), \(spoken)"))
+        .accessibilityLabel(String(localized: "\(phase.title), \(spoken)"))
         .accessibilityValue(readout.accessibilityValue)
-    }
-
-    private func phaseTitle(for phase: String) -> String {
-        switch phase {
-        case "short_break": String(localized: "Short break")
-        case "long_break": String(localized: "Long break")
-        default: String(localized: "Focus")
-        }
     }
 
     private func statusCaption(for snapshot: WatchTimerSnapshot, at date: Date) -> String {
@@ -158,27 +177,34 @@ struct WatchTimerView: View {
 
     /// Both strokes sit inside the dial's frame, so WatchDialLayout's inner
     /// diameter is the space the text may use.
-    private func ring(progress: Double) -> some View {
-        ZStack {
+    private func ring(progress: Double, phase: TimerPhase) -> some View {
+        let accent = switch phase {
+        case .focus: Color(red: 0.88, green: 0.29, blue: 0.24)
+        case .shortBreak: Color(red: 0.66, green: 0.85, blue: 0.80)
+        case .longBreak: timerYellow
+        }
+        return ZStack {
             Circle()
                 .inset(by: WatchDialLayout.ringLineWidth / 2)
-                .stroke(timerYellow.opacity(0.12), lineWidth: 4)
+                .stroke(accent.opacity(0.20), lineWidth: 4)
             Circle()
                 .inset(by: WatchDialLayout.ringLineWidth / 2)
                 .trim(from: 0, to: progress)
-                .stroke(Color(red: 0.88, green: 0.29, blue: 0.24).opacity(0.8),
+                .stroke(accent.opacity(0.8),
                         style: StrokeStyle(lineWidth: WatchDialLayout.ringLineWidth, lineCap: .round))
                 .rotationEffect(.degrees(-90))
         }
     }
 
-    private func dialCaption(_ text: String, font: Font, in size: CGSize) -> some View {
-        Text(text)
-            .font(font)
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
-            .minimumScaleFactor(0.4)
-            .frame(width: size.width, height: size.height)
+    private func dialCaption(_ text: String, sky: DialSkyFrame? = nil, font: Font, in size: CGSize) -> some View {
+        HStack {
+            if let sky { DialSkySymbol(frame: sky) }
+            Text(text)
+        }
+        .font(font)
+        .lineLimit(1)
+        .minimumScaleFactor(0.4)
+        .frame(width: size.width, height: size.height)
     }
 
     @ViewBuilder

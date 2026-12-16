@@ -72,40 +72,24 @@ struct InProcessLargeTextAndArrivalsTests {
 
     @Test(arguments: [DynamicTypeSize.large, .xxxLarge, .accessibility5])
     func networkModeIconClearsTitleAtAllSizes(size: DynamicTypeSize) throws {
-        let model = try InProcessUIHost.makeModel(replicationMode: .offline)
-        let snapshot = try InProcessUIHost.render(
-            NetworkSectionView(model: model, join: {})
-                .padding(16)
-                .background(Color.white),
-            size: CGSize(width: 393, height: 1100),
-            dynamicType: size,
-            style: .light
+        // Isolate the unselected row. The gold badge in the card header
+        // can be the same width as the Cloud symbol at accessibility sizes.
+        let row = ReplicationModeRowLabel(
+            symbol: "cloud", title: ReplicationMode.centralized.title,
+            detail: "Sign in with Google to use cloud synchronization.",
+            isSelected: false, iconColumnWidth: 0
         )
-        // Find the unselected Pomodorough Cloud row: a band of ticket-gold
-        // icon pixels narrower than the full-width selected On-device pill,
-        // inside the card margins (away from the card border stroke).
-        let inner = CGRect(x: 40, y: 120, width: snapshot.bounds.width - 80, height: snapshot.bounds.height - 200)
-        let goldBands = try RenderedImagePixels.rowBands(in: inner, of: snapshot) { r, g, b in
+        .foregroundStyle(PomodoroughTheme.panelInk)
+        .padding(12)
+        .background(PomodoroughTheme.panel)
+        .environment(\.colorScheme, .dark)
+        .ignoresSafeArea()
+        let fitted = InProcessUIHost.fittingSize(row, width: 321, dynamicType: size)
+        let snapshot = try InProcessUIHost.render(row, size: fitted, dynamicType: size, style: .dark)
+        let iconBox = try #require(RenderedImagePixels.bounds(in: snapshot.bounds, of: snapshot) { r, g, b in
             abs(r - 245) <= 16 && abs(g - 208) <= 16 && abs(b - 91) <= 24
-        }
-        var icon: CGRect?
-        for band in goldBands where (band.upperBound - band.lowerBound) >= 12 {
-            let strip = CGRect(x: inner.minX, y: band.lowerBound, width: inner.width, height: band.upperBound - band.lowerBound)
-            if let box = try RenderedImagePixels.bounds(in: strip, of: snapshot, matching: { r, g, b in
-                abs(r - 245) <= 16 && abs(g - 208) <= 16 && abs(b - 91) <= 24
-            }), box.width < 120 {
-                icon = box
-                break
-            }
-        }
-        let iconBox = try #require(icon, "\(size): unselected Cloud icon band drawn")
-        let rowBand = CGRect(
-            x: inner.minX,
-            y: iconBox.minY,
-            width: inner.width,
-            height: min(inner.maxY - iconBox.minY, size.isAccessibilitySize ? 140 : iconBox.height + 24)
-        )
-        let title = try #require(RenderedImagePixels.bounds(in: rowBand, of: snapshot) { r, g, b in
+        }, "\(size): unselected Cloud icon drawn")
+        let title = try #require(RenderedImagePixels.bounds(in: snapshot.bounds, of: snapshot) { r, g, b in
             r >= 236 && g >= 236 && b >= 228
         }, "\(size): porcelain title drawn")
         #expect(!iconBox.intersects(title), "\(size): icon \(iconBox) overlaps title \(title)")

@@ -7,11 +7,11 @@ struct LaunchView: View {
 
     var body: some View {
         ZStack {
-            PomodoroughTheme.platform.ignoresSafeArea()
+            PomodoroughTheme.panel.ignoresSafeArea()
             VStack {
                 RouteClockMark()
                 ProgressView()
-                    .tint(PomodoroughTheme.ticket)
+                    .tint(PomodoroughTheme.panelAccent)
                     .accessibilityLabel(Self.loadingAccessibilityLabel)
             }
             .padding(.horizontal)

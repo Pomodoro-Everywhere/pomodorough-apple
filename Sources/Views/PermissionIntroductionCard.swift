@@ -15,7 +15,7 @@ struct PermissionIntroductionCard: View {
     var body: some View {
         cardLayout
             .padding(16)
-            .background(PomodoroughTheme.platform.opacity(0.9), in: .rect(cornerRadius: 18))
+            .background(PomodoroughTheme.panel.opacity(0.9), in: .rect(cornerRadius: 18))
             .overlay {
                 RoundedRectangle(cornerRadius: 18)
                     .stroke(PomodoroughTheme.porcelain.opacity(0.12), lineWidth: 1)
@@ -57,10 +57,10 @@ struct PermissionIntroductionCard: View {
         VStack(alignment: .leading, spacing: 5) {
             Text(title)
                 .font(.headline)
-                .foregroundStyle(PomodoroughTheme.porcelain)
+                .foregroundStyle(PomodoroughTheme.panelInk)
             Text(detail)
                 .font(.subheadline)
-                .foregroundStyle(PomodoroughTheme.sky)
+                .foregroundStyle(PomodoroughTheme.panelDetail)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }

@@ -3,6 +3,7 @@ import SwiftUI
 
 struct MenuBarTaskSearch: View {
     let model: AppModel
+    @FocusState private var searching: Bool
     @State private var search = ""
     @State private var choice: FocusAssignment?
 
@@ -11,15 +12,24 @@ struct MenuBarTaskSearch: View {
             if let title = model.selectedTaskTitle() {
                 Text("Next focus: \(title)").font(.headline).lineLimit(2)
             }
-            TextField("Search tasks", text: $search).textFieldStyle(.roundedBorder)
             let results = matches
-            ForEach(results.prefix(6)) { task in
+            HStack {
+                Button("Search tasks", systemImage: "magnifyingglass") { searching = true }
+                    .labelStyle(.iconOnly)
+                    .keyboardShortcut("f")
+                TextField("Search tasks", text: $search)
+                    .textFieldStyle(.roundedBorder)
+                    .focused($searching)
+                    .onSubmit { if let first = results.first { select(first.id) } }
+            }
+            ForEach(Array(results.prefix(6).enumerated()), id: \.element.id) { index, task in
                 Button { select(task.id) } label: {
                     HStack {
                         Text(verbatim: task.title).lineLimit(2)
-                        if task.id == model.selectedTaskID { Image(systemName: "checkmark") }
+                        if task.id == model.selectedTaskID { Image(systemName: "timer") }
                     }
                 }
+                .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: .option)
                 .accessibilityAddTraits(task.id == model.selectedTaskID ? .isSelected : [])
             }
             if results.count > 6 {
