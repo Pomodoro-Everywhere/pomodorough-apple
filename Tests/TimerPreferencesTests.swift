@@ -26,23 +26,57 @@ struct TimerPreferencesTests {
         #expect(DialTheme.alpine.colors(for: .focus) != DialTheme.dusk.colors(for: .focus))
     }
 
-    @Test(arguments: [TimerPhase.shortBreak, .longBreak])
-    func skyTransitionSetsOneLightBeforeRaisingTheOther(phase: TimerPhase) {
-        let frames = (0...20).map { step in
+    @Test(arguments: [TimerPhase.shortBreak, .longBreak], [true, false])
+    func lightsOrbitClockwiseAcrossTwilight(phase: TimerPhase, sunset: Bool) {
+        let destination: TimerPhase = sunset ? phase : .focus
+        let frames = (0...100).map { step in
+            var weights = DialSkyFrame.weights(for: phase)
+            weights.scale(by: Double(sunset ? step : 100 - step) / 100)
+            return DialSkyFrame(weights: weights, destination: destination)
+        }
+        #expect(frames.last == DialSkyFrame(phase: destination))
+        #expect(frames[50].twilight == 1)
+        #expect(frames.filter { $0.night > 0 }.allSatisfy { $0.breakPhase == phase })
+        #expect(zip(frames, frames.dropFirst()).filter { $0.dark != $1.dark }.count == 1)
+        let outgoing = frames.map { sunset ? $0.sun : $0.moon }
+        let incoming = frames.map { sunset ? $0.moon : $0.sun }
+        #expect(outgoing[0].visibility == 1 && outgoing[100].visibility == 0)
+        #expect(incoming[0].visibility == 0 && incoming[100].visibility == 1)
+        #expect(incoming[50].visibility > 0 && outgoing[50].visibility > 0)
+        let size = CGSize(width: 18, height: 16)
+        #expect(outgoing[30].symbolOffset(in: size).width > 0)
+        #expect(incoming[70].symbolOffset(in: size).width < 0)
+        #expect(incoming[100].symbolOffset(in: size) == .zero)
+        for progress in [0.0, 0.5, 1.0] {
+            let departing = outgoing.map { $0.point(progress: 0.5, departingProgress: progress) }
+            let arriving = incoming.map { $0.point(progress: progress, departingProgress: 0.5) }
+            let rest = departing[0]
+            #expect(rest == arriving[100])
+            #expect(abs(rest.x - (34 + progress * 32)) < 0.0001)
+            #expect(departing[50].x > 70 && arriving[50].x < 30)
+            let radius = hypot(rest.x - 50, rest.y - 50)
+            for arc in [departing, arriving] {
+                #expect(arc.allSatisfy { abs(hypot($0.x - 50, $0.y - 50) - radius) < 0.0001 })
+                #expect(zip(arc, arc.dropFirst()).allSatisfy { $0.x <= $1.x })
+            }
+        }
+    }
+
+    @Test(arguments: [TimerPhase.shortBreak, .longBreak], [true, false])
+    func reversingAnIdleTransitionRetracesBothArcs(phase: TimerPhase, sunset: Bool) {
+        for step in 1..<20 {
             var weights = DialSkyFrame.weights(for: phase)
             weights.scale(by: Double(step) / 20)
-            return DialSkyFrame(weights: weights)
+            let forward = DialSkyFrame(weights: weights, destination: sunset ? phase : .focus)
+            let reverse = DialSkyFrame(weights: weights, destination: sunset ? .focus : phase, sunset: sunset)
+            for (before, after) in [(forward.sun, reverse.sun), (forward.moon, reverse.moon)] {
+                let size = CGSize(width: 18, height: 16)
+                #expect(before.visibility == after.visibility)
+                #expect(before.symbolOffset(in: size) == after.symbolOffset(in: size))
+                #expect(before.point(progress: 0.5, departingProgress: 0.5)
+                    == after.point(progress: 0.5, departingProgress: 0.5))
+            }
         }
-        #expect(frames.first == DialSkyFrame(phase: .focus))
-        #expect(frames.last == DialSkyFrame(phase: phase))
-        #expect(frames[0].sun == 1 && frames[20].moon == 1)
-        #expect(frames[5].sun == 0.5 && frames[15].moon == 0.5)
-        #expect(frames[10].twilight == 1)
-        #expect(frames[10].sun == 0 && frames[10].moon == 0)
-        #expect(frames.dropFirst().allSatisfy { $0.breakPhase == phase })
-        #expect(frames.allSatisfy { $0.sun * $0.moon == 0 })
-        #expect(zip(frames, frames.dropFirst()).allSatisfy { $0.night < $1.night })
-        #expect(zip(frames, frames.dropFirst()).filter { $0.dark != $1.dark }.count == 1)
     }
 
     @Test func focusRainNeedsAnActiveForegroundFocusAndExplicitOptIn() {

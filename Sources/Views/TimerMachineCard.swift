@@ -165,6 +165,13 @@ private struct TimerMachineCardContent: View {
 private struct TimerMachineDialSection: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var sunrise = false
+    @State private var departingProgress = 0.5
+
+    private struct SkySource: Equatable {
+        let phase: TimerPhase
+        let timer: CanonicalTimer?
+    }
+
     let model: AppModel
     let layout: TimerLayout
     var usesCompactDial = false
@@ -173,9 +180,20 @@ private struct TimerMachineDialSection: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            DialSkyTransition(phase: model.activeTimer?.phase ?? model.selectedPhase) { frame in
+            let timer = model.activeTimer
+            let source = SkySource(phase: timer?.phase ?? model.selectedPhase, timer: timer)
+            DialSkyTransition(phase: source.phase) { frame in
                 sizedDial.environment(\.dialSkyFrame, frame)
             }
+                .environment(\.departingSkyProgress, departingProgress)
+                .onChange(of: source) { old, new in
+                    guard old.phase.isBreak != new.phase.isBreak else { return }
+                    guard let timer = old.timer, timer.plannedDuration > 0 else {
+                        departingProgress = 0.5
+                        return
+                    }
+                    departingProgress = min(1, max(0, model.elapsedForDisplay(timer) / timer.plannedDuration))
+                }
                 .overlay { sunriseOverlay }
                 .sensoryFeedback(.success, trigger: model.completionAlertTimerID) { _, id in id != nil }
                 .task(id: model.completionAlertTimerID) { await animateCompletionSunrise() }

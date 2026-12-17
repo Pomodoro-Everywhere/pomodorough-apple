@@ -4,12 +4,16 @@ import SwiftUI
 struct DialSkyFrame: Equatable {
     let night: Double
     let breakPhase: TimerPhase
+    private let destination: TimerPhase
+    private let sunset: Bool
 
     init(phase: TimerPhase) {
-        self.init(weights: Self.weights(for: phase))
+        self.init(weights: Self.weights(for: phase), destination: phase)
     }
 
-    init(weights: AnimatablePair<Double, Double>) {
+    init(weights: AnimatablePair<Double, Double>, destination: TimerPhase, sunset: Bool? = nil) {
+        self.destination = destination
+        self.sunset = sunset ?? destination.isBreak
         night = min(1, max(0, weights.first + weights.second))
         breakPhase = weights.second > weights.first ? .longBreak : .shortBreak
     }
@@ -20,8 +24,8 @@ struct DialSkyFrame: Equatable {
 
     // Switch ink once at twilight. Interpolating ink through grey loses contrast.
     var dark: Bool { night >= 0.55 }
-    var sun: Double { max(0, 1 - night * 2) }
-    var moon: Double { max(0, night * 2 - 1) }
+    var sun: DialSkyOrbit { DialSkyOrbit(distance: sunset ? night : -night, departing: destination.isBreak) }
+    var moon: DialSkyOrbit { DialSkyOrbit(distance: sunset ? night - 1 : 1 - night, departing: !destination.isBreak) }
     var twilight: Double { 4 * night * (1 - night) }
 
     func background(_ theme: DialTheme) -> some View {
@@ -35,7 +39,41 @@ struct DialSkyFrame: Equatable {
     }
 }
 
+/// Signed travel moves each light clockwise, from the left rim to rest or from rest to the right rim.
+struct DialSkyOrbit: Sendable {
+    private let departing: Bool
+    private let travel: Double
+    private static let rim = 70.0 * Double.pi / 180
+
+    init(distance: Double, departing: Bool) {
+        self.departing = departing
+        travel = min(1, max(-1, distance / 0.62))
+    }
+
+    var visibility: Double {
+        let fade = max(0, 2 * abs(travel) - 1)
+        return 1 - fade * fade * (3 - 2 * fade)
+    }
+
+    // Keep the exact resting position on the existing 100-unit dial, including early finishes.
+    func point(progress: Double, departingProgress: Double) -> CGPoint {
+        let position = 2 * (departing ? departingProgress : progress) - 1
+        let x = 16 * position
+        let up = 34 - 3 * position * position
+        let radius = hypot(x, up)
+        let angle = (1 - abs(travel)) * atan2(x, up) + travel * Self.rim
+        return CGPoint(x: 50 + radius * sin(angle), y: 50 - radius * cos(angle))
+    }
+
+    func symbolOffset(in size: CGSize) -> CGSize {
+        let angle = travel * Self.rim
+        let radius = min(size.width, size.height)
+        return CGSize(width: radius * sin(angle), height: radius * (1 - cos(angle)))
+    }
+}
+
 extension EnvironmentValues {
+    @Entry var departingSkyProgress = 0.5
     @Entry var dialSkyFrame: DialSkyFrame?
 }
 
@@ -48,17 +86,24 @@ struct DialSkyTransition<Content: View>: View {
     @ViewBuilder let content: (DialSkyFrame) -> Content
 
     var body: some View {
-        InterpolatedSky(animatableData: DialSkyFrame.weights(for: phase), content: content)
+        InterpolatedSky(animatableData: DialSkyFrame.weights(for: phase), destination: phase, content: content)
             .animation(reduceMotion || isDimmed ? nil : .easeInOut(duration: 1.2), value: phase.isBreak)
     }
 }
 
 private struct InterpolatedSky<Content: View>: View, Animatable {
+    @State private var sunset: Bool?
     var animatableData: AnimatablePair<Double, Double>
+    let destination: TimerPhase
     let content: (DialSkyFrame) -> Content
 
     var body: some View {
-        content(DialSkyFrame(weights: animatableData))
+        let frame = DialSkyFrame(weights: animatableData, destination: destination, sunset: sunset)
+        content(frame)
+            // An interrupted transition retraces the same arc until it reaches a resting sky.
+            .onChange(of: frame.night > 0 && frame.night < 1) { _, moving in
+                sunset = moving ? destination.isBreak : nil
+            }
             .transaction { $0.animation = nil }
     }
 }
@@ -68,17 +113,19 @@ struct DialSkySymbol: View {
 
     var body: some View {
         ZStack {
-            light(.focus, visibility: frame.sun)
-            light(frame.breakPhase, visibility: frame.moon)
+            light(.focus, orbit: frame.sun)
+            light(frame.breakPhase, orbit: frame.moon)
         }
+        .clipped()
         .accessibilityHidden(true)
     }
 
-    private func light(_ phase: TimerPhase, visibility: Double) -> some View {
+    private func light(_ phase: TimerPhase, orbit: DialSkyOrbit) -> some View {
         Image(systemName: phase.dialSymbol)
             .visualEffect { image, proxy in
-                image.offset(y: proxy.size.height * (1 - visibility) * 0.6)
+                let offset = orbit.symbolOffset(in: proxy.size)
+                return image.offset(x: offset.width, y: offset.height)
             }
-            .opacity(visibility)
+            .opacity(orbit.visibility)
     }
 }

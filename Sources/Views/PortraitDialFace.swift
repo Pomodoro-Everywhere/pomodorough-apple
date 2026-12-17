@@ -128,6 +128,8 @@ struct AlpineSky: View {
     let progress: Double?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    @Environment(\.departingSkyProgress) private var departingProgress
+
     private var journey: Double {
         reduceMotion ? 0.5 : min(1, max(0, progress ?? 0.5))
     }
@@ -159,23 +161,25 @@ struct AlpineSky: View {
             clouds.opacity = 1 - frame.night
             drawClouds(in: clouds)
         }
-        let showingMoon = frame.night > 0.5
-        let visibility = showingMoon ? frame.moon : frame.sun
-        let position = showingMoon == phase.isBreak ? journey * 2 - 1 : 1
-        let x = 50 + 16 * position
-        let y = 16 + 3 * position * position + 9 * (1 - visibility)
-        if frame.night > 0 { drawStars(in: context, x: x, y: y) }
+        let moon = frame.moon.point(progress: journey, departingProgress: departingProgress)
+        if frame.night > 0 { drawStars(in: context, x: moon.x, y: moon.y) }
+        let sun = frame.sun.point(progress: journey, departingProgress: departingProgress)
+        drawLight(in: context, at: sun, phase: .focus, visibility: frame.sun.visibility)
+        drawLight(in: context, at: moon, phase: frame.breakPhase, visibility: frame.moon.visibility)
+    }
+
+    private func drawLight(in context: GraphicsContext, at point: CGPoint, phase: TimerPhase, visibility: Double) {
         guard visibility > 0 else { return }
         var sky = context
-        sky.translateBy(x: x, y: y)
+        sky.translateBy(x: point.x, y: point.y)
         sky.opacity = visibility
-        let light = showingMoon ? moonlight : Color(red: 1, green: 0.96, blue: 0.69)
-        let glow = showingMoon ? 0.16 : 0.32
+        let light = phase.isBreak ? moonlight : Color(red: 1, green: 0.96, blue: 0.69)
+        let glow = phase.isBreak ? 0.16 : 0.32
         sky.fill(Path(ellipseIn: CGRect(x: -30, y: -30, width: 60, height: 60)), with: .radialGradient(
             Gradient(colors: [light.opacity(glow), light.opacity(0)]),
             center: .zero, startRadius: 0, endRadius: 30
         ))
-        drawPhase(in: &sky, phase: showingMoon ? frame.breakPhase : .focus, light: light)
+        drawPhase(in: &sky, phase: phase, light: light)
     }
 
     private func drawStars(in sky: GraphicsContext, x: Double, y: Double) {
