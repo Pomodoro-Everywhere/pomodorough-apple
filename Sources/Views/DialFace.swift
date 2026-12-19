@@ -1,5 +1,34 @@
 import SwiftUI
 
+extension DialSkyFrame {
+    var ringAccent: Color {
+        tint(day: PomodoroughTheme.signal, shortBreak: PomodoroughTheme.mint,
+             longBreak: PomodoroughTheme.ticket, via: PomodoroughTheme.ticket)
+    }
+
+    var track: Color {
+        tint(day: PomodoroughTheme.platformDeep, shortBreak: PomodoroughTheme.mint,
+             longBreak: PomodoroughTheme.ticket, via: PomodoroughTheme.platform)
+    }
+
+    var halo: Color {
+        let shade = Color.white.mix(with: PomodoroughTheme.platformDeep, by: night)
+        return shade.mix(with: twilightBlue, by: twilight)
+    }
+
+    var digitInk: Color { ink(day: PomodoroughTheme.platformDeep, night: PomodoroughTheme.ticket) }
+    var labelInk: Color { ink(day: PomodoroughTheme.platformDeep, night: PomodoroughTheme.porcelain) }
+}
+
+struct DialDeparture {
+    let minutes: Int
+    let progress: Double?
+}
+
+extension EnvironmentValues {
+    @Entry var departingDial: DialDeparture?
+}
+
 struct DialFace: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 

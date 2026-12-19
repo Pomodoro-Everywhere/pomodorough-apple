@@ -122,14 +122,14 @@ struct WatchTimerView: View {
         )
         let duration = Double(snapshot.plannedDurationMs) / 1_000
         let progress = duration > 0 ? min(1, max(0, 1 - remaining / duration)) : 0
-        let daylight = !sky.dark && !isLuminanceReduced
+        let digits = isLuminanceReduced ? timerYellow : sky.ink(day: .black, night: timerYellow)
         let status = statusCaption(for: snapshot, at: date)
         let spoken = snapshot.isRunning && !status.isEmpty ? status : spokenStatus(for: snapshot)
 
         return GeometryReader { geometry in
             let layout = WatchDialLayout(available: geometry.size)
             ZStack {
-                ring(progress: progress, phase: phase)
+                ring(progress: progress, sky: sky)
                 VStack(spacing: 0) {
                     dialCaption(phase.title, sky: sky, font: .caption.weight(.medium), in: layout.caption)
                     Text(readout.displayText)
@@ -138,7 +138,7 @@ struct WatchTimerView: View {
                         // Type. Long countdowns shrink to stay whole.
                         .font(.system(size: layout.countdown.height, weight: .bold, design: .rounded))
                         .monospacedDigit()
-                        .foregroundStyle(daylight ? .black : timerYellow)
+                        .foregroundStyle(digits)
                         // WCH-03: an unreachable phone dims the cached countdown.
                         .opacity(sync.isReachable ? 1 : 0.75)
                         .lineLimit(1)
@@ -146,7 +146,7 @@ struct WatchTimerView: View {
                         .frame(width: layout.countdown.width, height: layout.countdown.height)
                     dialCaption(status, font: .caption2, in: layout.caption)
                 }
-                .foregroundStyle(daylight ? Color.black : .white)
+                .foregroundStyle(isLuminanceReduced ? Color.white : sky.ink(day: .black, night: .white))
             }
             .frame(width: layout.diameter, height: layout.diameter)
             .background {
@@ -177,12 +177,12 @@ struct WatchTimerView: View {
 
     /// Both strokes sit inside the dial's frame, so WatchDialLayout's inner
     /// diameter is the space the text may use.
-    private func ring(progress: Double, phase: TimerPhase) -> some View {
-        let accent = switch phase {
-        case .focus: Color(red: 0.88, green: 0.29, blue: 0.24)
-        case .shortBreak: Color(red: 0.66, green: 0.85, blue: 0.80)
-        case .longBreak: timerYellow
-        }
+    private func ring(progress: Double, sky: DialSkyFrame) -> some View {
+        let accent = sky.tint(
+            day: Color(red: 0.88, green: 0.29, blue: 0.24),
+            shortBreak: Color(red: 0.66, green: 0.85, blue: 0.80),
+            longBreak: timerYellow, via: timerYellow
+        )
         return ZStack {
             Circle()
                 .inset(by: WatchDialLayout.ringLineWidth / 2)

@@ -24,10 +24,7 @@ struct PortraitDialFace: View {
     private var sky: DialSkyFrame { skyFrame ?? DialSkyFrame(phase: phase) }
     @AppStorage(DialTheme.storageKey, store: DefaultStorageLocation.defaults) private var theme = DialTheme.alpine
     @Environment(\.portraitTimerFocus) private var immersive
-    private var focus: Bool { !sky.dark }
-    private var labelInk: Color { focus ? PomodoroughTheme.platformDeep : PomodoroughTheme.porcelain }
-    private var halo: Color { focus ? .white : PomodoroughTheme.platformDeep }
-    private var digitInk: Color { focus ? PomodoroughTheme.platformDeep : PomodoroughTheme.ticket }
+    @Environment(\.departingDial) private var departure
 
     var body: some View {
         GeometryReader { geometry in
@@ -41,30 +38,54 @@ struct PortraitDialFace: View {
         let labelFont = Font.system(size: labelSize, weight: .bold, design: .rounded)
         return ZStack {
             AlpineSky(theme: theme, phase: phase, progress: isIdle ? nil : progress)
-            let ring = StrokeStyle(lineWidth: diameter * 0.023, lineCap: .round)
-            Circle().strokeBorder(PomodoroughTheme.sky.opacity(0.24), style: ring)
-            Circle()
-                .trim(from: 0, to: min(1, max(0, progress)))
-                .stroke(PomodoroughTheme.accent(for: phase), style: ring)
-                .rotationEffect(.degrees(-90))
-                .padding(ring.lineWidth / 2)
-            TickMarks(count: minutes)
-                .stroke(labelInk.opacity(0.72), style: StrokeStyle(lineWidth: diameter * 0.004, lineCap: .round))
-                .padding(diameter * 0.024)
+            rim(diameter: diameter)
             let gap = labelSize * 0.5
             VStack(spacing: gap) {
                 readout(diameter: diameter, labelFont: labelFont, spacing: gap)
-                LongBreakProgressIndicator(completedToday: completedFocusCount, color: digitInk, font: labelFont)
+                    .zIndex(1)
+                LongBreakProgressIndicator(completedToday: completedFocusCount, color: sky.digitInk, font: labelFont)
                     .anchorPreference(key: DialLabelBounds.self, value: .bounds) { [$0] }
             }
-            .compositingGroup()
-            .shadow(color: halo.opacity(0.5), radius: diameter * 0.035)
             .backgroundPreferenceValue(DialLabelBounds.self) { anchors in
                 labelHalos(anchors, diameter: diameter)
             }
             .frame(width: diameter * (immersive.wrappedValue ? 0.84 : 0.76))
         }
         .aspectRatio(1, contentMode: .fit)
+    }
+
+    private func rim(diameter: CGFloat) -> some View {
+        let ring = StrokeStyle(lineWidth: diameter * 0.023, lineCap: .round)
+        let ticks = StrokeStyle(lineWidth: diameter * 0.004, lineCap: .round)
+        let priorCount = departure?.minutes ?? minutes
+        let replacing = priorCount != minutes && sky.arrival < 1
+        return ZStack {
+            Circle().strokeBorder(sky.track.opacity(0.24), style: ring)
+            if let prior = departure?.progress, sky.arrival < 1 {
+                arc(prior, style: ring).opacity(1 - sky.arrival)
+            }
+            arc(progress, style: ring)
+            ZStack {
+                if replacing {
+                    TickMarks(count: priorCount).stroke(style: ticks).opacity(1 - sky.arrival)
+                }
+                TickMarks(count: minutes).stroke(style: ticks).opacity(replacing ? sky.arrival : 1)
+            }
+            .foregroundStyle(PomodoroughTheme.platformDeep.mix(with: PomodoroughTheme.porcelain, by: 1 - pow(1 - sky.night, 3)))
+            .opacity(0.72)
+            .shadow(color: PomodoroughTheme.night.opacity(sky.twilight), radius: ticks.lineWidth)
+            .padding(diameter * 0.024)
+        }
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
+    }
+
+    private func arc(_ value: Double, style: StrokeStyle) -> some View {
+        Circle()
+            .trim(from: 0, to: min(1, max(0, value)))
+            .stroke(sky.ringAccent, style: style)
+            .rotationEffect(.degrees(-90))
+            .padding(style.lineWidth / 2)
     }
 
     // Draw all halos behind the entire stack. A blur on each label can wash out
@@ -84,7 +105,7 @@ struct PortraitDialFace: View {
                     }
                 }
             }
-            .fill(halo.opacity(0.72))
+            .fill(sky.halo.opacity(0.72))
             .blur(radius: blur)
         }
         .allowsHitTesting(false)
@@ -94,7 +115,7 @@ struct PortraitDialFace: View {
         VStack(spacing: spacing) {
             Text(phase.title)
                 .font(labelFont)
-                .foregroundStyle(labelInk)
+                .foregroundStyle(sky.labelInk)
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
                 .anchorPreference(key: DialLabelBounds.self, value: .bounds) { [$0] }
@@ -105,13 +126,13 @@ struct PortraitDialFace: View {
                 .monospacedDigit()
                 .minimumScaleFactor(0.48)
                 .lineLimit(1)
-                .foregroundStyle(digitInk)
+                .foregroundStyle(sky.digitInk)
                 .anchorPreference(key: DialLabelBounds.self, value: .bounds) { [$0] }
                 .accessibilityIdentifier("AP08-countdown-digits")
             if !isIdle {
                 Text(status)
                     .font(labelFont)
-                    .foregroundStyle(labelInk)
+                    .foregroundStyle(sky.labelInk)
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
                     .anchorPreference(key: DialLabelBounds.self, value: .bounds) { [$0] }
@@ -128,7 +149,7 @@ struct AlpineSky: View {
     let progress: Double?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    @Environment(\.departingSkyProgress) private var departingProgress
+    @Environment(\.departingDial) private var departure
 
     private var journey: Double {
         reduceMotion ? 0.5 : min(1, max(0, progress ?? 0.5))
@@ -137,7 +158,7 @@ struct AlpineSky: View {
     @Environment(\.dialSkyFrame) private var skyFrame
     private var frame: DialSkyFrame { skyFrame ?? DialSkyFrame(phase: phase) }
 
-    private var moonlight: Color { frame.breakPhase == .shortBreak ? PomodoroughTheme.mint : PomodoroughTheme.ticket }
+    private var moonlight: Color { PomodoroughTheme.mint.mix(with: PomodoroughTheme.ticket, by: frame.longBreakShare) }
 
     var body: some View {
         Canvas { context, size in
@@ -161,9 +182,9 @@ struct AlpineSky: View {
             clouds.opacity = 1 - frame.night
             drawClouds(in: clouds)
         }
-        let moon = frame.moon.point(progress: journey, departingProgress: departingProgress)
+        let moon = frame.moon.point(progress: journey, departingProgress: departure?.progress ?? 0.5)
         if frame.night > 0 { drawStars(in: context, x: moon.x, y: moon.y) }
-        let sun = frame.sun.point(progress: journey, departingProgress: departingProgress)
+        let sun = frame.sun.point(progress: journey, departingProgress: departure?.progress ?? 0.5)
         drawLight(in: context, at: sun, phase: .focus, visibility: frame.sun.visibility)
         drawLight(in: context, at: moon, phase: frame.breakPhase, visibility: frame.moon.visibility)
     }
@@ -183,7 +204,7 @@ struct AlpineSky: View {
     }
 
     private func drawStars(in sky: GraphicsContext, x: Double, y: Double) {
-        let night = frame.night * (frame.breakPhase == .shortBreak ? 0.65 : 1.0)
+        let night = frame.night * (0.65 + 0.35 * frame.longBreakShare)
         let stars = [(26.0, 20.0, 0.43), (34, 15, 0.32), (38, 18, 0.5), (47, 12, 0.27),
                      (59, 16, 0.26), (67, 21, 0.5), (74, 18, 0.35), (55, 22, 0.25)]
         for (sx, sy, radius) in stars {

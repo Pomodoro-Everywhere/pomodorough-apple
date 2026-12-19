@@ -105,12 +105,14 @@ struct TimerMachineCard: View {
         #endif
         .foregroundStyle(PomodoroughTheme.panelInk)
         .background {
-            RoundedRectangle(cornerRadius: 24)
-                .fill(LinearGradient(
-                    colors: [PomodoroughTheme.panel, PomodoroughTheme.panelEdge, PomodoroughTheme.panelEnd],
-                    startPoint: .topLeading, endPoint: .bottomTrailing
-                ))
-                .shadow(color: PomodoroughTheme.night.opacity(0.22), radius: 16, y: 7)
+            DialSkyTransition(phase: model.activeTimer?.phase ?? model.selectedPhase) { sky in
+                RoundedRectangle(cornerRadius: 24)
+                    .fill(LinearGradient(
+                        colors: [PomodoroughTheme.panel, PomodoroughTheme.panelEdge, PomodoroughTheme.panelEnd],
+                        startPoint: .topLeading, endPoint: .bottomTrailing
+                    ))
+                    .shadow(color: sky.track.opacity(0.22), radius: 16, y: 7)
+            }
         }
         .overlay {
             RoundedRectangle(cornerRadius: 24)
@@ -164,12 +166,14 @@ private struct TimerMachineCardContent: View {
 
 private struct TimerMachineDialSection: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var sunrise = false
-    @State private var departingProgress = 0.5
+    @State private var departure: DialDeparture?
+    @State private var dots = FocusDotProgress()
 
     private struct SkySource: Equatable {
         let phase: TimerPhase
         let timer: CanonicalTimer?
+        let minutes: Int
+        let completedToday: Int
     }
 
     let model: AppModel
@@ -178,25 +182,34 @@ private struct TimerMachineDialSection: View {
     var compactHeight: CGFloat? = nil
     var onTap: (() -> Void)? = nil
 
+    private var source: SkySource {
+        let timer = model.activeTimer
+        let phase = timer?.phase ?? model.selectedPhase
+        return SkySource(
+            phase: phase,
+            timer: timer,
+            minutes: timer.map(TimerDial.minutes) ?? model.durationMinutes(for: phase),
+            completedToday: model.completedFocusCountToday
+        )
+    }
+
     var body: some View {
+        let current = source
         VStack(spacing: 8) {
-            let timer = model.activeTimer
-            let source = SkySource(phase: timer?.phase ?? model.selectedPhase, timer: timer)
-            DialSkyTransition(phase: source.phase) { frame in
+            DialSkyTransition(phase: current.phase) { frame in
                 sizedDial.environment(\.dialSkyFrame, frame)
             }
-                .environment(\.departingSkyProgress, departingProgress)
-                .onChange(of: source) { old, new in
-                    guard old.phase.isBreak != new.phase.isBreak else { return }
-                    guard let timer = old.timer, timer.plannedDuration > 0 else {
-                        departingProgress = 0.5
-                        return
-                    }
-                    departingProgress = min(1, max(0, model.elapsedForDisplay(timer) / timer.plannedDuration))
-                }
-                .overlay { sunriseOverlay }
-                .sensoryFeedback(.success, trigger: model.completionAlertTimerID) { _, id in id != nil }
-                .task(id: model.completionAlertTimerID) { await animateCompletionSunrise() }
+            .environment(\.departingDial, departure)
+            .environment(\.focusFireworkStart, reduceMotion ? nil : dots.startedAt)
+            .onChange(of: current, initial: true, updateDial)
+            .onChange(of: reduceMotion) { dots.startedAt = nil }
+            .sensoryFeedback(.success, trigger: model.completionAlertTimerID) { _, id in id != nil }
+            .task(id: dots.startedAt) {
+                guard dots.startedAt != nil else { return }
+                do { try await Task.sleep(for: .seconds(FocusFirework.duration)) }
+                catch { return } // Replaced by a later award or the dial left the screen.
+                dots.startedAt = nil
+            }
         }
         .contentShape(.rect)
         .gesture(
@@ -218,42 +231,35 @@ private struct TimerMachineDialSection: View {
         }
     }
 
-    @ViewBuilder
-    private var sunriseOverlay: some View {
-        if sunrise {
-            GeometryReader { proxy in
-                RadialGradient(
-                    colors: [.white, .orange.opacity(0.7), .clear],
-                    center: UnitPoint(x: 0.5, y: 0.78),
-                    startRadius: 0,
-                    endRadius: min(proxy.size.width, proxy.size.height) * 0.22
-                )
+    private func updateDial(from old: SkySource, to new: SkySource) {
+        if old.phase != new.phase {
+            let progress = old.timer.flatMap { timer -> Double? in
+                guard timer.plannedDuration > 0 else { return nil }
+                return min(1, max(0, model.elapsedForDisplay(timer) / timer.plannedDuration))
             }
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-            .transition(.opacity)
+            departure = DialDeparture(minutes: old.minutes, progress: progress)
         }
-    }
-
-    private func animateCompletionSunrise() async {
-        sunrise = false
-        guard !reduceMotion, model.hasActiveCompletionAlert else { return }
-        withAnimation(.easeOut(duration: 0.45)) { sunrise = true }
-        try? await Task.sleep(for: .milliseconds(650))
-        guard !Task.isCancelled else { return }
-        withAnimation(.easeIn(duration: 0.85)) { sunrise = false }
+        guard dots.completedToday != new.completedToday else { return }
+        dots.update(
+            completedToday: new.completedToday,
+            departing: old.timer?.id != new.timer?.id ? old.timer : nil,
+            history: model.history,
+            reduceMotion: reduceMotion
+        )
     }
 
     @ViewBuilder
     private var dialContent: some View {
+        // Present the new count and its charge together, even when the dial switches to idle.
+        let count = dots.completedToday ?? model.completedFocusCountToday
         if let timer = model.activeTimer {
-            TimerDial(timer: timer, model: model, layout: usesCompactDial ? .landscape : layout)
+            TimerDial(timer: timer, model: model, layout: usesCompactDial ? .landscape : layout, completedFocusCount: count)
         } else {
             IdleTimerDial(
                 phase: model.selectedPhase,
                 minutes: model.durationMinutes(for: model.selectedPhase),
                 layout: usesCompactDial ? .landscape : layout,
-                completedFocusCount: model.completedFocusCountToday
+                completedFocusCount: count
             )
         }
     }

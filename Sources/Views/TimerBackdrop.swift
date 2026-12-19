@@ -2,6 +2,7 @@ import SwiftUI
 
 struct TimerBackdrop: View {
     @Environment(\.colorScheme) private var colorScheme
+    var sky = DialSkyFrame(phase: .focus)
 
     /// Glow diameter follows the smaller container dimension so the wash
     /// covers phones and wide windows alike instead of banding past a
@@ -47,7 +48,8 @@ struct TimerBackdrop: View {
 
     private func glow(in size: CGSize) -> some View {
         Circle()
-            .fill(PomodoroughTheme.ticket.opacity(colorScheme == .dark ? 0.06 : 0.14))
+            .fill(sky.tint(day: PomodoroughTheme.ticket, shortBreak: PomodoroughTheme.mint, longBreak: PomodoroughTheme.platform, via: sky.twilightBlue)
+                .opacity(colorScheme == .dark ? 0.06 : 0.14))
             .frame(width: Self.glowDiameter(for: size), height: Self.glowDiameter(for: size))
             .blur(radius: 18)
             .offset(Self.glowOffset(for: size))
@@ -55,7 +57,7 @@ struct TimerBackdrop: View {
 
     private func band(in size: CGSize) -> some View {
         RoundedRectangle(cornerRadius: 80)
-            .fill(PomodoroughTheme.signal.opacity(colorScheme == .dark ? 0.06 : 0.08))
+            .fill(sky.ringAccent.opacity(colorScheme == .dark ? 0.06 : 0.08))
             .frame(width: Self.bandSize(for: size).width, height: Self.bandSize(for: size).height)
             .rotationEffect(.degrees(-14))
             .blur(radius: 20)

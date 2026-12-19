@@ -119,7 +119,11 @@ struct TimerScreen: View {
                 }
             #endif
         }
-        .background(TimerBackdrop())
+        .background {
+            DialSkyTransition(phase: model.activeTimer?.phase ?? model.selectedPhase) { sky in
+                TimerBackdrop(sky: sky)
+            }
+        }
         .navigationTitle("Timer")
         .inlineNavigationTitleIfSupported()
         .refreshable { await model.refreshForPull() }

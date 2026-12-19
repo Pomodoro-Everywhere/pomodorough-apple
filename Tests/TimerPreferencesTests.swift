@@ -79,6 +79,82 @@ struct TimerPreferencesTests {
         }
     }
 
+    @Test(arguments: TimerPhase.allCases, TimerPhase.allCases)
+    func dialColorsAndRimTravelTogether(from: TimerPhase, to: TimerPhase) {
+        guard from != to else { return }
+        let start = DialSkyFrame.weights(for: from)
+        let end = DialSkyFrame.weights(for: to)
+        var previous = DialSkyFrame(phase: from)
+        for step in 0...100 {
+            let amount = Double(step) / 100
+            var delta = end - start
+            delta.scale(by: amount)
+            let frame = DialSkyFrame(weights: start + delta, destination: to)
+            #expect(abs(frame.arrival - amount) < 0.0001)
+            for color in [\DialSkyFrame.halo, \.track, \.ringAccent] {
+                let a = previous[keyPath: color].resolve(in: EnvironmentValues())
+                let b = frame[keyPath: color].resolve(in: EnvironmentValues())
+                #expect(max(abs(a.red - b.red), abs(a.green - b.green), abs(a.blue - b.blue)) < 0.10)
+            }
+            previous = frame
+        }
+        #expect(previous == DialSkyFrame(phase: to))
+        let accent = previous.ringAccent.resolve(in: EnvironmentValues())
+        let expected = PomodoroughTheme.accent(for: to).resolve(in: EnvironmentValues())
+        #expect(abs(accent.red - expected.red) < 0.001)
+        #expect(abs(accent.green - expected.green) < 0.001)
+        #expect(abs(accent.blue - expected.blue) < 0.001)
+    }
+
+    @Test(arguments: Array(1...9))
+    func onlyTheNewFocusDotChargesAndEveryFourthBloomIsLarger(count: Int) {
+        var dots = FocusDotProgress()
+        let timer = TestFixtures.timer(status: .running, elapsed: 60_000)
+        let row = TestFixtures.history(id: timer.id, durationMs: 60_000, date: .now)
+        dots.update(completedToday: count - 1, departing: nil, history: [], reduceMotion: false)
+        #expect(dots.startedAt == nil)
+        dots.update(completedToday: count, departing: timer, history: [row], reduceMotion: false)
+        #expect(dots.startedAt != nil)
+        let slot = LongBreakProgressIndicator(completedToday: count).progress
+        let charging = FocusFirework(progress: slot, elapsed: 0.2)
+        let release = FocusFirework(progress: slot, elapsed: 0.53)
+        let settled = FocusFirework(progress: slot, elapsed: FocusFirework.duration)
+        #expect(charging.fill(slot: slot) > 0 && charging.fill(slot: slot) < 1)
+        #expect(release.pulse > 0.99 && release.fill(slot: slot) == 1)
+        #expect(settled.pulse < 0.001 && settled.fill(slot: slot) == 1)
+        for other in 1...4 where other != slot {
+            #expect(charging.fill(slot: other) == (other < slot ? 1 : 0))
+        }
+        if count.isMultiple(of: 4) {
+            #expect(release.bursts.count == 2)
+            #expect(release.bursts[0].spread > 1.5 && release.bursts[1].delay > 0)
+        } else {
+            #expect(release.bursts.count == 1 && release.bursts[0].spread == 1)
+        }
+        dots.update(completedToday: count - 1, departing: nil, history: [], reduceMotion: false)
+        dots.update(completedToday: count, departing: timer, history: [row], reduceMotion: false)
+        #expect(dots.startedAt == nil)
+    }
+
+    @Test func fireworkSkipsRestoresSyncBreaksCancellationsAndReducedMotion() {
+        let focus = TestFixtures.timer(status: .running, elapsed: 0)
+        let rest = TestFixtures.timer(status: .running, elapsed: 0, phase: .shortBreak)
+        let row = TestFixtures.history(id: focus.id, durationMs: 60_000, date: .now)
+        let cancel = TestFixtures.history(id: focus.id, status: "canceled", durationMs: 60_000, date: .now)
+        let sync = TestFixtures.history(id: "remote", durationMs: 60_000, date: .now)
+        let cases: [(Int, CanonicalTimer?, HistoryItem, Bool)] = [
+            (4, nil, row, false), (4, rest, row, false), (4, focus, cancel, false),
+            (4, focus, sync, false), (5, focus, row, false), (4, focus, row, true)
+        ]
+        for (count, timer, completion, reduceMotion) in cases {
+            var dots = FocusDotProgress()
+            dots.update(completedToday: 3, departing: timer, history: [completion], reduceMotion: reduceMotion)
+            #expect(dots.startedAt == nil)
+            dots.update(completedToday: count, departing: timer, history: [completion], reduceMotion: reduceMotion)
+            #expect(dots.startedAt == nil)
+        }
+    }
+
     @Test func focusRainNeedsAnActiveForegroundFocusAndExplicitOptIn() {
         let focus = TestFixtures.timer(status: .running, elapsed: 0)
         #expect(FocusRain.shouldPlay(enabled: true, foreground: true, timer: focus))

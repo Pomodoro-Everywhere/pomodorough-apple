@@ -2,10 +2,9 @@ import SwiftUI
 
 struct LandscapeDialFace: View {
     @Environment(\.dialSkyFrame) private var skyFrame
+    @Environment(\.departingDial) private var departure
     private var sky: DialSkyFrame { skyFrame ?? DialSkyFrame(phase: phase) }
     @AppStorage(DialTheme.storageKey, store: DefaultStorageLocation.defaults) private var theme = DialTheme.alpine
-    private var daylight: Bool { !sky.dark }
-    private var readoutInk: Color { daylight ? PomodoroughTheme.platformDeep : PomodoroughTheme.ticket }
 
     @ScaledMetric(relativeTo: .caption) private var captionSize: CGFloat = 12
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -24,19 +23,24 @@ struct LandscapeDialFace: View {
         .background { sky.background(theme).clipShape(.rect(cornerRadius: 24)) }
         .overlay {
             RoundedRectangle(cornerRadius: 24)
-                .stroke(PomodoroughTheme.porcelain.opacity(0.22), lineWidth: 1.5)
+                .stroke(sky.track.opacity(0.22), lineWidth: 1.5)
             GeometryReader { geometry in
                 let inset = min(geometry.size.width, geometry.size.height) * 0.04
-                RoundedRectangle(cornerRadius: max(0, 24 - inset))
-                    .trim(from: 0, to: max(0, min(1, progress)))
-                    .stroke(
-                        PomodoroughTheme.accent(for: phase), style: StrokeStyle(lineWidth: inset * 0.68, lineCap: .round)
-                    )
-                    .padding(inset)
+                if let prior = departure?.progress, sky.arrival < 1 {
+                    rim(prior, inset: inset).opacity(1 - sky.arrival)
+                }
+                rim(progress, inset: inset)
             }
             .allowsHitTesting(false)
             .accessibilityHidden(true)
         }
+    }
+
+    private func rim(_ value: Double, inset: CGFloat) -> some View {
+        RoundedRectangle(cornerRadius: max(0, 24 - inset))
+            .trim(from: 0, to: max(0, min(1, value)))
+            .stroke(sky.ringAccent, style: StrokeStyle(lineWidth: inset * 0.68, lineCap: .round))
+            .padding(inset)
     }
 
     private func readout(size: CGSize) -> some View {
@@ -45,17 +49,19 @@ struct LandscapeDialFace: View {
         return VStack(spacing: labelSize * 0.35) {
             Spacer(minLength: 0)
             countdown(size: size, labelFont: labelFont, spacing: labelSize * 0.35)
+                .zIndex(1)
             HStack(spacing: labelSize * 0.75) {
                 // Read as part of the timer element's value.
                 if !isIdle {
                     Text(status)
+                        .zIndex(1)
                         .font(labelFont)
-                        .foregroundStyle(daylight ? PomodoroughTheme.platformDeep : PomodoroughTheme.sky)
+                        .foregroundStyle(sky.labelInk)
                         .lineLimit(1)
                         .minimumScaleFactor(0.5)
                         .accessibilityHidden(true)
                 }
-                LongBreakProgressIndicator(completedToday: completedFocusCount, color: readoutInk, font: labelFont)
+                LongBreakProgressIndicator(completedToday: completedFocusCount, color: sky.digitInk, font: labelFont)
             }
 
             Spacer(minLength: 0)
@@ -69,7 +75,7 @@ struct LandscapeDialFace: View {
             Label { Text(phase.title) } icon: { DialSkySymbol(frame: sky) }
                 .labelStyle(.titleAndIcon)
                 .font(labelFont)
-                .foregroundStyle(daylight ? PomodoroughTheme.platformDeep : PomodoroughTheme.accent(for: sky.breakPhase))
+                .foregroundStyle(sky.ink(day: PomodoroughTheme.platformDeep, night: sky.ringAccent))
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
 
@@ -86,7 +92,7 @@ struct LandscapeDialFace: View {
                 .monospacedDigit()
                 .minimumScaleFactor(0.45)
                 .lineLimit(1)
-                .foregroundStyle(readoutInk)
+                .foregroundStyle(sky.digitInk)
                 .accessibilityIdentifier("AP08-countdown-digits")
         }
         .timerAccessibilityElement(phase: phase, status: status, timeText: timeText)

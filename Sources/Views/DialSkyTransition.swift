@@ -4,6 +4,7 @@ import SwiftUI
 struct DialSkyFrame: Equatable {
     let night: Double
     let breakPhase: TimerPhase
+    let longBreakShare: Double
     private let destination: TimerPhase
     private let sunset: Bool
 
@@ -15,7 +16,8 @@ struct DialSkyFrame: Equatable {
         self.destination = destination
         self.sunset = sunset ?? destination.isBreak
         night = min(1, max(0, weights.first + weights.second))
-        breakPhase = weights.second > weights.first ? .longBreak : .shortBreak
+        longBreakShare = night > 0 ? min(1, max(0, weights.second / night)) : 0
+        breakPhase = longBreakShare > 0.5 ? .longBreak : .shortBreak
     }
 
     static func weights(for phase: TimerPhase) -> AnimatablePair<Double, Double> {
@@ -28,11 +30,38 @@ struct DialSkyFrame: Equatable {
     var moon: DialSkyOrbit { DialSkyOrbit(distance: sunset ? night - 1 : 1 - night, departing: !destination.isBreak) }
     var twilight: Double { 4 * night * (1 - night) }
 
+    var arrival: Double {
+        switch destination {
+        case .focus: 1 - night
+        case .shortBreak: night * (1 - longBreakShare)
+        case .longBreak: night * longBreakShare
+        }
+    }
+
+    // A deep blue crossing keeps the sky chromatic through the change of ink.
+    var twilightBlue: Color {
+        let depth = min(1, max(0, (night - 0.54) / 0.28))
+        return Color(red: 0.20, green: 0.48, blue: 0.69)
+            .mix(with: Color(red: 0.05, green: 0.14, blue: 0.27), by: depth)
+    }
+
+    func tint(day: Color, shortBreak: Color, longBreak: Color, via dusk: Color) -> Color {
+        let moonlight = shortBreak.mix(with: longBreak, by: longBreakShare)
+        return day.mix(with: moonlight, by: night).mix(with: dusk, by: twilight)
+    }
+
+    func ink(day: Color, night moonlight: Color) -> Color {
+        let contrast = twilight * twilight
+        return dark ? moonlight.mix(with: .white, by: contrast) : day.mix(with: .black, by: contrast)
+    }
+
     func background(_ theme: DialTheme) -> some View {
         ZStack {
-            theme.sky(for: breakPhase)
+            theme.sky(for: .shortBreak)
+            theme.sky(for: .longBreak).opacity(longBreakShare)
             theme.sky(for: .focus).opacity(1 - night)
-            LinearGradient(colors: [.clear, .orange.opacity(0.56)], startPoint: .center, endPoint: .bottom)
+            twilightBlue.opacity(twilight * twilight)
+            LinearGradient(colors: [.clear, .orange.opacity(0.36)], startPoint: UnitPoint(x: 0.5, y: 0.72), endPoint: .bottom)
                 .opacity(twilight)
         }
         .accessibilityHidden(true)
@@ -73,7 +102,6 @@ struct DialSkyOrbit: Sendable {
 }
 
 extension EnvironmentValues {
-    @Entry var departingSkyProgress = 0.5
     @Entry var dialSkyFrame: DialSkyFrame?
 }
 
@@ -87,7 +115,7 @@ struct DialSkyTransition<Content: View>: View {
 
     var body: some View {
         InterpolatedSky(animatableData: DialSkyFrame.weights(for: phase), destination: phase, content: content)
-            .animation(reduceMotion || isDimmed ? nil : .easeInOut(duration: 1.2), value: phase.isBreak)
+            .animation(reduceMotion || isDimmed ? nil : .easeInOut(duration: 1.2), value: phase)
     }
 }
 

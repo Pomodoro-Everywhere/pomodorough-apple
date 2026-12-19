@@ -5,21 +5,21 @@ struct TimerDial: View {
     let timer: CanonicalTimer
     let model: AppModel
     let layout: TimerLayout
+    let completedFocusCount: Int
 
     var body: some View {
         let minutes = Self.minutes(timer)
         let status = timer.status.localizedText
-        let completedFocusCount = model.completedFocusCountToday
         if timer.status == .running {
             TimelineView(.periodic(from: .now, by: 0.25)) { _ in
-                dialFace(minutes: minutes, status: status, completedFocusCount: completedFocusCount)
+                dialFace(minutes: minutes, status: status)
             }
         } else {
-            dialFace(minutes: minutes, status: status, completedFocusCount: completedFocusCount)
+            dialFace(minutes: minutes, status: status)
         }
     }
 
-    private func dialFace(minutes: Int, status: String, completedFocusCount: Int) -> some View {
+    private func dialFace(minutes: Int, status: String) -> some View {
         let elapsed = model.elapsedForDisplay(timer)
         let remaining = model.remainingForDisplay(timer)
         let progress = timer.plannedDuration > 0 ? elapsed / timer.plannedDuration : 0
@@ -36,7 +36,7 @@ struct TimerDial: View {
 
     /// Whole minutes of the running timer, ceiling-rounded like history
     /// display so the dial shows one tick per minute.
-    private static func minutes(_ timer: CanonicalTimer) -> Int {
+    static func minutes(_ timer: CanonicalTimer) -> Int {
         max(1, Int((timer.plannedDurationMs + 59_999) / 60_000))
     }
 
@@ -52,7 +52,7 @@ struct TimerDial: View {
 
 #if DEBUG
 #Preview {
-    TimerDial(timer: PreviewFixtures.runningTimer, model: AppModel.preview(.running), layout: .portrait)
+    TimerDial(timer: PreviewFixtures.runningTimer, model: AppModel.preview(.running), layout: .portrait, completedFocusCount: 0)
         .padding()
         .background(PomodoroughTheme.platform)
 }
