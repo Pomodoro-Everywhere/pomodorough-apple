@@ -6,7 +6,6 @@ struct LandscapeDialFace: View {
     private var sky: DialSkyFrame { skyFrame ?? DialSkyFrame(phase: phase) }
 
     @ScaledMetric(relativeTo: .caption) private var captionSize: CGFloat = 12
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let progress: Double
     let phase: TimerPhase
     let status: String
@@ -79,8 +78,6 @@ struct LandscapeDialFace: View {
                 .minimumScaleFactor(0.5)
 
             Text(timeText)
-                .contentTransition(reduceMotion ? .identity : .numericText(countsDown: true))
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: timeText)
                 .font(
                     .system(
                         size: Self.digitSize(for: size),

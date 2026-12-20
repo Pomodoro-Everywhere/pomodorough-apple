@@ -192,6 +192,19 @@ struct TimerCardLayoutPinningTests {
         #expect(aroundCancel.count == 2)
         #expect(aroundFinish.last?.contains("glassID: .cancel,") == true)
     }
+
+    @Test func countdownDigitsStayCrispWithoutNumericTextBlur() throws {
+        let viewsDirectory = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appending(path: "Sources/Views")
+        let portraitDial = try String(contentsOf: viewsDirectory.appending(path: "PortraitDialFace.swift"), encoding: .utf8)
+        let landscapeDial = try String(contentsOf: viewsDirectory.appending(path: "LandscapeDialFace.swift"), encoding: .utf8)
+        #expect(!portraitDial.contains(".numericText("))
+        #expect(!portraitDial.contains("value: timeText"))
+        #expect(!landscapeDial.contains(".numericText("))
+        #expect(!landscapeDial.contains("value: timeText"))
+    }
 }
 
 // Pins the Apple HIGH-findings fixes: VoiceOver rows, proportional dial,
