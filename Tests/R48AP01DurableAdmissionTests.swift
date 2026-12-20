@@ -263,20 +263,21 @@ struct InFlightTimerControlDeferralTests {
         #expect(model.errorMessage == nil)
     }
 
-    @Test @MainActor
-    func pauseWaitsForRetryAfterLostResumeResponse() async throws {
+    @Test(arguments: [true, false]) @MainActor
+    func pauseWaitsForRetryAfterLostResumeResponse(tapBeforeFailure: Bool) async throws {
         let fixture = try InFlightControlFixture()
         defer { fixture.cleanUp() }
         let model = try await fixture.signedInModel(initialStatus: .paused)
         try #require(model.resume())
         let first = try await fixture.waitForSync(index: 0)
-        try #require(model.pause())
+        if tapBeforeFailure { try #require(model.pause()) }
         first.loseResponse()
         let deadline = ContinuousClock.now.advanced(by: .seconds(5))
         while !model.isOffline, ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(1))
         }
         try #require(model.isOffline)
+        if !tapBeforeFailure { try #require(model.pause()) }
         #expect(model.errorMessage == nil)
         let retry = Task { await model.sync(force: true) }
         let replay = try await fixture.waitForSync(index: 1)
@@ -287,6 +288,38 @@ struct InFlightTimerControlDeferralTests {
         try pause.respond(canonicalStatus: .paused, elapsedMs: 10_000)
         #expect(await retry.value)
         #expect(model.canonicalTimer?.status == .paused)
+    }
+
+    @Test(arguments: [true, false]) @MainActor
+    func stoppedSyncDropsDeferredPause(storageFailure: Bool) async throws {
+        let fixture = try InFlightControlFixture(autoReplyToPause: true)
+        defer { fixture.cleanUp() }
+        let model = try await fixture.signedInModel(initialStatus: .paused)
+        try #require(model.resume())
+        let first = try await fixture.waitForSync(index: 0)
+        try #require(model.pause())
+        fixture.writeFault.value = storageFailure
+        try first.respond(canonicalStatus: .running, elapsedMs: 10_000, omitAck: !storageFailure)
+        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+        while model.isSyncing, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(1))
+        }
+        try #require(!model.isSyncing)
+        if storageFailure {
+            try #require(model.snapshotLoadFailure != nil)
+            fixture.writeFault.value = false
+            InFlightControlProtocol.setInitialStatus(.running, for: fixture.scenario)
+            await model.retrySnapshotLoad()
+        } else {
+            try #require(model.errorMessage != nil && !model.isOffline)
+            let retry = Task { await model.sync(force: true) }
+            let replay = try await fixture.waitForSync(index: 1)
+            try replay.respond(canonicalStatus: .running, elapsedMs: 10_000)
+            _ = await retry.value
+        }
+        #expect(model.canonicalTimer?.status == .running)
+        #expect(fixture.syncCount == (storageFailure ? 1 : 2))
+        await model.stopCentralizedReplicationForTesting()
     }
 
     @Test @MainActor
@@ -327,17 +360,19 @@ private final class InFlightControlFixture {
     let store: AtomicDurableFileStore
     let session: URLSession
     let clock = InFlightControlClock()
+    let writeFault = LockedTestValue(false)
 
-    init() throws {
+    init(autoReplyToPause: Bool = false) throws {
         directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("InFlightControl-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         suite = "PomodoroughTests.InFlightControl.\(UUID().uuidString)"
         defaults = try #require(UserDefaults(suiteName: suite))
-        store = AtomicDurableFileStore(fileURL: directory.appendingPathComponent("workspace.json"))
+        store = AtomicDurableFileStore(fileURL: directory.appendingPathComponent("workspace.json"),
+            afterReplacement: { [writeFault] in if writeFault.value { throw POSIXError(.EIO) } })
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [InFlightControlProtocol.self]
-        configuration.httpAdditionalHeaders = ["X-InFlightControl": scenario]
+        configuration.httpAdditionalHeaders = ["X-InFlightControl": scenario, "X-Auto-Pause": String(autoReplyToPause)]
         session = URLSession(configuration: configuration)
     }
 
@@ -443,6 +478,9 @@ private final class InFlightControlProtocol: URLProtocol, @unchecked Sendable {
             return
         }
         Self.registryLock.withLock { Self.registry[scenario, default: []].append(self) }
+        if request.value(forHTTPHeaderField: "X-Auto-Pause") == "true", sync.commands.first?.type == .pause {
+            try? respond(canonicalStatus: .paused, elapsedMs: 10_000)
+        }
     }
 
     func loseResponse() {
@@ -453,7 +491,8 @@ private final class InFlightControlProtocol: URLProtocol, @unchecked Sendable {
         timerID: String = "timer-inflight-1",
         canonicalStatus: CanonicalTimer.Status?,
         elapsedMs: Int64,
-        serverTime: Date? = nil
+        serverTime: Date? = nil,
+        omitAck: Bool = false
     ) throws {
         let sync = try #require(lock.withLock { decodedRequest })
         let anchor = sync.commands.last?.occurredAt ?? Date(timeIntervalSince1970: 1_784_620_800)
@@ -464,6 +503,7 @@ private final class InFlightControlProtocol: URLProtocol, @unchecked Sendable {
             sync: sync, timerID: timerID, canonicalStatus: canonicalStatus,
             elapsedMs: elapsedMs, anchorText: anchorText, wall: maxWall, counter: maxCounter
         )
+        if omitAck { payload["acknowledgements"] = [] }
         if let serverTime {
             payload["serverTime"] = APIDateCodec.string(from: serverTime)
             payload["serverHlcWallMs"] = Int64(serverTime.timeIntervalSince1970 * 1_000)

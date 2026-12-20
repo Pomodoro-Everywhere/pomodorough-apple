@@ -2772,14 +2772,14 @@ final class AppModel {
         _ = performWorkspaceMutation(.cancelTimer(at: date))
     }
 
-    // While a centralized sync holds a claimed timer command in flight, Core
+    // While a centralized sync holds a timer claim through delivery or retry, Core
     // cannot safely project a dependent timer control against the unacked
     // command (appleWorkspace checks the safe base). Defer the tap with its
     // exact timestamp until the sync round commits so rapid toggles never
     // fail with an ineligible-mutation alert.
     private func deferTimerControlIfSyncInFlight(_ control: DeferredTimerControl) -> Bool {
         guard replicationMode == .centralized,
-              centralizedSyncTask != nil || deferredTimerControl != nil,
+              centralizedSyncTask != nil || isOffline,
               timerState.outgoingSyncClaim?.commands.isEmpty == false else { return false }
         timerControlUsedInProcess = true
         deferredTimerControl = deferredTimerControl?.coalescing(control) ?? control
@@ -3398,6 +3398,7 @@ final class AppModel {
             await invalidateUnauthorizedSession(operation: operation)
             return true
         case .blocksFollowUp:
+            deferredTimerControl = nil
             return false
         }
     }
@@ -4736,6 +4737,7 @@ final class AppModel {
             snapshotLoadFailure = persistence.snapshotLoadFailure
         }
         if snapshotLoadFailure != nil {
+            deferredTimerControl = nil
             roomReplicationController.cancelRetry()
             roomReplicationController.cancelCentralizedStreams()
         }
