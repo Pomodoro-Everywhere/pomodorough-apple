@@ -287,7 +287,6 @@ final class AppModel {
 
     @ObservationIgnored private var centralizedSyncTask: Task<Bool, Never>?
     @ObservationIgnored private var centralizedSyncTaskID: UUID?
-    @ObservationIgnored private var isCentralizedSyncInFlight = false
     @ObservationIgnored private var deferredTimerControl: DeferredTimerControl?
 #if DEBUG
     @ObservationIgnored private var centralizedReplicationStoppedForTesting = false
@@ -2778,23 +2777,17 @@ final class AppModel {
     // command (appleWorkspace checks the safe base). Defer the tap with its
     // exact timestamp until the sync round commits so rapid toggles never
     // fail with an ineligible-mutation alert.
-    private var hasInFlightClaimedTimerCommand: Bool {
-        replicationMode == .centralized
-            && isCentralizedSyncInFlight
-            && timerState.outgoingSyncClaim != nil
-            && !timerState.pendingCommands.isEmpty
-            && timerState.safeProjectionCommands().isEmpty
-    }
-
     private func deferTimerControlIfSyncInFlight(_ control: DeferredTimerControl) -> Bool {
-        guard hasInFlightClaimedTimerCommand else { return false }
+        guard replicationMode == .centralized,
+              centralizedSyncTask != nil || deferredTimerControl != nil,
+              timerState.outgoingSyncClaim?.commands.isEmpty == false else { return false }
         timerControlUsedInProcess = true
         deferredTimerControl = deferredTimerControl?.coalescing(control) ?? control
         return true
     }
 
     private func drainDeferredTimerControl() {
-        guard let control = deferredTimerControl, !hasInFlightClaimedTimerCommand else { return }
+        guard let control = deferredTimerControl else { return }
         deferredTimerControl = nil
         guard !isWorkspaceMutationBlocked, snapshotLoadFailure == nil else { return }
         applyDeferredTimerControl(control)
@@ -3135,7 +3128,6 @@ final class AppModel {
     private func runSync(
         _ lease: CentralizedAccountSessionCoordinator.SyncLease
     ) async -> Bool {
-        isCentralizedSyncInFlight = true
         var allowsFollowUpSync = true
         var installed = false
         defer {
@@ -3162,17 +3154,9 @@ final class AppModel {
             hintedFollowUp: hintedFollowUp,
             allowsFollowUp: allowsFollowUp
         )
-        isCentralizedSyncInFlight = false
         if applyCoordinatorTransition(finish) == .synchronize {
-            Task { [weak self] in
-                guard let self else { return }
-                if !(await self.sync(force: true)), !self.isCentralizedSyncInFlight {
-                    self.drainDeferredTimerControl()
-                }
-            }
-            return
+            Task { [weak self] in await self?.sync(force: true) }
         }
-        drainDeferredTimerControl()
     }
 
     private func performSync(

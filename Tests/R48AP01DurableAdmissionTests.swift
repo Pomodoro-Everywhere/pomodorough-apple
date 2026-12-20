@@ -204,7 +204,9 @@ struct InFlightTimerControlDeferralTests {
         #expect(model.errorMessage == nil)
 
         fixture.clock.advance(by: 3)
-        try round1.respond(canonicalStatus: .running, elapsedMs: 10_000)
+        #expect(model.pause()) // A repeated tap must keep the first timestamp.
+        // The server samples time halfway through this seven-second request.
+        try round1.respond(canonicalStatus: .running, elapsedMs: 10_000, serverTime: tapDate.addingTimeInterval(-0.5))
         let round2 = try await fixture.waitForSync(index: 1)
         #expect(round2.commands.map(\.type) == [.pause])
         #expect(round2.commands[0].timerId == timerID)
@@ -262,6 +264,32 @@ struct InFlightTimerControlDeferralTests {
     }
 
     @Test @MainActor
+    func pauseWaitsForRetryAfterLostResumeResponse() async throws {
+        let fixture = try InFlightControlFixture()
+        defer { fixture.cleanUp() }
+        let model = try await fixture.signedInModel(initialStatus: .paused)
+        try #require(model.resume())
+        let first = try await fixture.waitForSync(index: 0)
+        try #require(model.pause())
+        first.loseResponse()
+        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+        while !model.isOffline, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(1))
+        }
+        try #require(model.isOffline)
+        #expect(model.errorMessage == nil)
+        let retry = Task { await model.sync(force: true) }
+        let replay = try await fixture.waitForSync(index: 1)
+        #expect(replay.commands.map(\.id) == first.commands.map(\.id))
+        try replay.respond(canonicalStatus: .running, elapsedMs: 10_000)
+        let pause = try await fixture.waitForSync(index: 2)
+        #expect(pause.commands.map(\.type) == [.pause])
+        try pause.respond(canonicalStatus: .paused, elapsedMs: 10_000)
+        #expect(await retry.value)
+        #expect(model.canonicalTimer?.status == .paused)
+    }
+
+    @Test @MainActor
     func staleDeferredPauseIsDroppedWhenRemoteClearsTimer() async throws {
         let fixture = try InFlightControlFixture()
         defer { fixture.cleanUp() }
@@ -281,13 +309,12 @@ struct InFlightTimerControlDeferralTests {
     }
 }
 
-@MainActor
-private final class InFlightControlClock {
-    var now = Date(timeIntervalSince1970: 1_784_620_800)
-    var uptime: TimeInterval = 1_000
+private final class InFlightControlClock: Sendable {
+    private let seconds = LockedTestValue<TimeInterval>(0)
+    var now: Date { Date(timeIntervalSince1970: 1_784_620_800 + seconds.value) }
+    var uptime: TimeInterval { 1_000 + seconds.value }
     func advance(by seconds: TimeInterval) {
-        now = now.addingTimeInterval(seconds)
-        uptime += seconds
+        self.seconds.value += seconds
     }
 }
 
@@ -338,7 +365,8 @@ private final class InFlightControlFixture {
         InFlightControlProtocol.setInitialStatus(initialStatus, for: scenario)
         try store.write(JSONEncoder.api.encode(state))
         let model = AppModel(
-            api: APIClient(session: session, keychain: StaticTokenStore()),
+            api: APIClient(session: session, keychain: StaticTokenStore(),
+                           wallNow: { [clock] in clock.now }, uptime: { [clock] in clock.uptime }),
             defaults: defaults,
             durableLocalStore: store,
             roomStore: TestFixtures.emptyIrohRoomStore(in: directory),
@@ -381,8 +409,8 @@ private final class InFlightControlFixture {
 
 private final class InFlightControlProtocol: URLProtocol, @unchecked Sendable {
     private static let registryLock = NSLock()
-    private static var registry: [String: [InFlightControlProtocol]] = [:]
-    private static var initialStatuses: [String: CanonicalTimer.Status?] = [:]
+    nonisolated(unsafe) private static var registry: [String: [InFlightControlProtocol]] = [:]
+    nonisolated(unsafe) private static var initialStatuses: [String: CanonicalTimer.Status?] = [:]
     private let lock = NSRecursiveLock()
     private var stopped = false
     private var decodedRequest: SyncRequest?
@@ -414,23 +442,32 @@ private final class InFlightControlProtocol: URLProtocol, @unchecked Sendable {
             try? respond(canonicalStatus: status, elapsedMs: 10_000)
             return
         }
-        Self.registryLock.withLock { registry[scenario, default: []].append(self) }
+        Self.registryLock.withLock { Self.registry[scenario, default: []].append(self) }
+    }
+
+    func loseResponse() {
+        client?.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost))
     }
 
     func respond(
         timerID: String = "timer-inflight-1",
         canonicalStatus: CanonicalTimer.Status?,
-        elapsedMs: Int64
+        elapsedMs: Int64,
+        serverTime: Date? = nil
     ) throws {
         let sync = try #require(lock.withLock { decodedRequest })
         let anchor = sync.commands.last?.occurredAt ?? Date(timeIntervalSince1970: 1_784_620_800)
         let anchorText = APIDateCodec.string(from: anchor) ?? "2026-07-21T08:00:00.000Z"
         let maxWall = max(1_784_620_800_000, sync.commands.map(\.hlcWallMs).max() ?? 0)
         let maxCounter = (sync.commands.map(\.hlcCounter).max() ?? 4) + 1
-        let payload = Self.syncPayload(
+        var payload = Self.syncPayload(
             sync: sync, timerID: timerID, canonicalStatus: canonicalStatus,
             elapsedMs: elapsedMs, anchorText: anchorText, wall: maxWall, counter: maxCounter
         )
+        if let serverTime {
+            payload["serverTime"] = APIDateCodec.string(from: serverTime)
+            payload["serverHlcWallMs"] = Int64(serverTime.timeIntervalSince1970 * 1_000)
+        }
         deliver(try JSONSerialization.data(withJSONObject: payload))
     }
 
