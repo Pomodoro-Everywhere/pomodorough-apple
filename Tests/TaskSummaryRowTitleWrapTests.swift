@@ -28,6 +28,35 @@ struct TaskSummaryRowTitleWrapTests {
         #expect(long - oneLine >= lineHeight * 1.5, "one line \(oneLine) pt, long title \(long) pt")
     }
 
+    @Test(arguments: [false, true])
+    func compactRowStaysDenseForSingleLineTask(isFocusTask: Bool) throws {
+        let task = try #require(FocusTask(title: "Work"))
+        let summary = TaskDailySummary(task: task, finishedPomodoros: 0, timeSpentMs: 0)
+        let row = TaskSummaryRow(summary: summary, isFocusTask: isFocusTask, delete: {})
+            .environment(\.horizontalSizeClass, .compact)
+            .environment(\.dynamicTypeSize, .large)
+        let host = UIHostingController(rootView: row)
+        let size = host.sizeThatFits(in: CGSize(width: CGFloat(369), height: .greatestFiniteMagnitude))
+        #expect(size.height >= 44, "compact row keeps 44pt touch floor: \(size)")
+        #expect(size.height <= 64, "compact row should fit on one dense line: \(size)")
+    }
+
+    @Test func narrowRegularBoardKeepsBothFocusButtonsVisible() throws {
+        let model = try InProcessUIHost.makeModel(tasks: ["Deep work", "Plan"])
+        let board = TasksScreen(model: model, embedded: true)
+            .environment(PendingTaskDeletion())
+            .environment(\.horizontalSizeClass, .regular)
+        let snapshot = try InProcessUIHost.render(board, size: CGSize(width: 340, height: 560))
+        let buttons = try #require(RenderedImagePixels.bounds(
+            in: CGRect(x: 0, y: 220, width: 340, height: 340), of: snapshot
+        ) { r, g, b in r > 225 && g > 180 && b < 120 })
+        #expect(buttons.height >= 88)
+        #expect(buttons.width >= 43)
+        #expect(buttons.maxX <= 340)
+        #expect(snapshot.drawnTexts.contains("len:\("Deep work".count)"))
+        #expect(snapshot.drawnTexts.contains("len:\("Plan".count)"))
+    }
+
     private func rowHeight(title: String, isFocusTask: Bool, width: CGFloat) throws -> CGFloat {
         let task = try #require(FocusTask(title: title))
         let summary = TaskDailySummary(task: task, finishedPomodoros: 2, timeSpentMs: 50 * 60_000)

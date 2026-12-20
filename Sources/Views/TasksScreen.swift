@@ -81,6 +81,8 @@ struct TasksScreen: View {
                     )
                     TaskComposerSection(model: model, suppliedTitle: suppliedNewTaskTitle)
                     taskBoard(visibleSummaries)
+                        // Reserve room for three touch targets, the title, insets and both totals.
+                        .environment(\.narrowTaskBoard, proxy.size.width < 4 * (3 * 44))
 #if os(iOS)
                     if coreCapabilities.supportsTaskRename && !visibleSummaries.isEmpty {
                         TaskBoardRenameHint()
@@ -112,7 +114,8 @@ struct TasksScreen: View {
             } else {
                 TextField("Search tasks", text: $search)
                     .textFieldStyle(.roundedBorder)
-                    .padding()
+                    .padding(.horizontal)
+                    .frame(minHeight: 44)
                 TaskBoardHeader()
                 if matches.isEmpty { Text("No matching tasks").padding() }
                 openTasks(matches.filter { !done.contains($0.id) })
@@ -122,8 +125,9 @@ struct TasksScreen: View {
                         rows(folded)
                     } label: {
                         Label("Completed (\(folded.count))", systemImage: "checkmark.circle")
+                            .frame(minHeight: 44)
                     }
-                    .padding()
+                    .padding(.horizontal)
                 }
             }
         }
@@ -144,7 +148,7 @@ struct TasksScreen: View {
         let todayTasks = open.filter { model.taskBoardPlan.isPinned($0.id, on: today) }
         let backlog = open.filter { !model.taskBoardPlan.isPinned($0.id, on: today) }
         if !todayTasks.isEmpty {
-            Label("Today", systemImage: "pin.fill").font(.headline).padding()
+            Label("Today", systemImage: "pin.fill").font(.headline).padding(.horizontal)
             rows(todayTasks)
         }
         if !backlog.isEmpty {
@@ -152,9 +156,9 @@ struct TasksScreen: View {
                 rows(backlog)
             } label: {
                 Label("Backlog (\(backlog.count))", systemImage: "tray")
+                    .frame(minHeight: 44)
             }
             .padding(.horizontal)
-            .padding(.vertical)
         }
     }
 

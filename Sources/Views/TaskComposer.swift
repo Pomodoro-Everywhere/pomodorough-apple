@@ -49,7 +49,8 @@ struct TaskComposer: View {
                 Text("Add task")
                     .foregroundStyle(addButtonLabel)
             }
-            .padding()
+            .padding(dynamicTypeSize.isAccessibilitySize ? .all : .horizontal)
+            .frame(minHeight: 44)
             .background(addButtonFill, in: Capsule())
         }
         .buttonStyle(.plain)
