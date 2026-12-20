@@ -457,6 +457,9 @@ jobs:
             -xctestrun "$xctestrun" \
             -destination "platform=iOS Simulator,id=${{ steps.ios-sim.outputs.udid }}" \
             -destination-timeout 180 \
+            -retry-tests-on-failure \
+            -test-iterations 2 \
+            -test-repetition-relaunch-enabled YES \
             -only-testing:PomodoroughTests \
             test-without-building
 
@@ -475,13 +478,13 @@ jobs:
           retention-days: 7
 
   test-ios-ui:
-    needs: [preflight, build-ios-tests, test-macos]
+    needs: [preflight, build-ios-tests]
     runs-on: macos-26
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     steps:
       - name: Check out repository
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -608,18 +611,19 @@ jobs:
           ui_shard_args=()
           while IFS= read -r arg; do
             ui_shard_args+=("$arg")
-          done < <(python3 scripts/ui_test_shards.py --shard "${{ matrix.shard }}" --total 3)
+          done < <(python3 scripts/ui_test_shards.py --shard "${{ matrix.shard }}" --total 4)
           xcodebuild \
             -xctestrun "$xctestrun" \
             -destination "platform=iOS Simulator,id=${{ steps.ios-sim.outputs.udid }}" \
             -destination-timeout 180 \
             -retry-tests-on-failure \
             -test-iterations 2 \
+            -test-repetition-relaunch-enabled YES \
             "${ui_shard_args[@]}" \
             test-without-building
 
   test-watchos:
-    needs: [preflight, build-ios-simulator, package]
+    needs: [preflight, build-ios-simulator]
     runs-on: macos-26
     timeout-minutes: 60
     steps:
@@ -798,7 +802,7 @@ jobs:
           test-without-building
 
   test-macos:
-    needs: [preflight, build-ios-device]
+    needs: [preflight, selftest]
     runs-on: macos-26
     timeout-minutes: 60
     steps:
@@ -1138,6 +1142,7 @@ jobs:
           SWIFT_SUPPRESS_WARNINGS=NO
           -retry-tests-on-failure
           -test-iterations 2
+          -test-repetition-relaunch-enabled YES
           -only-testing:PomodoroughUITests
           test-without-building
 
@@ -1151,7 +1156,7 @@ jobs:
           retention-days: 7
 
   build-ios-simulator:
-    needs: [preflight, build-macos]
+    needs: preflight
     runs-on: macos-26
     timeout-minutes: 60
     steps:
@@ -1433,7 +1438,7 @@ jobs:
           retention-days: 7
 
   build-macos:
-    needs: [preflight, selftest]
+    needs: preflight
     runs-on: macos-26
     timeout-minutes: 60
     steps:

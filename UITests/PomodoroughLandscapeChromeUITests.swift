@@ -23,9 +23,12 @@ final class PomodoroughLandscapeChromeUITests: XCTestCase {
         try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .pad, "regular landscape stacks the card")
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
-        defer { XCUIDevice.shared.orientation = .portrait }
         let app = launchResetTestApplication(contentSize: "UICTContentSizeCategoryL",
                                              environment: ["POMODOROUGH_UI_TEST_LAYOUT": "1"])
+        defer {
+            invalidateSharedResetApp(app)
+            XCUIDevice.shared.orientation = .portrait
+        }
         app.buttons["Start focus"].tap()
         XCTAssertTrue(app.buttons["Pause"].waitQuickly(timeout: 10))
         XCUIDevice.shared.orientation = .landscapeLeft
@@ -47,7 +50,10 @@ final class PomodoroughLandscapeChromeUITests: XCTestCase {
             contentSize: contentSize,
             environment: ["POMODOROUGH_UI_TEST_LAYOUT": "1"]
         )
-        defer { XCUIDevice.shared.orientation = .portrait }
+        defer {
+            invalidateSharedResetApp(app)
+            XCUIDevice.shared.orientation = .portrait
+        }
         app.buttons["Start focus"].tap()
         XCTAssertTrue(app.buttons["Pause"].waitQuickly(timeout: 10))
         XCUIDevice.shared.orientation = .landscapeLeft

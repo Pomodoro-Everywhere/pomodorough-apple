@@ -837,7 +837,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
       DERIVED_DATA_PATH: /tmp/PomodoroughDerivedDataUI
@@ -949,7 +949,7 @@ jobs:
           ui_shard_args=()
           while IFS= read -r arg; do
             ui_shard_args+=("$arg")
-          done < <(python3 scripts/ui_test_shards.py --shard "${{ matrix.shard }}" --total 3)
+          done < <(python3 scripts/ui_test_shards.py --shard "${{ matrix.shard }}" --total 4)
           xcodebuild \
             -xctestrun "$xctestrun" \
             -destination "platform=iOS Simulator,id=${{ steps.ios-sim.outputs.udid }}" \
@@ -957,6 +957,7 @@ jobs:
             -resultBundlePath "$UI_RESULT_BUNDLE" \
             -retry-tests-on-failure \
             -test-iterations 2 \
+            -test-repetition-relaunch-enabled YES \
             "${ui_shard_args[@]}" \
             test-without-building
 
@@ -1118,6 +1119,7 @@ jobs:
             -resultBundlePath "$SE_RESULT_BUNDLE" \
             -retry-tests-on-failure \
             -test-iterations 2 \
+            -test-repetition-relaunch-enabled YES \
             -only-testing:PomodoroughUITests \
             test-without-building
 

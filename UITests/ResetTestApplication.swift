@@ -4,6 +4,25 @@ import XCTest
 private var sharedResetApp: XCUIApplication?
 @MainActor
 private var sharedResetContentSize: String?
+@MainActor
+private var sharedResetFailureObserver: SharedResetFailureObserver?
+
+private final class SharedResetFailureObserver: NSObject, XCTestObservation {
+    func testCaseDidFinish(_ testCase: XCTestCase) {
+        guard testCase.testRun?.hasSucceeded == false else { return }
+        MainActor.assumeIsolated {
+            invalidateSharedResetApp()
+        }
+    }
+}
+
+@MainActor
+private func installSharedResetFailureObserverIfNeeded() {
+    guard sharedResetFailureObserver == nil else { return }
+    let observer = SharedResetFailureObserver()
+    sharedResetFailureObserver = observer
+    XCTestObservationCenter.shared.addTestObserver(observer)
+}
 
 /// A silent app on a reset profile in US English, optionally at a forced
 /// text size, launched and waiting on the Timer screen (or onboarding when
@@ -26,9 +45,11 @@ func launchResetTestApplication(
         resolvedEnv["POMODOROUGH_UI_TEST_SKIP_ONBOARDING"] = "1"
     }
     resolvedEnv.merge(environment) { _, new in new }
+    installSharedResetFailureObserverIfNeeded()
     let readyButton = showOnboarding ? "Not now" : "Start focus"
     let targetSize = contentSize ?? "UICTContentSizeCategoryL"
     if XCUIDevice.shared.orientation != .portrait {
+        invalidateSharedResetApp()
         XCUIDevice.shared.orientation = .portrait
     }
     if let app = sharedResetApp, app.state == .runningForeground,
