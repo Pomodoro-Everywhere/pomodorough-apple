@@ -22,7 +22,7 @@ struct PortraitDialFace: View {
 
     @Environment(\.dialSkyFrame) private var skyFrame
     private var sky: DialSkyFrame { skyFrame ?? DialSkyFrame(phase: phase) }
-    @Environment(\.portraitTimerFocus) private var immersive
+    @Environment(\.isPortraitTimerFocused) private var immersive
     @Environment(\.departingDial) private var departure
 
     var body: some View {
@@ -48,9 +48,9 @@ struct PortraitDialFace: View {
             .backgroundPreferenceValue(DialLabelBounds.self) { anchors in
                 labelHalos(anchors, diameter: diameter)
             }
-            .frame(width: diameter * 0.76)
-            .scaleEffect(immersive.wrappedValue ? 1.07 : 1)
-            .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: immersive.wrappedValue)
+            .frame(width: diameter * 0.80)
+            .scaleEffect(immersive ? 1.08 : 1)
+            .animation(reduceMotion ? nil : .spring(duration: 0.40, bounce: 0.0), value: immersive)
         }
         .aspectRatio(1, contentMode: .fit)
     }
@@ -141,8 +141,10 @@ struct PortraitDialFace: View {
                     .foregroundStyle(sky.labelInk)
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
+                    .contentTransition(.identity)
+                    .transaction { $0.animation = nil }
+                    .transition(.opacity.animation(reduceMotion ? nil : .easeOut(duration: 0.10)))
                     .anchorPreference(key: DialLabelBounds.self, value: .bounds) { [$0] }
-                    .transition(.opacity)
             }
         }
         .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: isIdle)

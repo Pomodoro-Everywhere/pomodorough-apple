@@ -35,14 +35,28 @@ struct TimerTaskPicker: View {
     @Bindable var model: AppModel
     let layout: TimerLayout
     var showsRunningHint = true
+    var isPortraitFocused = false
 
     @State private var creatingTask = false
     @State private var choice: FocusAssignment?
+    @State private var cachedHint: String?
+
+    private var focused: Bool {
+        #if os(iOS)
+        isPortraitFocused && model.activeTimer?.status == .running
+        #else
+        portraitTimerFocus.wrappedValue && model.activeTimer?.status == .running
+        #endif
+    }
+
+    private var embedsHint: Bool {
+        focused && layout == .portrait && Self.opensFromWholeRow(for: dynamicTypeSize)
+    }
 
     var body: some View {
         VStack {
-            if showsRunningHint { TimerRunningHint(model: model) }
-            taskChoice
+            if showsRunningHint && !embedsHint { TimerRunningHint(model: model) }
+            pickerBody(for: dynamicTypeSize)
             if let timer = model.activeTimer, timer.phase == .focus, displayedTaskID != model.selectedTaskID {
                 let next = Self.menuTitle(selectedID: model.selectedTaskID, tasks: model.tasks)
                 Text("Next focus: \(next)").font(.subheadline).foregroundStyle(PomodoroughTheme.panelDetail)
@@ -66,46 +80,93 @@ struct TimerTaskPicker: View {
     }
 
     @ViewBuilder
-    private var taskChoice: some View {
-        let minimal = portraitTimerFocus.wrappedValue && model.activeTimer?.status == .running
-        if Self.opensFromWholeRow(for: dynamicTypeSize) {
-            // Keep one Menu identity and row height across focused/unfocused
-            // portrait states, sequencing opacity so the two labels never
-            // ghost over each other mid-transition.
-            taskMenu(label: ZStack {
-                pickerBox(for: dynamicTypeSize)
-                    .opacity(minimal ? 0 : 1)
-                    .animation(sequentialOpacityAnimation(visible: !minimal), value: minimal)
-                    .accessibilityHidden(minimal)
-                Text(selectedTitle)
-                    .font(.headline)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(PomodoroughTheme.panelInk)
-                    .frame(maxWidth: .infinity, minHeight: layout == .landscape ? Self.minimumTouchTarget : 48)
-                    .opacity(minimal ? 1 : 0)
-                    .animation(sequentialOpacityAnimation(visible: minimal), value: minimal)
-                    .accessibilityHidden(!minimal)
-            })
-        } else {
-            pickerBody(for: dynamicTypeSize)
-        }
-    }
-
-    private func sequentialOpacityAnimation(visible: Bool) -> Animation? {
-        guard !reduceMotion else { return nil }
-        return visible ? .easeOut(duration: 0.15).delay(0.08) : .easeIn(duration: 0.08)
-    }
-
-    @ViewBuilder
     func pickerBody(for dynamicTypeSize: DynamicTypeSize) -> some View {
-        if Self.opensFromWholeRow(for: dynamicTypeSize) {
+        if Self.opensFromWholeRow(for: dynamicTypeSize), layout == .portrait {
             // IOS27-05: the whole box is the menu's label, so a tap on the
             // caption or the padding opens it, not only the title line.
-            taskMenu(label: pickerBox(for: dynamicTypeSize))
+            taskMenu(label: portraitMorphingRow(for: dynamicTypeSize))
+                .onChange(of: model.activeTimer?.status, initial: true) {
+                    if let hint = model.runningTimerHint() { cachedHint = hint }
+                }
+        } else if Self.opensFromWholeRow(for: dynamicTypeSize) {
+            if focused {
+                taskMenu(label: minimalTitle.frame(minHeight: Self.minimumTouchTarget))
+            } else {
+                taskMenu(label: pickerBox(for: dynamicTypeSize))
+            }
+        } else if focused {
+            taskMenu(label: minimalTitle.frame(minHeight: Self.minimumTouchTarget))
         } else {
             pickerBox(for: dynamicTypeSize)
         }
+    }
+
+    private func portraitMorphingRow(for dynamicTypeSize: DynamicTypeSize) -> some View {
+        PortraitTaskRowLayout(focused: focused, showsHint: showsRunningHint, minHeight: 48) {
+            Label("Focus task", systemImage: "checklist")
+                .font(.caption.monospaced().bold())
+                .foregroundStyle(PomodoroughTheme.panelDetail)
+                .labelStyle(.titleAndIcon)
+                .opacity(focused ? 0 : 1)
+                .animation(crossfadeAnimation(visible: !focused), value: focused)
+                .accessibilityHidden(true)
+            Text(selectedTitle)
+                .font(.body)
+                .fontWeight(focused ? .semibold : .regular)
+                .foregroundStyle(focused ? PomodoroughTheme.panelInk : PomodoroughTheme.panelAccent)
+                .lineLimit(focused ? 2 : 1)
+                .minimumScaleFactor(Self.pickerScaleFactor(for: dynamicTypeSize))
+                .allowsTightening(true)
+                .multilineTextAlignment(focused ? .center : .trailing)
+                .truncationMode(.tail)
+                .fixedSize(horizontal: false, vertical: true)
+            Image(systemName: "chevron.up.chevron.down")
+                .font(.footnote.bold())
+                .foregroundStyle(PomodoroughTheme.panelAccent)
+                .opacity(focused ? 0 : 1)
+                .animation(crossfadeAnimation(visible: !focused), value: focused)
+                .accessibilityHidden(true)
+            portraitHintLabel
+        }
+        .padding(.horizontal, 14)
+        .background(
+            PomodoroughTheme.panelInset.opacity(focused ? 0 : 0.58),
+            in: .rect(cornerRadius: 12)
+        )
+        .contentShape(.rect(cornerRadius: 12))
+    }
+
+    private func crossfadeAnimation(visible: Bool) -> Animation? {
+        guard !reduceMotion else { return nil }
+        return visible ? .easeOut(duration: 0.20).delay(0.14) : .easeIn(duration: 0.12)
+    }
+
+    private var portraitHintLabel: some View {
+        let visibleHint = focused && showsRunningHint
+        return TimelineView(.everyMinute) { _ in
+            let hintText = model.runningTimerHint() ?? cachedHint ?? " "
+            let a11yHint = visibleHint ? hintText : ""
+            Text(verbatim: hintText)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(PomodoroughTheme.panelDetail)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityHidden(!visibleHint)
+                .accessibilityLabel(Text(verbatim: a11yHint))
+        }
+        .geometryGroup()
+        .opacity(visibleHint ? 1 : 0)
+        .scaleEffect(focused ? 1 : 0.90)
+        .animation(crossfadeAnimation(visible: visibleHint), value: visibleHint)
+        .accessibilityHidden(!visibleHint)
+    }
+
+    private var minimalTitle: some View {
+        Text(selectedTitle)
+            .font(.headline)
+            .lineLimit(2)
+            .multilineTextAlignment(.center)
+            .foregroundStyle(PomodoroughTheme.panelInk)
     }
 
     /// System minimum touch target. The landscape row is shorter than the
@@ -391,6 +452,68 @@ private struct TimerTaskComposer: View {
             if await model.addTask(title, selectForTimer: true) { dismiss() }
             saving = false
         }
+    }
+}
+
+private struct PortraitTaskRowLayout: Layout {
+    let focused: Bool
+    let showsHint: Bool
+    let minHeight: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? 0
+        guard subviews.count == 4 else { return CGSize(width: width, height: minHeight) }
+        let leading = subviews[0].sizeThatFits(.unspecified)
+        let chevron = subviews[2].sizeThatFits(.unspecified)
+        let hint = showsHint ? subviews[3].sizeThatFits(ProposedViewSize(width: width, height: nil)) : .zero
+        let unfocusedTitle = subviews[1].sizeThatFits(ProposedViewSize(
+            width: max(0, width - leading.width - chevron.width - 18),
+            height: nil
+        ))
+        let focusedTitle = subviews[1].sizeThatFits(ProposedViewSize(width: width, height: nil))
+        let focusedHeight = (showsHint ? hint.height + 2 : 0) + focusedTitle.height
+        let unfocusedHeight = max(leading.height, unfocusedTitle.height, chevron.height)
+        return CGSize(width: width, height: max(minHeight, focusedHeight, unfocusedHeight))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count == 4 else { return }
+        let leading = subviews[0].sizeThatFits(.unspecified)
+        let chevron = subviews[2].sizeThatFits(.unspecified)
+        let widthProposal = ProposedViewSize(width: bounds.width, height: nil)
+        let hint = showsHint ? subviews[3].sizeThatFits(widthProposal) : .zero
+        let titleMaxWidth = focused ? bounds.width : max(0, bounds.width - leading.width - chevron.width - 18)
+        let titleProposal = ProposedViewSize(width: titleMaxWidth, height: nil)
+        let title = subviews[1].sizeThatFits(titleProposal)
+        let hintBlock = showsHint ? hint.height + 2 : 0
+        let stackTop = bounds.midY - (hintBlock + title.height) / 2
+
+        subviews[0].place(
+            at: CGPoint(x: focused ? bounds.minX - 24 : bounds.minX, y: bounds.midY),
+            anchor: .leading,
+            proposal: .unspecified
+        )
+        subviews[1].place(
+            at: CGPoint(
+                x: focused ? bounds.midX : bounds.maxX - chevron.width - 6 - title.width / 2,
+                y: focused ? stackTop + hintBlock + title.height / 2 : bounds.midY
+            ),
+            anchor: .center,
+            proposal: titleProposal
+        )
+        subviews[2].place(
+            at: CGPoint(x: focused ? bounds.maxX + 16 : bounds.maxX, y: bounds.midY),
+            anchor: .trailing,
+            proposal: .unspecified
+        )
+        subviews[3].place(
+            at: CGPoint(
+                x: bounds.midX,
+                y: focused && showsHint ? stackTop + hint.height / 2 : stackTop + hint.height / 2 - 6
+            ),
+            anchor: .center,
+            proposal: widthProposal
+        )
     }
 }
 

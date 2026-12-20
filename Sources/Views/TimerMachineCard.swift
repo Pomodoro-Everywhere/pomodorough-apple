@@ -23,6 +23,9 @@ struct TimerMachineCard: View {
     /// True while the screen docks Start, Pause and Resume outside the
     /// scrolling portrait card (R54-AU05); the card then leaves them out.
     var docksPrimaryControl = false
+    /// Plain value synchronized with portrait tab-bar hiding so the dial and
+    /// task row transition on the exact same frame as the tab bar.
+    var isPortraitFocused = false
     /// Optional tap action attached only to the non-interactive portrait dial
     /// so revealing hidden tabs never competes with buttons or menus (R56-AP08).
     var onDialTap: (() -> Void)? = nil
@@ -95,6 +98,7 @@ struct TimerMachineCard: View {
             landscapeWidth: landscapeWidth,
             hinge: hinge,
             docksPrimaryControl: docksPrimaryControl,
+            isPortraitFocused: isPortraitFocused,
             onDialTap: onDialTap,
             onShowTabs: onShowTabs
         )
@@ -130,6 +134,7 @@ private struct TimerMachineCardContent: View {
     var landscapeWidth: CGFloat? = nil
     var hinge = TimerHingeLayout(containerSize: .zero, divisions: [])
     var docksPrimaryControl = false
+    var isPortraitFocused = false
     var onDialTap: (() -> Void)? = nil
     var onShowTabs: (() -> Void)? = nil
 
@@ -156,6 +161,7 @@ private struct TimerMachineCardContent: View {
                     portraitContainerSize: portraitContainerSize,
                     hinge: hinge,
                     docksPrimaryControl: docksPrimaryControl,
+                    isPortraitFocused: isPortraitFocused,
                     onDialTap: onDialTap
                 )
             }
@@ -577,6 +583,7 @@ private struct TimerMachineIOSPortraitCard: View {
     var portraitContainerSize: CGSize? = nil
     var hinge = TimerHingeLayout(containerSize: .zero, divisions: [])
     var docksPrimaryControl = false
+    var isPortraitFocused = false
     var onDialTap: (() -> Void)? = nil
     @State private var asidePanelHeight: CGFloat = 0
 
@@ -601,7 +608,7 @@ private struct TimerMachineIOSPortraitCard: View {
                     .frame(maxWidth: compactDialMaxWidth)
                 Spacer(minLength: usesCompactDial ? 8 : 14)
                 VStack(spacing: usesCompactDial ? 8 : 14) {
-                    TimerTaskPicker(model: model, layout: layout)
+                    TimerTaskPicker(model: model, layout: layout, isPortraitFocused: isPortraitFocused)
                     TimerControls(
                         model: model,
                         layout: layout,
@@ -610,6 +617,7 @@ private struct TimerMachineIOSPortraitCard: View {
                         hinge: hinge
                     )
                 }
+                .geometryGroup()
             }
             .padding(usesCompactDial ? TimerPortraitSpacing.compactControlInset : TimerPortraitSpacing.controlInset)
         }

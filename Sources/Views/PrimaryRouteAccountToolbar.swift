@@ -55,10 +55,10 @@ private struct PrimaryRouteAccountToolbar: ViewModifier {
             .toolbar {
                 ToolbarItem(placement: .navigation) {
                     leadingItem
-                        .background { bottomMeasurement }
                 }
                 ToolbarItem(placement: .primaryAction) {
                     accountButton
+                        .background { bottomMeasurement }
                 }
             }
             .sheet(isPresented: $showsAccount) {
