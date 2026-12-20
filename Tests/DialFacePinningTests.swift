@@ -78,6 +78,17 @@ struct DialFacePinningTests {
         #expect(value == 7)
         #expect(SyncToolbarBottomPreferenceKey.defaultValue == 0)
     }
+
+    @Test func dialShadowPresetIsZeroAtDayAndNightAndPeaksAtTwilight() {
+        #expect(DialSkyFrame(phase: .focus).shadowOpacity == 0)
+        #expect(DialSkyFrame(phase: .shortBreak).shadowOpacity == 0)
+        #expect(DialSkyFrame(phase: .longBreak).shadowOpacity == 0)
+        let mid = DialSkyFrame(weights: AnimatablePair(0.5, 0), destination: .shortBreak)
+        #expect(abs(mid.shadowOpacity - 0.59) < 0.001)
+        #expect(mid.dark)
+        let beforeSwitch = DialSkyFrame(weights: AnimatablePair(0.49, 0), destination: .shortBreak)
+        #expect(!beforeSwitch.dark)
+    }
 }
 
 #if os(iOS)

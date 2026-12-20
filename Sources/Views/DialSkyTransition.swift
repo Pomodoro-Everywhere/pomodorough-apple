@@ -47,10 +47,16 @@ struct DialSkyFrame: Equatable {
     }
 
     // Switch ink once at twilight. Interpolating ink through grey loses contrast.
-    var dark: Bool { night >= 0.55 }
+    var dark: Bool { night >= 0.5 }
     var sun: DialSkyOrbit { DialSkyOrbit(distance: sunset ? night : -night, departing: destination.isBreak) }
     var moon: DialSkyOrbit { DialSkyOrbit(distance: sunset ? night - 1 : 1 - night, departing: !destination.isBreak) }
     var twilight: Double { 4 * night * (1 - night) }
+
+    // User shadow preset: day alpha 0, night alpha 0, twilight #3a5a73 @ 0.59, power 4.5.
+    var shadowOpacity: Double {
+        guard night > 0, night < 1 else { return 0 }
+        return 0.59 * pow(sin(night * .pi), 4.5)
+    }
 
     var arrival: Double {
         switch destination {

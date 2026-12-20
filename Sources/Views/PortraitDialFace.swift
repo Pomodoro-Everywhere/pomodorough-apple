@@ -90,25 +90,30 @@ struct PortraitDialFace: View {
             .padding(style.lineWidth / 2)
     }
 
-    // Draw all halos behind the entire stack. A blur on each label can wash out
-    // the text next to it, particularly at large accessibility sizes.
+    // Draw per-element blurred cushions behind the stack during twilight only
+    // (user preset: day 0, night 0, blur 5.5%, spread 1.03 x 1.09, dy 0).
     private func labelHalos(_ anchors: [Anchor<CGRect>], diameter: CGFloat) -> some View {
-        let blur = diameter * 0.035
+        let opacity = sky.shadowOpacity
+        let blur = diameter * 0.055
         return GeometryReader { geometry in
-            let top = (diameter - geometry.size.height) / 2
-            Path { path in
-                for anchor in anchors {
-                    let bounds = geometry[anchor]
-                    let bottom = (top + bounds.maxY) / diameter
-                    let safeWidth: CGFloat = bottom <= 0.54 ? 0.76 : (bottom <= 0.60 ? 0.62 : 0.22)
-                    if top + bounds.minY < diameter * 0.26 || bottom > 0.75 || bounds.width > diameter * safeWidth {
-                        path.addRoundedRect(in: bounds.insetBy(dx: -blur, dy: -blur),
-                                            cornerSize: CGSize(width: blur, height: blur))
+            if opacity > 0.001 {
+                Path { path in
+                    for anchor in anchors {
+                        let bounds = geometry[anchor]
+                        let width = bounds.width * 1.03
+                        let height = bounds.height * 1.09
+                        let ellipse = CGRect(
+                            x: bounds.midX - width / 2,
+                            y: bounds.midY - height / 2,
+                            width: width,
+                            height: height
+                        )
+                        path.addEllipse(in: ellipse)
                     }
                 }
+                .fill(sky.halo.opacity(opacity))
+                .blur(radius: blur)
             }
-            .fill(sky.halo.opacity(0.72))
-            .blur(radius: blur)
         }
         .allowsHitTesting(false)
     }
