@@ -88,6 +88,16 @@ struct InProcessContrastAndStatusTests {
     }
 
     @Test(arguments: [DynamicTypeSize.large, .accessibility5])
+    func syncStatusKeepsItsToolbarSizeAcrossStates(size: DynamicTypeSize) {
+        func measure(_ scenario: AppModel.PreviewScenario) -> CGSize {
+            InProcessUIHost.fittingSize(SyncToolbarStatus(model: .preview(scenario)), dynamicType: size)
+        }
+        let signedIn = measure(.signedIn)
+        #expect(measure(.resolving) == signedIn)
+        #expect(measure(.local) == signedIn)
+    }
+
+    @Test(arguments: [DynamicTypeSize.large, .accessibility5])
     func signedOutStatusChipClearsAAAndDrawsWholeLabel(size: DynamicTypeSize) throws {
         let model = try InProcessUIHost.makeModel(replicationMode: .centralized)
         let chipView = SyncToolbarStatus(model: model)

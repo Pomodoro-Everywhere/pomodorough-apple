@@ -35,7 +35,9 @@ struct SyncToolbarStatus: View {
     /// status label never jumps horizontally or cross-fades two icons on top
     /// of each other.
     private var statusIcon: some View {
-        Image(systemName: isHealthy ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+        Image(systemName: "exclamationmark.triangle.fill")
+            .hidden()
+            .overlay { Image(systemName: isHealthy ? "checkmark.circle.fill" : "exclamationmark.triangle.fill") }
             .foregroundStyle(statusIconColor)
             .opacity(model.isSyncing ? 0 : 1)
             .overlay {
@@ -56,9 +58,16 @@ struct SyncToolbarStatus: View {
     /// about 2.3:1. The pinned secondary grey stays above 4.5:1. Keeping a
     /// single Text identity avoids cross-fading outgoing text past the pill.
     private var statusText: some View {
-        Text(model.syncLabel)
+        Text("Resolving history")
+            .lineLimit(2, reservesSpace: true)
+            .hidden()
+            .overlay {
+                Text(model.syncLabel)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.85)
+            }
             .font(.caption2.monospaced().bold())
-            .lineLimit(1)
             .foregroundStyle(canSync ? AnyShapeStyle(.tint) : AnyShapeStyle(PomodoroughTheme.secondaryText))
     }
 
