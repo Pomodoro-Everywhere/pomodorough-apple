@@ -108,18 +108,10 @@ struct AccountView: View {
             }
         } else {
             Section {
-                Label("Timer works without internet", systemImage: "iphone")
-                    .accessibilityLabel("On-device mode")
-                    .accessibilityValue("Timer works without internet")
                 GoogleSignInPrompt(isOpening: model.isWorking, signIn: model.signIn)
             } header: {
                 Text("On-device mode")
                     .foregroundStyle(PomodoroughTheme.secondaryText)
-                    .accessibilityHidden(true)
-            } footer: {
-                Text("Sign in only if you want to sync this timer and its history across devices.")
-                    .foregroundStyle(PomodoroughTheme.secondaryText)
-                    .accessibilityHidden(true)
             }
         }
     }
@@ -184,9 +176,6 @@ struct AccountView: View {
         Section {
             Button("Sign out", role: .destructive) { confirmsSignOut = true }
                 .disabled(model.isWorking)
-        } footer: {
-            Text("Pending changes are stored on this device until they can sync.")
-                .foregroundStyle(PomodoroughTheme.secondaryText)
         }
     }
 
@@ -314,9 +303,6 @@ struct AccountView: View {
             .disabled(model.isWorking)
         } header: {
             Text("Privacy and account")
-                .foregroundStyle(PomodoroughTheme.secondaryText)
-        } footer: {
-            Text("Account deletion permanently removes your cloud timer, task, history, and session data. Type DELETE to confirm.")
                 .foregroundStyle(PomodoroughTheme.secondaryText)
         }
     }

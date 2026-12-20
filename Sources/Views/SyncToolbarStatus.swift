@@ -15,8 +15,6 @@ struct SyncToolbarStatus: View {
         .accessibilityLabel(String(localized: "Sync status, \(model.syncLabel)"))
         .accessibilityHint(model.isSignedIn ? String(localized: "Sync now") : String(localized: "Sign in to sync across devices"))
         .disabled(!canSync)
-        .animateChange(of: model.syncLabel)
-        .animateChange(of: canSync)
     }
 
     private var canSync: Bool {
@@ -25,15 +23,27 @@ struct SyncToolbarStatus: View {
 
     private var statusLabel: some View {
         HStack(spacing: 6) {
-            if model.isSyncing {
-                ProgressView().controlSize(.small)
-            } else {
-                Image(systemName: isHealthy ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                    .foregroundStyle(statusIconColor)
-                    .accessibilityHidden(true)
-            }
+            statusIcon
             statusText
         }
+        // UIKit resizes the iOS 27 Liquid Glass bar-button capsule on its own
+        // timeline; SwiftUI transitions lag behind it and ghost text outside the pill.
+        .transaction { $0.animation = nil }
+    }
+
+    /// Fixed icon footprint across syncing, healthy, and error states so the
+    /// status label never jumps horizontally or cross-fades two icons on top
+    /// of each other.
+    private var statusIcon: some View {
+        Image(systemName: isHealthy ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+            .foregroundStyle(statusIconColor)
+            .opacity(model.isSyncing ? 0 : 1)
+            .overlay {
+                if model.isSyncing {
+                    ProgressView().controlSize(.small)
+                }
+            }
+            .accessibilityHidden(true)
     }
 
     /// Adaptive icon foreground: navy in Light Mode / sky in Dark Mode when
@@ -43,17 +53,13 @@ struct SyncToolbarStatus: View {
     }
 
     /// IOS27-08: the system dims the label of a disabled bar button to
-    /// about 2.3:1. The pinned secondary grey stays above 4.5:1.
-    @ViewBuilder
+    /// about 2.3:1. The pinned secondary grey stays above 4.5:1. Keeping a
+    /// single Text identity avoids cross-fading outgoing text past the pill.
     private var statusText: some View {
-        let text = Text(model.syncLabel)
+        Text(model.syncLabel)
             .font(.caption2.monospaced().bold())
             .lineLimit(1)
-        if canSync {
-            text
-        } else {
-            text.foregroundStyle(PomodoroughTheme.secondaryText)
-        }
+            .foregroundStyle(canSync ? AnyShapeStyle(.tint) : AnyShapeStyle(PomodoroughTheme.secondaryText))
     }
 
     private var isHealthy: Bool {

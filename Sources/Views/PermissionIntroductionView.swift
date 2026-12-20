@@ -19,9 +19,6 @@ struct PermissionIntroductionView: View {
                         .buttonStyle(.borderedProminent)
                         .controlSize(.large)
                         .disabled(isRequesting)
-                        Text("Start on this device. Set up alerts and sync later in Account.")
-                            .multilineTextAlignment(.center)
-                            .foregroundStyle(PomodoroughTheme.panelDetail)
                     }
                     introduction
                     permissionCards
@@ -39,10 +36,6 @@ struct PermissionIntroductionView: View {
     private var introduction: some View {
         VStack(spacing: 14) {
             RouteClockMark()
-            Text("BEFORE DEPARTURE")
-                .font(.caption.monospaced().bold())
-                .tracking(2)
-                .foregroundStyle(PomodoroughTheme.panelAccent)
             Text("Hear when time is up")
                 .font(.largeTitle.bold())
                 .multilineTextAlignment(.center)
@@ -104,11 +97,6 @@ struct PermissionIntroductionView: View {
             .background(PomodoroughTheme.ticket, in: .rect(cornerRadius: 14))
             .disabled(isRequesting)
             skipButton
-            Text("Permissions are optional. The timer still works while Pomodorough is open.")
-                .font(.footnote)
-                .multilineTextAlignment(.center)
-                .foregroundStyle(PomodoroughTheme.panelMuted)
-                .accessibilityHidden(true)
         }
     }
 

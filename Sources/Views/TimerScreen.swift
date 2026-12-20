@@ -113,7 +113,6 @@ struct TimerScreen: View {
             timerStack(layout: layout, hinge: hinge, geometry: geometry)
                 .animation(reduceMotion ? nil : .default, value: layout)
                 .animateChange(of: model.conflictMessage)
-                .animateChange(of: model.activeTimer?.status)
             #if DEBUG && os(iOS)
                 .overlay(alignment: .topLeading) {
                     layoutTestProbe(size: geometry.size)
@@ -543,14 +542,25 @@ private struct PortraitTimerTabs: ViewModifier {
         state.isTabBarHidden(running: running, eligible: eligible)
     }
 
+    private var focusBinding: Binding<Bool> {
+        Binding(
+            get: { eligible && running && state.isFocused },
+            set: { newValue in
+                let next = eligible && newValue
+                if state.isFocused != next { state.isFocused = next }
+                if focused != next { focused = next }
+            }
+        )
+    }
+
     func body(content: Content) -> some View {
         content
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.32), value: hidden)
+            .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: hidden)
             .toolbar(.visible, for: .navigationBar)
             .toolbar(hidden ? .hidden : .visible, for: .tabBar)
             // A landscape start can finish updating the model during rotation.
             // Only the portrait controls may request focus.
-            .environment(\.portraitTimerFocus, eligible ? $focused : .constant(false))
+            .environment(\.portraitTimerFocus, focusBinding)
             .onAppear {
                 currentEligible = eligible
                 syncFocusFromEnvironment()

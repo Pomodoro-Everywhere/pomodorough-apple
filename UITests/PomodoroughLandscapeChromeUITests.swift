@@ -153,11 +153,8 @@ final class PomodoroughLandscapeChromeUITests: XCTestCase {
         let controls = controlMatches.map { ($0.0, $0.1.first?.frame ?? .zero) }
         let hints = snap.all(type: .staticText) { $0.label.hasPrefix("Ends at ") }
         XCTAssertEqual(hints.count, labels.contains("Pause") ? 1 : 0, "end time while \(state)")
-        let completionHints = snap.all(type: .staticText) { $0.label.hasPrefix("Finish counts elapsed focus time.") }
-        XCTAssertEqual(completionHints.count, labels.contains("Finish timer") ? 1 : 0, "completion hint while \(state)")
         var placed = [("Focus task picker", pickers.first?.frame ?? .zero)] + controls
         placed.append(contentsOf: hints.map { ("End time", $0.frame) })
-        placed.append(contentsOf: completionHints.map { ("Completion hint", $0.frame) })
         let geometry = snap.staticText(matching: "AP01-layout")?.value as? String ?? ""
         print("AU01_OBSERVED \(state) geometry=\(geometry) window=\(window) floor=\(floor) frames=\(placed)")
         if isUITestEvidenceRequested() {

@@ -30,6 +30,8 @@ struct HistoryScreen: View {
             } else {
                 List {
                     HistoryTimetableView(model: model)
+                        .listRowBackground(Rectangle().fill(.background))
+                        .listRowSeparator(.hidden)
                     Section {
                         ForEach(model.history) { item in
                             VStack(alignment: .leading) {
@@ -95,16 +97,12 @@ struct HistoryScreen: View {
         ScrollView {
             ContentUnavailableView(
                 "No sessions yet",
-                systemImage: "clock.badge.questionmark",
-                description: Text("Your first session appears here.")
+                systemImage: "clock.badge.questionmark"
             )
             .frame(maxWidth: .infinity)
             .padding(.top, topPadding)
             .padding(.bottom, bottomInset)
-            .accessibilityRepresentation {
-                Text("No sessions yet")
-                    .accessibilityValue("Your first session appears here.")
-            }
+            .accessibilityElement(children: .combine)
         }
         .refreshable { await model.refreshForPull() }
         .accessibilityAction(named: Text("Refresh sessions")) {

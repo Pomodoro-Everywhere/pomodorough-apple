@@ -190,15 +190,9 @@ struct JoinIrohRoomView: View {
     private var heading: some View {
         HStack(spacing: 14) {
             RouteClockMark(compact: true)
-            VStack(alignment: .leading, spacing: 3) {
-                Text("Peer transfer")
-                    .font(.caption.monospaced().bold())
-                    .tracking(1.2)
-                    .foregroundStyle(PomodoroughTheme.panelAccent)
-                Text("Join an Iroh room")
-                    .font(.title.bold())
-                    .foregroundStyle(PomodoroughTheme.panelInk)
-            }
+            Text("Join an Iroh room")
+                .font(.title.bold())
+                .foregroundStyle(PomodoroughTheme.panelInk)
         }
     }
 

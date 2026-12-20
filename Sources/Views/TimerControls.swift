@@ -4,20 +4,6 @@ extension EnvironmentValues {
     @Entry var portraitTimerFocus: Binding<Bool> = .constant(false)
 }
 
-struct TimerCompletionHint: View {
-    let model: AppModel
-
-    var body: some View {
-        if model.activeTimer?.phase == .focus {
-            Text("Finish counts elapsed focus time. Cancel excludes it from totals.")
-                .font(.footnote)
-                .foregroundStyle(PomodoroughTheme.panelDetail)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-}
-
 struct TimerControls: View {
     @Environment(\.portraitTimerFocus) private var portraitTimerFocus
 
@@ -30,10 +16,9 @@ struct TimerControls: View {
         case showTabs
     }
 
-    private enum ControlState: Hashable {
-        case idle
-        case running
-        case paused
+    private struct SecondaryRowState: Equatable {
+        let isTimerActive: Bool
+        let hasActiveCompletionAlert: Bool
     }
 
     /// The controls one instance shows. The primary control is Start, Pause
@@ -41,7 +26,7 @@ struct TimerControls: View {
     /// dock shows `primaryOnly` and the card shows `secondaryOnly`.
     enum ControlGroup: Sendable {
         case all
-        /// The landscape dial column already displays the completion hint.
+        /// Buttons plus optional show-tabs action for landscape control column.
         case buttonsOnly
         case primaryOnly
         case secondaryOnly
@@ -81,9 +66,8 @@ struct TimerControls: View {
                 controls(glass: false)
             }
         }
-        .animation(reduceMotion ? nil : .smooth(duration: 0.4), value: controlState)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: secondaryRowState)
         .animateChange(of: model.selectedPhase)
-        .animateChange(of: model.hasActiveCompletionAlert)
     }
 
     private var primaryAccessibilityTitle: String {
@@ -93,17 +77,13 @@ struct TimerControls: View {
     }
 
     /// One button row where it fits (mac, iPad, regular-width phones);
-    /// idle phones try the same for Start and Skip. Active phones keep a
-    /// full-width primary button, so Finish/Cancel never
-    /// share the primary row or get squeezed into a "..." truncation.
+    /// compact phones always stack the primary control full-width on its own
+    /// first row across idle and active states so toggling never tears down
+    /// the primary button's structural container or squeezes Finish/Cancel.
     private var singleRow: Bool {
 #if os(macOS)
         return true
 #else
-        if layout == .portrait, horizontalSizeClass == .compact,
-           !dynamicTypeSize.isAccessibilitySize, !model.isTimerActive, hinge.divisions.isEmpty {
-            return true
-        }
         return Self.shouldUseSingleRow(
             horizontal: horizontalSizeClass,
             vertical: verticalSizeClass,
@@ -157,10 +137,7 @@ struct TimerControls: View {
     private func controls(glass: Bool) -> some View {
         switch group {
         case .all:
-            VStack {
-                TimerCompletionHint(model: model)
-                allControls(glass: glass)
-            }
+            allControls(glass: glass)
         case .buttonsOnly:
             if let onShowTabs {
                 VStack(spacing: 14) {
@@ -174,7 +151,6 @@ struct TimerControls: View {
             primaryButton(glass: glass)
         case .secondaryOnly:
             VStack(spacing: 14) {
-                TimerCompletionHint(model: model)
                 secondaryStackedButtons(glass: glass)
             }
         }
@@ -214,23 +190,32 @@ struct TimerControls: View {
 
     @ViewBuilder
     private func finishCancelButtons(glass: Bool) -> some View {
-        controlButton(String(localized: "Finish"), symbol: "flag.fill", glassID: .finish, prominent: false, glass: glass) { model.finish() }
-        controlButton(String(localized: "Cancel"), symbol: "xmark", glassID: .cancel, prominent: false, glass: glass) { model.cancel() }
+        controlButton(String(localized: "Finish"), symbol: "flag.fill", glassID: .finish, prominent: false, glass: glass) {
+            if model.finish() { portraitTimerFocus.wrappedValue = false }
+        }
+        controlButton(String(localized: "Cancel"), symbol: "xmark", glassID: .cancel, prominent: false, glass: glass) {
+            model.cancel()
+            if model.activeTimer?.status != .running { portraitTimerFocus.wrappedValue = false }
+        }
     }
 
     @ViewBuilder
     private func secondaryInlineButtons(glass: Bool) -> some View {
         if model.isTimerActive {
             finishCancelButtons(glass: glass)
+                .transition(secondaryTransition)
             if model.hasActiveCompletionAlert {
                 controlButton(stopSoundTitle, symbol: "speaker.slash", glassID: .stopSound, prominent: false, glass: glass, action: model.stopSound)
+                    .transition(secondaryTransition)
             }
         } else if model.hasActiveCompletionAlert {
             controlButton(stopSoundTitle, symbol: "speaker.slash", glassID: .stopSound, prominent: false, glass: glass, action: model.stopSound)
+                .transition(secondaryTransition)
         } else {
             controlButton(skipTitle, symbol: "forward.fill", glassID: .skip, prominent: false, glass: glass) {
                 model.skipSelectedPhase()
             }
+            .transition(secondaryTransition)
         }
     }
 
@@ -263,15 +248,19 @@ struct TimerControls: View {
     private func secondaryStackedButtons(glass: Bool, pairInline: Bool = true) -> some View {
         if model.isTimerActive, pairInline {
             finishCancelPair(glass: glass)
+                .transition(secondaryTransition)
         } else if model.isTimerActive {
             finishCancelButtons(glass: glass)
+                .transition(secondaryTransition)
         }
         if model.isTimerActive {
             if model.hasActiveCompletionAlert {
                 controlButton(stopSoundTitle, symbol: "speaker.slash", glassID: .stopSound, prominent: false, glass: glass, action: model.stopSound)
+                    .transition(secondaryTransition)
             }
         } else if model.hasActiveCompletionAlert {
             controlButton(stopSoundTitle, symbol: "speaker.slash", glassID: .stopSound, prominent: false, glass: glass, action: model.stopSound)
+                .transition(secondaryTransition)
         } else {
             // Idle second row: keeps the button block two lines tall
             // in every state so the card never jumps, and offers a
@@ -281,7 +270,18 @@ struct TimerControls: View {
             controlButton(skipTitle, symbol: "forward.fill", glassID: .skip, prominent: false, glass: glass) {
                 model.skipSelectedPhase()
             }
+            .transition(secondaryTransition)
         }
+    }
+
+    /// Fade out outgoing secondary controls before revealing the replacement
+    /// row so Skip never draws over Finish/Cancel during a state change.
+    private var secondaryTransition: AnyTransition {
+        if reduceMotion { return .identity }
+        return .asymmetric(
+            insertion: .opacity.animation(.easeOut(duration: 0.14).delay(0.08)),
+            removal: .opacity.animation(.easeIn(duration: 0.08))
+        )
     }
 
     private func showTabsButton(glass: Bool, action: @escaping () -> Void) -> some View {
@@ -332,37 +332,44 @@ struct TimerControls: View {
                     .allowsTightening(true)
             }
         }
-        label.accessibilityHidden(true)
+        label
+            .contentTransition(.identity)
+            .accessibilityHidden(true)
     }
 
-    @ViewBuilder
-    private func primaryButton(glass: Bool) -> some View {
+    private var primarySymbol: String {
+        model.canonicalTimer?.status == .running ? "pause.fill" : "play.fill"
+    }
+
+    private func performPrimaryAction() {
         if model.canonicalTimer?.status == .running {
-            controlButton(String(localized: "Pause"), symbol: "pause.fill", glassID: .primary, prominent: true, glass: glass) { model.pause() }
+            if model.pause() { portraitTimerFocus.wrappedValue = false }
         } else if model.canonicalTimer?.status == .paused {
-            controlButton(String(localized: "Resume"), symbol: "play.fill", glassID: .primary, prominent: true, glass: glass) {
-                if model.resume() { portraitTimerFocus.wrappedValue = true }
-            }
+            if model.resume() { portraitTimerFocus.wrappedValue = true }
         } else {
-            controlButton(
-                String(localized: "Start \(model.selectedPhase.title.lowercased())"),
-                symbol: "play.fill",
-                glassID: .primary,
-                prominent: true,
-                glass: glass,
-                action: { if model.start() { portraitTimerFocus.wrappedValue = true } }
-            )
+            if model.start() { portraitTimerFocus.wrappedValue = true }
         }
     }
 
-    private var controlState: ControlState {
-        if model.canonicalTimer?.status == .running {
-            return .running
-        }
-        if model.canonicalTimer?.status == .paused {
-            return .paused
-        }
-        return .idle
+    /// Single structural button identity across Start, Pause, and Resume so
+    /// toggling timer state updates the label in place instead of tearing down
+    /// and re-materializing the glass control mid-layout.
+    private func primaryButton(glass: Bool) -> some View {
+        controlButton(
+            primaryAccessibilityTitle,
+            symbol: primarySymbol,
+            glassID: .primary,
+            prominent: true,
+            glass: glass,
+            action: performPrimaryAction
+        )
+    }
+
+    private var secondaryRowState: SecondaryRowState {
+        SecondaryRowState(
+            isTimerActive: model.isTimerActive,
+            hasActiveCompletionAlert: model.hasActiveCompletionAlert
+        )
     }
 
     @ViewBuilder
@@ -409,11 +416,9 @@ struct TimerControls: View {
                     .foregroundStyle(prominentText)
                     .controlSize(compact ? .regular : .large)
                     .glassEffectID(glassID, in: glassNamespace)
-                    // Materialize, not matched geometry: morphing the
-                    // primary button across Pause/Resume identities can
-                    // stall mid-flight on the glass engine, freezing the
-                    // hittable frame below the 44pt touch target.
-                    .glassEffectTransition(.materialize)
+                    // Identity avoids glass blur smears and matched-geometry
+                    // stalls that can freeze the hittable frame below 44pt.
+                    .glassEffectTransition(.identity)
             } else {
                 button
                     .buttonStyle(.glass)
@@ -421,7 +426,7 @@ struct TimerControls: View {
                     .foregroundStyle(glassSecondaryText)
                     .controlSize(compact ? .regular : .large)
                     .glassEffectID(glassID, in: glassNamespace)
-                    .glassEffectTransition(.materialize)
+                    .glassEffectTransition(.identity)
             }
         } else {
             button

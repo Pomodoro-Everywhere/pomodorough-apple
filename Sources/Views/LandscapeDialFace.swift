@@ -20,7 +20,6 @@ struct LandscapeDialFace: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background { sky.background.clipShape(.rect(cornerRadius: 24)) }
-        .animateChange(of: status)
         .overlay {
             RoundedRectangle(cornerRadius: 24)
                 .stroke(sky.track.opacity(0.22), lineWidth: 1.5)

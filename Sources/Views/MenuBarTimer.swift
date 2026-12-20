@@ -208,7 +208,6 @@ struct MenuBarTimerMenu: View {
         MenuBarTaskSearch(model: model)
         Divider()
         MenuBarTimerPicker()
-        Text("Total includes today’s completed Pomodoros and the current focus session.")
         Divider()
         Button("Open Pomodorough") {
             openWindow(id: "main")

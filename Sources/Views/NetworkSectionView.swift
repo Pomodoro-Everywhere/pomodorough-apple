@@ -91,17 +91,8 @@ struct NetworkSectionView: View {
     @ViewBuilder
     private var headerContent: some View {
         headerBadge
-        VStack(alignment: .leading, spacing: 3) {
-            Text("SYNC")
-                .font(.caption.monospaced().bold())
-                .tracking(1.2)
-                .foregroundStyle(PomodoroughTheme.panelAccent)
-            Text("Choose how to sync")
-                .font(.title3.bold())
-            Text("Timer stays usable and saved on this device in every mode.")
-                .font(.subheadline)
-                .foregroundStyle(PomodoroughTheme.panelDetail)
-        }
+        Text("Choose how to sync")
+            .font(.title3.bold())
     }
 
     private var headerBadge: some View {
@@ -119,13 +110,13 @@ struct NetworkSectionView: View {
             modeButton(
                 .offline,
                 symbol: "iphone",
-                detail: String(localized: "Save only on this device.")
+                detail: ""
             )
             modeButton(
                 .iroh,
                 symbol: "point.3.filled.connected.trianglepath.dotted",
                 detail: model.hasIrohRoom
-                    ? String(localized: "Sync directly with devices in your room.")
+                    ? ""
                     : String(localized: "Create or join a room to use this option.")
             )
             modeButton(
@@ -142,9 +133,9 @@ struct NetworkSectionView: View {
     /// IOS27-12: a selected but signed-out Cloud line says that it waits for
     /// sign-in, so it never reads as syncing next to a "Signed out" status.
     private var cloudDetail: String {
-        if model.isSignedIn { return String(localized: "Sync through your Pomodorough account.") }
+        if model.isSignedIn { return "" }
         if model.replicationMode == .centralized {
-            return String(localized: "Selected, waiting for sign-in. Sign in with Google to start cloud sync. The timer keeps working on this device.")
+            return String(localized: "Selected, waiting for sign-in. Sign in with Google to start cloud sync.")
         }
         return String(localized: "Sign in with Google to use cloud synchronization.")
     }
@@ -236,9 +227,6 @@ struct NetworkSectionView: View {
 
     private var emptyRoomControls: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Create or join a room")
-                .font(.caption.monospaced().bold())
-                .foregroundStyle(PomodoroughTheme.panelAccent)
             roomCreationForm()
             Button { join() } label: {
                 // IOS27-18: the label fills the 44 pt touch minimum;
@@ -443,7 +431,7 @@ struct ReplicationModeRowLabel: View {
                 titleAndDetail
             }
         } else {
-            HStack(alignment: .top, spacing: 12) {
+            HStack(alignment: detail.isEmpty ? .center : .top, spacing: 12) {
                 icon.frame(minWidth: iconColumnWidth)
                 titleAndDetail
                 Spacer(minLength: 6)
@@ -469,10 +457,12 @@ struct ReplicationModeRowLabel: View {
             Text(title)
                 .font(.headline)
                 .fixedSize(horizontal: false, vertical: true)
-            Text(detail)
-                .font(.caption)
-                .foregroundStyle(isSelected ? PomodoroughTheme.platform : PomodoroughTheme.panelDetail)
-                .fixedSize(horizontal: false, vertical: true)
+            if !detail.isEmpty {
+                Text(detail)
+                    .font(.caption)
+                    .foregroundStyle(isSelected ? PomodoroughTheme.platform : PomodoroughTheme.panelDetail)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 

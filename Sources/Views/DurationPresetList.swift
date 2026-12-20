@@ -9,8 +9,6 @@ struct DurationPresetList: View {
     var body: some View {
         VStack(alignment: .leading) {
             Text("Duration presets").font(.headline)
-            Text("Focus · Short break · Long break, in minutes. Applying a preset updates synced durations.")
-                .font(.caption).foregroundStyle(.secondary)
             ForEach(Array(presets.enumerated()), id: \.offset) { _, preset in
                 presetRow(preset)
             }

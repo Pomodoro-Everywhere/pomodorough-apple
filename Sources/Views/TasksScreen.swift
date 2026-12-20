@@ -83,11 +83,6 @@ struct TasksScreen: View {
                     taskBoard(visibleSummaries)
                         // Reserve room for three touch targets, the title, insets and both totals.
                         .environment(\.narrowTaskBoard, proxy.size.width < 4 * (3 * 44))
-#if os(iOS)
-                    if coreCapabilities.supportsTaskRename && !visibleSummaries.isEmpty {
-                        TaskBoardRenameHint()
-                    }
-#endif
                 }
                 .padding()
                 .padding(.bottom, TabBarScrollInset.bottom(

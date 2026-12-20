@@ -50,18 +50,10 @@ struct HistoryResolutionView: View {
 
     private var chooser: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Group {
-                Text("Synchronized state")
-                    .font(.caption.monospaced().bold())
-                    .tracking(1.4)
-                    .foregroundStyle(PomodoroughTheme.panelAccent)
-                Text("Choose synchronized state")
-                    .font(.title.bold())
-                    .foregroundStyle(PomodoroughTheme.panelInk)
-                Text("This device has \(model.localHistoryResolutionCount) completed entries. Your account has \(model.remoteHistoryResolutionCount). Timers, tasks, or settings may also differ.")
-                    .foregroundStyle(PomodoroughTheme.panelDetail)
-            }
-            .accessibilityHidden(true)
+            Text("Choose synchronized state")
+                .font(.title.bold())
+                .foregroundStyle(PomodoroughTheme.panelInk)
+                .accessibilityHidden(true)
 
             HistoryConflictPreview(model: model)
             resolutionButton(

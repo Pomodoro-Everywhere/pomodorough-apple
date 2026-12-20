@@ -377,7 +377,6 @@ private struct TimerMachineIOSLandscapeCard: View {
                         compactHeight: compactDialHeight
                     )
                     TimerRunningHint(model: model)
-                    TimerCompletionHint(model: model)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 TimerLandscapeControlColumn(
