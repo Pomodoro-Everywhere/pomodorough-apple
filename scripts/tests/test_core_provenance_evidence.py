@@ -132,6 +132,19 @@ class CoreProvenanceTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "Execution provenance"):
                     provenance.compare_provenance(self.root)
 
+    def test_partial_rerun_accepts_earlier_attempt_same_run_and_rejects_future_attempt(self):
+        self.export_shards()
+        with patch.dict(os.environ, {**CONTEXT, "GITHUB_RUN_ATTEMPT": "2"}):
+            self.assertEqual(provenance.compare_provenance(self.root), self.identity)
+        path = self.root / "core-provenance-ios-device/CORE_EXECUTION.json"
+        record = json.loads(path.read_bytes())
+        for invalid_attempt in ("0", "2"):
+            with self.subTest(attempt=invalid_attempt):
+                record["context"]["GITHUB_RUN_ATTEMPT"] = invalid_attempt
+                path.write_text(json.dumps(record))
+                with self.assertRaisesRegex(ValueError, "Execution provenance"):
+                    provenance.compare_provenance(self.root)
+
     def test_each_product_requires_actual_matching_wasm(self):
         missing = self.root / "Missing.app"
         missing.mkdir()

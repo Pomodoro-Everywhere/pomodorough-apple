@@ -87,8 +87,21 @@ def export_provenance(core, products, output, shard):
     (output / "CORE_EXECUTION.json").write_text(json.dumps(record, sort_keys=True), encoding="utf-8")
 
 
+def matching_execution_context(recorded, current):
+    if not isinstance(recorded, dict) or set(recorded) != set(current):
+        return False
+    for name in ("GITHUB_REPOSITORY", "GITHUB_SHA", "GITHUB_REF", "GITHUB_RUN_ID"):
+        if recorded.get(name) != current[name]:
+            return False
+    attempt = recorded.get("GITHUB_RUN_ATTEMPT")
+    if not isinstance(attempt, str) or re.fullmatch(r"[1-9][0-9]*", attempt) is None:
+        return False
+    return int(attempt) <= int(current["GITHUB_RUN_ATTEMPT"])
+
+
 def compare_provenance(root, shards=SHARDS):
     expected = None
+    current = execution_context()
     for shard in shards:
         directory = root / f"core-provenance-{shard}"
         identity = core_identity(directory)
@@ -97,7 +110,7 @@ def compare_provenance(root, shards=SHARDS):
         record = json.loads(regular_bytes(directory / "CORE_EXECUTION.json"), object_pairs_hook=unique_object)
         if not isinstance(record, dict):
             raise ValueError(f"Malformed execution provenance: {shard}")
-        if record.get("context") != execution_context() or record.get("shard") != shard:
+        if not matching_execution_context(record.get("context"), current) or record.get("shard") != shard:
             raise ValueError(f"Execution provenance mismatch: {shard}")
         if record.get("core") != identity or (expected is not None and identity != expected):
             raise ValueError(f"Core shard mismatch: {shard}")
