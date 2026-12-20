@@ -12,8 +12,12 @@ extension DialSkyFrame {
     }
 
     var halo: Color {
-        let shade = Color.white.mix(with: PomodoroughTheme.platformDeep, by: night)
-        return shade.mix(with: twilightBlue, by: twilight)
+        let day = Color(red: 0xEE / 255.0, green: 0xF9 / 255.0, blue: 1.0)
+        let twilightTone = Color(red: 0x3A / 255.0, green: 0x5A / 255.0, blue: 0x73 / 255.0)
+        let nightTone = Color(red: 0x0C / 255.0, green: 0x1B / 255.0, blue: 0x39 / 255.0)
+        return night <= 0.5
+            ? day.mix(with: twilightTone, by: night * 2)
+            : twilightTone.mix(with: nightTone, by: (night - 0.5) * 2)
     }
 
     var digitInk: Color { ink(day: PomodoroughTheme.platformDeep, night: PomodoroughTheme.ticket) }
