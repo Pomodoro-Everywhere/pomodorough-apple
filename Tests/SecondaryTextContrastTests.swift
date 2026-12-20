@@ -191,6 +191,14 @@ struct R56AP11SyncToolbarStatusContrastTests {
         }
     }
 
+    @Test @MainActor func syncToolbarStatusKeepsStableIdentityAndBlocksBarAnimation() {
+        let view = SyncToolbarStatus(model: AppModel.preview(.signedIn))
+        let bodyType = String(reflecting: type(of: view.body))
+        #expect(!bodyType.contains("StateChangeAnimation"))
+        #expect(!bodyType.contains("_ConditionalContent"))
+        #expect(bodyType.contains("_TransactionModifier"))
+    }
+
 #if os(macOS)
     @Test @MainActor func macAccountSyncToolbarHealthyCheckmarkResolvesAdaptiveColor() throws {
         let view = AccountSyncToolbarButton(

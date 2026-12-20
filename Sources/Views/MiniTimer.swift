@@ -20,7 +20,7 @@ struct MiniTimer: View {
                     guard model.activeTimer == timer else { return }
                     if timer.status == .running { model.pause() } else { model.resume() }
                 } label: {
-                    if timer.status == .running { Text("Pause") } else { Text("Resume") }
+                    Text(timer.status == .running ? String(localized: "Pause") : String(localized: "Resume"))
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)

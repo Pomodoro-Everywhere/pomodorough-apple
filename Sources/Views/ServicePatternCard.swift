@@ -5,10 +5,9 @@ struct ServicePatternCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            SectionHeading(
-                kicker: "ACCOUNT SYNC", title: "Timer settings",
-                subtitle: "Durations and auto-start sync when you sign in."
-            )
+            Text("Timer settings")
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
             if model.isTimerActive {
                 // R50-U01: fill-derived foreground on the system-background
                 // card. Vivid signal is 2.98:1 on white; signalText keeps
@@ -34,12 +33,6 @@ struct ServicePatternCard: View {
                 .accessibilityHint(model.isTimerActive
                     ? String(localized: "Controls the break after the current focus. Take a long break every 4 focus sessions. Other breaks are short.")
                     : String(localized: "Take a long break every 4 focus sessions. Other breaks are short."))
-            Text(model.isTimerActive
-                ? String(localized: "Starts the break after the current focus automatically. Take a long break every 4 focus sessions. Other breaks are short.")
-                : String(localized: "Take a long break every 4 focus sessions. Other breaks are short."))
-                .font(.caption)
-                .foregroundStyle(PomodoroughTheme.secondaryText)
-                .accessibilityHidden(true)
         }
         .padding(18)
         .animateChange(of: model.isTimerActive)

@@ -387,7 +387,6 @@
 		6489DB8DEDA781EDD7C19DF6 /* GoogleAuthService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C24F7A45B3B70459A21180A /* GoogleAuthService.swift */; };
 		648D6CC7018847004382629F /* APIDateCodecTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3E7C2D3341B804E5936AF7B /* APIDateCodecTests.swift */; };
 		64A03A0BE012C36B01A8CF06 /* RoomMembershipActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = B66F47E3A71E2ADA0AAC469F /* RoomMembershipActions.swift */; };
-		64AC3A07C50ACE18B324AF9E /* SectionHeading.swift in Sources */ = {isa = PBXBuildFile; fileRef = 71C3F5C1F22298E87DE9EE29 /* SectionHeading.swift */; };
 		64F48A7B0F86C1149F671910 /* WatchTimerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1E3C90D70D49C8F69F513DE /* WatchTimerView.swift */; };
 		65073F62FDB15993376FBBCF /* WatchCommandIdentityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20CAF1DC87018D590971EC77 /* WatchCommandIdentityTests.swift */; };
 		6529DC683304DE0803074397 /* TimerControl.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF71F011BF3B5532F4A16F7B /* TimerControl.swift */; };
@@ -514,12 +513,10 @@
 		87BDDCCB865B8A72DD4AEBFC /* IrohReplicationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E3261C0AC1E11B15077F7FB /* IrohReplicationTests.swift */; };
 		880CE50C32922E7A84C57764 /* TimerPreferencesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F63BE629C55FFCBEFECD9182 /* TimerPreferencesTests.swift */; };
 		88126E19D5C347401DE2C92F /* RoomSyncOutcome.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB10E33C9C8583F8DF2A5F16 /* RoomSyncOutcome.swift */; };
-		887D622E1694354C2A2950EB /* TaskBoardRenameHint.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5411297C2D8CC30DEC3EC579 /* TaskBoardRenameHint.swift */; };
 		88C56D99DF7F53B4B6ECF47C /* DurationPresetList.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4F035C8AEA1E29A50AA84B2 /* DurationPresetList.swift */; };
 		88E9E36D8BC2FA24E83DBB78 /* LongBreakProgressIndicator.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5AB84018A35FDAF73AA0418 /* LongBreakProgressIndicator.swift */; };
 		8982054BC3924F7DB0B18431 /* TimerCompletionScheduler.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9CFD328BAB1D26FBBC212D4 /* TimerCompletionScheduler.swift */; };
 		898D6E49FAA1058BDB8A1F1E /* AccountSynchronization.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3EE47740E78A20825AAD507B /* AccountSynchronization.swift */; };
-		89A64BF25CC4063F75D44E26 /* SectionHeading.swift in Sources */ = {isa = PBXBuildFile; fileRef = 71C3F5C1F22298E87DE9EE29 /* SectionHeading.swift */; };
 		89CF1BA93E8370B5EFF8F165 /* WatchSyncPayload.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D9BC41A79C51FBE333670D1 /* WatchSyncPayload.swift */; };
 		89E5141592E78BB8B7660216 /* R48AP05TransportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E238D6E6C0752DF720B959E9 /* R48AP05TransportTests.swift */; };
 		8A416A6649CDC0F1360B9749 /* HorizontalSwipeGesture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9EA56FBEBC56CA3E300FFB1F /* HorizontalSwipeGesture.swift */; };
@@ -828,7 +825,6 @@
 		D60B269071AAC3DB77975630 /* AppStatePublisher.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6BE335886A3A7C806ECEB12F /* AppStatePublisher.swift */; };
 		D65BD6C38713D53E03C57251 /* SessionRevocationController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20730711A34B4EB5E9BCC709 /* SessionRevocationController.swift */; };
 		D66ACE3D1488CAF5B712287F /* TimerTaskPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = E68FD6BB00A16B79EFC34AC7 /* TimerTaskPicker.swift */; };
-		D71B34A21B5B73A71536FD40 /* TaskBoardRenameHint.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5411297C2D8CC30DEC3EC579 /* TaskBoardRenameHint.swift */; };
 		D71BC324CAE1DF74369577E1 /* GoogleSignIn in Frameworks */ = {isa = PBXBuildFile; productRef = 7A7020DD3D1717913BB5F1D8 /* GoogleSignIn */; };
 		D7275302330A8EA5092BE7A7 /* SharedCoreWASMTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39A8C0C03CC9F6675DF01C0A /* SharedCoreWASMTests.swift */; };
 		D78ED3D504C0542605BB9A61 /* SentrySetup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 77503581F23F5EA85ECC4D0C /* SentrySetup.swift */; };
@@ -950,7 +946,6 @@
 		F59B7BAB8C3584F70AF74257 /* TaskDeletionUndoWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D59430B34CA8211A77121EC /* TaskDeletionUndoWindow.swift */; };
 		F61D402A25FE4CA4E066E672 /* ApplicationPresentationModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 32AB090A3DD1B6C42AD41A1B /* ApplicationPresentationModels.swift */; };
 		F6A575349D80943503DD4D3A /* CoreCapabilities.swift in Sources */ = {isa = PBXBuildFile; fileRef = FABB4525804B0C7C5C5FAE19 /* CoreCapabilities.swift */; };
-		F7538DA7270901F11D96D9F8 /* SectionHeading.swift in Sources */ = {isa = PBXBuildFile; fileRef = 71C3F5C1F22298E87DE9EE29 /* SectionHeading.swift */; };
 		F77C22669DF49A79497901F3 /* KeychainBenignFallbackTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A040A3D761A005F486E5D8B4 /* KeychainBenignFallbackTests.swift */; };
 		F7DB3022D4170B19CE655AC6 /* R54AP01SignOutOwnershipFenceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F66343F8EE1CA8E2A7FE7EF /* R54AP01SignOutOwnershipFenceTests.swift */; };
 		F7F66A7BBF728F50882D495E /* HistoryTimetableView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D002D51078DD05C2EE0E5952 /* HistoryTimetableView.swift */; };
@@ -982,7 +977,6 @@
 		FE304CBB8462656892C75431 /* TimerLiveActivityPolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8F7361A44823A319951CD02 /* TimerLiveActivityPolicyTests.swift */; };
 		FEB96DFDEA9288A2D294F089 /* NetworkScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = C54E2C7C5FCA242076B7751F /* NetworkScreen.swift */; };
 		FF792A9DFF7FE88704B1E2D7 /* PomodoroughThemeSecondaryText.swift in Sources */ = {isa = PBXBuildFile; fileRef = 45A55D9CF04D2693685E1F62 /* PomodoroughThemeSecondaryText.swift */; };
-		FFAC75D4AE17BBC509E7DCE9 /* TaskBoardRenameHint.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5411297C2D8CC30DEC3EC579 /* TaskBoardRenameHint.swift */; };
 		FFD714B64621862653AA05B2 /* TaskHistoryModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D8CEED1A0DDDDB34746C46D /* TaskHistoryModels.swift */; };
 		FFFDE00292806F60992A8957 /* RouteClockMark.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2455C8C8ECE4B1401FA78CC8 /* RouteClockMark.swift */; };
 /* End PBXBuildFile section */
@@ -1218,7 +1212,6 @@
 		51B04F8315CCADF5E2BEC5D8 /* TimerPreferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimerPreferences.swift; sourceTree = "<group>"; };
 		522D65CDE28690633BE9DA1F /* R52AP03WatchWorkspaceGenerationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = R52AP03WatchWorkspaceGenerationTests.swift; sourceTree = "<group>"; };
 		53B53E23FBD712B3E3B9FD7C /* TimerComplication.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimerComplication.swift; sourceTree = "<group>"; };
-		5411297C2D8CC30DEC3EC579 /* TaskBoardRenameHint.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskBoardRenameHint.swift; sourceTree = "<group>"; };
 		5426B4681FD5CD448E1C381C /* InputRulesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InputRulesTests.swift; sourceTree = "<group>"; };
 		544ED21EEB3D31545CA60A30 /* IrohRoomStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IrohRoomStore.swift; sourceTree = "<group>"; };
 		548C52633BAFF8D04FF3C33C /* AppStatePersistenceCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppStatePersistenceCoordinator.swift; sourceTree = "<group>"; };
@@ -1269,7 +1262,6 @@
 		7109E60D45AB8C0078CCDC24 /* FocusAssignment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusAssignment.swift; sourceTree = "<group>"; };
 		713D2849DDDA6C441C9C8A30 /* DialSkyTransition.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DialSkyTransition.swift; sourceTree = "<group>"; };
 		718BC69859DBEA8CAC718D23 /* PomodoroughWatchComplication.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = PomodoroughWatchComplication.appex; sourceTree = BUILT_PRODUCTS_DIR; };
-		71C3F5C1F22298E87DE9EE29 /* SectionHeading.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SectionHeading.swift; sourceTree = "<group>"; };
 		72288391366D37A4AFE1C020 /* InProcessLargeTextAndArrivalsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InProcessLargeTextAndArrivalsTests.swift; sourceTree = "<group>"; };
 		724244F638BCEA9648A23B9A /* RailwayNetworkLines.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RailwayNetworkLines.swift; sourceTree = "<group>"; };
 		72BF1D497AF443928BE729AE /* TimerBackdrop.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimerBackdrop.swift; sourceTree = "<group>"; };
@@ -1955,7 +1947,6 @@
 				2455C8C8ECE4B1401FA78CC8 /* RouteClockMark.swift */,
 				AD2539177B970D95206E8BD8 /* SavedSyncClaimRecovery.swift */,
 				27960C557FA760220D7754CB /* SecondaryValueLabeledContentStyle.swift */,
-				71C3F5C1F22298E87DE9EE29 /* SectionHeading.swift */,
 				2FE6D3C420FC1AB911E53262 /* ServicePatternCard.swift */,
 				B89BDAA2BB7DF807BB2552DC /* ServicePatternScreen.swift */,
 				863083B5BF966B578C129F24 /* SessionFeedback.swift */,
@@ -1969,7 +1960,6 @@
 				79CCD9795C8F102246EAE998 /* TaskBoardHeader.swift */,
 				CC3E9897B5BCD498F85742F6 /* TaskBoardHero.swift */,
 				DDF71D90D91524E90632E916 /* TaskBoardMetric.swift */,
-				5411297C2D8CC30DEC3EC579 /* TaskBoardRenameHint.swift */,
 				FEF41672292DCB78703E33FF /* TaskComposer.swift */,
 				121CFAE4DFDADFB7934DEE5D /* TaskDeletionUndoBanner.swift */,
 				1D59430B34CA8211A77121EC /* TaskDeletionUndoWindow.swift */,
@@ -3041,7 +3031,6 @@
 				409ACBCFB90A9510366B2111 /* RouteClockMark.swift in Sources */,
 				2DED7C050070AFB3863E1031 /* SavedSyncClaimRecovery.swift in Sources */,
 				5BF45771EF5F6DC646C2E9AF /* SecondaryValueLabeledContentStyle.swift in Sources */,
-				F7538DA7270901F11D96D9F8 /* SectionHeading.swift in Sources */,
 				DA4A39504FF57E9ACB4251CC /* SentryCapture.swift in Sources */,
 				D78ED3D504C0542605BB9A61 /* SentrySetup.swift in Sources */,
 				AFA72B55F24D175A803F93BF /* ServicePatternCard.swift in Sources */,
@@ -3068,7 +3057,6 @@
 				E7768E51AB6B4DB9ACF6986F /* TaskBoardHero.swift in Sources */,
 				3F3F22FDE238AE218ED39295 /* TaskBoardMetric.swift in Sources */,
 				628E40CB10EF29A5FDA1CDB0 /* TaskBoardPlan.swift in Sources */,
-				887D622E1694354C2A2950EB /* TaskBoardRenameHint.swift in Sources */,
 				028CBD1809A052B411B4EA83 /* TaskComposer.swift in Sources */,
 				63F467DAF435C02C09E16E93 /* TaskDeletionMarker.swift in Sources */,
 				050EFC4305BE19D9D1C6A9A8 /* TaskDeletionUndo.swift in Sources */,
@@ -3260,7 +3248,6 @@
 				DBC69D471125D6F4AAF1A130 /* RouteClockMark.swift in Sources */,
 				15178C217D9EEB69C278AB36 /* SavedSyncClaimRecovery.swift in Sources */,
 				E69872180D2D0D3FD5C134E1 /* SecondaryValueLabeledContentStyle.swift in Sources */,
-				64AC3A07C50ACE18B324AF9E /* SectionHeading.swift in Sources */,
 				FA89EF48733094C6DDF1AE3B /* SentryCapture.swift in Sources */,
 				D89474D724A1904C8240127C /* SentrySetup.swift in Sources */,
 				CBD6A118EB50CD13A585FD53 /* ServicePatternCard.swift in Sources */,
@@ -3287,7 +3274,6 @@
 				59D6F412C4DCC2152CFD9E51 /* TaskBoardHero.swift in Sources */,
 				D155CCC910C659FB1682A82D /* TaskBoardMetric.swift in Sources */,
 				F0C6E492DFF2500A2D369915 /* TaskBoardPlan.swift in Sources */,
-				FFAC75D4AE17BBC509E7DCE9 /* TaskBoardRenameHint.swift in Sources */,
 				8CDB7A4A1C97092A0A54DEDD /* TaskComposer.swift in Sources */,
 				A52CC710CA7E9C06D671C3E1 /* TaskDeletionMarker.swift in Sources */,
 				3212C562F4AD5B75A6729E64 /* TaskDeletionUndo.swift in Sources */,
@@ -3471,7 +3457,6 @@
 				FFFDE00292806F60992A8957 /* RouteClockMark.swift in Sources */,
 				C0CCE818A7C21F2B40E3A467 /* SavedSyncClaimRecovery.swift in Sources */,
 				9962BE869DA8FE6A52EAF5B4 /* SecondaryValueLabeledContentStyle.swift in Sources */,
-				89A64BF25CC4063F75D44E26 /* SectionHeading.swift in Sources */,
 				B49AE405CB245AC2BDDD6352 /* SentryCapture.swift in Sources */,
 				615F6E4A98DA3271165C909B /* SentrySetup.swift in Sources */,
 				3101CD107A11DC219C0A7E83 /* ServicePatternCard.swift in Sources */,
@@ -3498,7 +3483,6 @@
 				206DCAC31569FB2FF5679810 /* TaskBoardHero.swift in Sources */,
 				1950FD8A8660A2FED9370C78 /* TaskBoardMetric.swift in Sources */,
 				C27C7AD5B6BFF75778CE14E8 /* TaskBoardPlan.swift in Sources */,
-				D71B34A21B5B73A71536FD40 /* TaskBoardRenameHint.swift in Sources */,
 				A76EB10B7C29E9E9C4D0D619 /* TaskComposer.swift in Sources */,
 				620E58AEFE1589A3DC98B8FA /* TaskDeletionMarker.swift in Sources */,
 				6FAE93BA6EC369CA6E63D468 /* TaskDeletionUndo.swift in Sources */,

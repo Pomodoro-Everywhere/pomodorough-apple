@@ -30,9 +30,6 @@ struct PortraitDialFace: View {
             face(diameter: geometry.size.width)
         }
         .aspectRatio(1, contentMode: .fit)
-        .animateChange(of: status)
-        .animateChange(of: immersive.wrappedValue)
-        .animateChange(of: minutes)
     }
 
     private func face(diameter: CGFloat) -> some View {
@@ -51,7 +48,9 @@ struct PortraitDialFace: View {
             .backgroundPreferenceValue(DialLabelBounds.self) { anchors in
                 labelHalos(anchors, diameter: diameter)
             }
-            .frame(width: diameter * (immersive.wrappedValue ? 0.84 : 0.76))
+            .frame(width: diameter * 0.76)
+            .scaleEffect(immersive.wrappedValue ? 1.07 : 1)
+            .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: immersive.wrappedValue)
         }
         .aspectRatio(1, contentMode: .fit)
     }
@@ -127,9 +126,9 @@ struct PortraitDialFace: View {
                 .minimumScaleFactor(0.5)
                 .anchorPreference(key: DialLabelBounds.self, value: .bounds) { [$0] }
             Text(timeText)
-                .contentTransition(reduceMotion ? .identity : .numericText(countsDown: true))
+                .contentTransition(reduceMotion ? .identity : .numericText(countsDown: !isIdle))
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: timeText)
-                .font(.system(size: diameter * (immersive.wrappedValue ? 0.31 : 0.28), weight: .bold, design: .rounded))
+                .font(.system(size: diameter * 0.28, weight: .bold, design: .rounded))
                 .monospacedDigit()
                 .minimumScaleFactor(0.48)
                 .lineLimit(1)
@@ -143,8 +142,10 @@ struct PortraitDialFace: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
                     .anchorPreference(key: DialLabelBounds.self, value: .bounds) { [$0] }
+                    .transition(.opacity)
             }
         }
+        .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: isIdle)
         .timerAccessibilityElement(phase: phase, status: status, timeText: timeText)
     }
 }

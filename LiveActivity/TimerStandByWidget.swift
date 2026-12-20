@@ -266,7 +266,6 @@ private struct TimerWidgetView: View {
                     WidgetSecondaryButton(title: "Finish", symbol: "checkmark", intent: TimerWidgetIntent(.finish, timerID: id))
                     WidgetSecondaryButton(title: "Cancel", symbol: "xmark", intent: TimerWidgetIntent(.cancel, timerID: id))
                 }
-                Text("Finish counts elapsed time. Cancel discards it.").font(.caption)
             } else if !display.hasTimer || display.complete {
                 WidgetSecondaryButton(
                     title: "Skip", symbol: "forward.fill", intent: TimerWidgetIntent(.skip, timerID: commandTimerID)

@@ -3,32 +3,34 @@ import Testing
 @testable import Pomodorough
 
 struct HistoryTimetableTests {
-    @Test func blockClipsToDayWithoutReportingAnInventedStart() throws {
+    @Test func blockIncludesOnlyCompletedFocusAndClipsToDay() throws {
         let day = DateInterval(start: TestFixtures.anchor, duration: 86_400)
-        let item = TestFixtures.history(id: "interrupted", status: "cancelled", durationMs: 120_000,
-                                        elapsedMs: 60_000, date: day.start.addingTimeInterval(30))
-        let fallback = try #require(HistoryBlock(item: item, day: day, observedStart: nil))
+        let focus = TestFixtures.history(id: "focus", status: "completed", durationMs: 120_000,
+                                         elapsedMs: 60_000, date: day.start.addingTimeInterval(30))
+        let fallback = try #require(HistoryBlock(item: focus, day: day, observedStart: nil))
         #expect(fallback.visibleStart == day.start)
-        #expect(fallback.visibleEnd == item.date)
-        #expect(fallback.start == nil)
-        #expect(fallback.interrupted)
+        #expect(fallback.visibleEnd == focus.date)
         let observed = day.start.addingTimeInterval(-120)
-        let recorded = try #require(HistoryBlock(item: item, day: day, observedStart: observed))
-        #expect(recorded.start == observed)
+        let recorded = try #require(HistoryBlock(item: focus, day: day, observedStart: observed))
         #expect(recorded.visibleStart == day.start)
+        #expect(recorded.visibleEnd == focus.date)
+
+        let cancelled = TestFixtures.history(id: "cancelled", status: "cancelled", durationMs: 120_000,
+                                             elapsedMs: 60_000, date: day.start.addingTimeInterval(600))
+        #expect(HistoryBlock(item: cancelled, day: day, observedStart: nil) == nil)
+
+        let shortBreak = TestFixtures.history(id: "break", phase: .shortBreak, status: "completed",
+                                              durationMs: 300_000, elapsedMs: 300_000,
+                                              date: day.start.addingTimeInterval(900))
+        #expect(HistoryBlock(item: shortBreak, day: day, observedStart: nil) == nil)
     }
 
-    @Test func activeHoursKeepZeroLengthAndMidnightRowsInsideShortDay() throws {
+    @Test func blockHandlesZeroLengthMidnightSessionOnShortDay() throws {
         let day = DateInterval(start: TestFixtures.anchor, duration: 23 * 3_600)
         let row = TestFixtures.history(id: "now", durationMs: 60_000, elapsedMs: 0, date: day.start)
-        let first = try #require(HistoryBlock(item: row, day: day, observedStart: nil))
-        let zoom = HistoryBlock.activeInterval(for: [first], day: day)
-        #expect(zoom.start == day.start)
-        #expect(zoom.duration > 0 && zoom.duration < day.duration)
-        let late = TestFixtures.history(id: "late", durationMs: 60_000, elapsedMs: 60_000, date: day.end)
-        let final = try #require(HistoryBlock(item: late, day: day, observedStart: nil))
-        #expect(HistoryBlock.activeInterval(for: [first, final], day: day) == day)
-        #expect(HistoryBlock.activeInterval(for: [], day: day) == day)
+        let block = try #require(HistoryBlock(item: row, day: day, observedStart: nil))
+        #expect(block.visibleStart == day.start)
+        #expect(block.visibleEnd == day.start)
     }
 
     @Test @MainActor func summariesRequireTheJustCompletedTimerAndUseCreditedTime() {

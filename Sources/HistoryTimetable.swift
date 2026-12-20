@@ -2,36 +2,19 @@ import Foundation
 
 struct HistoryBlock: Identifiable {
     let item: HistoryItem
-    let start: Date?
-    let end: Date
     let visibleStart: Date
     let visibleEnd: Date
     var id: String { item.id }
-    var interrupted: Bool { item.status != CanonicalTimer.Status.completed.rawValue || item.isFinishedEarly }
-
-    static func activeInterval(for blocks: [Self], day: DateInterval) -> DateInterval {
-        guard let first = blocks.map(\.visibleStart).min(),
-              let last = blocks.map(\.visibleEnd).max() else { return day }
-        // Leave context on either side, even for a single zero-length session.
-        let margin = max(last.timeIntervalSince(first) / 10, 60)
-        return DateInterval(start: max(day.start, first.addingTimeInterval(-margin)),
-                            end: min(day.end, last.addingTimeInterval(margin)))
-    }
-
-    func distance(to instant: Date) -> TimeInterval {
-        max(0, visibleStart.timeIntervalSince(instant), instant.timeIntervalSince(visibleEnd))
-    }
 
     init?(item: HistoryItem, day: DateInterval, observedStart: Date?) {
-        guard let end = item.date else { return nil }
+        guard item.phase == .focus,
+              item.status == CanonicalTimer.Status.completed.rawValue,
+              let end = item.date else { return nil }
         let start = observedStart.flatMap { $0 <= end ? $0 : nil }
-        // Older and remote rows may carry only counted time. Draw that
-        // duration up to the recorded end without claiming a wall-clock start.
+        // Remote or older rows may carry counted duration without a recorded wall-clock start.
         let left = start ?? end.addingTimeInterval(-Double(item.recordedElapsedMs) / 1000)
         guard left < day.end, end > day.start || (end == day.start && left == end) else { return nil }
         self.item = item
-        self.start = start
-        self.end = end
         visibleStart = max(left, day.start)
         visibleEnd = min(end, day.end)
     }

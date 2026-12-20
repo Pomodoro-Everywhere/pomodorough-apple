@@ -870,16 +870,6 @@
         }
       }
     },
-    "ACCOUNT SYNC": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ACCOUNT SYNC"
-          }
-        }
-      }
-    },
     "ACTION": {
       "localizations": {
         "en": {
@@ -966,16 +956,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Account deletion paused because its recovery state could not be saved."
-          }
-        }
-      }
-    },
-    "Account deletion permanently removes your cloud timer, task, history, and session data. Type DELETE to confirm.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Account deletion permanently removes your cloud timer, task, history, and session data. Type DELETE to confirm."
           }
         }
       }
@@ -1101,16 +1081,6 @@
         }
       }
     },
-    "Add a task, then assign it before starting focus.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Add a task, then assign it before starting focus."
-          }
-        }
-      }
-    },
     "Add task": {
       "localizations": {
         "en": {
@@ -1220,16 +1190,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Auto-start breaks"
-          }
-        }
-      }
-    },
-    "BEFORE DEPARTURE": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "BEFORE DEPARTURE"
           }
         }
       }
@@ -1828,16 +1788,6 @@
         }
       }
     },
-    "Create or join a room": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Create or join a room"
-          }
-        }
-      }
-    },
     "Create or join a room to use this option.": {
       "localizations": {
         "en": {
@@ -1888,12 +1838,12 @@
         }
       }
     },
-    "Dashes mark interruptions. When start time is missing, bars show counted time only.": {
+    "Day": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dashes mark interruptions. When start time is missing, bars show counted time only."
+            "value": "Day"
           }
         }
       }
@@ -2059,16 +2009,6 @@
         }
       }
     },
-    "Durations and auto-start sync when you sign in.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Durations and auto-start sync when you sign in."
-          }
-        }
-      }
-    },
     "Edit estimated focus sessions": {
       "localizations": {
         "en": {
@@ -2095,16 +2035,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Enabling timer alerts"
-          }
-        }
-      }
-    },
-    "Ended %@": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ended %@"
           }
         }
       }
@@ -2199,16 +2129,6 @@
         }
       }
     },
-    "Finish a focus timer to see its time here.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Finish a focus timer to see its time here."
-          }
-        }
-      }
-    },
     "Finish account deletion cleanup before signing in.": {
       "localizations": {
         "en": {
@@ -2225,26 +2145,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Finish and count time"
-          }
-        }
-      }
-    },
-    "Finish counts elapsed focus time. Cancel excludes it from totals.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Finish counts elapsed focus time. Cancel excludes it from totals."
-          }
-        }
-      }
-    },
-    "Finish counts elapsed time. Cancel discards it.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Finish counts elapsed time. Cancel discards it."
           }
         }
       }
@@ -2356,38 +2256,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Focus task: %@"
-          }
-        }
-      }
-    },
-    "Focus · Short break · Long break, in minutes. Applying a preset updates synced durations.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Focus · Short break · Long break, in minutes. Applying a preset updates synced durations."
-          }
-        }
-      }
-    },
-    "Focused %@ · Completed sessions: %lld": {
-      "localizations": {
-        "en": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Focused %@ · Completed sessions: %lld"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Focused %@ · Completed sessions: %lld"
-                }
-              }
-            }
           }
         }
       }
@@ -3093,6 +2961,16 @@
         }
       }
     },
+    "No completed focus": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No completed focus"
+          }
+        }
+      }
+    },
     "No completed focus yet": {
       "localizations": {
         "en": {
@@ -3119,16 +2997,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "No matching tasks"
-          }
-        }
-      }
-    },
-    "No sessions on this day.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No sessions on this day."
           }
         }
       }
@@ -3575,16 +3443,6 @@
         }
       }
     },
-    "Peer transfer": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Peer transfer"
-          }
-        }
-      }
-    },
     "Peers may see each other's IP addresses. Relays keep content encrypted but can observe endpoint IDs, addresses, timing, and traffic volume. Anyone with an invite has full room access; v1 has no member revocation.": {
       "localizations": {
         "en": {
@@ -3595,32 +3453,12 @@
         }
       }
     },
-    "Pending changes are stored on this device until they can sync.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pending changes are stored on this device until they can sync."
-          }
-        }
-      }
-    },
     "Permanently delete account?": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Permanently delete account?"
-          }
-        }
-      }
-    },
-    "Permissions are optional. The timer still works while Pomodorough is open.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Permissions are optional. The timer still works while Pomodorough is open."
           }
         }
       }
@@ -3651,16 +3489,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Pin for today"
-          }
-        }
-      }
-    },
-    "Plays while the app is active. Pauses with the timer and stops for breaks.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Plays while the app is active. Pauses with the timer and stops for breaks."
           }
         }
       }
@@ -4225,32 +4053,12 @@
         }
       }
     },
-    "SYNC": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "SYNC"
-          }
-        }
-      }
-    },
     "Save current durations": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Save current durations"
-          }
-        }
-      }
-    },
-    "Save only on this device.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Save only on this device."
           }
         }
       }
@@ -4345,12 +4153,12 @@
         }
       }
     },
-    "Selected, waiting for sign-in. Sign in with Google to start cloud sync. The timer keeps working on this device.": {
+    "Selected, waiting for sign-in. Sign in with Google to start cloud sync.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Selected, waiting for sign-in. Sign in with Google to start cloud sync. The timer keeps working on this device."
+            "value": "Selected, waiting for sign-in. Sign in with Google to start cloud sync."
           }
         }
       }
@@ -4445,32 +4253,12 @@
         }
       }
     },
-    "Session": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Session"
-          }
-        }
-      }
-    },
     "Session expired. Sign in again.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Session expired. Sign in again."
-          }
-        }
-      }
-    },
-    "Sessions": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sessions"
           }
         }
       }
@@ -4675,16 +4463,6 @@
         }
       }
     },
-    "Show full day": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Show full day"
-          }
-        }
-      }
-    },
     "Shows completed focus time by task": {
       "localizations": {
         "en": {
@@ -4711,16 +4489,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sign in"
-          }
-        }
-      }
-    },
-    "Sign in only if you want to sync this timer and its history across devices.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sign in only if you want to sync this timer and its history across devices."
           }
         }
       }
@@ -4916,52 +4684,12 @@
         }
       }
     },
-    "Start on this device. Set up alerts and sync later in Account.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Start on this device. Set up alerts and sync later in Account."
-          }
-        }
-      }
-    },
-    "Start time unavailable": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Start time unavailable"
-          }
-        }
-      }
-    },
-    "Started %@": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Started %@"
-          }
-        }
-      }
-    },
     "Starts the break after the current focus automatically. Short after focus. Long every fourth completed focus.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Starts the break after the current focus automatically. Short after focus. Long every fourth completed focus."
-          }
-        }
-      }
-    },
-    "Starts the break after the current focus automatically. Take a long break every 4 focus sessions. Other breaks are short.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Starts the break after the current focus automatically. Take a long break every 4 focus sessions. Other breaks are short."
           }
         }
       }
@@ -5072,16 +4800,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sync %@, device %@, %@"
-          }
-        }
-      }
-    },
-    "Sync directly with devices in your room.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sync directly with devices in your room."
           }
         }
       }
@@ -5218,16 +4936,6 @@
         }
       }
     },
-    "Sync through your Pomodorough account.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sync through your Pomodorough account."
-          }
-        }
-      }
-    },
     "Synced just now": {
       "localizations": {
         "en": {
@@ -5254,16 +4962,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Synchronized State"
-          }
-        }
-      }
-    },
-    "Synchronized state": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Synchronized state"
           }
         }
       }
@@ -5354,16 +5052,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Task name"
-          }
-        }
-      }
-    },
-    "Task order, pins, estimates and completed checkmarks also stay on this device.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Task order, pins, estimates and completed checkmarks also stay on this device."
           }
         }
       }
@@ -5465,16 +5153,6 @@
           "stringUnit": {
             "state": "new",
             "value": "This device has %1$@ completed entries. Your account has %2$@. Timers, tasks, or settings may also differ."
-          }
-        }
-      }
-    },
-    "This device has %lld completed entries. Your account has %lld. Timers, tasks, or settings may also differ.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This device has %lld completed entries. Your account has %lld. Timers, tasks, or settings may also differ."
           }
         }
       }
@@ -5674,32 +5352,12 @@
         }
       }
     },
-    "Timer stays usable and saved on this device in every mode.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Timer stays usable and saved on this device in every mode."
-          }
-        }
-      }
-    },
     "Timer unavailable or changed. Check the latest timer.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Timer unavailable or changed. Check the latest timer."
-          }
-        }
-      }
-    },
-    "Timer works without internet": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Timer works without internet"
           }
         }
       }
@@ -5730,26 +5388,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Total Pomodoro time"
-          }
-        }
-      }
-    },
-    "Total includes today’s completed Pomodoros and the current focus session.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Total includes today’s completed Pomodoros and the current focus session."
-          }
-        }
-      }
-    },
-    "Touch and hold a task to rename it.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Touch and hold a task to rename it."
           }
         }
       }
@@ -6080,16 +5718,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Your first run appears here."
-          }
-        }
-      }
-    },
-    "Your first session appears here.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Your first session appears here."
           }
         }
       }

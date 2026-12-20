@@ -16,14 +16,10 @@ struct ServicePatternScreen: View {
                     ServicePatternCard(model: model)
                     TimerPreferences(model: model)
 #if os(macOS)
-                    VStack(alignment: .leading, spacing: 8) {
-                        MenuBarTimerPicker()
-                        Text("Total includes today’s completed Pomodoros and the current focus session.")
-                            .font(.caption)
-                            .foregroundStyle(PomodoroughTheme.secondaryText)
-                    }
-                    .padding(18)
-                    .background(.background, in: .rect(cornerRadius: 22))
+                    MenuBarTimerPicker()
+                        .padding(18)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(.background, in: .rect(cornerRadius: 22))
 #endif
                     AppVersionFooter()
                 }

@@ -9,18 +9,11 @@ struct TaskBoardEmptyState: View {
                 .accessibilityHidden(true)
             Text("No tasks yet")
                 .font(.headline)
-            Text("Add a task, then assign it before starting focus.")
-                .font(.subheadline)
-                .foregroundStyle(PomodoroughTheme.secondaryText)
-                .multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity)
         .padding(.horizontal, 20)
         .padding(.vertical, 30)
-        .accessibilityRepresentation {
-            Text("No tasks yet")
-                .accessibilityValue("Add a task, then assign it before starting focus.")
-        }
+        .accessibilityElement(children: .combine)
     }
 }
 

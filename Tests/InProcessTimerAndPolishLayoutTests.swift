@@ -93,9 +93,7 @@ struct InProcessTimerAndPolishLayoutTests {
         }
     }
 
-    @Test func polishChecksRenameHintAndStepperGrowth() throws {
-        let hintSize = InProcessUIHost.fittingSize(TaskBoardRenameHint(), width: 350, dynamicType: .large)
-        #expect(hintSize.height > 10)
+    @Test func polishChecksStepperGrowth() throws {
         let plusAX5 = InProcessUIHost.fittingSize(
             StepButton(title: "Increase Short break duration", symbol: "plus", action: {}),
             dynamicType: .accessibility5

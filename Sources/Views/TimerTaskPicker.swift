@@ -5,6 +5,7 @@ import UIKit
 #endif
 
 struct TimerRunningHint: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let model: AppModel
 
     var body: some View {
@@ -18,11 +19,16 @@ struct TimerRunningHint: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
+            .transition(reduceMotion ? .identity : .asymmetric(
+                insertion: .opacity.animation(.easeOut(duration: 0.14).delay(0.08)),
+                removal: .opacity.animation(.easeIn(duration: 0.08))
+            ))
         }
     }
 }
 
 struct TimerTaskPicker: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @Environment(\.portraitTimerFocus) private var portraitTimerFocus
@@ -52,10 +58,7 @@ struct TimerTaskPicker: View {
                 .tint(PomodoroughTheme.panelAccent)
             }
         }
-        .animateChange(of: displayedTaskID)
-        .animateChange(of: model.selectedTaskID)
         .animateChange(of: model.continueTask)
-        .animateChange(of: model.activeTimer?.status)
         .focusAssignmentDialog(model: model, choice: $choice)
         .sheet(isPresented: $creatingTask) {
             TimerTaskComposer(model: model)
@@ -64,16 +67,34 @@ struct TimerTaskPicker: View {
 
     @ViewBuilder
     private var taskChoice: some View {
-        if portraitTimerFocus.wrappedValue && model.activeTimer?.status == .running {
-            taskMenu(label: Text(selectedTitle)
+        let minimal = portraitTimerFocus.wrappedValue && model.activeTimer?.status == .running
+        if Self.opensFromWholeRow(for: dynamicTypeSize) {
+            // Keep one Menu identity and row height across focused/unfocused
+            // portrait states, sequencing opacity so the two labels never
+            // ghost over each other mid-transition.
+            taskMenu(label: ZStack {
+                pickerBox(for: dynamicTypeSize)
+                    .opacity(minimal ? 0 : 1)
+                    .animation(sequentialOpacityAnimation(visible: !minimal), value: minimal)
+                    .accessibilityHidden(minimal)
+                Text(selectedTitle)
                     .font(.headline)
                     .lineLimit(2)
                     .multilineTextAlignment(.center)
                     .foregroundStyle(PomodoroughTheme.panelInk)
-                    .frame(minHeight: 44))
+                    .frame(maxWidth: .infinity, minHeight: layout == .landscape ? Self.minimumTouchTarget : 48)
+                    .opacity(minimal ? 1 : 0)
+                    .animation(sequentialOpacityAnimation(visible: minimal), value: minimal)
+                    .accessibilityHidden(!minimal)
+            })
         } else {
             pickerBody(for: dynamicTypeSize)
         }
+    }
+
+    private func sequentialOpacityAnimation(visible: Bool) -> Animation? {
+        guard !reduceMotion else { return nil }
+        return visible ? .easeOut(duration: 0.15).delay(0.08) : .easeIn(duration: 0.08)
     }
 
     @ViewBuilder

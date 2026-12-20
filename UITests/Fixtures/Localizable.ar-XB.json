@@ -1184,12 +1184,6 @@
         "value": "‏⟦A task you deleted could not be removed yet. Pomodorough will try again the next time it opens.⟧"
       }
     },
-    "ACCOUNT SYNC": {
-      "stringUnit": {
-        "state": "translated",
-        "value": "‏⟦ACCOUNT SYNC⟧"
-      }
-    },
     "ACTION": {
       "stringUnit": {
         "state": "translated",
@@ -1242,12 +1236,6 @@
       "stringUnit": {
         "state": "translated",
         "value": "‏⟦Account deletion paused because its recovery state could not be saved.⟧"
-      }
-    },
-    "Account deletion permanently removes your cloud timer, task, history, and session data. Type DELETE to confirm.": {
-      "stringUnit": {
-        "state": "translated",
-        "value": "‏⟦Account deletion permanently removes your cloud timer, task, history, and session data. Type DELETE to confirm.⟧"
       }
     },
     "Account deletion recovery": {
@@ -1322,12 +1310,6 @@
         "value": "‏⟦Active timer task⟧"
       }
     },
-    "Add a task, then assign it before starting focus.": {
-      "stringUnit": {
-        "state": "translated",
-        "value": "‏⟦Add a task, then assign it before starting focus.⟧"
-      }
-    },
     "Add task": {
       "stringUnit": {
         "state": "translated",
@@ -1392,12 +1374,6 @@
       "stringUnit": {
         "state": "translated",
         "value": "‏⟦Auto-start breaks⟧"
-      }
-    },
-    "BEFORE DEPARTURE": {
-      "stringUnit": {
-        "state": "translated",
-        "value": "‏⟦BEFORE DEPARTURE⟧"
       }
     },
     "Backlog (%lld)": {
@@ -1784,12 +1760,6 @@
         "value": "‏⟦Create invite⟧"
       }
     },
-    "Create or join a room": {
-      "stringUnit": {
-        "state": "translated",
-        "value": "‏⟦Create or join a room⟧"
-      }
-    },
     "Create or join a room to use this option.": {
       "stringUnit": {
         "state": "translated",
@@ -1820,10 +1790,10 @@
         "value": "‏⟦Current timer⟧"
       }
     },
-    "Dashes mark interruptions. When start time is missing, bars show counted time only.": {
+    "Day": {
       "stringUnit": {
         "state": "translated",
-        "value": "‏⟦Dashes mark interruptions. When start time is missing, bars show counted time only.⟧"
+        "value": "‏⟦Day⟧"
       }
     },
     "Delete": {
@@ -1922,12 +1892,6 @@
         "value": "‏⟦Duration presets⟧"
       }
     },
-    "Durations and auto-start sync when you sign in.": {
-      "stringUnit": {
-        "state": "translated",
-        "value": "‏⟦Durations and auto-start sync when you sign in.⟧"
-      }
-    },
     "Edit estimated focus sessions": {
       "stringUnit": {
         "state": "translated",
@@ -1944,12 +1908,6 @@
       "stringUnit": {
         "state": "translated",
         "value": "‏⟦Enabling timer alerts⟧"
-      }
-    },
-    "Ended %@": {
-      "stringUnit": {
-        "state": "translated",
-        "value": "‏⟦Ended %@⟧"
       }
     },
     "Ends at %@": {
@@ -2006,12 +1964,6 @@
         "value": "‏⟦Finish⟧"
       }
     },
-    "Finish a focus timer to see its time here.": {
-      "stringUnit": {
-        "state": "translated",
-        "value": "‏⟦Finish a focus timer to see its time here.⟧"
-      }
-    },
     "Finish account deletion cleanup before signing in.": {
       "stringUnit": {
         "state": "translated",
@@ -2022,18 +1974,6 @@
       "stringUnit": {
         "state": "translated",
         "value": "‏⟦Finish and count time⟧"
-      }
-    },
-    "Finish counts elapsed focus time. Cancel excludes it from totals.": {
-      "stringUnit": {
-        "state": "translated",
-        "value": "‏⟦Finish counts elapsed focus time. Cancel excludes it from totals.⟧"
-      }
-    },
-    "Finish counts elapsed time. Cancel discards it.": {
-      "stringUnit": {
-        "state": "translated",
-        "value": "‏⟦Finish counts elapsed time. Cancel discards it.⟧"
       }
     },
     "Finish this timer?": {
@@ -2100,54 +2040,6 @@
       "stringUnit": {
         "state": "translated",
         "value": "‏⟦Focus task: %@⟧"
-      }
-    },
-    "Focus · Short break · Long break, in minutes. Applying a preset updates synced durations.": {
-      "stringUnit": {
-        "state": "translated",
-        "value": "‏⟦Focus · Short break · Long break, in minutes. Applying a preset updates synced durations.⟧"
-      }
-    },
-    "Focused %@ · Completed sessions: %lld": {
-      "variations": {
-        "plural": {
-          "zero": {
-            "stringUnit": {
-              "state": "translated",
-              "value": "‏⟦Focused %@ · Completed sessions: %lld⟧"
-            }
-          },
-          "one": {
-            "stringUnit": {
-              "state": "translated",
-              "value": "‏⟦Focused %@ · Completed sessions: %lld⟧"
-            }
-          },
-          "two": {
-            "stringUnit": {
-              "state": "translated",
-              "value": "‏⟦Focused %@ · Completed sessions: %lld⟧"
-            }
-          },
-          "few": {
-            "stringUnit": {
-              "state": "translated",
-              "value": "‏⟦Focused %@ · Completed sessions: %lld⟧"
-            }
-          },
-          "many": {
-            "stringUnit": {
-              "state": "translated",
-              "value": "‏⟦Focused %@ · Completed sessions: %lld⟧"
-            }
-          },
-          "other": {
-            "stringUnit": {
-              "state": "translated",
-              "value": "‏⟦Focused %@ · Completed sessions: %lld⟧"
-            }
-          }
-        }
       }
     },
     "Google Sign-In is not configured for this build.": {
@@ -2570,6 +2462,12 @@
         "value": "‏⟦No arrivals yet⟧"
       }
     },
+    "No completed focus": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦No completed focus⟧"
+      }
+    },
     "No completed focus yet": {
       "stringUnit": {
         "state": "translated",
@@ -2586,12 +2484,6 @@
       "stringUnit": {
         "state": "translated",
         "value": "‏⟦No matching tasks⟧"
-      }
-    },
-    "No sessions on this day.": {
-      "stringUnit": {
-        "state": "translated",
-        "value": "‏⟦No sessions on this day.⟧"
       }
     },
     "No sessions yet": {
@@ -2858,34 +2750,16 @@
         "value": "‏⟦Peer sent an invalid synchronization message: %@⟧"
       }
     },
-    "Peer transfer": {
-      "stringUnit": {
-        "state": "translated",
-        "value": "‏⟦Peer transfer⟧"
-      }
-    },
     "Peers may see each other's IP addresses. Relays keep content encrypted but can observe endpoint IDs, addresses, timing, and traffic volume. Anyone with an invite has full room access; v1 has no member revocation.": {
       "stringUnit": {
         "state": "translated",
         "value": "‏⟦Peers may see each other's IP addresses. Relays keep content encrypted but can observe endpoint IDs, addresses, timing, and traffic volume. Anyone with an invite has full room access; v1 has no member revocation.⟧"
       }
     },
-    "Pending changes are stored on this device until they can sync.": {
-      "stringUnit": {
-        "state": "translated",
-        "value": "‏⟦Pending changes are stored on this device until they can sync.⟧"
-      }
-    },
     "Permanently delete account?": {
       "stringUnit": {
         "state": "translated",
         "value": "‏⟦Permanently delete account?⟧"
-      }
-    },
-    "Permissions are optional. The timer still works while Pomodorough is open.": {
-      "stringUnit": {
-        "state": "translated",
-        "value": "‏⟦Permissions are optional. The timer still works while Pomodorough is open.⟧"
       }
     },
     "Persisted timer state contained corrupt operations that were skipped.": {
@@ -2904,12 +2778,6 @@
       "stringUnit": {
         "state": "translated",
         "value": "‏⟦Pin for today⟧"
-      }
-    },
-    "Plays while the app is active. Pauses with the timer and stops for breaks.": {
-      "stringUnit": {
-        "state": "translated",
-        "value": "‏⟦Plays while the app is active. Pauses with the timer and stops for breaks.⟧"
       }
     },
     "Pomodoro progress": {
@@ -3248,22 +3116,10 @@
         "value": "‏⟦Running⟧"
       }
     },
-    "SYNC": {
-      "stringUnit": {
-        "state": "translated",
-        "value": "‏⟦SYNC⟧"
-      }
-    },
     "Save current durations": {
       "stringUnit": {
         "state": "translated",
         "value": "‏⟦Save current durations⟧"
-      }
-    },
-    "Save only on this device.": {
-      "stringUnit": {
-        "state": "translated",
-        "value": "‏⟦Save only on this device.⟧"
       }
     },
     "Saved": {
@@ -3320,10 +3176,10 @@
         "value": "‏⟦Selected, signed out⟧"
       }
     },
-    "Selected, waiting for sign-in. Sign in with Google to start cloud sync. The timer keeps working on this device.": {
+    "Selected, waiting for sign-in. Sign in with Google to start cloud sync.": {
       "stringUnit": {
         "state": "translated",
-        "value": "‏⟦Selected, waiting for sign-in. Sign in with Google to start cloud sync. The timer keeps working on this device.⟧"
+        "value": "‏⟦Selected, waiting for sign-in. Sign in with Google to start cloud sync.⟧"
       }
     },
     "Sends a backup alert when an interval ends. Used on older iOS versions or when alarms are unavailable.": {
@@ -3380,22 +3236,10 @@
         "value": "‏⟦Server returned an invalid response.⟧"
       }
     },
-    "Session": {
-      "stringUnit": {
-        "state": "translated",
-        "value": "‏⟦Session⟧"
-      }
-    },
     "Session expired. Sign in again.": {
       "stringUnit": {
         "state": "translated",
         "value": "‏⟦Session expired. Sign in again.⟧"
-      }
-    },
-    "Sessions": {
-      "stringUnit": {
-        "state": "translated",
-        "value": "‏⟦Sessions⟧"
       }
     },
     "Set as focus task": {
@@ -3518,12 +3362,6 @@
         "value": "‏⟦Short break next⟧"
       }
     },
-    "Show full day": {
-      "stringUnit": {
-        "state": "translated",
-        "value": "‏⟦Show full day⟧"
-      }
-    },
     "Shows completed focus time by task": {
       "stringUnit": {
         "state": "translated",
@@ -3540,12 +3378,6 @@
       "stringUnit": {
         "state": "translated",
         "value": "‏⟦Sign in⟧"
-      }
-    },
-    "Sign in only if you want to sync this timer and its history across devices.": {
-      "stringUnit": {
-        "state": "translated",
-        "value": "‏⟦Sign in only if you want to sync this timer and its history across devices.⟧"
       }
     },
     "Sign in to sync across devices": {
@@ -3662,34 +3494,10 @@
         "value": "‏⟦Start next: %@⟧"
       }
     },
-    "Start on this device. Set up alerts and sync later in Account.": {
-      "stringUnit": {
-        "state": "translated",
-        "value": "‏⟦Start on this device. Set up alerts and sync later in Account.⟧"
-      }
-    },
-    "Start time unavailable": {
-      "stringUnit": {
-        "state": "translated",
-        "value": "‏⟦Start time unavailable⟧"
-      }
-    },
-    "Started %@": {
-      "stringUnit": {
-        "state": "translated",
-        "value": "‏⟦Started %@⟧"
-      }
-    },
     "Starts the break after the current focus automatically. Short after focus. Long every fourth completed focus.": {
       "stringUnit": {
         "state": "translated",
         "value": "‏⟦Starts the break after the current focus automatically. Short after focus. Long every fourth completed focus.⟧"
-      }
-    },
-    "Starts the break after the current focus automatically. Take a long break every 4 focus sessions. Other breaks are short.": {
-      "stringUnit": {
-        "state": "translated",
-        "value": "‏⟦Starts the break after the current focus automatically. Take a long break every 4 focus sessions. Other breaks are short.⟧"
       }
     },
     "Stop sound": {
@@ -3756,12 +3564,6 @@
       "stringUnit": {
         "state": "translated",
         "value": "‏⟦Sync %@, device %@, %@⟧"
-      }
-    },
-    "Sync directly with devices in your room.": {
-      "stringUnit": {
-        "state": "translated",
-        "value": "‏⟦Sync directly with devices in your room.⟧"
       }
     },
     "Sync is already running.": {
@@ -3872,12 +3674,6 @@
         "value": "‏⟦Sync status, %@⟧"
       }
     },
-    "Sync through your Pomodorough account.": {
-      "stringUnit": {
-        "state": "translated",
-        "value": "‏⟦Sync through your Pomodorough account.⟧"
-      }
-    },
     "Synced just now": {
       "stringUnit": {
         "state": "translated",
@@ -3894,12 +3690,6 @@
       "stringUnit": {
         "state": "translated",
         "value": "‏⟦Synchronized State⟧"
-      }
-    },
-    "Synchronized state": {
-      "stringUnit": {
-        "state": "translated",
-        "value": "‏⟦Synchronized state⟧"
       }
     },
     "Syncing": {
@@ -3954,12 +3744,6 @@
       "stringUnit": {
         "state": "translated",
         "value": "‏⟦Task name⟧"
-      }
-    },
-    "Task order, pins, estimates and completed checkmarks also stay on this device.": {
-      "stringUnit": {
-        "state": "translated",
-        "value": "‏⟦Task order, pins, estimates and completed checkmarks also stay on this device.⟧"
       }
     },
     "Task title": {
@@ -4020,12 +3804,6 @@
       "stringUnit": {
         "state": "translated",
         "value": "‏⟦This device has %@ completed entries. Your account has %@. Timers, tasks, or settings may also differ.⟧"
-      }
-    },
-    "This device has %lld completed entries. Your account has %lld. Timers, tasks, or settings may also differ.": {
-      "stringUnit": {
-        "state": "translated",
-        "value": "‏⟦This device has %lld completed entries. Your account has %lld. Timers, tasks, or settings may also differ.⟧"
       }
     },
     "This device keeps the timer on its own. Choose a network to sync.": {
@@ -4172,22 +3950,10 @@
         "value": "‏⟦Timer settings⟧"
       }
     },
-    "Timer stays usable and saved on this device in every mode.": {
-      "stringUnit": {
-        "state": "translated",
-        "value": "‏⟦Timer stays usable and saved on this device in every mode.⟧"
-      }
-    },
     "Timer unavailable or changed. Check the latest timer.": {
       "stringUnit": {
         "state": "translated",
         "value": "‏⟦Timer unavailable or changed. Check the latest timer.⟧"
-      }
-    },
-    "Timer works without internet": {
-      "stringUnit": {
-        "state": "translated",
-        "value": "‏⟦Timer works without internet⟧"
       }
     },
     "Timetable": {
@@ -4206,18 +3972,6 @@
       "stringUnit": {
         "state": "translated",
         "value": "‏⟦Total Pomodoro time⟧"
-      }
-    },
-    "Total includes today’s completed Pomodoros and the current focus session.": {
-      "stringUnit": {
-        "state": "translated",
-        "value": "‏⟦Total includes today’s completed Pomodoros and the current focus session.⟧"
-      }
-    },
-    "Touch and hold a task to rename it.": {
-      "stringUnit": {
-        "state": "translated",
-        "value": "‏⟦Touch and hold a task to rename it.⟧"
       }
     },
     "Try again": {
@@ -4416,12 +4170,6 @@
       "stringUnit": {
         "state": "translated",
         "value": "‏⟦Your first run appears here.⟧"
-      }
-    },
-    "Your first session appears here.": {
-      "stringUnit": {
-        "state": "translated",
-        "value": "‏⟦Your first session appears here.⟧"
       }
     },
     "Your next Pomodorough interval is ready.": {

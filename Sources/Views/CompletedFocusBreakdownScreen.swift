@@ -61,13 +61,9 @@ struct CompletedFocusBreakdownScreen: View {
             if summaries.isEmpty {
                 ContentUnavailableView(
                     "No completed focus yet",
-                    systemImage: "chart.pie",
-                    description: Text("Finish a focus timer to see its time here.")
+                    systemImage: "chart.pie"
                 )
-                .accessibilityRepresentation {
-                    Text("No completed focus yet")
-                        .accessibilityValue("Finish a focus timer to see its time here.")
-                }
+                .accessibilityElement(children: .combine)
             } else {
                 breakdown(summaries, entries: entries)
             }
