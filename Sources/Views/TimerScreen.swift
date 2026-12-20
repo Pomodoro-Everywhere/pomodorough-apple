@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 struct TimerScreen: View {
     @Environment(\.portraitTimerFocus) private var focusedTimer
@@ -14,6 +17,7 @@ struct TimerScreen: View {
     /// Measured height of the sync conflict banner; zero until measured.
     @State private var conflictBannerHeight: CGFloat = 0
     @State private var portraitTabs = PortraitTimerTabsState()
+    @State private var portraitSizeWithTabs: CGSize = .zero
     @State private var portraitTabsEligible = false
 
     @Bindable var model: AppModel
@@ -142,6 +146,7 @@ struct TimerScreen: View {
         ZStack {
 #if os(macOS)
             TimerScreenMacOSContent(model: model, layout: layout)
+                .environment(\.isPortraitTimerFocused, focusedTimer.wrappedValue)
                 .contentShape(.rect)
                 .gesture(
                     TapGesture().onEnded { focusedTimer.wrappedValue = false },
@@ -196,7 +201,7 @@ struct TimerScreen: View {
         guard portraitTabs.isTabBarHidden(running: isTimerRunning, eligible: portraitTabsEligible) else {
             return nil
         }
-        return PrimaryRouteShowTabsAction { portraitTabs.revealTabs() }
+        return PrimaryRouteShowTabsAction { revealPortraitTabs() }
         #else
         nil
         #endif
@@ -213,18 +218,40 @@ struct TimerScreen: View {
         let dock = portraitDockPlacement(hinge: hinge, geometry: geometry, topGap: topGap)
         let eligible = isPortraitTabsEligible(for: geometry.size)
         let tabsHidden = portraitTabs.isTabBarHidden(running: isTimerRunning, eligible: eligible)
+        let spansBottomEdge = eligible && dock == nil
+        let fullHeight = geometry.size.height + geometry.safeAreaInsets.bottom
+        let cardAreaHeight = Self.portraitCardAreaHeight(
+            size: geometry.size,
+            safeAreaBottom: geometry.safeAreaInsets.bottom,
+            withTabs: portraitSizeWithTabs,
+            tabsHidden: tabsHidden
+        )
+        let bottomPadding = Self.portraitBottomPadding(
+            fullHeight: fullHeight,
+            cardAreaHeight: cardAreaHeight,
+            spansBottomEdge: spansBottomEdge,
+            tabsHidden: tabsHidden
+        )
+        let dockHeight = dock == .bottom ? primaryControlDockHeight : 0
         return ScrollView {
             portraitContent(
                 compactDial: usesCompactDial(for: geometry.size),
                 containerSize: CGSize(
                     width: geometry.size.width,
-                    height: geometry.size.height - (dock == .bottom ? primaryControlDockHeight : 0)
+                    height: cardAreaHeight - dockHeight
                 ),
                 topGap: topGap,
+                bottomPadding: bottomPadding,
                 hinge: hinge,
                 docksPrimaryControl: dock != nil,
+                isPortraitFocused: tabsHidden,
                 onDialTap: tabsHidden ? { portraitTabs.revealTabs() } : nil
             )
+        }
+        .ignoresSafeArea(.container, edges: spansBottomEdge ? .bottom : [])
+        .environment(\.isPortraitTimerFocused, tabsHidden)
+        .onChange(of: geometry.size, initial: true) { _, size in
+            if !tabsHidden { portraitSizeWithTabs = size }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if dock == .bottom {
@@ -249,6 +276,41 @@ struct TimerScreen: View {
             state: $portraitTabs,
             currentEligible: $portraitTabsEligible
         ))
+    }
+
+    private func revealPortraitTabs() {
+        withAnimation(reduceMotion ? nil : .spring(duration: 0.40, bounce: 0.0)) {
+            portraitTabs.revealTabs()
+        }
+    }
+
+    // Derive card height from invariant bounds so the card expands smoothly
+    // in one curve to match the 16pt top gap without a second jump when the
+    // tab bar safe area updates.
+    static func portraitCardAreaHeight(
+        size: CGSize,
+        safeAreaBottom: CGFloat,
+        withTabs: CGSize,
+        tabsHidden: Bool
+    ) -> CGFloat {
+        if tabsHidden {
+            return size.height + safeAreaBottom + 7
+        }
+        guard withTabs.width == size.width, withTabs.height > 0 else { return size.height }
+        return min(size.height, withTabs.height)
+    }
+
+    // Keep ScrollView content height invariant while the card expands into the
+    // tab bar slot so ScrollView never resizes or clips mid-animation.
+    static func portraitBottomPadding(
+        fullHeight: CGFloat,
+        cardAreaHeight: CGFloat,
+        spansBottomEdge: Bool,
+        tabsHidden: Bool
+    ) -> CGFloat {
+        guard spansBottomEdge else { return 23 }
+        if tabsHidden { return 16 }
+        return max(23, fullHeight - cardAreaHeight + 23)
     }
 
     private func portraitDockPlacement(
@@ -347,8 +409,10 @@ struct TimerScreen: View {
         compactDial: Bool,
         containerSize: CGSize,
         topGap: CGFloat,
+        bottomPadding: CGFloat = 23,
         hinge: TimerHingeLayout,
         docksPrimaryControl: Bool,
+        isPortraitFocused: Bool = false,
         onDialTap: (() -> Void)? = nil
     ) -> some View {
         VStack(spacing: 20) {
@@ -364,13 +428,13 @@ struct TimerScreen: View {
                 portraitContainerSize: containerSize,
                 hinge: hinge,
                 docksPrimaryControl: docksPrimaryControl,
+                isPortraitFocused: isPortraitFocused,
                 onDialTap: onDialTap
             )
         }
         .padding(.horizontal, TimerPortraitSpacing.screenMargin)
         .padding(.top, topGap)
-        // The offset card shadow extends seven points below its layout bounds.
-        .padding(.bottom, 23)
+        .padding(.bottom, bottomPadding)
         .frame(maxWidth: .infinity)
     }
 
@@ -555,9 +619,10 @@ private struct PortraitTimerTabs: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: hidden)
             .toolbar(.visible, for: .navigationBar)
-            .toolbar(hidden ? .hidden : .visible, for: .tabBar)
+            .toolbar(.visible, for: .tabBar)
+            .background(PortraitTabBarSlide(hidden: hidden, reduceMotion: reduceMotion))
+            .animation(reduceMotion ? nil : .spring(duration: 0.40, bounce: 0.0), value: hidden)
             // A landscape start can finish updating the model during rotation.
             // Only the portrait controls may request focus.
             .environment(\.portraitTimerFocus, focusBinding)
@@ -599,6 +664,92 @@ private struct PortraitTimerTabs: ViewModifier {
         if !eligible && focused {
             focused = false
         }
+    }
+}
+
+/// Slides the native iOS tab bar off the bottom edge in lockstep with the
+/// portrait card expansion instead of letting `.toolbar(.hidden, for: .tabBar)`
+/// fade it in place and stall the card layout pass.
+private struct PortraitTabBarSlide: UIViewControllerRepresentable {
+    let hidden: Bool
+    let reduceMotion: Bool
+
+    func makeUIViewController(context: Context) -> PortraitTabBarSlideController {
+        PortraitTabBarSlideController()
+    }
+
+    func updateUIViewController(_ controller: PortraitTabBarSlideController, context: Context) {
+        controller.setTabBarHidden(hidden, animated: !reduceMotion)
+    }
+
+    static func dismantleUIViewController(_ controller: PortraitTabBarSlideController, coordinator: ()) {
+        controller.restoreImmediately()
+    }
+}
+
+private final class PortraitTabBarSlideController: UIViewController {
+    private weak var trackedTabBar: UITabBar?
+    private var animator: UIViewPropertyAnimator?
+    private var currentHidden = false
+
+    override func didMove(toParent parent: UIViewController?) {
+        super.didMove(toParent: parent)
+        if let tabBar = tabBarController?.tabBar {
+            trackedTabBar = tabBar
+            applyTransform(to: tabBar, hidden: currentHidden, animated: false)
+        }
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        restoreImmediately()
+    }
+
+    func setTabBarHidden(_ hidden: Bool, animated: Bool) {
+        guard let tabBar = tabBarController?.tabBar ?? trackedTabBar else {
+            currentHidden = hidden
+            return
+        }
+        let tabBarChanged = trackedTabBar !== tabBar
+        trackedTabBar = tabBar
+        let changed = hidden != currentHidden
+        currentHidden = hidden
+        guard changed || tabBarChanged else { return }
+        applyTransform(to: tabBar, hidden: hidden, animated: animated && changed)
+    }
+
+    func restoreImmediately() {
+        animator?.stopAnimation(true)
+        animator = nil
+        currentHidden = false
+        guard let tabBar = trackedTabBar else { return }
+        tabBar.transform = .identity
+        tabBar.isUserInteractionEnabled = true
+        tabBar.accessibilityElementsHidden = false
+    }
+
+    private func applyTransform(to tabBar: UITabBar, hidden: Bool, animated: Bool) {
+        animator?.stopAnimation(true)
+        animator = nil
+        tabBar.isUserInteractionEnabled = !hidden
+        tabBar.accessibilityElementsHidden = hidden
+        let target = hidden ? hiddenTransform(for: tabBar) : .identity
+        guard animated, tabBar.window != nil else {
+            tabBar.transform = target
+            return
+        }
+        let timing = UISpringTimingParameters(duration: 0.40, bounce: 0.0)
+        let next = UIViewPropertyAnimator(duration: 0.40, timingParameters: timing)
+        next.addAnimations { tabBar.transform = target }
+        animator = next
+        next.startAnimation()
+    }
+
+    private func hiddenTransform(for tabBar: UITabBar) -> CGAffineTransform {
+        let containerHeight = tabBar.window?.bounds.height ?? tabBar.superview?.bounds.height ?? 0
+        let restingMinY = tabBar.frame.minY - tabBar.transform.ty
+        let distance = max(tabBar.bounds.height, containerHeight - restingMinY + 24)
+        return CGAffineTransform(translationX: 0, y: distance)
     }
 }
 

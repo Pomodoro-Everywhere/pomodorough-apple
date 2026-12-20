@@ -2,6 +2,7 @@ import SwiftUI
 
 extension EnvironmentValues {
     @Entry var portraitTimerFocus: Binding<Bool> = .constant(false)
+    @Entry var isPortraitTimerFocused = false
 }
 
 struct TimerControls: View {
@@ -20,7 +21,6 @@ struct TimerControls: View {
         let isTimerActive: Bool
         let hasActiveCompletionAlert: Bool
     }
-
     /// The controls one instance shows. The primary control is Start, Pause
     /// or Resume. While the screen docks the primary control (R54-AU05), the
     /// dock shows `primaryOnly` and the card shows `secondaryOnly`.
@@ -57,17 +57,14 @@ struct TimerControls: View {
     @Namespace private var glassNamespace
 
     var body: some View {
-        Group {
-            if #available(iOS 26, macOS 26, *) {
-                GlassEffectContainer(spacing: 14) {
-                    controls(glass: true)
-                }
-            } else {
-                controls(glass: false)
-            }
-        }
-        .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: secondaryRowState)
-        .animateChange(of: model.selectedPhase)
+        controls(glass: usesGlass)
+            .animation(reduceMotion ? nil : .spring(duration: 0.40, bounce: 0.0), value: secondaryRowState)
+            .animateChange(of: model.selectedPhase)
+    }
+
+    private var usesGlass: Bool {
+        if #available(iOS 26, macOS 26, *) { return true }
+        return false
     }
 
     private var primaryAccessibilityTitle: String {
@@ -185,37 +182,42 @@ struct TimerControls: View {
                 primaryButton(glass: glass)
                 secondaryStackedButtons(glass: glass)
             }
+            .geometryGroup()
         }
     }
 
     @ViewBuilder
     private func finishCancelButtons(glass: Bool) -> some View {
         controlButton(String(localized: "Finish"), symbol: "flag.fill", glassID: .finish, prominent: false, glass: glass) {
-            if model.finish() { portraitTimerFocus.wrappedValue = false }
+            withAnimation(reduceMotion ? nil : .spring(duration: 0.40, bounce: 0.0)) {
+                if model.finish() { portraitTimerFocus.wrappedValue = false }
+            }
         }
         controlButton(String(localized: "Cancel"), symbol: "xmark", glassID: .cancel, prominent: false, glass: glass) {
-            model.cancel()
-            if model.activeTimer?.status != .running { portraitTimerFocus.wrappedValue = false }
+            withAnimation(reduceMotion ? nil : .spring(duration: 0.40, bounce: 0.0)) {
+                model.cancel()
+                if model.activeTimer?.status != .running { portraitTimerFocus.wrappedValue = false }
+            }
         }
     }
 
     @ViewBuilder
     private func secondaryInlineButtons(glass: Bool) -> some View {
-        if model.isTimerActive {
-            finishCancelButtons(glass: glass)
-                .transition(secondaryTransition)
-            if model.hasActiveCompletionAlert {
-                controlButton(stopSoundTitle, symbol: "speaker.slash", glassID: .stopSound, prominent: false, glass: glass, action: model.stopSound)
-                    .transition(secondaryTransition)
+        secondaryContainer {
+            HStack(spacing: 14) {
+                if model.isTimerActive {
+                    finishCancelButtons(glass: glass)
+                    if model.hasActiveCompletionAlert {
+                        controlButton(stopSoundTitle, symbol: "speaker.slash", glassID: .stopSound, prominent: false, glass: glass, action: model.stopSound)
+                    }
+                } else if model.hasActiveCompletionAlert {
+                    controlButton(stopSoundTitle, symbol: "speaker.slash", glassID: .stopSound, prominent: false, glass: glass, action: model.stopSound)
+                } else {
+                    controlButton(skipTitle, symbol: "forward.fill", glassID: .skip, prominent: false, glass: glass) {
+                        model.skipSelectedPhase()
+                    }
+                }
             }
-        } else if model.hasActiveCompletionAlert {
-            controlButton(stopSoundTitle, symbol: "speaker.slash", glassID: .stopSound, prominent: false, glass: glass, action: model.stopSound)
-                .transition(secondaryTransition)
-        } else {
-            controlButton(skipTitle, symbol: "forward.fill", glassID: .skip, prominent: false, glass: glass) {
-                model.skipSelectedPhase()
-            }
-            .transition(secondaryTransition)
         }
     }
 
@@ -244,44 +246,43 @@ struct TimerControls: View {
     /// Second row(s) under the primary control. `pairInline` keeps
     /// Finish/Cancel side by side where both labels fit; false gives each
     /// its own row for columns too narrow to show both labels.
-    @ViewBuilder
-    private func secondaryStackedButtons(glass: Bool, pairInline: Bool = true) -> some View {
-        if model.isTimerActive, pairInline {
-            finishCancelPair(glass: glass)
-                .transition(secondaryTransition)
-        } else if model.isTimerActive {
-            finishCancelButtons(glass: glass)
-                .transition(secondaryTransition)
-        }
-        if model.isTimerActive {
-            if model.hasActiveCompletionAlert {
-                controlButton(stopSoundTitle, symbol: "speaker.slash", glassID: .stopSound, prominent: false, glass: glass, action: model.stopSound)
-                    .transition(secondaryTransition)
+    private func secondaryContainer<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        Group {
+            if #available(iOS 26, macOS 26, *) {
+                GlassEffectContainer(spacing: 14) { content() }
+            } else {
+                content()
             }
-        } else if model.hasActiveCompletionAlert {
-            controlButton(stopSoundTitle, symbol: "speaker.slash", glassID: .stopSound, prominent: false, glass: glass, action: model.stopSound)
-                .transition(secondaryTransition)
-        } else {
-            // Idle second row: keeps the button block two lines tall
-            // in every state so the card never jumps, and offers a
-            // way past the selected phase without starting it.
-            // Finished timers land here too: the next Start replaces
-            // them, so no Dismiss control is needed.
-            controlButton(skipTitle, symbol: "forward.fill", glassID: .skip, prominent: false, glass: glass) {
-                model.skipSelectedPhase()
-            }
-            .transition(secondaryTransition)
         }
     }
 
-    /// Fade out outgoing secondary controls before revealing the replacement
-    /// row so Skip never draws over Finish/Cancel during a state change.
-    private var secondaryTransition: AnyTransition {
-        if reduceMotion { return .identity }
-        return .asymmetric(
-            insertion: .opacity.animation(.easeOut(duration: 0.14).delay(0.08)),
-            removal: .opacity.animation(.easeIn(duration: 0.08))
-        )
+    @ViewBuilder
+    private func secondaryStackedButtons(glass: Bool, pairInline: Bool = true) -> some View {
+        secondaryContainer {
+            VStack(spacing: 14) {
+                if model.isTimerActive, pairInline {
+                    finishCancelPair(glass: glass)
+                } else if model.isTimerActive {
+                    finishCancelButtons(glass: glass)
+                }
+                if model.isTimerActive {
+                    if model.hasActiveCompletionAlert {
+                        controlButton(stopSoundTitle, symbol: "speaker.slash", glassID: .stopSound, prominent: false, glass: glass, action: model.stopSound)
+                    }
+                } else if model.hasActiveCompletionAlert {
+                    controlButton(stopSoundTitle, symbol: "speaker.slash", glassID: .stopSound, prominent: false, glass: glass, action: model.stopSound)
+                } else {
+                    // Idle second row: keeps the button block two lines tall
+                    // in every state so the card never jumps, and offers a
+                    // way past the selected phase without starting it.
+                    // Finished timers land here too: the next Start replaces
+                    // them, so no Dismiss control is needed.
+                    controlButton(skipTitle, symbol: "forward.fill", glassID: .skip, prominent: false, glass: glass) {
+                        model.skipSelectedPhase()
+                    }
+                }
+            }
+        }
     }
 
     private func showTabsButton(glass: Bool, action: @escaping () -> Void) -> some View {
@@ -334,6 +335,7 @@ struct TimerControls: View {
         }
         label
             .contentTransition(.identity)
+            .transaction { $0.animation = nil }
             .accessibilityHidden(true)
     }
 
@@ -342,12 +344,14 @@ struct TimerControls: View {
     }
 
     private func performPrimaryAction() {
-        if model.canonicalTimer?.status == .running {
-            if model.pause() { portraitTimerFocus.wrappedValue = false }
-        } else if model.canonicalTimer?.status == .paused {
-            if model.resume() { portraitTimerFocus.wrappedValue = true }
-        } else {
-            if model.start() { portraitTimerFocus.wrappedValue = true }
+        withAnimation(reduceMotion ? nil : .spring(duration: 0.40, bounce: 0.0)) {
+            if model.canonicalTimer?.status == .running {
+                if model.pause() { portraitTimerFocus.wrappedValue = false }
+            } else if model.canonicalTimer?.status == .paused {
+                if model.resume() { portraitTimerFocus.wrappedValue = true }
+            } else {
+                if model.start() { portraitTimerFocus.wrappedValue = true }
+            }
         }
     }
 
@@ -371,8 +375,6 @@ struct TimerControls: View {
             hasActiveCompletionAlert: model.hasActiveCompletionAlert
         )
     }
-
-    @ViewBuilder
     private func controlButton(
         _ title: String,
         symbol: String,
@@ -407,26 +409,23 @@ struct TimerControls: View {
     ) -> some View {
         if #available(iOS 26, macOS 26, *), glass {
             if prominent {
-                // Same .glass family as the secondaries so control-size
-                // padding matches exactly; .glassProminent takes the
-                // phase tint instead of a hand-rolled glass effect.
+                // Keep the prominent button out of GlassEffectContainer's
+                // matched-geometry pool: it stays mounted across every state
+                // and otherwise lags behind Finish/Cancel during vertical slides.
                 button
                     .buttonStyle(.glassProminent)
                     .tint(phaseAccent)
                     .foregroundStyle(prominentText)
                     .controlSize(compact ? .regular : .large)
-                    .glassEffectID(glassID, in: glassNamespace)
-                    // Identity avoids glass blur smears and matched-geometry
-                    // stalls that can freeze the hittable frame below 44pt.
-                    .glassEffectTransition(.identity)
             } else {
+                let morphID: GlassControlID = glassID == .skip ? .finish : glassID
                 button
                     .buttonStyle(.glass)
                     .tint(PomodoroughTheme.porcelain.opacity(0.16))
                     .foregroundStyle(glassSecondaryText)
                     .controlSize(compact ? .regular : .large)
-                    .glassEffectID(glassID, in: glassNamespace)
-                    .glassEffectTransition(.identity)
+                    .glassEffectID(morphID, in: glassNamespace)
+                    .glassEffectTransition(reduceMotion ? .identity : .matchedGeometry)
             }
         } else {
             button
