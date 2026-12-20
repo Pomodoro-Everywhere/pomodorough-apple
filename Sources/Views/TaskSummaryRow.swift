@@ -34,6 +34,11 @@ struct TaskSummaryRow: View {
         .padding(.horizontal)
         .padding(.vertical)
         .monospacedDigit()
+        .animateChange(of: summary)
+        .animateChange(of: isFocusTask)
+        .animateChange(of: isNext)
+        .animateChange(of: editing)
+        .animateChange(of: useNext != nil)
         .accessibilityElement(children: .contain)
         .contextMenu { menuItems }
     }

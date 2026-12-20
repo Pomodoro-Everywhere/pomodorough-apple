@@ -37,6 +37,9 @@ struct HistoryTimetableView: View {
             }
         }
         .padding(.vertical)
+        .animateChange(of: date)
+        .animateChange(of: fullDay)
+        .animateChange(of: selection)
     }
 
     private func dayStrip(_ blocks: [HistoryBlock], day: DateInterval) -> some View {

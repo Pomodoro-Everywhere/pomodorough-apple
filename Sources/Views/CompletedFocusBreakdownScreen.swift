@@ -74,6 +74,7 @@ struct CompletedFocusBreakdownScreen: View {
         }
         .avoidsDisplayDivisions()
         .navigationTitle("Completed focus")
+        .animateChange(of: summaries)
         .inlineNavigationTitleIfSupported()
     }
 

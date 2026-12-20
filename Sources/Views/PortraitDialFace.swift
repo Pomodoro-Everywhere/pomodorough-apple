@@ -31,6 +31,10 @@ struct PortraitDialFace: View {
             face(diameter: geometry.size.width)
         }
         .aspectRatio(1, contentMode: .fit)
+        .animateChange(of: theme)
+        .animateChange(of: status)
+        .animateChange(of: immersive.wrappedValue)
+        .animateChange(of: minutes)
     }
 
     private func face(diameter: CGFloat) -> some View {

@@ -54,6 +54,7 @@ struct TaskComposer: View {
         }
         .buttonStyle(.plain)
         .disabled(!canAdd)
+        .animateChange(of: canAdd)
     }
 
     /// Disabled Add keeps an opaque muted fill and a secondary label so it

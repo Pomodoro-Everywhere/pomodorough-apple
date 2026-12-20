@@ -15,6 +15,8 @@ struct SyncToolbarStatus: View {
         .accessibilityLabel(String(localized: "Sync status, \(model.syncLabel)"))
         .accessibilityHint(model.isSignedIn ? String(localized: "Sync now") : String(localized: "Sign in to sync across devices"))
         .disabled(!canSync)
+        .animateChange(of: model.syncLabel)
+        .animateChange(of: canSync)
     }
 
     private var canSync: Bool {

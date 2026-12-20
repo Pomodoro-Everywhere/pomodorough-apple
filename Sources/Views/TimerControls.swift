@@ -77,11 +77,13 @@ struct TimerControls: View {
                 GlassEffectContainer(spacing: 14) {
                     controls(glass: true)
                 }
-                .animation(reduceMotion ? nil : .smooth(duration: 0.4), value: controlState)
             } else {
                 controls(glass: false)
             }
         }
+        .animation(reduceMotion ? nil : .smooth(duration: 0.4), value: controlState)
+        .animateChange(of: model.selectedPhase)
+        .animateChange(of: model.hasActiveCompletionAlert)
     }
 
     private var primaryAccessibilityTitle: String {

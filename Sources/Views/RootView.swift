@@ -28,6 +28,9 @@ struct RootView: View {
         // IOS27-07: tab labels, toolbar glyphs, text buttons and focus rings
         // take the darkened signal in the light appearance.
         .tint(PomodoroughTheme.signalText)
+        .animateChange(of: model.snapshotLoadFailure != nil)
+        .animateChange(of: model.sessionState == .restoring)
+        .animateChange(of: model.needsPermissionIntroduction)
         .environment(model.pendingTaskDeletion)
 #if os(iOS) || os(watchOS)
         // One success tap per phase completion, whichever tab is showing.

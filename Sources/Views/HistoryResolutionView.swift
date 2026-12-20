@@ -13,6 +13,7 @@ struct HistoryResolutionView: View {
                         content
                     }
                     .padding(24)
+                    .animateChange(of: model.historyResolutionState)
                     .frame(maxWidth: 560)
                     .frame(maxWidth: .infinity)
                 }

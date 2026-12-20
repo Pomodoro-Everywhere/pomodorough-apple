@@ -52,6 +52,10 @@ struct TimerTaskPicker: View {
                 .tint(PomodoroughTheme.panelAccent)
             }
         }
+        .animateChange(of: displayedTaskID)
+        .animateChange(of: model.selectedTaskID)
+        .animateChange(of: model.continueTask)
+        .animateChange(of: model.activeTimer?.status)
         .focusAssignmentDialog(model: model, choice: $choice)
         .sheet(isPresented: $creatingTask) {
             TimerTaskComposer(model: model)

@@ -77,6 +77,12 @@ struct AccountView: View {
         }
         // IOS27-08: row values in the pinned secondary grey.
         .labeledContentStyle(.secondaryValue)
+        .animateChange(of: model.isSignedIn)
+        .animateChange(of: model.isWorking)
+        .animateChange(of: model.syncLabel)
+        .animateChange(of: model.hasPendingAccountDeletionRecovery)
+        .animateChange(of: timerAlertStatusLabel)
+        .animateChange(of: isEnablingTimerAlerts)
     }
 
     @ViewBuilder

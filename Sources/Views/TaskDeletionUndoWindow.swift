@@ -9,6 +9,7 @@ struct TaskDeletionUndoWindow: ViewModifier {
     func body(content: Content) -> some View {
         content
             .safeAreaInset(edge: .bottom) { banner }
+            .animateChange(of: pendingDeletion.entry?.id)
             // Leaving the Tasks screen ends the undo window.
             .onDisappear { pendingDeletion.flush() }
     }

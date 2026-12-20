@@ -42,6 +42,8 @@ struct ServicePatternCard: View {
                 .accessibilityHidden(true)
         }
         .padding(18)
+        .animateChange(of: model.isTimerActive)
+        .animateChange(of: model.autoStartBreaks)
         .background(.background, in: .rect(cornerRadius: 22))
         .overlay {
             RoundedRectangle(cornerRadius: 22).stroke(PomodoroughTheme.steel, lineWidth: 2)

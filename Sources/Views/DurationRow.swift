@@ -35,6 +35,8 @@ struct DurationRow: View {
             }
         }
         .disabled(disabled)
+        .animateChange(of: minutes)
+        .animateChange(of: selected)
     }
 
     private var phaseButton: some View {
@@ -112,6 +114,7 @@ struct DurationRow: View {
 
     private var minutesLabel: some View {
         Text(TaskTimeText.shortMinutes(minutes))
+            .contentTransition(.numericText(value: Double(minutes)))
             .font(.callout.monospaced().bold())
             .lineLimit(1)
             .minimumScaleFactor(0.75)

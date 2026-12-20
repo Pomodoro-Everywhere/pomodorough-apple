@@ -29,6 +29,7 @@ struct PermissionIntroductionView: View {
                 }
                 .padding(.horizontal, 24)
                 .padding(.vertical, 32)
+                .animateChange(of: isRequesting)
                 .frame(maxWidth: 560)
                 .frame(maxWidth: .infinity)
             }

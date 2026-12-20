@@ -43,7 +43,6 @@ struct TasksScreen: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @Bindable var model: AppModel
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.coreCapabilities) private var coreCapabilities
     @Environment(PendingTaskDeletion.self) private var pendingDeletion
     @State private var today = Date.now
@@ -106,7 +105,8 @@ struct TasksScreen: View {
     }
 
     private func taskBoard(_ visibleSummaries: [TaskDailySummary]) -> some View {
-        LazyVStack(spacing: 0) {
+        let matches = visibleSummaries.filter { search.isEmpty || $0.task.title.localizedStandardContains(search) }
+        return LazyVStack(spacing: 0) {
             if visibleSummaries.isEmpty {
                 TaskBoardEmptyState()
             } else {
@@ -114,7 +114,6 @@ struct TasksScreen: View {
                     .textFieldStyle(.roundedBorder)
                     .padding()
                 TaskBoardHeader()
-                let matches = visibleSummaries.filter { search.isEmpty || $0.task.title.localizedStandardContains(search) }
                 if matches.isEmpty { Text("No matching tasks").padding() }
                 openTasks(matches.filter { !done.contains($0.id) })
                 let folded = matches.filter { done.contains($0.id) }
@@ -134,7 +133,10 @@ struct TasksScreen: View {
                 .stroke(PomodoroughTheme.steel, lineWidth: 2)
         }
         .clipShape(.rect(cornerRadius: 20))
-        .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: visibleSummaries.map(\.id))
+        .animateChange(of: matches.map(\.id))
+        .animateChange(of: model.taskBoardPlan)
+        .animateChange(of: showsBacklog)
+        .animateChange(of: showsCompleted)
     }
 
     @ViewBuilder

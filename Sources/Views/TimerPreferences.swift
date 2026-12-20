@@ -23,6 +23,8 @@ struct TimerPreferences: View {
                 .font(.caption).foregroundStyle(.secondary)
         }
         .padding()
+        .animateChange(of: theme)
+        .animateChange(of: rain)
         .background(.background, in: .rect(cornerRadius: 22))
     }
 }

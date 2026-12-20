@@ -44,6 +44,8 @@ struct MenuBarTaskSearch: View {
             Button("No task") { select(nil) }
         }
         .disabled(!model.acceptsTimerMenuCommands)
+        .animateChange(of: model.selectedTaskID)
+        .animateChange(of: matches.prefix(6).map(\.id))
         .focusAssignmentDialog(model: model, choice: $choice)
     }
 

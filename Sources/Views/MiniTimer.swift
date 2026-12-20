@@ -5,6 +5,13 @@ struct MiniTimer: View {
     @Environment(\.mainTabSelection) private var selection
 
     var body: some View {
+        Group { bar }
+            .animateChange(of: model.activeTimer?.status)
+            .animateChange(of: model.activeTimer?.phase)
+    }
+
+    @ViewBuilder
+    private var bar: some View {
         if let timer = model.activeTimer, timer.status == .running || timer.status == .paused {
             HStack {
                 clock(timer)
@@ -38,6 +45,7 @@ struct MiniTimer: View {
                         .font(.headline.monospacedDigit())
                 }
                 Text(title).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                    .animateChange(of: title)
             }
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .contentShape(Rectangle())

@@ -48,6 +48,7 @@ struct HistoryScreen: View {
             }
         }
         .avoidsDisplayDivisions()
+        .animateChange(of: model.history)
         .background(TimerBackdrop())
         .navigationTitle("History")
         .inlineNavigationTitleIfSupported()

@@ -163,6 +163,8 @@ struct MenuBarTimerMenu: View {
             controls
         }
         .padding()
+        .animateChange(of: model.activeTimer?.status)
+        .animateChange(of: model.selectedPhase)
     }
 
     @ViewBuilder

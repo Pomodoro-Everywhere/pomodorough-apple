@@ -7,9 +7,14 @@ struct WatchTimerView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.isLuminanceReduced) private var isLuminanceReduced
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var confirmingFinish = false
 
     private let timerYellow = Color(red: 245 / 255, green: 208 / 255, blue: 91 / 255)
+
+    private var animation: Animation? {
+        reduceMotion || isLuminanceReduced ? nil : .smooth(duration: 0.22)
+    }
 
     var body: some View {
         Group {
@@ -31,6 +36,10 @@ struct WatchTimerView: View {
         .padding(.horizontal, 8)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(.black)
+        .animation(animation, value: sync.snapshot?.status)
+        .animation(animation, value: sync.snapshot?.phase)
+        .animation(animation, value: sync.snapshot?.activeTaskTitle)
+        .animation(animation, value: sync.isReachable)
         .onAppear { sync.requestSync() }
         .onChange(of: sync.snapshot) { previous, current in
             guard scenePhase == .active, sync.isReachable,

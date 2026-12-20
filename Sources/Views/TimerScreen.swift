@@ -112,6 +112,8 @@ struct TimerScreen: View {
             let hinge = TimerHingeLayout.measured(in: geometry)
             timerStack(layout: layout, hinge: hinge, geometry: geometry)
                 .animation(reduceMotion ? nil : .default, value: layout)
+                .animateChange(of: model.conflictMessage)
+                .animateChange(of: model.activeTimer?.status)
             #if DEBUG && os(iOS)
                 .overlay(alignment: .topLeading) {
                     layoutTestProbe(size: geometry.size)

@@ -180,6 +180,8 @@ struct JoinIrohRoomView: View {
             joinErrorView
         }
         .padding(.vertical, 12)
+        .animateChange(of: isJoining)
+        .animateChange(of: joinError)
         .onGeometryChange(for: CGFloat.self, of: \.size.height) { joinActionsHeight = $0 }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("join-room-actions")

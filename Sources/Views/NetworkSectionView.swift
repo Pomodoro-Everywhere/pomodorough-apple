@@ -54,6 +54,12 @@ struct NetworkSectionView: View {
                 .stroke(PomodoroughTheme.ticket.opacity(0.5), lineWidth: 1.5)
         }
         .padding(.vertical, 4)
+        .animateChange(of: model.replicationMode)
+        .animateChange(of: model.preferredRoom)
+        .animateChange(of: model.roomInvite)
+        .animateChange(of: model.irohStatusLabel)
+        .animateChange(of: isCreating.wrappedValue)
+        .animateChange(of: model.isLeavingIrohRoom)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Sync settings")
         .confirmationDialog(

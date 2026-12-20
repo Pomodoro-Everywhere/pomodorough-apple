@@ -20,6 +20,9 @@ struct DurationPresetList: View {
             .disabled(presets.contains(model.currentDurations) || model.isWorkspaceMutationBlocked)
             if let warning { Text(warning).foregroundStyle(.secondary) }
         }
+        .animateChange(of: presets)
+        .animateChange(of: warning)
+        .animateChange(of: model.currentDurations)
         .onChange(of: saved, initial: true) { _, data in
             do {
                 presets = try Self.decode(data)
