@@ -81,6 +81,8 @@ struct TasksScreen: View {
                     )
                     TaskComposerSection(model: model, suppliedTitle: suppliedNewTaskTitle)
                     taskBoard(visibleSummaries)
+                        // Reserve room for three touch targets, the title, insets and both totals.
+                        .environment(\.narrowTaskBoard, proxy.size.width < 4 * (3 * 44))
 #if os(iOS)
                     if coreCapabilities.supportsTaskRename && !visibleSummaries.isEmpty {
                         TaskBoardRenameHint()
@@ -123,6 +125,7 @@ struct TasksScreen: View {
                         rows(folded)
                     } label: {
                         Label("Completed (\(folded.count))", systemImage: "checkmark.circle")
+                            .frame(minHeight: 44)
                     }
                     .padding(.horizontal)
                 }
@@ -153,6 +156,7 @@ struct TasksScreen: View {
                 rows(backlog)
             } label: {
                 Label("Backlog (\(backlog.count))", systemImage: "tray")
+                    .frame(minHeight: 44)
             }
             .padding(.horizontal)
         }

@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct TaskSummaryRow: View {
+    @Environment(\.narrowTaskBoard) private var narrowTaskBoard
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -248,9 +249,9 @@ struct TaskSummaryRow: View {
 
     private var usesStackedLayout: Bool {
 #if os(iOS)
-        dynamicTypeSize.isAccessibilitySize || horizontalSizeClass == .compact
+        narrowTaskBoard || dynamicTypeSize.isAccessibilitySize || horizontalSizeClass == .compact
 #else
-        dynamicTypeSize.isAccessibilitySize
+        narrowTaskBoard || dynamicTypeSize.isAccessibilitySize
 #endif
     }
 }

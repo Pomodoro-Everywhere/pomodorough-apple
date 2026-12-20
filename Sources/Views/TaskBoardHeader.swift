@@ -1,13 +1,18 @@
 import SwiftUI
 
+extension EnvironmentValues {
+    @Entry var narrowTaskBoard = false
+}
+
 struct TaskBoardHeader: View {
+    @Environment(\.narrowTaskBoard) private var narrowTaskBoard
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 #endif
 
     var body: some View {
-        if showsColumns {
+        if showsColumns && !narrowTaskBoard {
             HStack(spacing: TaskBoardColumns.spacing) {
                 Text("Task")
                     .frame(maxWidth: .infinity, alignment: .leading)
