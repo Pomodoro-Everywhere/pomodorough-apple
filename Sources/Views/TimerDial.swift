@@ -2,35 +2,45 @@ import Foundation
 import SwiftUI
 
 struct TimerDial: View {
-    let timer: CanonicalTimer
+    let timer: CanonicalTimer?
     let model: AppModel
     let layout: TimerLayout
     let completedFocusCount: Int
 
     var body: some View {
-        let minutes = Self.minutes(timer)
-        let status = timer.status.localizedText
-        if timer.status == .running {
-            TimelineView(.periodic(from: .now, by: 0.25)) { _ in
-                dialFace(minutes: minutes, status: status)
-            }
-        } else {
-            dialFace(minutes: minutes, status: status)
+        // Keep one TimelineView and DialFace identity across idle, running, and
+        // paused so AlpineSky animates sun/moon glides instead of tearing down.
+        TimelineView(.animation(minimumInterval: 0.25, paused: timer?.status != .running)) { _ in
+            dialFace
         }
     }
 
-    private func dialFace(minutes: Int, status: String) -> some View {
-        let elapsed = model.elapsedForDisplay(timer)
-        let remaining = model.remainingForDisplay(timer)
-        let progress = timer.plannedDuration > 0 ? elapsed / timer.plannedDuration : 0
+    private var dialFace: some View {
+        if let timer {
+            let elapsed = model.elapsedForDisplay(timer)
+            let remaining = model.remainingForDisplay(timer)
+            let progress = timer.plannedDuration > 0 ? elapsed / timer.plannedDuration : 0
+            return DialFace(
+                progress: progress,
+                phase: timer.phase,
+                status: timer.status.localizedText,
+                timeText: Self.timeText(remaining),
+                layout: layout,
+                minutes: Self.minutes(timer),
+                completedFocusCount: completedFocusCount
+            )
+        }
+        let phase = model.selectedPhase
+        let minutes = model.durationMinutes(for: phase)
         return DialFace(
-            progress: progress,
-            phase: timer.phase,
-            status: status,
-            timeText: Self.timeText(remaining),
+            progress: 0,
+            phase: phase,
+            status: String(localized: "Idle"),
+            timeText: String(format: "%02d:00", minutes),
             layout: layout,
             minutes: minutes,
-            completedFocusCount: completedFocusCount
+            completedFocusCount: completedFocusCount,
+            isIdle: true
         )
     }
 

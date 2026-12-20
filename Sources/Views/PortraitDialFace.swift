@@ -154,15 +154,60 @@ struct AlpineSky: View {
     let phase: TimerPhase
     let progress: Double?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
     @Environment(\.departingDial) private var departure
+    @Environment(\.dialSkyFrame) private var skyFrame
+    @State private var lastProgress = 0.5
 
-    private var journey: Double {
-        reduceMotion ? 0.5 : min(1, max(0, progress ?? 0.5))
+    private var frame: DialSkyFrame { skyFrame ?? DialSkyFrame(phase: phase) }
+    private var isActive: Bool { progress != nil }
+    private var activeProgress: Double { Self.clamped(progress ?? lastProgress) }
+
+    /// Blends the celestial body between idle noon (0.5) and active timer progress.
+    /// Keeping only the blend factor animatable prevents 0.25s timer ticks from
+    /// cancelling an in-flight start glide or driving continuous frame redraws.
+    static func journey(activeBlend: Double, progress: Double) -> Double {
+        let blend = clamped(activeBlend)
+        return clamped(0.5 + blend * (clamped(progress) - 0.5))
     }
 
-    @Environment(\.dialSkyFrame) private var skyFrame
-    private var frame: DialSkyFrame { skyFrame ?? DialSkyFrame(phase: phase) }
+    private static func clamped(_ value: Double) -> Double {
+        min(1, max(0, value))
+    }
+
+    var body: some View {
+        AlpineSkyCanvas(
+            animatableData: (!reduceMotion && isActive) ? 1 : 0,
+            activeProgress: activeProgress,
+            frame: frame,
+            departureProgress: departure?.progress ?? 0.5
+        )
+        .animation(reduceMotion ? nil : .smooth(duration: 0.45), value: isActive)
+        // Reset blend instantaneously across phase changes so the arriving light
+        // enters at the new phase's position without inheriting parent animations.
+        .id(phase)
+        .transaction { $0.animation = nil }
+        .background { frame.background }
+        .clipShape(Circle())
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
+        .onChange(of: progress, initial: true) { _, newProgress in
+            if let newProgress { lastProgress = Self.clamped(newProgress) }
+        }
+        .onChange(of: phase) {
+            lastProgress = progress.map(Self.clamped) ?? 0.5
+        }
+    }
+}
+
+private struct AlpineSkyCanvas: View, Animatable {
+    var animatableData: Double
+    let activeProgress: Double
+    let frame: DialSkyFrame
+    let departureProgress: Double
+
+    private var journey: Double {
+        AlpineSky.journey(activeBlend: animatableData, progress: activeProgress)
+    }
 
     private var moonlight: Color { PomodoroughTheme.mint.mix(with: PomodoroughTheme.ticket, by: frame.longBreakShare) }
 
@@ -176,10 +221,6 @@ struct AlpineSky: View {
                 context.drawLayer { layer in drawMountains(in: &layer, focus: false) }
             }
         }
-        .background { frame.background }
-        .clipShape(Circle())
-        .accessibilityHidden(true)
-        .allowsHitTesting(false)
     }
 
     private func drawSky(in context: GraphicsContext) {
@@ -188,9 +229,9 @@ struct AlpineSky: View {
             clouds.opacity = 1 - frame.night
             drawClouds(in: clouds)
         }
-        let moon = frame.moon.point(progress: journey, departingProgress: departure?.progress ?? 0.5)
+        let moon = frame.moon.point(progress: journey, departingProgress: departureProgress)
         if frame.night > 0 { drawStars(in: context, x: moon.x, y: moon.y) }
-        let sun = frame.sun.point(progress: journey, departingProgress: departure?.progress ?? 0.5)
+        let sun = frame.sun.point(progress: journey, departingProgress: departureProgress)
         drawLight(in: context, at: sun, phase: .focus, visibility: frame.sun.visibility)
         drawLight(in: context, at: moon, phase: frame.breakPhase, visibility: frame.moon.visibility)
     }
