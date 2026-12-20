@@ -1,5 +1,27 @@
 import SwiftUI
 
+extension TimerPhase {
+    var dialSymbol: String { isBreak ? "moon.fill" : "sun.max.fill" }
+
+    // Progress moves the sun or moon, but only a phase change can switch day and night.
+    var dialSkyColors: [Color] {
+        let night = Color(red: 0.05, green: 0.10, blue: 0.23)
+        switch self {
+        case .focus:
+            return [Color(red: 0.24, green: 0.69, blue: 1), Color(red: 0.64, green: 0.89, blue: 1),
+                    Color(red: 1, green: 0.96, blue: 0.80)]
+        case .shortBreak:
+            return [night, Color(red: 0.05, green: 0.20, blue: 0.29), Color(red: 0.06, green: 0.31, blue: 0.36)]
+        case .longBreak:
+            return [night, Color(red: 0.15, green: 0.13, blue: 0.33), Color(red: 0.31, green: 0.23, blue: 0.52)]
+        }
+    }
+
+    var dialSky: LinearGradient {
+        LinearGradient(colors: dialSkyColors, startPoint: .top, endPoint: .bottom)
+    }
+}
+
 /// Separate weights keep the departing break's tint when the new phase is focus.
 struct DialSkyFrame: Equatable {
     let night: Double
@@ -55,11 +77,11 @@ struct DialSkyFrame: Equatable {
         return dark ? moonlight.mix(with: .white, by: contrast) : day.mix(with: .black, by: contrast)
     }
 
-    func background(_ theme: DialTheme) -> some View {
+    var background: some View {
         ZStack {
-            theme.sky(for: .shortBreak)
-            theme.sky(for: .longBreak).opacity(longBreakShare)
-            theme.sky(for: .focus).opacity(1 - night)
+            TimerPhase.shortBreak.dialSky
+            TimerPhase.longBreak.dialSky.opacity(longBreakShare)
+            TimerPhase.focus.dialSky.opacity(1 - night)
             twilightBlue.opacity(twilight * twilight)
             LinearGradient(colors: [.clear, .orange.opacity(0.36)], startPoint: UnitPoint(x: 0.5, y: 0.72), endPoint: .bottom)
                 .opacity(twilight)

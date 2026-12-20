@@ -1141,16 +1141,6 @@
         }
       }
     },
-    "Alpine": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Alpine"
-          }
-        }
-      }
-    },
     "Applies to next timer": {
       "extractionState": "stale",
       "localizations": {
@@ -1988,16 +1978,6 @@
         }
       }
     },
-    "Dial theme": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dial theme"
-          }
-        }
-      }
-    },
     "Dismiss": {
       "localizations": {
         "en": {
@@ -2085,16 +2065,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Durations and auto-start sync when you sign in."
-          }
-        }
-      }
-    },
-    "Dusk": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dusk"
           }
         }
       }

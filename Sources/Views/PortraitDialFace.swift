@@ -22,7 +22,6 @@ struct PortraitDialFace: View {
 
     @Environment(\.dialSkyFrame) private var skyFrame
     private var sky: DialSkyFrame { skyFrame ?? DialSkyFrame(phase: phase) }
-    @AppStorage(DialTheme.storageKey, store: DefaultStorageLocation.defaults) private var theme = DialTheme.alpine
     @Environment(\.portraitTimerFocus) private var immersive
     @Environment(\.departingDial) private var departure
 
@@ -31,7 +30,6 @@ struct PortraitDialFace: View {
             face(diameter: geometry.size.width)
         }
         .aspectRatio(1, contentMode: .fit)
-        .animateChange(of: theme)
         .animateChange(of: status)
         .animateChange(of: immersive.wrappedValue)
         .animateChange(of: minutes)
@@ -41,7 +39,7 @@ struct PortraitDialFace: View {
         let labelSize = max(captionSize, diameter * 0.035)
         let labelFont = Font.system(size: labelSize, weight: .bold, design: .rounded)
         return ZStack {
-            AlpineSky(theme: theme, phase: phase, progress: isIdle ? nil : progress)
+            AlpineSky(phase: phase, progress: isIdle ? nil : progress)
             rim(diameter: diameter)
             let gap = labelSize * 0.5
             VStack(spacing: gap) {
@@ -148,7 +146,6 @@ struct PortraitDialFace: View {
 
 /// The drawing uses a 100-unit square, scaled to the dial in a single transform.
 struct AlpineSky: View {
-    let theme: DialTheme
     let phase: TimerPhase
     let progress: Double?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -174,7 +171,7 @@ struct AlpineSky: View {
                 context.drawLayer { layer in drawMountains(in: &layer, focus: false) }
             }
         }
-        .background { frame.background(theme) }
+        .background { frame.background }
         .clipShape(Circle())
         .accessibilityHidden(true)
         .allowsHitTesting(false)

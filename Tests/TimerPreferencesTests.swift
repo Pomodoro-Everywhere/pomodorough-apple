@@ -4,7 +4,7 @@ import Testing
 
 @MainActor
 struct TimerPreferencesTests {
-    @Test func phaseDeterminesDaylightAndSymbolInEveryTheme() {
+    @Test func phaseDeterminesDaylightAndSymbol() {
         func luminance(_ color: Color) -> Double {
             let rgb = color.resolve(in: EnvironmentValues())
             return PomodoroughTheme.relativeLuminance(red: Double(rgb.red), green: Double(rgb.green), blue: Double(rgb.blue))
@@ -12,18 +12,15 @@ struct TimerPreferencesTests {
         #expect(TimerPhase.focus.dialSymbol == "sun.max.fill")
         #expect(TimerPhase.shortBreak.dialSymbol == "moon.fill")
         #expect(TimerPhase.longBreak.dialSymbol == "moon.fill")
-        for theme in DialTheme.allCases {
-            #expect(theme.colors(for: .shortBreak) != theme.colors(for: .longBreak))
-            for phase in TimerPhase.allCases {
-                let ink = luminance(phase.isBreak ? PomodoroughTheme.ticket : PomodoroughTheme.platformDeep)
-                for color in theme.colors(for: phase) {
-                    let sky = luminance(color)
-                    #expect(phase.isBreak ? sky < 0.10 : sky > 0.30)
-                    #expect(PomodoroughTheme.contrastRatio(lighter: max(sky, ink), darker: min(sky, ink)) >= 4.5)
-                }
+        #expect(TimerPhase.shortBreak.dialSkyColors != TimerPhase.longBreak.dialSkyColors)
+        for phase in TimerPhase.allCases {
+            let ink = luminance(phase.isBreak ? PomodoroughTheme.ticket : PomodoroughTheme.platformDeep)
+            for color in phase.dialSkyColors {
+                let sky = luminance(color)
+                #expect(phase.isBreak ? sky < 0.10 : sky > 0.30)
+                #expect(PomodoroughTheme.contrastRatio(lighter: max(sky, ink), darker: min(sky, ink)) >= 4.5)
             }
         }
-        #expect(DialTheme.alpine.colors(for: .focus) != DialTheme.dusk.colors(for: .focus))
     }
 
     @Test(arguments: [TimerPhase.shortBreak, .longBreak], [true, false])

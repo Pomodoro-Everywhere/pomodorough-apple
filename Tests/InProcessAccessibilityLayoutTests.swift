@@ -10,22 +10,20 @@ import UIKit
 @MainActor
 @Suite("In-process accessibility layout and contrast", .serialized)
 struct InProcessAccessibilityLayoutTests {
-    @Test func portraitSkyFollowsPhaseAcrossThemesAndSessionProgress() throws {
-        for theme in DialTheme.allCases {
-            for phase in TimerPhase.allCases {
-                for progress in [0.0, 0.5, 1.0] {
-                    let sky = try InProcessUIHost.render(
-                        AlpineSky(theme: theme, phase: phase, progress: progress).ignoresSafeArea(),
-                        size: CGSize(width: 300, height: 300),
-                        style: phase.isBreak ? .light : .dark
-                    )
-                    let center = sky.bounds.insetBy(dx: sky.bounds.width * 0.42, dy: sky.bounds.height * 0.45)
-                    let matching = try RenderedImagePixels.count(in: center, of: sky) { red, green, blue in
-                        phase.isBreak ? max(red, green, blue) < 125 : min(red, green, blue) > 125
-                    }
-                    #expect(Double(matching) > center.width * center.height * 0.95,
-                            "Unexpected sky for \(theme), \(phase) at \(progress)")
+    @Test func portraitSkyFollowsPhaseAndSessionProgress() throws {
+        for phase in TimerPhase.allCases {
+            for progress in [0.0, 0.5, 1.0] {
+                let sky = try InProcessUIHost.render(
+                    AlpineSky(phase: phase, progress: progress).ignoresSafeArea(),
+                    size: CGSize(width: 300, height: 300),
+                    style: phase.isBreak ? .light : .dark
+                )
+                let center = sky.bounds.insetBy(dx: sky.bounds.width * 0.42, dy: sky.bounds.height * 0.45)
+                let matching = try RenderedImagePixels.count(in: center, of: sky) { red, green, blue in
+                    phase.isBreak ? max(red, green, blue) < 125 : min(red, green, blue) > 125
                 }
+                #expect(Double(matching) > center.width * center.height * 0.95,
+                        "Unexpected sky for \(phase) at \(progress)")
             }
         }
     }

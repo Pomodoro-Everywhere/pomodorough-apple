@@ -4,7 +4,6 @@ struct LandscapeDialFace: View {
     @Environment(\.dialSkyFrame) private var skyFrame
     @Environment(\.departingDial) private var departure
     private var sky: DialSkyFrame { skyFrame ?? DialSkyFrame(phase: phase) }
-    @AppStorage(DialTheme.storageKey, store: DefaultStorageLocation.defaults) private var theme = DialTheme.alpine
 
     @ScaledMetric(relativeTo: .caption) private var captionSize: CGFloat = 12
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -20,8 +19,7 @@ struct LandscapeDialFace: View {
             readout(size: geometry.size)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background { sky.background(theme).clipShape(.rect(cornerRadius: 24)) }
-        .animateChange(of: theme)
+        .background { sky.background.clipShape(.rect(cornerRadius: 24)) }
         .animateChange(of: status)
         .overlay {
             RoundedRectangle(cornerRadius: 24)
