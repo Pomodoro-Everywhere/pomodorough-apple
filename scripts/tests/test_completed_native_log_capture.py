@@ -55,8 +55,10 @@ SUCCESSOR_BOUNDARY = "\n  retain-completed-native-log:\n"
 # and test-ios-ui to schedule/workflow_dispatch/run-full-ui label so routine
 # push/PR runs finish in <10m (4 macos-26 jobs across 3 lanes).
 # The build exports its exact product cache key to all three iOS test jobs
-# so a partial retry can restore products from the successful build attempt.
-WORKFLOW_PREFIX_SHA256 = "500fff3e5f5f1457702984c2e6be02ab7223eda26f8cd02c42f7953df33febdf"
+# so a partial retry can restore products from the successful build attempt;
+# test-ios-ui and test-ios-18-se retry transient UI failures and SE warms up
+# both the app and XCUITest runner before testing.
+WORKFLOW_PREFIX_SHA256 = "54e9659b1c4fa44ed587ceebe30040b1fa3962d30988d6eafc4698c37666ed09"
 SUCCESSOR_SOURCE = '''    name: <name>
     if: <condition>
     needs: <needs>
@@ -1228,21 +1230,22 @@ class CompletedNativeLogCaptureTests(unittest.TestCase):
 
             delayed = []
             class Client:
-                deadline = time.monotonic() + 0.03
+                deadline = time.monotonic() + 5.0
                 def check(self):
                     capture.require(time.monotonic() < self.deadline,
                                     "capture deadline expired")
+            client = Client()
             def trace(frame, event, argument):
                 line = linecache.getline(frame.f_code.co_filename, frame.f_lineno).strip()
                 if frame.f_code is capture.release_capture_alarm.__code__ and event == "line" \
                         and line.startswith("pending_deadline =") and not delayed:
                     delayed.append(line)
-                    time.sleep(0.05)
+                    client.deadline = time.monotonic() - 0.001
                 return trace
 
             sys.settrace(trace)
             try:
-                with capture.capture_deadline(Client()):
+                with capture.capture_deadline(client):
                     pass
             except capture.CaptureError as error:
                 assert str(error) == "capture deadline expired", error
@@ -1272,22 +1275,25 @@ class CompletedNativeLogCaptureTests(unittest.TestCase):
             window = []
 
             class Client:
-                deadline = time.monotonic() + 0.03
+                deadline = time.monotonic() + 5.0
                 def check(self):
                     capture.require(time.monotonic() < self.deadline,
                                     "capture deadline expired")
 
+            client = Client()
             def trace(frame, event, argument):
                 line = linecache.getline(frame.f_code.co_filename, frame.f_lineno).strip()
                 if frame.f_code is capture.release_capture_alarm.__code__ \
                         and event == "line" and "signal.pthread_sigmask" in line and not window:
                     window.append(time.monotonic())
-                    time.sleep(0.05)
+                    client.deadline = time.monotonic() - 0.001
+                    capture.signal.setitimer(capture.signal.ITIMER_REAL, 0.005)
+                    time.sleep(0.03)
                 return trace
 
             sys.settrace(trace)
             try:
-                with capture.capture_deadline(Client()):
+                with capture.capture_deadline(client):
                     pass
             except capture.CaptureError as error:
                 assert str(error) == "capture deadline expired", error
@@ -1388,20 +1394,21 @@ class CompletedNativeLogCaptureTests(unittest.TestCase):
             sys.path.insert(0, {str(Path(capture.__file__).parent)!r})
             import capture_completed_native_log as capture
             class Client:
-                def __init__(self): self.deadline = time.monotonic() + 0.1
+                def __init__(self): self.deadline = time.monotonic() + 5.0
                 def check(self):
                     capture.require(time.monotonic() < self.deadline, "capture deadline expired")
+            client = Client()
             delayed = []
             def trace(frame, event, argument):
                 line = linecache.getline(frame.f_code.co_filename, frame.f_lineno).strip()
                 if frame.f_code is capture.release_capture_alarm.__code__ and event == "line" \
                         and line == "return deadline_failure" and not delayed:
                     delayed.append(line)
-                    time.sleep(0.15)
+                    client.deadline = time.monotonic() - 0.001
                 return trace
             sys.settrace(trace)
             try:
-                with capture.capture_deadline(Client()): pass
+                with capture.capture_deadline(client): pass
             except capture.CaptureError as error:
                 assert str(error) == "capture deadline expired", error
             else:

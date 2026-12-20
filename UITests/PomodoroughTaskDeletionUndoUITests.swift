@@ -165,8 +165,13 @@ final class PomodoroughTaskDeletionUndoUITests: XCTestCase {
             snap.staticText(matching: title) != nil ? true : nil
         })
         XCTAssertTrue(more.isHittable, "the row's Delete button must be reachable")
+        let deleteTask = app.buttons["Delete task"]
         more.tap()
-        app.buttons["Delete task"].tap()
+        if !deleteTask.waitQuickly(timeout: 5) {
+            more.tap()
+            XCTAssertTrue(deleteTask.waitQuickly(timeout: 5), "the row menu must expose Delete task")
+        }
+        deleteTask.tap()
         let deleted = waitForSnapshot(timeout: 5, in: app) { snap in
             snap.button(matching: "task-deletion.undo") != nil
                 && snap.staticText(matching: title) == nil ? true : nil

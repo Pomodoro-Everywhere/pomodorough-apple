@@ -180,11 +180,22 @@ func isElementHittable(_ element: XCUIElement) -> Bool {
 /// the window, so taps and screenshot reads near its edges land on screen.
 @MainActor
 func revealWholly(_ element: XCUIElement, in app: XCUIApplication) -> Bool {
-    let window = app.windows.firstMatch.frame
+    // A previous landscape test can still be finishing its rotation back to
+    // portrait when the next test opens; re-read the window frame each pass.
+    if waitUntil(timeout: 2, {
+        let window = app.windows.firstMatch.frame
+        let frame = element.frame
+        return !window.isEmpty && !frame.isEmpty && window.contains(frame) && element.isHittable
+    }) {
+        return true
+    }
     let origin = app.coordinate(withNormalizedOffset: .zero)
     for _ in 0..<6 {
+        let window = app.windows.firstMatch.frame
         let frame = element.frame
-        if window.contains(frame) && element.isHittable { return true }
+        if !window.isEmpty && !frame.isEmpty && window.contains(frame) && element.isHittable {
+            return true
+        }
         let delta = frame.midY - window.midY
         let travel = min(window.height * 0.70, max(window.height * 0.2, abs(delta)))
         let startY = delta > 0 ? window.minY + window.height * 0.82 : window.minY + window.height * 0.18
@@ -196,7 +207,8 @@ func revealWholly(_ element: XCUIElement, in app: XCUIApplication) -> Bool {
             thenHoldForDuration: 0.03
         )
     }
-    return window.contains(element.frame) && element.isHittable
+    let window = app.windows.firstMatch.frame
+    return !window.isEmpty && window.contains(element.frame) && element.isHittable
 }
 
 /// Taps a point given in app points through the element's own normalised

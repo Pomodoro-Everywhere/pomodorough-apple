@@ -955,7 +955,9 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
                                 dy: frame.midY + (point.dy - 0.5) * height)
         print("AP03 title=\(title) frame=\(frame) tap=\(location)")
         app.coordinate(withNormalizedOffset: .zero).withOffset(location).tap()
-        app.buttons["Delete task"].tap()
+        let deleteTask = app.buttons["Delete task"]
+        XCTAssertTrue(deleteTask.waitQuickly(timeout: 5), "Perimeter tap missed \(title) menu at \(point)")
+        deleteTask.tap()
         let deleted = waitForSnapshot(timeout: 5, in: app) { snap in
             snap.button(matching: "Undo") != nil
                 && snap.staticText(matching: "Deleted “\(title)”") != nil ? true : nil

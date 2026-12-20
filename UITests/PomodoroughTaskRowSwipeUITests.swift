@@ -14,14 +14,23 @@ final class PomodoroughTaskRowSwipeUITests: XCTestCase {
         let outline = app.buttons["Start focus, Outline"]
         let review = app.buttons["Start focus, Review"]
         XCTAssertTrue(outline.waitQuickly(timeout: 10))
-        app.buttons["More actions, Outline"].tap()
-        app.buttons["Set as focus task"].tap()
+        tapMenuAction("Set as focus task", forTask: "Outline", in: app)
         waitUntil("Outline should be selected") { outline.isSelected }
-        app.buttons["More actions, Review"].tap()
-        app.buttons["Set as focus task"].tap()
+        tapMenuAction("Set as focus task", forTask: "Review", in: app)
         waitUntil("Only Review should be selected") { review.isSelected && !outline.isSelected }
         app.tabBars.buttons["Timer"].tap()
         XCTAssertTrue(app.buttons["Focus task, Review"].waitQuickly(timeout: 10))
+    }
+
+    private func tapMenuAction(_ action: String, forTask title: String, in app: XCUIApplication) {
+        let more = app.buttons["More actions, \(title)"]
+        let item = app.buttons[action]
+        more.tap()
+        if !item.waitQuickly(timeout: 5) {
+            more.tap()
+            XCTAssertTrue(item.waitQuickly(timeout: 5), "row menu must expose \(action)")
+        }
+        item.tap()
     }
 
     func testTaskCompletionAndStartingFocusAreSeparateActions() {

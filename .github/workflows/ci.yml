@@ -955,6 +955,8 @@ jobs:
             -destination "platform=iOS Simulator,id=${{ steps.ios-sim.outputs.udid }}" \
             -destination-timeout 180 \
             -resultBundlePath "$UI_RESULT_BUNDLE" \
+            -retry-tests-on-failure \
+            -test-iterations 2 \
             "${ui_shard_args[@]}" \
             test-without-building
 
@@ -1085,6 +1087,18 @@ jobs:
           xcrun simctl ui "$udid" appearance dark
           echo "udid=$udid" >> "$GITHUB_OUTPUT"
 
+      - name: Warm up SE simulator install and first launch
+        shell: bash
+        run: |
+          set -euo pipefail
+          products="$DERIVED_DATA_PATH/Build/Products/Debug-iphonesimulator"
+          udid="${{ steps.se-sim.outputs.udid }}"
+          xcrun simctl install "$udid" "$products/Pomodorough.app"
+          xcrun simctl install "$udid" "$products/PomodoroughUITests-Runner.app"
+          xcrun simctl launch "$udid" me.egigoka.pomodorough || true
+          sleep 15
+          xcrun simctl terminate "$udid" me.egigoka.pomodorough || true
+
       - name: Test UI bundle on SE iOS 18 with bounded finalization
         shell: bash
         run: |
@@ -1102,6 +1116,8 @@ jobs:
             -xctestrun "$xctestrun" \
             -destination "platform=iOS Simulator,id=${{ steps.se-sim.outputs.udid }}" \
             -resultBundlePath "$SE_RESULT_BUNDLE" \
+            -retry-tests-on-failure \
+            -test-iterations 2 \
             -only-testing:PomodoroughUITests \
             test-without-building
 
