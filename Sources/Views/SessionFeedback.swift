@@ -2,6 +2,7 @@ import SwiftUI
 
 struct SessionFeedback: ViewModifier {
     let model: AppModel
+    let selectedTab: MainTab
     @Environment(\.scenePhase) private var scene
     @AppStorage(FocusRain.storageKey, store: DefaultStorageLocation.defaults) private var rain = false
     @State private var audio: FocusRain?
@@ -16,18 +17,36 @@ struct SessionFeedback: ViewModifier {
             }
             .onDisappear { audio?.setPlaying(false) }
             .onChange(of: model.activeTimer?.id) { previous, _ in
-                completedID = Self.completion(for: previous, in: model.history)?.id
+                completedID = Self.completion(for: previous, in: model.history, on: selectedTab)?.id
+            }
+            .onChange(of: selectedTab) { _, tab in
+                if tab == .timer { completedID = nil }
             }
             .safeAreaInset(edge: .top) {
-                if let completedID, let item = model.history.first(where: { $0.id == completedID }) {
+                if let item = Self.visibleSummary(for: completedID, in: model.history, on: selectedTab) {
                     SessionSummary(model: model, item: item) { self.completedID = nil }
                 }
             }
     }
 
-    static func completion(for previous: String?, in history: [HistoryItem]) -> HistoryItem? {
-        guard let previous else { return nil }
+    /// Suppress the top summary banner on the Timer tab, where the main
+    /// controls are already visible.
+    static func completion(
+        for previous: String?,
+        in history: [HistoryItem],
+        on tab: MainTab
+    ) -> HistoryItem? {
+        guard tab != .timer, let previous else { return nil }
         return history.first { $0.timerId == previous && $0.status == CanonicalTimer.Status.completed.rawValue }
+    }
+
+    static func visibleSummary(
+        for completedID: String?,
+        in history: [HistoryItem],
+        on tab: MainTab
+    ) -> HistoryItem? {
+        guard tab != .timer, let completedID else { return nil }
+        return history.first { $0.id == completedID }
     }
 }
 
@@ -80,7 +99,7 @@ private struct SessionSummary: View {
         .background(.regularMaterial)
     }
 
-    // Leave the timer scrollable even when a full summary would fill the screen.
+    // Leave the screen scrollable even when a full summary would fill the screen.
     private var compactSummary: some View {
         Menu {
             title
