@@ -1346,12 +1346,6 @@
         "value": "‏⟦Allow timer alerts⟧"
       }
     },
-    "Alpine": {
-      "stringUnit": {
-        "state": "translated",
-        "value": "‏⟦Alpine⟧"
-      }
-    },
     "Applies to next timer": {
       "stringUnit": {
         "state": "translated",
@@ -1880,12 +1874,6 @@
         "value": "‏⟦Device⟧"
       }
     },
-    "Dial theme": {
-      "stringUnit": {
-        "state": "translated",
-        "value": "‏⟦Dial theme⟧"
-      }
-    },
     "Dismiss": {
       "stringUnit": {
         "state": "translated",
@@ -1938,12 +1926,6 @@
       "stringUnit": {
         "state": "translated",
         "value": "‏⟦Durations and auto-start sync when you sign in.⟧"
-      }
-    },
-    "Dusk": {
-      "stringUnit": {
-        "state": "translated",
-        "value": "‏⟦Dusk⟧"
       }
     },
     "Edit estimated focus sessions": {

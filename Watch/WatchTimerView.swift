@@ -159,7 +159,7 @@ struct WatchTimerView: View {
             }
             .frame(width: layout.diameter, height: layout.diameter)
             .background {
-                if !isLuminanceReduced { sky.background(.alpine).clipShape(Circle()) }
+                if !isLuminanceReduced { sky.background.clipShape(Circle()) }
             }
             .frame(width: geometry.size.width, height: geometry.size.height)
         }

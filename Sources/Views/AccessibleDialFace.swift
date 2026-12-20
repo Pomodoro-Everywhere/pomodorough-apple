@@ -11,7 +11,6 @@ struct AccessibleDialFace: View {
 
     @Environment(\.dialSkyFrame) private var skyFrame
     private var sky: DialSkyFrame { skyFrame ?? DialSkyFrame(phase: phase) }
-    @AppStorage(DialTheme.storageKey, store: DefaultStorageLocation.defaults) private var theme = DialTheme.alpine
 
     @ScaledMetric(relativeTo: .largeTitle) private var countdownSize: CGFloat = 56
 
@@ -20,7 +19,7 @@ struct AccessibleDialFace: View {
             .padding(18)
             .frame(maxWidth: .infinity, alignment: .leading)
             .foregroundStyle(sky.labelInk)
-            .background { sky.background(theme).clipShape(.rect(cornerRadius: 18)) }
+            .background { sky.background.clipShape(.rect(cornerRadius: 18)) }
             .overlay {
                 RoundedRectangle(cornerRadius: 18)
                     .stroke(sky.track.opacity(0.8), lineWidth: 2)

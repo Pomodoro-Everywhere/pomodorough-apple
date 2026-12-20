@@ -293,7 +293,6 @@
 		4A712132BFB53F8DDB59C8A8 /* MacOSDestinationState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A362BE38375DB44BAC5C851 /* MacOSDestinationState.swift */; };
 		4A9136A6FAC18DF7D451623B /* UnitPositiveTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDC54AA96E93B5ABA535D695 /* UnitPositiveTests.swift */; };
 		4ABAEBA58BF2A2D0B1746D5F /* ConflictBannerAccessibilityLabelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2EFA34AFDD4912B88E75A1C9 /* ConflictBannerAccessibilityLabelTests.swift */; };
-		4AD53C7F756370372206D7A0 /* DialTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35BF007B0496AC7AF060467B /* DialTheme.swift */; };
 		4B282E2F7ED27A896A081972 /* GoogleSignInPromptTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6AA36385BB380E4A18A8994C /* GoogleSignInPromptTests.swift */; };
 		4BA996A35CDCEEBDD1152282 /* DiagnosticPrivacy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76B4E10455836284E890A966 /* DiagnosticPrivacy.swift */; };
 		4BCD0A6875B36FAC251B5933 /* StrictJSON.swift in Sources */ = {isa = PBXBuildFile; fileRef = 059DBBA191B6028EA4941D40 /* StrictJSON.swift */; };
@@ -552,7 +551,6 @@
 		904087F84DC052A462C1E57A /* WatchSyncPayload.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D9BC41A79C51FBE333670D1 /* WatchSyncPayload.swift */; };
 		9060EBDDBA5D69C550834BBB /* SyncToolbarStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0CD90C5209D4958A810F507D /* SyncToolbarStatus.swift */; };
 		906FAA622139759A10815D3A /* HistoryBreakdownContrastTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2B99E0EFAF72DF675873CD8 /* HistoryBreakdownContrastTests.swift */; };
-		9107F9C5C6CFE7ED240811D0 /* DialTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35BF007B0496AC7AF060467B /* DialTheme.swift */; };
 		9136298ED4425345DD33490F /* AU02TasksPatternScrollInsetTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF3A04C5DDD5CA4B74A02D43 /* AU02TasksPatternScrollInsetTests.swift */; };
 		913B69C26D18CE8DF4BFBBC5 /* IrohEndpointNetworkSourceContractTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCD5FC69F627102209C88A6F /* IrohEndpointNetworkSourceContractTests.swift */; };
 		91561A0EE34776706A976FB7 /* WorkspaceIntentAdoption.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76B2981E8DFF0DABDA502A26 /* WorkspaceIntentAdoption.swift */; };
@@ -618,7 +616,6 @@
 		9E91D8312CFAA5730DD99BE0 /* IdleTimerDial.swift in Sources */ = {isa = PBXBuildFile; fileRef = FBAFD33994A5626DA7A3C9C1 /* IdleTimerDial.swift */; };
 		9E922C9A1A2C3C7B3F1825A1 /* CanonicalHeadLiteralRule.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9107F3CD5FFD5AEBF86B44A1 /* CanonicalHeadLiteralRule.swift */; };
 		9EDAA9201E58FF9E2B22CD9B /* R48AP01DurableAdmissionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD89F2D2F191B6F85F10E6D6 /* R48AP01DurableAdmissionTests.swift */; };
-		9FAB7E26D9EA940C813EDE17 /* DialTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35BF007B0496AC7AF060467B /* DialTheme.swift */; };
 		9FE55B82B0A27174E45404C8 /* PersistedTimerState.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB318E39A9F2F2070F3114D6 /* PersistedTimerState.swift */; };
 		9FF47C6A4203DB33009536D0 /* NetworkSectionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36A8F361E21D197A0C56D2CA /* NetworkSectionView.swift */; };
 		A04338D0D4D87FF5B2232BEF /* TimerLiveActivityPolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8F7361A44823A319951CD02 /* TimerLiveActivityPolicyTests.swift */; };
@@ -800,7 +797,6 @@
 		CE4420BA08C4C5B9C3CC5E10 /* WatchCommandRefusal.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9BE055D3F4AF8BB9DD582897 /* WatchCommandRefusal.swift */; };
 		CE4A34636A5AC66ADADF8F58 /* DiagnosticPrivacy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76B4E10455836284E890A966 /* DiagnosticPrivacy.swift */; };
 		CE72DC4D1C0D68C3FC6CD1C8 /* DiagnosticPrivacyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6629ED725369102D9F50D70C /* DiagnosticPrivacyTests.swift */; };
-		CEAA7A2D4BD277F626652CB4 /* DialTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35BF007B0496AC7AF060467B /* DialTheme.swift */; };
 		CEB90DB97C70133BC2011DE6 /* AccountLifecycleController.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7153AF2C965F64F578C6007 /* AccountLifecycleController.swift */; };
 		CEE1F4DD2E99C831C9A39574 /* CompletionChimePlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8FF5EB41387944657FCE6DDA /* CompletionChimePlayer.swift */; };
 		CEF9BBFBB9361312DCBABFC4 /* TaskCompletionAPITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE7569BC406C60EC0810F056 /* TaskCompletionAPITests.swift */; };
@@ -1176,7 +1172,6 @@
 		339967D3D78893FBEB4565F6 /* HistoryScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryScreen.swift; sourceTree = "<group>"; };
 		353DCF659D4CD2AED9A982D5 /* DialFacePinningTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DialFacePinningTests.swift; sourceTree = "<group>"; };
 		35AE621F5B11F3B28B1AB262 /* CoreCapabilitiesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoreCapabilitiesTests.swift; sourceTree = "<group>"; };
-		35BF007B0496AC7AF060467B /* DialTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DialTheme.swift; sourceTree = "<group>"; };
 		363A28EC8F3C243326CB0790 /* RoomReplicationController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoomReplicationController.swift; sourceTree = "<group>"; };
 		36A8F361E21D197A0C56D2CA /* NetworkSectionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetworkSectionView.swift; sourceTree = "<group>"; };
 		36F1FC5A347AA00A19674724 /* StepperSymbolContrastTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StepperSymbolContrastTests.swift; sourceTree = "<group>"; };
@@ -1923,7 +1918,6 @@
 				7A213BE759E634BCEE87C4C3 /* ConflictBanner.swift */,
 				38E2B967974C1E80FDE7E8EE /* DialFace.swift */,
 				713D2849DDDA6C441C9C8A30 /* DialSkyTransition.swift */,
-				35BF007B0496AC7AF060467B /* DialTheme.swift */,
 				671860A402EFF0154CD15193 /* DisplayDivisionAvoidance.swift */,
 				B4F035C8AEA1E29A50AA84B2 /* DurationPresetList.swift */,
 				5EE96CC08C9D010F5D2E128E /* DurationRow.swift */,
@@ -2908,7 +2902,6 @@
 			buildActionMask = 2147483647;
 			files = (
 				C7E050517FE2291C121D3F00 /* DialSkyTransition.swift in Sources */,
-				CEAA7A2D4BD277F626652CB4 /* DialTheme.swift in Sources */,
 				E17F90F0BF10DFED8753E3DB /* PomodoroughWatchApp.swift in Sources */,
 				153E73E8987EA6C319578954 /* TimerPhase.swift in Sources */,
 				E865A535DB2DE86C8AF1024A /* WatchCommandRefusal.swift in Sources */,
@@ -2971,7 +2964,6 @@
 				DFCB0EEEAF62D41BE410027F /* DiagnosticPrivacy.swift in Sources */,
 				E36FC5A38CB3A63556554C32 /* DialFace.swift in Sources */,
 				01443FE832806C9F14949B22 /* DialSkyTransition.swift in Sources */,
-				9107F9C5C6CFE7ED240811D0 /* DialTheme.swift in Sources */,
 				68FA9796FC07E4823E86DDB4 /* DisplayDivisionAvoidance.swift in Sources */,
 				0E2F4D59C0DCA3EBC5A1454B /* DurationPresetList.swift in Sources */,
 				6EB33A2C61F08293B9680E07 /* DurationRow.swift in Sources */,
@@ -3191,7 +3183,6 @@
 				CE4A34636A5AC66ADADF8F58 /* DiagnosticPrivacy.swift in Sources */,
 				929ABF435E0016F0BE1E04CB /* DialFace.swift in Sources */,
 				2C7FD2235642653FE2D52378 /* DialSkyTransition.swift in Sources */,
-				9FAB7E26D9EA940C813EDE17 /* DialTheme.swift in Sources */,
 				76D695A7EC3DD169A4A6067D /* DisplayDivisionAvoidance.swift in Sources */,
 				C6228272407323B70E5FB8DB /* DurationPresetList.swift in Sources */,
 				7C5EDEBAB77DCC4B5433CBB0 /* DurationRow.swift in Sources */,
@@ -3403,7 +3394,6 @@
 				4BA996A35CDCEEBDD1152282 /* DiagnosticPrivacy.swift in Sources */,
 				5514D06A05B24AD5742BA78E /* DialFace.swift in Sources */,
 				2EF800209B7218597038BFA8 /* DialSkyTransition.swift in Sources */,
-				4AD53C7F756370372206D7A0 /* DialTheme.swift in Sources */,
 				9912FFD532F2E1F960C578D0 /* DisplayDivisionAvoidance.swift in Sources */,
 				88C56D99DF7F53B4B6ECF47C /* DurationPresetList.swift in Sources */,
 				DF790A0760CEBDD5E3D9E8EE /* DurationRow.swift in Sources */,
