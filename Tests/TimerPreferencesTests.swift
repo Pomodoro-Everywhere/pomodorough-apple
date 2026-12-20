@@ -103,6 +103,19 @@ struct TimerPreferencesTests {
         #expect(abs(accent.blue - expected.blue) < 0.001)
     }
 
+    @Test func alpineSkyJourneyBlendsBetweenNoonAndActiveProgress() {
+        #expect(AlpineSky.journey(activeBlend: 0, progress: 0) == 0.5)
+        #expect(AlpineSky.journey(activeBlend: 0, progress: 0.85) == 0.5)
+        #expect(AlpineSky.journey(activeBlend: 0.5, progress: 0) == 0.25)
+        #expect(AlpineSky.journey(activeBlend: 1, progress: 0) == 0)
+        #expect(abs(AlpineSky.journey(activeBlend: 0.5, progress: 0.8) - 0.65) < 0.0001)
+        #expect(AlpineSky.journey(activeBlend: 1, progress: 0.85) == 0.85)
+        // Clamps out-of-range spring overshoot or progress inputs.
+        #expect(AlpineSky.journey(activeBlend: 1.2, progress: -0.5) == 0)
+        #expect(AlpineSky.journey(activeBlend: -0.2, progress: 1.5) == 0.5)
+        #expect(AlpineSky.journey(activeBlend: 1, progress: 1.5) == 1)
+    }
+
     @Test(arguments: Array(1...9))
     func onlyTheNewFocusDotChargesAndEveryFourthBloomIsLarger(count: Int) {
         var dots = FocusDotProgress()

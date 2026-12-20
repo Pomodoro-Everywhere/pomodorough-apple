@@ -248,20 +248,16 @@ private struct TimerMachineDialSection: View {
         )
     }
 
-    @ViewBuilder
     private var dialContent: some View {
-        // Present the new count and its charge together, even when the dial switches to idle.
+        // Present the new count and its charge together while keeping one DialFace
+        // identity across idle, running, and paused so sky transitions animate smoothly.
         let count = dots.completedToday ?? model.completedFocusCountToday
-        if let timer = model.activeTimer {
-            TimerDial(timer: timer, model: model, layout: usesCompactDial ? .landscape : layout, completedFocusCount: count)
-        } else {
-            IdleTimerDial(
-                phase: model.selectedPhase,
-                minutes: model.durationMinutes(for: model.selectedPhase),
-                layout: usesCompactDial ? .landscape : layout,
-                completedFocusCount: count
-            )
-        }
+        return TimerDial(
+            timer: model.activeTimer,
+            model: model,
+            layout: usesCompactDial ? .landscape : layout,
+            completedFocusCount: count
+        )
     }
 }
 
