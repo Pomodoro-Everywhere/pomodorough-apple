@@ -23,16 +23,18 @@ struct TaskSummaryRow: View {
 
     var body: some View {
         VStack(alignment: .leading) {
-            if usesStackedLayout {
+            if dynamicTypeSize.isAccessibilitySize {
                 taskTitle
                 dailyTotal
+                if !editing { controls }
+            } else if usesStackedLayout {
+                inlineRow
             } else {
                 wideRow
             }
-            if !editing { controls }
         }
         .padding(.horizontal)
-        .padding(.vertical)
+        .padding(.vertical, dynamicTypeSize.isAccessibilitySize ? nil : 0)
         .monospacedDigit()
         .animateChange(of: summary)
         .animateChange(of: isFocusTask)
@@ -43,9 +45,25 @@ struct TaskSummaryRow: View {
         .contextMenu { menuItems }
     }
 
+    private var inlineRow: some View {
+        HStack(spacing: 0) {
+            if !editing { completion.labelStyle(.iconOnly) }
+            VStack(alignment: .leading, spacing: 0) {
+                taskTitle
+                if usesStackedLayout { dailyTotal }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if !editing {
+                focusAction.labelStyle(.iconOnly)
+                moreMenu
+            }
+        }
+        .buttonStyle(.borderless)
+    }
+
     private var wideRow: some View {
         HStack(spacing: TaskBoardColumns.spacing) {
-            taskTitle.frame(maxWidth: .infinity, alignment: .leading)
+            inlineRow
             HStack(spacing: TaskBoardColumns.spacing) {
                 Text("\(summary.finishedPomodoros)")
                     .containerRelativeFrame(
@@ -63,7 +81,7 @@ struct TaskSummaryRow: View {
 
     private var dailyTotal: some View {
         Text("\(summary.finishedPomodoros) sessions · \(TaskTimeText.compact(summary.timeSpentMs))")
-            .font(.subheadline)
+            .font(dynamicTypeSize.isAccessibilitySize ? .subheadline : .caption)
             .foregroundStyle(.secondary)
             .accessibilityLabel(Self.accessibilityLabel(for: summary))
     }
@@ -116,26 +134,29 @@ struct TaskSummaryRow: View {
             if let useNext {
                 Button(action: useNext) {
                     Label(isNext ? String(localized: "Up next") : String(localized: "Use next"),
-                          systemImage: "forward.end")
-                        .frame(minHeight: 44)
+                          systemImage: isNext ? "forward.end.fill" : "forward.end")
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(.rect)
                 }
                 .accessibilityLabel(isNext ? String(localized: "Up next, \(summary.task.title)")
                                            : String(localized: "Use next, \(summary.task.title)"))
+                .help(isNext ? String(localized: "Up next") : String(localized: "Use next"))
                 .disabled(isNext)
                 .accessibilityHint("Keeps elapsed time on the current task.")
             } else {
                 Button(action: start) {
                     HStack {
                         Image(systemName: "play.fill").accessibilityHidden(true)
-                        Text("Start focus")
+                        if dynamicTypeSize.isAccessibilitySize { Text("Start focus") }
                     }
                     .font(.subheadline.bold())
                     .foregroundStyle(PomodoroughTheme.platform)
-                    .padding(.horizontal)
-                    .frame(minHeight: 44)
+                    .padding(.horizontal, dynamicTypeSize.isAccessibilitySize ? nil : 0)
+                    .frame(minWidth: 44, minHeight: 44)
                     .background(PomodoroughTheme.ticket, in: .capsule)
                 }
                 .buttonStyle(.plain)
+                .help("Start focus")
                 .accessibilityLabel("Start focus, \(summary.task.title)")
                 .accessibilityAddTraits(isFocusTask ? .isSelected : [])
             }
@@ -186,7 +207,7 @@ struct TaskSummaryRow: View {
                 }
             }
         } else {
-            VStack(alignment: .leading) {
+            VStack(alignment: .leading, spacing: dynamicTypeSize.isAccessibilitySize ? nil : 0) {
                 if isFocusTask {
                     Label("Focus task", systemImage: "timer")
                         .font(.caption.bold())

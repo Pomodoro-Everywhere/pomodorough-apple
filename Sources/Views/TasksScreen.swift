@@ -112,7 +112,8 @@ struct TasksScreen: View {
             } else {
                 TextField("Search tasks", text: $search)
                     .textFieldStyle(.roundedBorder)
-                    .padding()
+                    .padding(.horizontal)
+                    .frame(minHeight: 44)
                 TaskBoardHeader()
                 if matches.isEmpty { Text("No matching tasks").padding() }
                 openTasks(matches.filter { !done.contains($0.id) })
@@ -123,7 +124,7 @@ struct TasksScreen: View {
                     } label: {
                         Label("Completed (\(folded.count))", systemImage: "checkmark.circle")
                     }
-                    .padding()
+                    .padding(.horizontal)
                 }
             }
         }
@@ -144,7 +145,7 @@ struct TasksScreen: View {
         let todayTasks = open.filter { model.taskBoardPlan.isPinned($0.id, on: today) }
         let backlog = open.filter { !model.taskBoardPlan.isPinned($0.id, on: today) }
         if !todayTasks.isEmpty {
-            Label("Today", systemImage: "pin.fill").font(.headline).padding()
+            Label("Today", systemImage: "pin.fill").font(.headline).padding(.horizontal)
             rows(todayTasks)
         }
         if !backlog.isEmpty {
@@ -154,7 +155,6 @@ struct TasksScreen: View {
                 Label("Backlog (\(backlog.count))", systemImage: "tray")
             }
             .padding(.horizontal)
-            .padding(.vertical)
         }
     }
 

@@ -28,6 +28,19 @@ struct TaskSummaryRowTitleWrapTests {
         #expect(long - oneLine >= lineHeight * 1.5, "one line \(oneLine) pt, long title \(long) pt")
     }
 
+    @Test(arguments: [false, true])
+    func compactRowStaysDenseForSingleLineTask(isFocusTask: Bool) throws {
+        let task = try #require(FocusTask(title: "Work"))
+        let summary = TaskDailySummary(task: task, finishedPomodoros: 0, timeSpentMs: 0)
+        let row = TaskSummaryRow(summary: summary, isFocusTask: isFocusTask, delete: {})
+            .environment(\.horizontalSizeClass, .compact)
+            .environment(\.dynamicTypeSize, .large)
+        let host = UIHostingController(rootView: row)
+        let size = host.sizeThatFits(in: CGSize(width: CGFloat(369), height: .greatestFiniteMagnitude))
+        #expect(size.height >= 44, "compact row keeps 44pt touch floor: \(size)")
+        #expect(size.height <= 64, "compact row should fit on one dense line: \(size)")
+    }
+
     private func rowHeight(title: String, isFocusTask: Bool, width: CGFloat) throws -> CGFloat {
         let task = try #require(FocusTask(title: title))
         let summary = TaskDailySummary(task: task, finishedPomodoros: 2, timeSpentMs: 50 * 60_000)

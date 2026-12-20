@@ -20,7 +20,7 @@ struct TaskComposer: View {
                 HStack { composerControls }
             }
         }
-        .padding()
+        .padding(.horizontal)
         .background(.background, in: .rect(cornerRadius: 18))
         .overlay {
             RoundedRectangle(cornerRadius: 18)
@@ -49,7 +49,8 @@ struct TaskComposer: View {
                 Text("Add task")
                     .foregroundStyle(addButtonLabel)
             }
-            .padding()
+            .padding(.horizontal)
+            .frame(minHeight: 44)
             .background(addButtonFill, in: Capsule())
         }
         .buttonStyle(.plain)
