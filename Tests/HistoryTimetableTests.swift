@@ -38,10 +38,16 @@ struct HistoryTimetableTests {
         let cancel = TestFixtures.history(id: "stop", status: "cancelled", durationMs: 60_000,
                                           elapsedMs: 4_000, date: TestFixtures.anchor)
         let history = [cancel, early]
-        #expect(SessionFeedback.completion(for: "early", in: history)?.recordedElapsedMs == 7_000)
-        #expect(SessionFeedback.completion(for: "stop", in: history) == nil)
-        #expect(SessionFeedback.completion(for: nil, in: history) == nil)
-        #expect(SessionFeedback.completion(for: "other", in: history) == nil)
+        #expect(SessionFeedback.completion(for: "early", in: history, on: .tasks)?.recordedElapsedMs == 7_000)
+        #expect(SessionFeedback.completion(for: "early", in: history, on: .pattern)?.id == early.id)
+        #expect(SessionFeedback.completion(for: "early", in: history, on: .history)?.id == early.id)
+        #expect(SessionFeedback.completion(for: "early", in: history, on: .timer) == nil)
+        #expect(SessionFeedback.completion(for: "stop", in: history, on: .tasks) == nil)
+        #expect(SessionFeedback.completion(for: nil, in: history, on: .tasks) == nil)
+        #expect(SessionFeedback.completion(for: "other", in: history, on: .tasks) == nil)
+        #expect(SessionFeedback.visibleSummary(for: early.id, in: history, on: .tasks)?.id == early.id)
+        #expect(SessionFeedback.visibleSummary(for: early.id, in: history, on: .timer) == nil)
+        #expect(SessionFeedback.visibleSummary(for: nil, in: history, on: .tasks) == nil)
     }
 
     @Test func weekCountsOnlyCompletedFocusInsideHalfOpenInterval() throws {

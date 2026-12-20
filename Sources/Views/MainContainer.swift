@@ -15,6 +15,14 @@ struct MainContainer: View {
     @State private var showsAccount = false
 #endif
 
+    private var activeTab: MainTab {
+#if os(iOS)
+        selectedTab
+#else
+        destinationState.selectedTab
+#endif
+    }
+
     var body: some View {
         platformContent
             .environment(\.portraitTimerFocus, $focusedTimer)
@@ -30,7 +38,7 @@ struct MainContainer: View {
                 }
             }
 #endif
-            .modifier(SessionFeedback(model: model))
+            .modifier(SessionFeedback(model: model, selectedTab: activeTab))
             .disabled(model.isHistoryResolutionBlocking)
             .confirmationDialog(
                 "Switch to \(model.pendingAccountSwitchUser?.email ?? "this account")?",
