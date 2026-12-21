@@ -102,20 +102,29 @@ final class WatchTimerAccessibilityUITests: XCTestCase {
     }
 
     func testPausedControlsAreReachableAtTheLargestTextSize() throws {
-        let app = try launch(snapshot: .paused, textSize: largestTextSize)
-        let dial = app.descendants(matching: .any)["Focus, Paused"]
-        XCTAssertTrue(dial.waitForExistence(timeout: 10))
-        attachScreenshot(app, named: "wch02-paused-axxxl")
-        XCTAssertEqual(dial.value as? String, "100:00 remaining, Pomodoro progress: 2/4")
-        let resume = app.buttons["Resume"]
-        openFinish(dial, in: app, primary: resume)
+        for attempt in 0...1 {
+            let seed = Date()
+            let app = try launch(snapshot: .paused, textSize: largestTextSize, at: seed)
+            let dial = app.descendants(matching: .any)["Focus, Paused"]
+            XCTAssertTrue(dial.waitForExistence(timeout: 10))
+            let value = dial.value as? String
+            // Only a day change during launch invalidates the current-day fixture.
+            if attempt == 0, !Calendar.current.isDateInToday(seed) {
+                app.terminate()
+                continue
+            }
+            attachScreenshot(app, named: "wch02-paused-axxxl")
+            XCTAssertEqual(value, "100:00 remaining, Pomodoro progress: 2/4")
+            openFinish(dial, in: app, primary: app.buttons["Resume"])
+            return
+        }
     }
 
-    private func launch(snapshot: SeededTimer?, textSize: String? = nil) throws -> XCUIApplication {
+    private func launch(snapshot: SeededTimer?, textSize: String? = nil, at date: Date = Date()) throws -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         // A string value is not Data, so the app sees no cached snapshot.
-        let cachedSnapshot = try snapshot?.plistData() ?? "none"
+        let cachedSnapshot = try snapshot?.plistData(at: date) ?? "none"
         app.launchArguments += ["-watch-timer-snapshot", cachedSnapshot]
         if let textSize {
             app.launchArguments += ["-UIPreferredContentSizeCategoryName", textSize]
@@ -198,8 +207,7 @@ private enum SeededTimer: String {
     case running
     case paused
 
-    func plistData() throws -> String {
-        let date = Date()
+    func plistData(at date: Date) throws -> String {
         let now = date.timeIntervalSinceReferenceDate
         let day = try XCTUnwrap(Calendar.current.dateInterval(of: .day, for: date))
         let sample = self == .yesterday ? day.start.addingTimeInterval(-1) : date
