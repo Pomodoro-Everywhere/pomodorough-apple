@@ -33,12 +33,24 @@ extension EnvironmentValues {
     @Entry var departingDial: DialDeparture?
 }
 
+extension Optional where Wrapped == CanonicalTimerStatus {
+    var spokenText: String { self?.localizedText ?? String(localized: "Idle") }
+
+    var dialText: String {
+        switch self {
+        case .running: "▶︎"
+        case .paused: "⏸︎"
+        default: spokenText
+        }
+    }
+}
+
 struct DialFace: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     let progress: Double
     let phase: TimerPhase
-    let status: String
+    let status: CanonicalTimerStatus?
     let timeText: String
     let layout: TimerLayout
     /// Minutes of the displayed timer; drives the portrait tick count.
@@ -60,7 +72,7 @@ struct DialFace: View {
 
 #if DEBUG
 #Preview {
-    DialFace(progress: 0.42, phase: .focus, status: "Running", timeText: "17:00", layout: .portrait)
+    DialFace(progress: 0.42, phase: .focus, status: .running, timeText: "17:00", layout: .portrait)
         .padding()
         .background(PomodoroughTheme.platform)
 }

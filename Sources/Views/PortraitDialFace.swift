@@ -13,7 +13,7 @@ struct PortraitDialFace: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let progress: Double
     let phase: TimerPhase
-    let status: String
+    let status: CanonicalTimerStatus?
     let timeText: String
     /// Minutes of the displayed timer; drives the tick count.
     var minutes: Int = 60
@@ -134,7 +134,7 @@ struct PortraitDialFace: View {
                 .anchorPreference(key: DialLabelBounds.self, value: .bounds) { [$0] }
                 .accessibilityIdentifier("AP08-countdown-digits")
             if !isIdle {
-                Text(status)
+                Text(status.dialText)
                     .font(labelFont)
                     .foregroundStyle(sky.labelInk)
                     .lineLimit(1)
@@ -146,7 +146,7 @@ struct PortraitDialFace: View {
             }
         }
         .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: isIdle)
-        .timerAccessibilityElement(phase: phase, status: status, timeText: timeText)
+        .timerAccessibilityElement(phase: phase, status: status.spokenText, timeText: timeText)
     }
 }
 
@@ -340,7 +340,7 @@ private struct AlpineSkyCanvas: View, Animatable {
 
 #if DEBUG
 #Preview {
-    PortraitDialFace(progress: 0.42, phase: .focus, status: "Running", timeText: "17:00")
+    PortraitDialFace(progress: 0.42, phase: .focus, status: .running, timeText: "17:00")
         .padding()
         .background(PomodoroughTheme.platform)
 }

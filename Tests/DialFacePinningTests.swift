@@ -11,6 +11,15 @@ import UIKit
 // preference max.
 @Suite("Dial face pinning")
 struct DialFacePinningTests {
+    @Test func activeStatusSymbolsKeepSpokenLabels() {
+        let running: CanonicalTimerStatus? = .running
+        let paused: CanonicalTimerStatus? = .paused
+        #expect(running.dialText == "▶︎")
+        #expect(paused.dialText == "⏸︎")
+        #expect(running.spokenText == String(localized: "Running"))
+        #expect(paused.spokenText == String(localized: "Paused"))
+    }
+
     @Test func smallSignalTextFollowsFillInsteadOfAppearance() {
         #expect(PomodoroughTheme.signalTextSRGB(onFill: PomodoroughTheme.skySRGB)
                 == PomodoroughTheme.signalTextLightRGB)
@@ -57,11 +66,11 @@ struct DialFacePinningTests {
     }
 
     @Test func dialFacesDefaultToZeroCompletedFocus() {
-        #expect(PortraitDialFace(progress: 0.5, phase: .focus, status: "Running", timeText: "17:00").completedFocusCount == 0)
-        #expect(LandscapeDialFace(progress: 0.5, phase: .focus, status: "Running", timeText: "17:00").completedFocusCount == 0)
-        #expect(AccessibleDialFace(progress: 0.5, phase: .focus, status: "Running", timeText: "17:00").completedFocusCount == 0)
+        #expect(PortraitDialFace(progress: 0.5, phase: .focus, status: .running, timeText: "17:00").completedFocusCount == 0)
+        #expect(LandscapeDialFace(progress: 0.5, phase: .focus, status: .running, timeText: "17:00").completedFocusCount == 0)
+        #expect(AccessibleDialFace(progress: 0.5, phase: .focus, status: .running, timeText: "17:00").completedFocusCount == 0)
         #expect(IdleTimerDial(phase: .focus, minutes: 25, layout: .portrait).completedFocusCount == 0)
-        #expect(DialFace(progress: 0.5, phase: .focus, status: "Running", timeText: "17:00", layout: .portrait).completedFocusCount == 0)
+        #expect(DialFace(progress: 0.5, phase: .focus, status: .running, timeText: "17:00", layout: .portrait).completedFocusCount == 0)
     }
 
     @Test func longBreakIndicatorDefaultsToTicketAndAcceptsCustomColor() {
