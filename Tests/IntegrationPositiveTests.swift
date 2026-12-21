@@ -1191,6 +1191,11 @@ struct IntegrationPositiveTests {
         let restored = try JSONDecoder().decode(WatchTimerSnapshot.self, from: cached)
         #expect(restored.longBreakProgress == 4)
         #expect(restored.focusProgress(at: currentDate) == 4)
+        var otherZone = restored
+        let day = try #require(restored.longBreakProgressDay)
+        otherZone.longBreakProgressDay = DateInterval(start: day.start.addingTimeInterval(-7200), duration: day.duration)
+        #expect(otherZone.longBreakProgressDay?.contains(currentDate) == true)
+        #expect(otherZone.focusProgress(at: currentDate) == nil)
         #expect(model.nextBreakPhase() == .longBreak)
 
         currentDate = try #require(calendar.date(byAdding: .day, value: 1, to: currentDate))

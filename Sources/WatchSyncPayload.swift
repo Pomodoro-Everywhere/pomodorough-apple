@@ -61,7 +61,7 @@ struct WatchTimerSnapshot: Codable, Equatable, Sendable {
     static let complicationGroup = "group.me.egigoka.pomodorough"
     static let complicationKind = "PomodoroughWatchTimer"
     var longBreakProgress: Int? = nil
-    var longBreakProgressDate: Date? = nil
+    var longBreakProgressDay: DateInterval? = nil
     var upcomingBreak: String? = nil
     var activeTaskTitle: String? = nil
 
@@ -92,7 +92,8 @@ struct WatchTimerSnapshot: Codable, Equatable, Sendable {
 
     func focusProgress(at date: Date) -> Int? {
         guard let longBreakProgress, (0...4).contains(longBreakProgress),
-              let longBreakProgressDate, Calendar.current.isDate(longBreakProgressDate, inSameDayAs: date) else { return nil }
+              let longBreakProgressDay,
+              longBreakProgressDay == Calendar.current.dateInterval(of: .day, for: date) else { return nil }
         return longBreakProgress
     }
 
@@ -140,7 +141,7 @@ extension WatchTimerSnapshot {
         updatedAt = try container.decode(Date.self, forKey: .updatedAt)
         activeTaskTitle = try container.decodeIfPresent(String.self, forKey: .activeTaskTitle)
         longBreakProgress = try container.decodeIfPresent(Int.self, forKey: .longBreakProgress)
-        longBreakProgressDate = try container.decodeIfPresent(Date.self, forKey: .longBreakProgressDate)
+        longBreakProgressDay = try container.decodeIfPresent(DateInterval.self, forKey: .longBreakProgressDay)
         upcomingBreak = try container.decodeIfPresent(String.self, forKey: .upcomingBreak)
         commandRefusal = try container
             .decodeIfPresent(WatchCommandRefusalWire.self, forKey: .commandRefusal)?

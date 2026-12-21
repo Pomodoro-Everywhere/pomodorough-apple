@@ -1175,7 +1175,7 @@ final class AppModel {
         var snapshot = makeWatchTimerSnapshot()
         let reference = effectivePhysicalNow() ?? now()
         snapshot.longBreakProgress = longBreakProgress(on: reference)
-        snapshot.longBreakProgressDate = reference
+        snapshot.longBreakProgressDay = Calendar.current.dateInterval(of: .day, for: reference)
         if let timer = activeTimer, timer.phase == .focus {
             snapshot.activeTaskTitle = displayTask(for: timer)?.title
         }

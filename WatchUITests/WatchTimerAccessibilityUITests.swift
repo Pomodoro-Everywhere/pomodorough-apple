@@ -199,7 +199,11 @@ private enum SeededTimer: String {
     case paused
 
     func plistData() throws -> String {
-        let now = Date().timeIntervalSinceReferenceDate
+        let date = Date()
+        let now = date.timeIntervalSinceReferenceDate
+        let day = try XCTUnwrap(Calendar.current.dateInterval(of: .day, for: date))
+        let sample = self == .yesterday ? day.start.addingTimeInterval(-1) : date
+        let countedDay = try XCTUnwrap(Calendar.current.dateInterval(of: .day, for: sample))
         let json: [String: Any] = [
             "phase": "focus",
             "status": self == .yesterday ? "paused" : rawValue,
@@ -214,7 +218,7 @@ private enum SeededTimer: String {
             "shortBreakDurationMs": 300_000,
             "longBreakDurationMs": 900_000,
             "updatedAt": now,
-            "longBreakProgressDate": self == .yesterday ? now - 86_400 : now,
+            "longBreakProgressDay": try JSONSerialization.jsonObject(with: JSONEncoder().encode(countedDay)),
         ]
         let data = try JSONSerialization.data(withJSONObject: json)
         return "<" + data.map { String(format: "%02x", $0) }.joined() + ">"
