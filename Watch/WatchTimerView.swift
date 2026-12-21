@@ -53,12 +53,15 @@ struct WatchTimerView: View {
     }
 
     private func timer(_ snapshot: WatchTimerSnapshot) -> some View {
-        GeometryReader { geometry in
+        let canFinish = (snapshot.isRunning || snapshot.isPaused) && !isLuminanceReduced
+        return GeometryReader { geometry in
             let inset = geometry.size.width * 0.055
             liveDial(snapshot)
                 .contentShape(Rectangle())
-                .onLongPressGesture { showingActions = !isLuminanceReduced }
-                .accessibilityAction(named: Text("Timer control")) { showingActions = !isLuminanceReduced }
+                .onLongPressGesture { showingActions = canFinish }
+                .accessibilityActions {
+                    if canFinish { Button("Timer control") { showingActions = true } }
+                }
                 .overlay(alignment: .topLeading) {
                     HStack {
                         if snapshot.isRunning || snapshot.isPaused {
@@ -80,6 +83,7 @@ struct WatchTimerView: View {
         }
         .ignoresSafeArea()
         .sheet(isPresented: $showingActions) { actions(snapshot) }
+        .onChange(of: canFinish) { showingActions = false }
         .onChange(of: snapshot.timerRevision) { showingActions = false }
         .onChange(of: snapshot.timerId) { showingActions = false }
     }
@@ -96,15 +100,6 @@ struct WatchTimerView: View {
                     sync.send(.finish(timerId: snapshot.timerId))
                 } label: {
                     Text("Finish timer").frame(maxWidth: .infinity)
-                }
-            } else {
-                ForEach(TimerPhase.allCases) { phase in
-                    Button {
-                        showingActions = false
-                        sync.send(.selectPhase(phase.rawValue))
-                    } label: {
-                        Text(phase.title).frame(maxWidth: .infinity)
-                    }
                 }
             }
             Button(role: .cancel) { showingActions = false } label: {
@@ -134,9 +129,7 @@ struct WatchTimerView: View {
     private func liveDial(_ snapshot: WatchTimerSnapshot) -> some View {
         let phase = TimerPhase(rawValue: snapshot.status == "idle" ? snapshot.selectedPhase : snapshot.phase) ?? .focus
         return DialSkyTransition(phase: phase, isDimmed: isLuminanceReduced) { sky in
-            if !snapshot.isRunning {
-                dial(snapshot, phase: phase, sky: sky, at: snapshot.updatedAt)
-            } else if isLuminanceReduced {
+            if !snapshot.isRunning || isLuminanceReduced {
                 TimelineView(.everyMinute) { context in
                     dial(snapshot, phase: phase, sky: sky, at: context.date)
                 }
@@ -158,6 +151,7 @@ struct WatchTimerView: View {
         let duration = Double(snapshot.plannedDurationMs) / 1_000
         let progress = duration > 0 ? min(1, max(0, 1 - remaining / duration)) : 0
         let digits = isLuminanceReduced ? timerYellow : sky.ink(day: .black, night: timerYellow)
+        let completed = snapshot.focusProgress(at: date)
         let status = statusCaption(for: snapshot, at: date)
         let spoken = snapshot.isRunning && !status.isEmpty ? status : spokenStatus(for: snapshot)
 
@@ -179,7 +173,7 @@ struct WatchTimerView: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.2)
                         .frame(width: layout.countdown.width, height: layout.countdown.height)
-                    focusDots(snapshot, fallback: status, in: layout.caption)
+                    focusDots(completed, fallback: status, in: layout.caption)
                 }
                 .foregroundStyle(isLuminanceReduced ? Color.white : sky.ink(day: .black, night: .white))
             }
@@ -192,11 +186,11 @@ struct WatchTimerView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(String(localized: "\(phase.title), \(spoken)"))
         .accessibilityValue(readout.accessibilityValue)
-        .accessibilityHint(dialHint(snapshot))
+        .accessibilityHint(dialHint(completed))
     }
 
-    private func dialHint(_ snapshot: WatchTimerSnapshot) -> Text {
-        guard let count = snapshot.longBreakProgress, (0...4).contains(count) else { return Text("") }
+    private func dialHint(_ count: Int?) -> Text {
+        guard let count else { return Text("") }
         let label = String(localized: "Pomodoro progress")
         return Text(verbatim: "\(label): \(count)/4")
     }
@@ -250,8 +244,8 @@ struct WatchTimerView: View {
     }
 
     @ViewBuilder
-    private func focusDots(_ snapshot: WatchTimerSnapshot, fallback: String, in size: CGSize) -> some View {
-        if let completed = snapshot.longBreakProgress, (0...4).contains(completed) {
+    private func focusDots(_ completed: Int?, fallback: String, in size: CGSize) -> some View {
+        if let completed {
             HStack(spacing: size.width * 0.055) {
                 ForEach(0..<4) { index in
                     Circle()

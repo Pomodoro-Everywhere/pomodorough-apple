@@ -89,6 +89,12 @@ struct WatchTimerSnapshot: Codable, Equatable, Sendable {
     var isRunning: Bool { status == "running" }
     var isPaused: Bool { status == "paused" }
 
+    func focusProgress(at date: Date) -> Int? {
+        guard let longBreakProgress, (0...4).contains(longBreakProgress),
+              Calendar.current.isDate(updatedAt, inSameDayAs: date) else { return nil }
+        return longBreakProgress
+    }
+
     func durationMs(forPhaseRawValue rawValue: String) -> Int64 {
         switch rawValue {
         case "short_break": shortBreakDurationMs

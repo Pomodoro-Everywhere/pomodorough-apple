@@ -39,17 +39,22 @@ final class WatchTimerAccessibilityUITests: XCTestCase {
         XCTAssertTrue(primary.waitForExistence(timeout: 3))
     }
 
-    func testIdleLongPressOffersPhaseSelection() throws {
+    func testYesterdayProgressIsHiddenOnCachedPausedTimer() throws {
+        let app = try launch(snapshot: .yesterday)
+        let dial = app.descendants(matching: .any)["Focus, Paused"]
+        XCTAssertTrue(dial.waitForExistence(timeout: 10))
+        attachScreenshot(app, named: "yesterday")
+        XCTAssertEqual(dial.value as? String, "100:00 remaining")
+    }
+
+    func testIdleLongPressKeepsStartAvailable() throws {
         let app = try launch(snapshot: .idle)
         let start = app.buttons["Start"]
         XCTAssertTrue(start.waitForExistence(timeout: 10))
-        let dial = app.descendants(matching: .any)["Focus, Ready"]
-        dial.press(forDuration: 0.8)
-        XCTAssertTrue(app.buttons["Focus"].waitForExistence(timeout: 3))
-        XCTAssertTrue(app.buttons["Short break"].exists)
-        XCTAssertTrue(app.buttons["Long break"].exists)
+        app.descendants(matching: .any)["Focus, Ready"].press(forDuration: 0.8)
+        XCTAssertFalse(app.buttons["Short break"].exists)
         XCTAssertFalse(app.buttons["Finish timer"].exists)
-        attachScreenshot(app, named: "idle-actions")
+        XCTAssertTrue(start.isHittable)
     }
 
     func testUnreachablePhoneIsAnIconInTheLeadingCorner() throws {
@@ -188,6 +193,7 @@ private enum TextLineCounter {
 /// A cached timer in the shape WatchSyncService stores: JSONEncoder output
 /// with dates as seconds since the reference date.
 private enum SeededTimer: String {
+    case yesterday
     case idle
     case running
     case paused
@@ -196,7 +202,7 @@ private enum SeededTimer: String {
         let now = Date().timeIntervalSinceReferenceDate
         let json: [String: Any] = [
             "phase": "focus",
-            "status": rawValue,
+            "status": self == .yesterday ? "paused" : rawValue,
             "sequence": 1,
             "longBreakProgress": 2,
             "timerId": "watch-ui-test-timer",
@@ -207,7 +213,7 @@ private enum SeededTimer: String {
             "focusDurationMs": 6_000_000,
             "shortBreakDurationMs": 300_000,
             "longBreakDurationMs": 900_000,
-            "updatedAt": now,
+            "updatedAt": self == .yesterday ? now - 86_400 : now,
         ]
         let data = try JSONSerialization.data(withJSONObject: json)
         return "<" + data.map { String(format: "%02x", $0) }.joined() + ">"

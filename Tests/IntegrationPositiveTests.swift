@@ -1182,13 +1182,16 @@ struct IntegrationPositiveTests {
         #expect(model.completedFocusCountToday == 4)
         #expect(model.longBreakProgress == 4)
         let cached = try JSONEncoder().encode(model.makeWatchSnapshot().forCache)
-        #expect(try JSONDecoder().decode(WatchTimerSnapshot.self, from: cached).longBreakProgress == 4)
+        let restored = try JSONDecoder().decode(WatchTimerSnapshot.self, from: cached)
+        #expect(restored.longBreakProgress == 4)
+        #expect(restored.focusProgress(at: currentDate) == 4)
         #expect(model.nextBreakPhase() == .longBreak)
 
         currentDate = try #require(calendar.date(byAdding: .day, value: 1, to: currentDate))
         currentUptime += 24 * 60 * 60
         #expect(model.completedFocusCountToday == 0)
         #expect(model.longBreakProgress == 0)
+        #expect(restored.focusProgress(at: currentDate) == nil)
         #expect(model.makeWatchSnapshot().longBreakProgress == 0)
         #expect(model.nextBreakPhase() == .shortBreak)
     }
