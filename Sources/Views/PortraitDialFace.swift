@@ -126,8 +126,6 @@ struct PortraitDialFace: View {
                 .minimumScaleFactor(0.5)
                 .anchorPreference(key: DialLabelBounds.self, value: .bounds) { [$0] }
             Text(timeText)
-                .contentTransition(reduceMotion ? .identity : .numericText(countsDown: !isIdle))
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: timeText)
                 .font(.system(size: diameter * 0.28, weight: .bold, design: .rounded))
                 .monospacedDigit()
                 .minimumScaleFactor(0.48)

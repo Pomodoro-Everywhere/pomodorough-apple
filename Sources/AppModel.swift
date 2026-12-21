@@ -265,8 +265,39 @@ final class AppModel {
     @ObservationIgnored private var timerCompletionTask: Task<Void, Never>?
     @ObservationIgnored private var scheduledCompletionTimer: CanonicalTimer?
     @ObservationIgnored private var timerCompletionSuspensions = 0
+    private enum DeferredTimerControl: Equatable {
+        case start(TimerPhase, UUID?, Int64)
+        case pause(timerID: String, at: Date)
+        case resume(timerID: String, at: Date)
+        case cancel(timerID: String, at: Date)
+        case finish(timerID: String, at: Date)
+
+        func repeats(_ next: Self) -> Bool {
+            switch (self, next) {
+            case (.pause(let oldID, _), .pause(let newID, _)) where oldID == newID,
+                 (.resume(let oldID, _), .resume(let newID, _)) where oldID == newID,
+                 (.cancel(let oldID, _), .cancel(let newID, _)) where oldID == newID,
+                 (.finish(let oldID, _), .finish(let newID, _)) where oldID == newID:
+                return true
+            default:
+                return self == next
+            }
+        }
+    }
+
+    private struct TimerTap {
+        let control: DeferredTimerControl
+        let localDate: Date
+        let uptime: TimeInterval
+    }
+
+    private var startControl: DeferredTimerControl {
+        .start(selectedPhase, selectedTaskID, timerState.effectiveDurationMs(for: selectedPhase))
+    }
+
     @ObservationIgnored private var centralizedSyncTask: Task<Bool, Never>?
     @ObservationIgnored private var centralizedSyncTaskID: UUID?
+    @ObservationIgnored private var deferredTimerControl: TimerTap?
 #if DEBUG
     @ObservationIgnored private var centralizedReplicationStoppedForTesting = false
 #endif
@@ -2069,6 +2100,7 @@ final class AppModel {
     }
 
     private func quiesceCentralizedSyncForSignOut() async {
+        deferredTimerControl = nil
         roomReplicationController.cancelCentralizedStreams()
         applyCoordinatorPublication(accountSessionCoordinator.quiesce())
         let task = centralizedSyncTask
@@ -2528,18 +2560,36 @@ final class AppModel {
 
     @discardableResult
     func start() -> Bool {
-        performWorkspaceMutation(.startTimer)
+        if !isWorkspaceMutationBlocked,
+           canonicalTimer?.status != .running,
+           canonicalTimer?.status != .paused,
+           deferTimerControlIfSyncInFlight(startControl) {
+            return true
+        }
+        return performWorkspaceMutation(.startTimer)
     }
 
     @discardableResult
     func pause(at explicitDate: Date? = nil) -> Bool {
         let date = explicitDate ?? effectivePhysicalNow() ?? now()
+        if !isWorkspaceMutationBlocked,
+           let timer = canonicalTimer,
+           timer.status == .running,
+           deferTimerControlIfSyncInFlight(.pause(timerID: timer.id, at: date)) {
+            return true
+        }
         return performWorkspaceMutation(.pauseTimer(at: date))
     }
 
     @discardableResult
     func resume(at explicitDate: Date? = nil) -> Bool {
         let date = explicitDate ?? effectivePhysicalNow() ?? now()
+        if !isWorkspaceMutationBlocked,
+           let timer = canonicalTimer,
+           timer.status == .paused,
+           deferTimerControlIfSyncInFlight(.resume(timerID: timer.id, at: date)) {
+            return true
+        }
         return performWorkspaceMutation(.resumeTimer(at: date))
     }
 
@@ -2568,6 +2618,11 @@ final class AppModel {
             return false
         }
         let date = explicitDate ?? effectivePhysicalNow() ?? now()
+        if let timer = canonicalTimer,
+           timer.status == .running || timer.status == .paused,
+           deferTimerControlIfSyncInFlight(.finish(timerID: timer.id, at: date)) {
+            return true
+        }
         return finish(at: date, cancelsAlarm: true)
     }
 
@@ -2576,15 +2631,16 @@ final class AppModel {
         at date: Date,
         cancelsAlarm: Bool,
         timer explicitTimer: CanonicalTimer? = nil,
-        automatic: Bool = false
+        automatic: Bool = false,
+        tap: TimerTap? = nil
     ) -> Bool {
         guard !isWorkspaceMutationBlocked else { return false }
         if foregroundSyncPending, needsForegroundSync { return false }
         guard let timer = explicitTimer ?? canonicalTimer,
               timer.status == .running || timer.status == .paused else { return false }
-        let localDate = effectivePhysicalNow() ?? now()
+        let localDate = tap?.localDate ?? effectivePhysicalNow() ?? now()
         do {
-            let occurredAt = try trustedOccurrenceDate(localDate: localDate)
+            let occurredAt = try timerState.trustedOccurrenceDate(for: localDate, uptime: tap?.uptime ?? uptime())
             let plan = try alarmEffectCoordinator.finishPlan(.init(
                 timer: timer,
                 completionDate: date,
@@ -2718,7 +2774,60 @@ final class AppModel {
 
     func cancel(at explicitDate: Date? = nil) {
         let date = explicitDate ?? effectivePhysicalNow() ?? now()
+        if !isWorkspaceMutationBlocked,
+           let timer = canonicalTimer,
+           timer.status == .running || timer.status == .paused,
+           deferTimerControlIfSyncInFlight(.cancel(timerID: timer.id, at: date)) {
+            return
+        }
         _ = performWorkspaceMutation(.cancelTimer(at: date))
+    }
+
+    // While a centralized sync holds a timer claim through delivery or retry, Core
+    // cannot safely project a dependent timer control against the unacked
+    // command (appleWorkspace checks the safe base). Defer the tap with its
+    // exact timestamp until the sync round commits so rapid toggles never
+    // fail with an ineligible-mutation alert.
+    private func deferTimerControlIfSyncInFlight(_ control: DeferredTimerControl) -> Bool {
+        guard replicationMode == .centralized,
+              centralizedSyncTask != nil || isOffline,
+              timerState.outgoingSyncClaim?.commands.isEmpty == false else { return false }
+        timerControlUsedInProcess = true
+        if deferredTimerControl?.control.repeats(control) != true {
+            deferredTimerControl = TimerTap(control: control, localDate: effectivePhysicalNow() ?? now(), uptime: uptime())
+        }
+        return true
+    }
+
+    private func drainDeferredTimerControl(after acknowledgements: [Acknowledgement]) {
+        guard let tap = deferredTimerControl else { return }
+        deferredTimerControl = nil
+        guard !isWorkspaceMutationBlocked, snapshotLoadFailure == nil,
+              !acknowledgements.contains(where: { $0.outcome == .rejected }) else { return }
+        applyDeferredTimerControl(tap)
+    }
+
+    private func applyDeferredTimerControl(_ tap: TimerTap) {
+        switch tap.control {
+        case .start:
+            guard canonicalTimer?.status != .running, canonicalTimer?.status != .paused else { return }
+            guard tap.control == startControl else { return }
+            _ = performWorkspaceMutation(.startTimer, tap: tap)
+        case .pause(let timerID, let date):
+            guard canonicalTimer?.id == timerID, canonicalTimer?.status == .running else { return }
+            _ = performWorkspaceMutation(.pauseTimer(at: date), tap: tap)
+        case .resume(let timerID, let date):
+            guard canonicalTimer?.id == timerID, canonicalTimer?.status == .paused else { return }
+            _ = performWorkspaceMutation(.resumeTimer(at: date), tap: tap)
+        case .cancel(let timerID, let date):
+            guard canonicalTimer?.id == timerID,
+                  canonicalTimer?.status == .running || canonicalTimer?.status == .paused else { return }
+            _ = performWorkspaceMutation(.cancelTimer(at: date), tap: tap)
+        case .finish(let timerID, let date):
+            guard canonicalTimer?.id == timerID,
+                  canonicalTimer?.status == .running || canonicalTimer?.status == .paused else { return }
+            _ = finish(at: date, cancelsAlarm: true, tap: tap)
+        }
     }
 
     // AP92: retained although TimerControls no longer offers Dismiss.
@@ -3023,6 +3132,7 @@ final class AppModel {
     }
 
     private func quiesceCentralizedSyncForAccountDeletion() async {
+        deferredTimerControl = nil
         roomReplicationController.cancelCentralizedStreams()
         applyCoordinatorPublication(accountSessionCoordinator.quiesce())
         let task = centralizedSyncTask
@@ -3153,6 +3263,7 @@ final class AppModel {
         if let message = transition.conflictMessage { conflictMessage = message }
         attempt.stage = .commit
         try commitSyncedState(transition.state, previousTimer: previousTimer, receivedAt: receivedAt)
+        drainDeferredTimerControl(after: sampledResponse.value.acknowledgements)
         if !centralizedWorkspace.hasPendingOperations {
             lastAccountSync = now()
             await syncTaskCompletions(sampledResponse, lease: lease)
@@ -3302,6 +3413,7 @@ final class AppModel {
             await invalidateUnauthorizedSession(operation: operation)
             return true
         case .blocksFollowUp:
+            deferredTimerControl = nil
             return false
         }
     }
@@ -3430,6 +3542,7 @@ final class AppModel {
             return
         }
         guard admitsWorkspaceOwnershipChange() else { return }
+        deferredTimerControl = nil
         errorMessage = nil
         roomInvite = nil
         suspendTimerCompletion()
@@ -3708,7 +3821,7 @@ final class AppModel {
         )))
     }
 
-    private func mutationSnapshot() -> SynchronizedWorkspaceMutationController.Snapshot {
+    private func mutationSnapshot(tap: TimerTap?) -> SynchronizedWorkspaceMutationController.Snapshot {
         SynchronizedWorkspaceMutationController.Snapshot(
             state: timerState,
             canonicalTimer: canonicalTimer,
@@ -3716,8 +3829,8 @@ final class AppModel {
             projectedAutoStartBreaks: projectedAutoStartBreaks,
             projectedSelectedTaskID: projectedSelectedTaskID,
             replicationMode: replicationMode,
-            localDate: effectivePhysicalNow() ?? now(),
-            trustedClockUptime: uptime(),
+            localDate: tap?.localDate ?? effectivePhysicalNow() ?? now(),
+            trustedClockUptime: tap?.uptime ?? uptime(),
             isWorkspaceMutationBlocked: isWorkspaceMutationBlocked
         )
     }
@@ -3764,14 +3877,15 @@ final class AppModel {
 
     @discardableResult
     private func performWorkspaceMutation(
-        _ intent: SynchronizedWorkspaceMutationController.Intent
+        _ intent: SynchronizedWorkspaceMutationController.Intent,
+        tap: TimerTap? = nil
     ) -> Bool {
         if intent.isTimerControl { timerControlUsedInProcess = true }
         endTaskDeletionUndoWindow(before: intent)
         do {
             guard let transition = try workspaceMutationController.plan(
                 intent,
-                from: mutationSnapshot()
+                from: mutationSnapshot(tap: tap)
             ) else {
                 refuseWorkspaceMutationDuringSignOut()
                 return false
@@ -4639,6 +4753,7 @@ final class AppModel {
             snapshotLoadFailure = persistence.snapshotLoadFailure
         }
         if snapshotLoadFailure != nil {
+            deferredTimerControl = nil
             roomReplicationController.cancelRetry()
             roomReplicationController.cancelCentralizedStreams()
         }
@@ -4685,6 +4800,7 @@ final class AppModel {
         for effect in effects {
             switch effect {
             case .resetCentralizedLifecycle:
+                deferredTimerControl = nil
                 roomReplicationController.resetCentralizedLifecycle()
             case .signOutIdentity:
                 accountSessionCoordinator.signOutIdentity()
