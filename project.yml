@@ -334,7 +334,7 @@ targets:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: me.egigoka.pomodorough.watch.complication
+        PRODUCT_BUNDLE_IDENTIFIER: me.egigoka.pomodorough.watch.widget
         CODE_SIGN_ENTITLEMENTS: Supporting/TimerWidget.entitlements
         DEVELOPMENT_TEAM: PTT6GCQ699
         CODE_SIGN_STYLE: Automatic
