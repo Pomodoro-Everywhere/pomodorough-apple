@@ -185,14 +185,13 @@ struct WatchTimerView: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(String(localized: "\(phase.title), \(spoken)"))
-        .accessibilityValue(readout.accessibilityValue)
-        .accessibilityHint(dialHint(completed))
+        .accessibilityValue(dialValue(readout.accessibilityValue, completed: completed))
     }
 
-    private func dialHint(_ count: Int?) -> Text {
-        guard let count else { return Text("") }
+    private func dialValue(_ countdown: String, completed count: Int?) -> String {
+        guard let count else { return countdown }
         let label = String(localized: "Pomodoro progress")
-        return Text(verbatim: "\(label): \(count)/4")
+        return "\(countdown), \(label): \(count)/4"
     }
 
     private func statusCaption(for snapshot: WatchTimerSnapshot, at date: Date) -> String {

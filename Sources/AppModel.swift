@@ -987,15 +987,21 @@ final class AppModel {
         derivedCache.completedFocusCount(historyVersion: historyVersion, history: history)
     }
     var completedFocusCountToday: Int {
+        completedFocusCount(on: effectivePhysicalNow() ?? now())
+    }
+    private func completedFocusCount(on date: Date) -> Int {
         derivedCache.completedFocusCount(
-            on: effectivePhysicalNow() ?? now(),
+            on: date,
             calendar: .current,
             historyVersion: historyVersion,
             history: history
         )
     }
     var longBreakProgress: Int {
-        let count = completedFocusCountToday
+        longBreakProgress(on: effectivePhysicalNow() ?? now())
+    }
+    private func longBreakProgress(on date: Date) -> Int {
+        let count = completedFocusCount(on: date)
         return count == 0 ? 0 : ((count - 1) % 4) + 1
     }
     // Hex device suffix; localizedUppercase keeps hex casing locale-aware.
@@ -1167,14 +1173,15 @@ final class AppModel {
 
     func makeWatchSnapshot() -> WatchTimerSnapshot {
         var snapshot = makeWatchTimerSnapshot()
-        snapshot.longBreakProgress = longBreakProgress
+        let reference = effectivePhysicalNow() ?? now()
+        snapshot.longBreakProgress = longBreakProgress(on: reference)
+        snapshot.longBreakProgressDate = reference
         if let timer = activeTimer, timer.phase == .focus {
             snapshot.activeTaskTitle = displayTask(for: timer)?.title
         }
         snapshot.commandRefusal = watchCommandRefusal?.refusal(for: snapshot)
         if let timer = activeTimer, timer.phase == .focus, selectedPhase == .focus,
            !timerState.hasExplicitPhaseSelection {
-            let reference = effectivePhysicalNow() ?? now()
             let end = reference.addingTimeInterval(timer.remaining(at: reference))
             if end > reference, Calendar.current.isDate(reference, inSameDayAs: end),
                let phase = projectedBreak(at: end), phase.isBreak {

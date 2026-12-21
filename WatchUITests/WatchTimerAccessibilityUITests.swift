@@ -106,7 +106,7 @@ final class WatchTimerAccessibilityUITests: XCTestCase {
         let dial = app.descendants(matching: .any)["Focus, Paused"]
         XCTAssertTrue(dial.waitForExistence(timeout: 10))
         attachScreenshot(app, named: "wch02-paused-axxxl")
-        XCTAssertEqual(dial.value as? String, "100:00 remaining")
+        XCTAssertEqual(dial.value as? String, "100:00 remaining, Pomodoro progress: 2/4")
         let resume = app.buttons["Resume"]
         openFinish(dial, in: app, primary: resume)
     }
@@ -213,7 +213,8 @@ private enum SeededTimer: String {
             "focusDurationMs": 6_000_000,
             "shortBreakDurationMs": 300_000,
             "longBreakDurationMs": 900_000,
-            "updatedAt": self == .yesterday ? now - 86_400 : now,
+            "updatedAt": now,
+            "longBreakProgressDate": self == .yesterday ? now - 86_400 : now,
         ]
         let data = try JSONSerialization.data(withJSONObject: json)
         return "<" + data.map { String(format: "%02x", $0) }.joined() + ">"
