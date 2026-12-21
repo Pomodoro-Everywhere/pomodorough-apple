@@ -1098,6 +1098,7 @@ final class IrohRoomStore: @unchecked Sendable {
         state.serverTimeUncertaintyMs = nil
         state.serverTimeAnchorMs = nil
         state.serverTimeAnchorUptime = nil
+        state.serverTimeAnchorUptimeDomain = nil
         state.lastTrustedTimeMs = nil
         state.pendingCommands = []
         state.legacyTimerDependencyUpgrade = false

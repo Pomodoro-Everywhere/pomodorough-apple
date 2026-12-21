@@ -17,6 +17,7 @@ struct PersistedTimerState: Codable, Equatable, Sendable {
     var serverTimeUncertaintyMs: Int64?
     var serverTimeAnchorMs: Int64?
     var serverTimeAnchorUptime: TimeInterval?
+    var serverTimeAnchorUptimeDomain: TrustedClockUptimeDomain? = nil
     var lastTrustedTimeMs: Int64?
     var lastUuidV7: UUID?
     var pendingCommands: [TimerCommand]
@@ -68,6 +69,7 @@ struct PersistedTimerState: Codable, Equatable, Sendable {
                 uncertaintyMs: serverTimeUncertaintyMs,
                 anchorMs: serverTimeAnchorMs,
                 anchorUptime: serverTimeAnchorUptime,
+                anchorUptimeDomain: serverTimeAnchorUptimeDomain,
                 lastEmittedMs: lastTrustedTimeMs
             )
         }
@@ -76,6 +78,7 @@ struct PersistedTimerState: Codable, Equatable, Sendable {
             serverTimeUncertaintyMs = newValue.uncertaintyMs
             serverTimeAnchorMs = newValue.anchorMs
             serverTimeAnchorUptime = newValue.anchorUptime
+            serverTimeAnchorUptimeDomain = newValue.anchorUptimeDomain
             lastTrustedTimeMs = newValue.lastEmittedMs
         }
     }
@@ -83,7 +86,7 @@ struct PersistedTimerState: Codable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case deviceId, nextSequence, sequenceExhausted, revision, hlcWallMs, hlcCounter
         case serverTimeOffsetMs, serverTimeUncertaintyMs, serverTimeAnchorMs
-        case serverTimeAnchorUptime, lastTrustedTimeMs, lastUuidV7, localCommandDates
+        case serverTimeAnchorUptime, serverTimeAnchorUptimeDomain, lastTrustedTimeMs, lastUuidV7, localCommandDates
         case pendingCommands, pendingTimerDependencies, legacyTimerDependencyUpgrade
         case legacyUnresolvedCommandIDs
         case pendingTaskOperations, pendingDurationOperations, pendingAutoStartOperations
@@ -211,6 +214,10 @@ struct PersistedTimerState: Codable, Equatable, Sendable {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         irohLegacyTaskMigration = try values.decodeIfPresent(IrohLegacyTaskMigration.self, forKey: .irohLegacyTaskMigration)
         canonicalSelectedTask = try values.decodeIfPresent(CanonicalSelectedTask.self, forKey: .canonicalSelectedTask)
+        serverTimeAnchorUptimeDomain = try? values.decodeIfPresent(
+            TrustedClockUptimeDomain.self,
+            forKey: .serverTimeAnchorUptimeDomain
+        )
         // R55-AP14: a corrupt or incompatible checkpoint never breaks state
         // load; drop it lossily so the full queue replays safely.
         projectionCheckpoint = try? values.decodeIfPresent(PersistedProjectionCheckpoint.self, forKey: .projectionCheckpoint)

@@ -1,4 +1,20 @@
+import Darwin
 import Foundation
+
+enum MonotonicClock {
+    /// Monotonic seconds since boot including system sleep
+    /// (`CLOCK_MONOTONIC_RAW`), unlike `ProcessInfo.processInfo.systemUptime`
+    /// (`CLOCK_UPTIME_RAW`), which freezes while iOS/macOS/watchOS sleeps.
+    static func continuousUptime() -> TimeInterval {
+        let nanoseconds = clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)
+        guard nanoseconds > 0 else { return ProcessInfo.processInfo.systemUptime }
+        return TimeInterval(nanoseconds) / 1_000_000_000
+    }
+}
+
+enum TrustedClockUptimeDomain: String, Codable, Equatable, Sendable {
+    case continuous
+}
 
 struct TrustedClockTransition: Equatable, Sendable {
     let state: TrustedClockState
@@ -14,7 +30,24 @@ struct TrustedClockState: Equatable, Sendable {
     var uncertaintyMs: Int64?
     var anchorMs: Int64?
     var anchorUptime: TimeInterval?
+    var anchorUptimeDomain: TrustedClockUptimeDomain?
     var lastEmittedMs: Int64?
+
+    init(
+        offsetMs: Int64? = nil,
+        uncertaintyMs: Int64? = nil,
+        anchorMs: Int64? = nil,
+        anchorUptime: TimeInterval? = nil,
+        anchorUptimeDomain: TrustedClockUptimeDomain? = .continuous,
+        lastEmittedMs: Int64? = nil
+    ) {
+        self.offsetMs = offsetMs
+        self.uncertaintyMs = uncertaintyMs
+        self.anchorMs = anchorMs
+        self.anchorUptime = anchorUptime
+        self.anchorUptimeDomain = anchorUptime == nil ? nil : anchorUptimeDomain
+        self.lastEmittedMs = lastEmittedMs
+    }
 
     var hasValidSamplePersistence: Bool {
         let fields: [Any?] = [offsetMs, uncertaintyMs, anchorMs, anchorUptime]
@@ -100,6 +133,7 @@ struct TrustedClockState: Equatable, Sendable {
                 uncertaintyMs: uncertaintyMs,
                 anchorMs: anchorMs,
                 anchorUptime: responseUptime,
+                anchorUptimeDomain: .continuous,
                 lastEmittedMs: lastEmittedMs
             )
         )
@@ -134,7 +168,11 @@ struct TrustedClockState: Equatable, Sendable {
               uptime.isFinite else {
             throw AppError.invalidLocalClock
         }
-        if uptime >= anchorUptime {
+        // Legacy persisted samples without an uptime domain recorded
+        // CLOCK_UPTIME_RAW (awake-only time). Comparing them against
+        // CLOCK_MONOTONIC_RAW across an in-place upgrade would add prior sleep
+        // time, so fall back to bounded wall recovery until the next sync.
+        if anchorUptimeDomain == .continuous, uptime >= anchorUptime {
             guard let elapsedMs = WireBounds.nonnegativeMilliseconds(for: uptime - anchorUptime) else {
                 throw AppError.invalidLocalClock
             }

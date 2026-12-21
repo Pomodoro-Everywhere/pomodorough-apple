@@ -29,7 +29,7 @@ actor APIClient: LogoutRevoking, LogoutSessionDetaching {
         keychain: any TokenStoring = KeychainStore(),
         logoutRevocationStore: (any LogoutRevocationStoring)? = nil,
         wallNow: @escaping @Sendable () -> Date = { Date() },
-        uptime: @escaping @Sendable () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
+        uptime: @escaping @Sendable () -> TimeInterval = { MonotonicClock.continuousUptime() }
     ) {
         self.baseURL = baseURL
         self.session = session
