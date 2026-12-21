@@ -3691,7 +3691,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = me.egigoka.pomodorough.watch.complication;
+				PRODUCT_BUNDLE_IDENTIFIER = me.egigoka.pomodorough.watch.widget;
 				SDKROOT = watchos;
 				SKIP_INSTALL = YES;
 				TARGETED_DEVICE_FAMILY = 4;
@@ -4241,7 +4241,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = me.egigoka.pomodorough.watch.complication;
+				PRODUCT_BUNDLE_IDENTIFIER = me.egigoka.pomodorough.watch.widget;
 				SDKROOT = watchos;
 				SKIP_INSTALL = YES;
 				TARGETED_DEVICE_FAMILY = 4;
