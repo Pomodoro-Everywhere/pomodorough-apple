@@ -23,7 +23,7 @@ struct TimerDial: View {
             return DialFace(
                 progress: progress,
                 phase: timer.phase,
-                status: timer.status.localizedText,
+                status: timer.status,
                 timeText: Self.timeText(remaining),
                 layout: layout,
                 minutes: Self.minutes(timer),
@@ -35,7 +35,7 @@ struct TimerDial: View {
         return DialFace(
             progress: 0,
             phase: phase,
-            status: String(localized: "Idle"),
+            status: nil,
             timeText: String(format: "%02d:00", minutes),
             layout: layout,
             minutes: minutes,

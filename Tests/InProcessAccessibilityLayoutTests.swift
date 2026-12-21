@@ -30,7 +30,7 @@ struct InProcessAccessibilityLayoutTests {
 
     @Test func accessibleReadoutKeepsDaytimeFocusAndVividBreakAccents() throws {
         let focus = try InProcessUIHost.render(
-            AccessibleDialFace(progress: 0.5, phase: .focus, status: "Running", timeText: "25:00")
+            AccessibleDialFace(progress: 0.5, phase: .focus, status: .running, timeText: "25:00")
                 .padding(16)
                 .background(PomodoroughTheme.platformDeep),
             size: CGSize(width: 360, height: 300),
@@ -43,7 +43,7 @@ struct InProcessAccessibilityLayoutTests {
         #expect(skyPixels > 1_000, "Bright sky behind focus digits: \(skyPixels) px")
 
         let shortBreak = try InProcessUIHost.render(
-            AccessibleDialFace(progress: 0.5, phase: .shortBreak, status: "Running", timeText: "05:00")
+            AccessibleDialFace(progress: 0.5, phase: .shortBreak, status: .running, timeText: "05:00")
                 .padding(16)
                 .background(PomodoroughTheme.platformDeep),
             size: CGSize(width: 360, height: 300),
@@ -56,7 +56,7 @@ struct InProcessAccessibilityLayoutTests {
         #expect(mintPixels > 30, "Vivid short-break mint accent drawn: \(mintPixels) px")
 
         let longBreak = try InProcessUIHost.render(
-            AccessibleDialFace(progress: 0.5, phase: .longBreak, status: "Running", timeText: "15:00")
+            AccessibleDialFace(progress: 0.5, phase: .longBreak, status: .running, timeText: "15:00")
                 .padding(16)
                 .background(PomodoroughTheme.platformDeep),
             size: CGSize(width: 360, height: 300),

@@ -8,7 +8,7 @@ struct LandscapeDialFace: View {
     @ScaledMetric(relativeTo: .caption) private var captionSize: CGFloat = 12
     let progress: Double
     let phase: TimerPhase
-    let status: String
+    let status: CanonicalTimerStatus?
     let timeText: String
     var completedFocusCount = 0
     var isIdle = false
@@ -51,7 +51,7 @@ struct LandscapeDialFace: View {
             HStack(spacing: labelSize * 0.75) {
                 // Read as part of the timer element's value.
                 if !isIdle {
-                    Text(status)
+                    Text(status.dialText)
                         .zIndex(1)
                         .font(labelFont)
                         .foregroundStyle(sky.labelInk)
@@ -91,7 +91,7 @@ struct LandscapeDialFace: View {
                 .foregroundStyle(sky.digitInk)
                 .accessibilityIdentifier("AP08-countdown-digits")
         }
-        .timerAccessibilityElement(phase: phase, status: status, timeText: timeText)
+        .timerAccessibilityElement(phase: phase, status: status.spokenText, timeText: timeText)
     }
 
     /// Digits fill the face from either dimension: tall faces are capped
@@ -103,7 +103,7 @@ struct LandscapeDialFace: View {
 
 #if DEBUG
 #Preview {
-    LandscapeDialFace(progress: 0.42, phase: .focus, status: "Running", timeText: "17:00")
+    LandscapeDialFace(progress: 0.42, phase: .focus, status: .running, timeText: "17:00")
         .frame(width: 700, height: 300)
         .padding()
         .background(PomodoroughTheme.platform)

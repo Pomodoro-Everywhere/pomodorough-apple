@@ -134,6 +134,11 @@ struct WatchTimerView: View {
         let digits = isLuminanceReduced ? timerYellow : sky.ink(day: .black, night: timerYellow)
         let status = statusCaption(for: snapshot, at: date)
         let spoken = snapshot.isRunning && !status.isEmpty ? status : spokenStatus(for: snapshot)
+        let caption = switch snapshot.status {
+        case "running": status.isEmpty ? "▶︎" : "▶︎ \(status)"
+        case "paused": "⏸︎"
+        default: status
+        }
 
         return GeometryReader { geometry in
             let layout = WatchDialLayout(available: geometry.size)
@@ -153,7 +158,7 @@ struct WatchTimerView: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.2)
                         .frame(width: layout.countdown.width, height: layout.countdown.height)
-                    dialCaption(status, font: .caption2, in: layout.caption)
+                    dialCaption(caption, font: .caption2, in: layout.caption)
                 }
                 .foregroundStyle(isLuminanceReduced ? Color.white : sky.ink(day: .black, night: .white))
             }

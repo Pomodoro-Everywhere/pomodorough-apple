@@ -5,7 +5,7 @@ struct AccessibleDialFace: View {
 
     let progress: Double
     let phase: TimerPhase
-    let status: String
+    let status: CanonicalTimerStatus?
     let timeText: String
     var completedFocusCount = 0
 
@@ -52,16 +52,16 @@ struct AccessibleDialFace: View {
                 .minimumScaleFactor(0.6)
                 .foregroundStyle(sky.digitInk)
                 .accessibilityIdentifier("AP08-countdown-digits")
-            Text(status)
+            Text(status.dialText)
                 .font(.headline)
         }
-        .timerAccessibilityElement(phase: phase, status: status, timeText: timeText)
+        .timerAccessibilityElement(phase: phase, status: status.spokenText, timeText: timeText)
     }
 }
 
 #if DEBUG
 #Preview {
-    AccessibleDialFace(progress: 0.42, phase: .focus, status: "Running", timeText: "17:00")
+    AccessibleDialFace(progress: 0.42, phase: .focus, status: .running, timeText: "17:00")
         .padding()
         .background(PomodoroughTheme.platform)
         .environment(\.dynamicTypeSize, .accessibility1)
