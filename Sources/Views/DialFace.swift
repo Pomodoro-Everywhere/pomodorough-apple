@@ -33,13 +33,18 @@ extension EnvironmentValues {
     @Entry var departingDial: DialDeparture?
 }
 
+private extension CanonicalTimerStatus {
+    static let runningSymbol = "▶︎"
+    static let pausedSymbol = "⏸︎"
+}
+
 extension Optional where Wrapped == CanonicalTimerStatus {
     var spokenText: String { self?.localizedText ?? String(localized: "Idle") }
 
     var dialText: String {
         switch self {
-        case .running: "▶︎"
-        case .paused: "⏸︎"
+        case .running: CanonicalTimerStatus.runningSymbol
+        case .paused: CanonicalTimerStatus.pausedSymbol
         default: spokenText
         }
     }
