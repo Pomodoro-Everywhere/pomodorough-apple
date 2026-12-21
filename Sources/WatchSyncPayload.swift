@@ -60,6 +60,7 @@ struct WatchTimerSnapshot: Codable, Equatable, Sendable {
 
     static let complicationGroup = "group.me.egigoka.pomodorough"
     static let complicationKind = "PomodoroughWatchTimer"
+    var longBreakProgress: Int? = nil
     var upcomingBreak: String? = nil
     var activeTaskTitle: String? = nil
 
@@ -131,6 +132,7 @@ extension WatchTimerSnapshot {
         longBreakDurationMs = try container.decode(Int64.self, forKey: .longBreakDurationMs)
         updatedAt = try container.decode(Date.self, forKey: .updatedAt)
         activeTaskTitle = try container.decodeIfPresent(String.self, forKey: .activeTaskTitle)
+        longBreakProgress = try container.decodeIfPresent(Int.self, forKey: .longBreakProgress)
         upcomingBreak = try container.decodeIfPresent(String.self, forKey: .upcomingBreak)
         commandRefusal = try container
             .decodeIfPresent(WatchCommandRefusalWire.self, forKey: .commandRefusal)?

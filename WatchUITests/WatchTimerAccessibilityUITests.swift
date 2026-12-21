@@ -7,33 +7,60 @@ import XCTest
 final class WatchTimerAccessibilityUITests: XCTestCase {
     private let largestTextSize = "UICTContentSizeCategoryAccessibilityXXXL"
 
-    /// WCH-04: VoiceOver frames Pause and Finish as the visible 44 pt controls.
     func testPauseAndFinishAccessibilityFramesCoverTheVisibleControls() throws {
         let app = try launch(snapshot: .running)
         let pause = app.buttons["Pause"]
-        let finish = app.buttons["Finish timer"]
         XCTAssertTrue(pause.waitForExistence(timeout: 10))
-        XCTAssertTrue(finish.exists)
+        XCTAssertGreaterThan(pause.frame.midX, app.frame.midX)
+        XCTAssertGreaterThan(pause.frame.midY, app.frame.midY)
         attachScreenshot(app, named: "wch04-running")
-        for (name, frame) in [("Pause", pause.frame), ("Finish timer", finish.frame)] {
-            XCTAssertGreaterThanOrEqual(frame.height, 43.5, "\(name) frame \(frame)")
-            XCTAssertGreaterThanOrEqual(frame.width, 43.5, "\(name) frame \(frame)")
-        }
-        XCTAssertGreaterThan(pause.frame.width, finish.frame.width, "Pause is the wide capsule")
+        let dial = app.descendants(matching: .any)["Focus, Running"]
+        XCTAssertGreaterThanOrEqual(dial.frame.width, app.frame.width * 0.95)
+        openFinish(dial, in: app, primary: pause)
     }
 
-    /// WCH-03: the unreachable phone is named in words above the timer, not
-    /// only by a grey dot.
-    func testUnreachablePhoneIsNamedAboveTheCachedTimer() throws {
+    private func openFinish(_ dial: XCUIElement, in app: XCUIApplication, primary: XCUIElement) {
+        let finish = app.buttons["Finish timer"]
+        XCTAssertTrue(isFullyVisible(primary, in: app))
+        XCTAssertGreaterThanOrEqual(primary.frame.height, 43.5)
+        XCTAssertGreaterThanOrEqual(primary.frame.width, 43.5)
+        XCTAssertFalse(finish.exists)
+        dial.press(forDuration: 0.8)
+        XCTAssertTrue(finish.waitForExistence(timeout: 3))
+        attachScreenshot(app, named: "actions")
+        scrollUntilVisible(finish, in: app)
+        XCTAssertTrue(isFullyVisible(finish, in: app))
+        XCTAssertGreaterThanOrEqual(finish.frame.height, 43.5)
+        XCTAssertGreaterThanOrEqual(finish.frame.width, 43.5)
+        let cancel = app.buttons["Cancel"]
+        scrollUntilVisible(cancel, in: app)
+        cancel.tap()
+        XCTAssertTrue(finish.waitForNonExistence(timeout: 3))
+        XCTAssertTrue(primary.waitForExistence(timeout: 3))
+    }
+
+    func testIdleLongPressOffersPhaseSelection() throws {
+        let app = try launch(snapshot: .idle)
+        let start = app.buttons["Start"]
+        XCTAssertTrue(start.waitForExistence(timeout: 10))
+        let dial = app.descendants(matching: .any)["Focus, Ready"]
+        dial.press(forDuration: 0.8)
+        XCTAssertTrue(app.buttons["Focus"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["Short break"].exists)
+        XCTAssertTrue(app.buttons["Long break"].exists)
+        XCTAssertFalse(app.buttons["Finish timer"].exists)
+        attachScreenshot(app, named: "idle-actions")
+    }
+
+    func testUnreachablePhoneIsAnIconInTheLeadingCorner() throws {
         let app = try launch(snapshot: .running)
         let notice = app.descendants(matching: .any)["iPhone unreachable, showing last synced timer"]
         XCTAssertTrue(notice.waitForExistence(timeout: 10))
-        attachScreenshot(app, named: "wch03-unreachable")
-        let dial = app.descendants(matching: .any)["Focus, Running"]
-        XCTAssertTrue(dial.exists)
-        XCTAssertGreaterThanOrEqual(notice.frame.width, 40, "notice frame \(notice.frame)")
-        XCTAssertGreaterThanOrEqual(notice.frame.height, 10, "notice frame \(notice.frame)")
-        XCTAssertLessThanOrEqual(notice.frame.maxY, dial.frame.minY + 1, "notice sits above the dial")
+        XCTAssertTrue(app.descendants(matching: .any)["Focus, Running"].exists)
+        XCTAssertFalse(app.staticTexts["Not connected"].exists)
+        XCTAssertLessThan(notice.frame.maxX, app.frame.midX)
+        XCTAssertLessThan(notice.frame.maxY, app.frame.height / 4)
+        XCTAssertGreaterThanOrEqual(notice.frame.height, 10)
     }
 
     /// WCH-02: at the largest text size on the 40 mm watch, "Try again"
@@ -69,11 +96,6 @@ final class WatchTimerAccessibilityUITests: XCTestCase {
         XCTAssertTrue((2...3).contains(lines), "message \(message.frame) shows \(lines) lines")
     }
 
-    /// WCH-02: at the largest text size the paused timer's dial ends above
-    /// Resume, the controls stack, and Resume and Finish stay reachable by
-    /// scrolling. The screenshots show the countdown and the status inside
-    /// the ring; the dial ignores its children for VoiceOver, so its text
-    /// frames cannot be read here (WatchDialLayoutTests covers them).
     func testPausedControlsAreReachableAtTheLargestTextSize() throws {
         let app = try launch(snapshot: .paused, textSize: largestTextSize)
         let dial = app.descendants(matching: .any)["Focus, Paused"]
@@ -81,14 +103,7 @@ final class WatchTimerAccessibilityUITests: XCTestCase {
         attachScreenshot(app, named: "wch02-paused-axxxl")
         XCTAssertEqual(dial.value as? String, "100:00 remaining")
         let resume = app.buttons["Resume"]
-        let finish = app.buttons["Finish timer"]
-        XCTAssertLessThanOrEqual(dial.frame.maxY, resume.frame.minY + 0.5, "dial \(dial.frame) over Resume \(resume.frame)")
-        XCTAssertLessThanOrEqual(resume.frame.maxY, finish.frame.minY + 0.5, "controls must stack at this text size")
-        scrollUntilVisible(resume, in: app)
-        XCTAssertTrue(isFullyVisible(resume, in: app), "Resume \(resume.frame) in \(app.frame)")
-        scrollUntilVisible(finish, in: app)
-        attachScreenshot(app, named: "wch02-paused-axxxl-scrolled")
-        XCTAssertTrue(isFullyVisible(finish, in: app), "Finish \(finish.frame) in \(app.frame)")
+        openFinish(dial, in: app, primary: resume)
     }
 
     private func launch(snapshot: SeededTimer?, textSize: String? = nil) throws -> XCUIApplication {
@@ -172,7 +187,8 @@ private enum TextLineCounter {
 
 /// A cached timer in the shape WatchSyncService stores: JSONEncoder output
 /// with dates as seconds since the reference date.
-private enum SeededTimer {
+private enum SeededTimer: String {
+    case idle
     case running
     case paused
 
@@ -180,8 +196,9 @@ private enum SeededTimer {
         let now = Date().timeIntervalSinceReferenceDate
         let json: [String: Any] = [
             "phase": "focus",
-            "status": self == .running ? "running" : "paused",
+            "status": rawValue,
             "sequence": 1,
+            "longBreakProgress": 2,
             "timerId": "watch-ui-test-timer",
             "plannedDurationMs": 6_000_000,
             "elapsedAtAnchorMs": self == .running ? 60_000 : 0,

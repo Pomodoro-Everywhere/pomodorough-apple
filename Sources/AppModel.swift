@@ -1167,6 +1167,7 @@ final class AppModel {
 
     func makeWatchSnapshot() -> WatchTimerSnapshot {
         var snapshot = makeWatchTimerSnapshot()
+        snapshot.longBreakProgress = longBreakProgress
         if let timer = activeTimer, timer.phase == .focus {
             snapshot.activeTaskTitle = displayTask(for: timer)?.title
         }
