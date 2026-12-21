@@ -13,7 +13,7 @@ struct TaskRenameDialog: ViewModifier {
 
     func body(content: Content) -> some View {
         content.alert("Rename task", isPresented: presented, presenting: draft) { presentedDraft in
-            TextField("Task title", text: title)
+            TextField("Task name", text: title)
             Button("Rename") {
                 rename(presentedDraft.id, draft?.title ?? presentedDraft.title)
             }

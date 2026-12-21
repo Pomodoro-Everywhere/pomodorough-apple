@@ -187,7 +187,7 @@ struct TaskSummaryRow: View {
     private var taskTitle: some View {
         if editing {
             HStack {
-                TextField("Task title", text: $draft)
+                TextField("Task name", text: $draft)
                     .focused($focused)
                     .onAppear { focused = true }
                     .onSubmit(save)
