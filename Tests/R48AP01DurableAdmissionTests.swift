@@ -211,11 +211,49 @@ struct InFlightTimerControlDeferralTests {
         #expect(round2.commands.map(\.type) == [.pause])
         #expect(round2.commands[0].timerId == timerID)
         #expect(round2.commands[0].observedElapsedMs == 14_000)
+        #expect(round2.commands[0].occurredAt == tapDate)
 
         try round2.respond(canonicalStatus: .paused, elapsedMs: 14_000)
         try await fixture.waitUntilIdle(model)
         #expect(model.canonicalTimer?.status == .paused)
         #expect(model.errorMessage == nil)
+    }
+
+    @Test @MainActor
+    func startDuringCancelKeepsFirstTap() async throws {
+        let fixture = try InFlightControlFixture()
+        defer { fixture.cleanUp() }
+        let model = try await fixture.signedInModel(initialStatus: .running)
+        model.cancel()
+        let first = try await fixture.waitForSync(index: 0)
+        fixture.clock.advance(by: 2)
+        let tap = fixture.clock.now
+        try #require(model.start())
+        fixture.clock.advance(by: 5)
+        try #require(model.start())
+        try first.respond(canonicalStatus: nil, elapsedMs: 0, serverTime: tap.addingTimeInterval(1.5))
+        let second = try await fixture.waitForSync(index: 1)
+        let start = try #require(second.commands.first)
+        #expect(start.type == .start)
+        #expect(start.occurredAt == tap)
+        #expect(model.canonicalTimer?.anchorAt == tap)
+        try second.respond(timerID: start.timerId, canonicalStatus: .running, elapsedMs: 0)
+        try await fixture.waitUntilIdle(model)
+    }
+
+    @Test @MainActor
+    func changingPhaseInvalidatesDeferredStart() async throws {
+        let fixture = try InFlightControlFixture()
+        defer { fixture.cleanUp() }
+        let model = try await fixture.signedInModel(initialStatus: .running)
+        model.cancel()
+        let first = try await fixture.waitForSync(index: 0)
+        try #require(model.start())
+        try #require(model.selectPhase(.shortBreak, from: .timerControls))
+        try first.respond(canonicalStatus: nil, elapsedMs: 0)
+        try await fixture.waitUntilIdle(model)
+        #expect(model.canonicalTimer == nil)
+        #expect(fixture.syncCount == 1)
     }
 
     @Test @MainActor
@@ -231,9 +269,15 @@ struct InFlightTimerControlDeferralTests {
         #expect(model.resume())
         #expect(model.errorMessage == nil)
 
-        try round1.respond(canonicalStatus: .paused, elapsedMs: 12_000)
+        let tap = fixture.clock.now
+        fixture.clock.advance(by: 5)
+        #expect(model.resume())
+        try round1.respond(canonicalStatus: .paused, elapsedMs: 12_000,
+                           serverTime: tap.addingTimeInterval(1.5))
         let round2 = try await fixture.waitForSync(index: 1)
         #expect(round2.commands.map(\.type) == [.resume])
+        #expect(round2.commands[0].occurredAt == tap)
+        #expect(model.canonicalTimer?.anchorAt == tap)
         try round2.respond(canonicalStatus: .running, elapsedMs: 12_000)
         try await fixture.waitUntilIdle(model)
         #expect(model.canonicalTimer?.status == .running)
@@ -254,9 +298,14 @@ struct InFlightTimerControlDeferralTests {
         #expect(model.finish())
         #expect(model.errorMessage == nil)
 
-        try round1.respond(timerID: startedID, canonicalStatus: .running, elapsedMs: 0)
+        let tap = fixture.clock.now
+        fixture.clock.advance(by: 5)
+        #expect(model.finish())
+        try round1.respond(timerID: startedID, canonicalStatus: .running, elapsedMs: 0,
+                           serverTime: tap.addingTimeInterval(0))
         let round2 = try await fixture.waitForSync(index: 1)
         #expect(round2.commands.map(\.type) == [.finish])
+        #expect(round2.commands[0].occurredAt == tap)
         #expect(round2.commands[0].timerId == startedID)
         try round2.respond(timerID: startedID, canonicalStatus: nil, elapsedMs: 5_000)
         try await fixture.waitUntilIdle(model)
@@ -320,6 +369,21 @@ struct InFlightTimerControlDeferralTests {
         #expect(model.canonicalTimer?.status == .running)
         #expect(fixture.syncCount == (storageFailure ? 1 : 2))
         await model.stopCentralizedReplicationForTesting()
+    }
+
+    @Test @MainActor
+    func rejectedResumeDropsPauseEvenWhenRemoteIsRunning() async throws {
+        let fixture = try InFlightControlFixture(autoReplyToPause: true)
+        defer { fixture.cleanUp() }
+        let model = try await fixture.signedInModel(initialStatus: .paused)
+        try #require(model.resume())
+        let first = try await fixture.waitForSync(index: 0)
+        try #require(model.pause())
+        try first.respond(canonicalStatus: .running, elapsedMs: 10_000, reject: true)
+        try await fixture.waitUntilIdle(model)
+        #expect(model.conflictMessage != nil)
+        #expect(model.canonicalTimer?.status == .running)
+        #expect(fixture.syncCount == 1)
     }
 
     @Test @MainActor
@@ -492,7 +556,8 @@ private final class InFlightControlProtocol: URLProtocol, @unchecked Sendable {
         canonicalStatus: CanonicalTimer.Status?,
         elapsedMs: Int64,
         serverTime: Date? = nil,
-        omitAck: Bool = false
+        omitAck: Bool = false,
+        reject: Bool = false
     ) throws {
         let sync = try #require(lock.withLock { decodedRequest })
         let anchor = sync.commands.last?.occurredAt ?? Date(timeIntervalSince1970: 1_784_620_800)
@@ -503,6 +568,11 @@ private final class InFlightControlProtocol: URLProtocol, @unchecked Sendable {
             sync: sync, timerID: timerID, canonicalStatus: canonicalStatus,
             elapsedMs: elapsedMs, anchorText: anchorText, wall: maxWall, counter: maxCounter
         )
+        if reject {
+            payload["acknowledgements"] = sync.commands.map {
+                ["commandId": $0.id, "outcome": "rejected", "reason": "lost race"]
+            }
+        }
         if omitAck { payload["acknowledgements"] = [] }
         if let serverTime {
             payload["serverTime"] = APIDateCodec.string(from: serverTime)
