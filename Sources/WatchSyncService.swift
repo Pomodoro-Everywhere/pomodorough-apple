@@ -72,9 +72,8 @@ final class WatchSyncService: NSObject, ObservableObject {
         }
         // Best-effort live report (wire-compat; snapshot remains source of truth).
         if session.isReachable {
-            let text = report
             session.sendMessage(
-                [WatchSyncKeys.report: text],
+                Self.liveMessage(snapshot: data, report: report),
                 replyHandler: nil,
                 errorHandler: { @Sendable error in Self.reportSendFailed(error) }
             )
@@ -258,6 +257,11 @@ final class WatchSyncService: NSObject, ObservableObject {
 // Delivery stays best-effort: no retry, no user surface change; failures are
 // log + SentryCapture.captureOnce (Error-only, no snapshot payload), deduped.
 extension WatchSyncService {
+    // Application context can arrive later. Send the same sequence on both paths.
+    nonisolated static func liveMessage(snapshot: Data, report: String) -> [String: Any] {
+        [WatchSyncKeys.snapshot: snapshot, WatchSyncKeys.report: report]
+    }
+
     nonisolated static func snapshotReply(_ data: Data) -> [String: Data] {
         [WatchSyncKeys.snapshot: data]
     }
