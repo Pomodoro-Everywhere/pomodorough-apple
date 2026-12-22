@@ -36,13 +36,14 @@ extension EnvironmentValues {
 private extension CanonicalTimerStatus {
     static let runningSymbol = "▶︎"
     static let pausedSymbol = "⏸︎"
+    static let symbolSeparator = "\u{00A0}"
 }
 
 extension Optional where Wrapped == CanonicalTimerStatus {
     var spokenText: String { self?.localizedText ?? String(localized: "Idle") }
 
     func dialTitle(_ phase: TimerPhase) -> String {
-        showsSymbol ? "\(phase.title) \(dialText)" : phase.title
+        showsSymbol ? phase.title + CanonicalTimerStatus.symbolSeparator + dialText : phase.title
     }
 
     var showsSymbol: Bool { self == .running || self == .paused }
