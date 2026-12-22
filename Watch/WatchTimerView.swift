@@ -6,9 +6,8 @@ struct WatchTimerView: View {
     @EnvironmentObject private var sync: WatchSyncService
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.isLuminanceReduced) private var isLuminanceReduced
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var confirmingFinish = false
+    @State private var showingActions = false
 
     private let timerYellow = Color(red: 245 / 255, green: 208 / 255, blue: 91 / 255)
 
@@ -19,21 +18,11 @@ struct WatchTimerView: View {
     var body: some View {
         Group {
             if let snapshot = sync.snapshot {
-                if dynamicTypeSize.isAccessibilitySize {
-                    accessibleTimer(snapshot)
-                } else {
-                    VStack(spacing: 4) {
-                        if !sync.isReachable { WatchConnectionNotice() }
-                        taskTitle(snapshot)
-                        liveDial(snapshot)
-                        controls(snapshot)
-                    }
-                }
+                timer(snapshot)
             } else {
-                phoneUnavailable
+                phoneUnavailable.padding(.horizontal)
             }
         }
-        .padding(.horizontal, 8)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(.black)
         .animation(animation, value: sync.snapshot?.status)
@@ -63,14 +52,61 @@ struct WatchTimerView: View {
         }
     }
 
-    @ViewBuilder
-    private func taskTitle(_ snapshot: WatchTimerSnapshot) -> some View {
-        if let title = snapshot.activeTaskTitle, !isLuminanceReduced {
-            Text(verbatim: title)
-                .font(.caption.bold())
-                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
-                .privacySensitive()
+    private func timer(_ snapshot: WatchTimerSnapshot) -> some View {
+        let canFinish = (snapshot.isRunning || snapshot.isPaused) && !isLuminanceReduced
+        return GeometryReader { geometry in
+            let inset = geometry.size.width * 0.055
+            liveDial(snapshot)
+                .contentShape(Rectangle())
+                .onLongPressGesture { showingActions = canFinish }
+                .accessibilityActions {
+                    if canFinish { Button("Timer control") { showingActions = true } }
+                }
+                .overlay(alignment: .topLeading) {
+                    HStack {
+                        if snapshot.isRunning || snapshot.isPaused {
+                            Image(systemName: snapshot.isRunning ? "play.fill" : "pause.fill")
+                                .accessibilityHidden(true)
+                        }
+                        if !sync.isReachable { WatchConnectionNotice() }
+                    }
+                    .font(.caption.bold())
+                    .dynamicTypeSize(...DynamicTypeSize.large)
+                    .padding(.leading, inset * 1.35)
+                    .padding(.top, inset * 0.72)
+                }
+                .overlay(alignment: .bottomTrailing) {
+                    if !isLuminanceReduced {
+                        primaryControl(snapshot).padding(inset)
+                    }
+                }
         }
+        .ignoresSafeArea()
+        .sheet(isPresented: $showingActions) { actions(snapshot) }
+        .onChange(of: canFinish) { showingActions = false }
+        .onChange(of: snapshot.timerRevision) { showingActions = false }
+        .onChange(of: snapshot.timerId) { showingActions = false }
+    }
+
+    private func actions(_ snapshot: WatchTimerSnapshot) -> some View {
+        ScrollView {
+            if let title = snapshot.activeTaskTitle, !isLuminanceReduced {
+                Text(verbatim: title).font(.caption).privacySensitive()
+            }
+            if snapshot.isRunning || snapshot.isPaused {
+                Text("Finish this timer?")
+                Button {
+                    showingActions = false
+                    sync.send(.finish(timerId: snapshot.timerId))
+                } label: {
+                    Text("Finish timer").frame(maxWidth: .infinity)
+                }
+            }
+            Button(role: .cancel) { showingActions = false } label: {
+                Text("Cancel").frame(maxWidth: .infinity)
+            }
+        }
+        .buttonStyle(WatchControlButtonStyle(shape: Capsule(), fill: .white.opacity(0.15)))
     }
 
     /// Scrolls, so the button can always be reached: at the largest text
@@ -90,27 +126,10 @@ struct WatchTimerView: View {
         }
     }
 
-    /// WCH-02: at accessibility sizes the dial and the controls scroll. The
-    /// dial is a square as wide as the screen, and the controls stack, so
-    /// no label shares its line with another control.
-    private func accessibleTimer(_ snapshot: WatchTimerSnapshot) -> some View {
-        ScrollView {
-            VStack(spacing: 8) {
-                if !sync.isReachable { WatchConnectionNotice() }
-                taskTitle(snapshot)
-                liveDial(snapshot)
-                    .aspectRatio(1, contentMode: .fit)
-                controls(snapshot)
-            }
-        }
-    }
-
     private func liveDial(_ snapshot: WatchTimerSnapshot) -> some View {
         let phase = TimerPhase(rawValue: snapshot.status == "idle" ? snapshot.selectedPhase : snapshot.phase) ?? .focus
         return DialSkyTransition(phase: phase, isDimmed: isLuminanceReduced) { sky in
-            if !snapshot.isRunning {
-                dial(snapshot, phase: phase, sky: sky, at: snapshot.updatedAt)
-            } else if isLuminanceReduced {
+            if !snapshot.isRunning || isLuminanceReduced {
                 TimelineView(.everyMinute) { context in
                     dial(snapshot, phase: phase, sky: sky, at: context.date)
                 }
@@ -132,13 +151,9 @@ struct WatchTimerView: View {
         let duration = Double(snapshot.plannedDurationMs) / 1_000
         let progress = duration > 0 ? min(1, max(0, 1 - remaining / duration)) : 0
         let digits = isLuminanceReduced ? timerYellow : sky.ink(day: .black, night: timerYellow)
+        let completed = snapshot.focusProgress(at: date)
         let status = statusCaption(for: snapshot, at: date)
         let spoken = snapshot.isRunning && !status.isEmpty ? status : spokenStatus(for: snapshot)
-        let caption = switch snapshot.status {
-        case "running": status.isEmpty ? "▶︎" : "▶︎ \(status)"
-        case "paused": "⏸︎"
-        default: status
-        }
 
         return GeometryReader { geometry in
             let layout = WatchDialLayout(available: geometry.size)
@@ -158,7 +173,7 @@ struct WatchTimerView: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.2)
                         .frame(width: layout.countdown.width, height: layout.countdown.height)
-                    dialCaption(caption, font: .caption2, in: layout.caption)
+                    focusDots(completed, fallback: status, in: layout.caption)
                 }
                 .foregroundStyle(isLuminanceReduced ? Color.white : sky.ink(day: .black, night: .white))
             }
@@ -170,7 +185,13 @@ struct WatchTimerView: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(String(localized: "\(phase.title), \(spoken)"))
-        .accessibilityValue(readout.accessibilityValue)
+        .accessibilityValue(dialValue(readout.accessibilityValue, completed: completed))
+    }
+
+    private func dialValue(_ countdown: String, completed count: Int?) -> String {
+        guard let count else { return countdown }
+        let label = String(localized: "Pomodoro progress")
+        return "\(countdown), \(label): \(count)/4"
     }
 
     private func statusCaption(for snapshot: WatchTimerSnapshot, at date: Date) -> String {
@@ -222,48 +243,41 @@ struct WatchTimerView: View {
     }
 
     @ViewBuilder
-    private func controls(_ snapshot: WatchTimerSnapshot) -> some View {
-        let layout = dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(spacing: 8))
-            : AnyLayout(HStackLayout(spacing: 10))
-        layout {
-            Button {
-                if snapshot.isRunning {
-                    sync.send(.pause(timerId: snapshot.timerId))
-                } else if snapshot.isPaused {
-                    sync.send(.resume(timerId: snapshot.timerId))
-                } else {
-                    sync.send(.start())
-                }
-            } label: {
-                Label(primaryActionTitle(for: snapshot),
-                      systemImage: snapshot.isRunning ? "pause.fill" : "play.fill")
-                    .font(.callout.weight(.semibold))
-                    // One word per label: shrink it rather than break it.
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.5)
-                    .padding(.horizontal, 8)
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(WatchControlButtonStyle(shape: Capsule(), fill: timerYellow.opacity(0.15)))
-            .foregroundStyle(timerYellow)
-
-            if snapshot.isRunning || snapshot.isPaused {
-                Button("Finish timer", systemImage: "checkmark") {
-                    confirmingFinish = true
-                }
-                .labelStyle(.iconOnly)
-                .buttonStyle(WatchControlButtonStyle(shape: Circle(), fill: .white.opacity(0.12)))
-                .confirmationDialog("Finish this timer?", isPresented: $confirmingFinish, titleVisibility: .visible) {
-                    Button("Finish timer") { sync.send(.finish(timerId: snapshot.timerId)) }
-                    Button("Cancel", role: .cancel) {}
+    private func focusDots(_ completed: Int?, fallback: String, in size: CGSize) -> some View {
+        if let completed {
+            HStack(spacing: size.width * 0.055) {
+                ForEach(0..<4) { index in
+                    Circle()
+                        .fill(.foreground.opacity(index < completed ? 1 : 0))
+                        .overlay { Circle().stroke() }
+                        .frame(width: size.height * 0.42, height: size.height * 0.42)
                 }
             }
+            .frame(width: size.width, height: size.height)
+        } else {
+            dialCaption(fallback, font: .caption2, in: size)
         }
-        .padding(.horizontal, 4)
-        .opacity(isLuminanceReduced ? 0 : 1)
-        .allowsHitTesting(!isLuminanceReduced)
-        .accessibilityHidden(isLuminanceReduced)
+    }
+
+    private func primaryControl(_ snapshot: WatchTimerSnapshot) -> some View {
+        Button {
+            if snapshot.isRunning {
+                sync.send(.pause(timerId: snapshot.timerId))
+            } else if snapshot.isPaused {
+                sync.send(.resume(timerId: snapshot.timerId))
+            } else {
+                sync.send(.start())
+            }
+        } label: {
+            Label(primaryActionTitle(for: snapshot),
+                  systemImage: snapshot.isRunning ? "pause.fill" : "play.fill")
+                .labelStyle(.iconOnly)
+                .font(.title3.bold())
+                .dynamicTypeSize(...DynamicTypeSize.large)
+        }
+        .buttonStyle(WatchControlButtonStyle(shape: Circle(), fill: timerYellow))
+        .foregroundStyle(.black)
+        .overlay { Circle().strokeBorder(.black, lineWidth: 2).allowsHitTesting(false) }
     }
 
     private func primaryActionTitle(for snapshot: WatchTimerSnapshot) -> String {
