@@ -41,6 +41,12 @@ private extension CanonicalTimerStatus {
 extension Optional where Wrapped == CanonicalTimerStatus {
     var spokenText: String { self?.localizedText ?? String(localized: "Idle") }
 
+    func dialTitle(_ phase: TimerPhase) -> String {
+        showsSymbol ? "\(phase.title) \(dialText)" : phase.title
+    }
+
+    var showsSymbol: Bool { self == .running || self == .paused }
+
     var dialText: String {
         switch self {
         case .running: CanonicalTimerStatus.runningSymbol

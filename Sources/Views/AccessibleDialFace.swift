@@ -41,7 +41,7 @@ struct AccessibleDialFace: View {
 
     private var readout: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label { Text(phase.title) } icon: { DialSkySymbol(frame: sky) }
+            Label { Text(status.dialTitle(phase)) } icon: { DialSkySymbol(frame: sky) }
                 .labelStyle(.titleAndIcon)
                 .font(.title2.bold())
                 .foregroundStyle(sky.ink(day: PomodoroughTheme.platformDeep, night: sky.ringAccent))
@@ -52,8 +52,10 @@ struct AccessibleDialFace: View {
                 .minimumScaleFactor(0.6)
                 .foregroundStyle(sky.digitInk)
                 .accessibilityIdentifier("AP08-countdown-digits")
-            Text(status.dialText)
-                .font(.headline)
+            if !status.showsSymbol {
+                Text(status.dialText)
+                    .font(.headline)
+            }
         }
         .timerAccessibilityElement(phase: phase, status: status.spokenText, timeText: timeText)
     }

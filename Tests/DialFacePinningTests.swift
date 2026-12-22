@@ -16,6 +16,8 @@ struct DialFacePinningTests {
         let paused: CanonicalTimerStatus? = .paused
         #expect(running.dialText == "▶︎")
         #expect(paused.dialText == "⏸︎")
+        #expect(running.dialTitle(.focus) == "\(TimerPhase.focus.title) ▶︎")
+        #expect(paused.dialTitle(.shortBreak) == "\(TimerPhase.shortBreak.title) ⏸︎")
         #expect(running.spokenText == String(localized: "Running"))
         #expect(paused.spokenText == String(localized: "Paused"))
     }

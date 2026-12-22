@@ -50,7 +50,7 @@ struct LandscapeDialFace: View {
                 .zIndex(1)
             HStack(spacing: labelSize * 0.75) {
                 // Read as part of the timer element's value.
-                if !isIdle {
+                if !isIdle && !status.showsSymbol {
                     Text(status.dialText)
                         .zIndex(1)
                         .font(labelFont)
@@ -70,7 +70,7 @@ struct LandscapeDialFace: View {
 
     private func countdown(size: CGSize, labelFont: Font, spacing: CGFloat) -> some View {
         VStack(spacing: spacing) {
-            Label { Text(phase.title) } icon: { DialSkySymbol(frame: sky) }
+            Label { Text(status.dialTitle(phase)) } icon: { DialSkySymbol(frame: sky) }
                 .labelStyle(.titleAndIcon)
                 .font(labelFont)
                 .foregroundStyle(sky.ink(day: PomodoroughTheme.platformDeep, night: sky.ringAccent))

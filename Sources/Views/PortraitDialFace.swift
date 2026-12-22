@@ -119,7 +119,7 @@ struct PortraitDialFace: View {
 
     private func readout(diameter: CGFloat, labelFont: Font, spacing: CGFloat) -> some View {
         VStack(spacing: spacing) {
-            Text(phase.title)
+            Text(status.dialTitle(phase))
                 .font(labelFont)
                 .foregroundStyle(sky.labelInk)
                 .lineLimit(1)
@@ -133,7 +133,7 @@ struct PortraitDialFace: View {
                 .foregroundStyle(sky.digitInk)
                 .anchorPreference(key: DialLabelBounds.self, value: .bounds) { [$0] }
                 .accessibilityIdentifier("AP08-countdown-digits")
-            if !isIdle {
+            if !isIdle && !status.showsSymbol {
                 Text(status.dialText)
                     .font(labelFont)
                     .foregroundStyle(sky.labelInk)
