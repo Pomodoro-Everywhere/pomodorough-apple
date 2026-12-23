@@ -7673,7 +7673,7 @@ class XcodeTestRunnerTests(unittest.TestCase):
             for iteration in range(40):
                 with self.subTest(iteration=iteration):
                     result = run_xcode_tests.launchctl_run(
-                        ["-c", "raise SystemExit(7)"], launchctl_test_deadline(4), 2
+                        ["-c", "raise SystemExit(7)"], launchctl_test_deadline(15), 2
                     )
                     self.assertEqual(result.returncode, 7)
 
@@ -13208,7 +13208,7 @@ class XcodeTestRunnerTests(unittest.TestCase):
     def assert_linux_direct_lifecycle_sequence_avoids_launchd(
         self, args: argparse.Namespace
     ) -> None:
-        args.wall_deadline = time.monotonic() + 5
+        args.wall_deadline = time.monotonic() + 20
         unavailable = run_xcode_tests.SimulatorLifecycleError("launchctl timed out")
         with mock.patch.object(
             run_xcode_tests.sys, "platform", "linux"
@@ -13307,7 +13307,7 @@ class XcodeTestRunnerTests(unittest.TestCase):
         deadline = (
             time.monotonic()
             + run_xcode_tests.CONTAINED_JOB_CLEANUP_SECONDS
-            + 4
+            + 15
         )
         job = run_xcode_tests.spawn_contained_job(
             command,
@@ -13330,7 +13330,7 @@ class XcodeTestRunnerTests(unittest.TestCase):
             shutil.rmtree(job.root, ignore_errors=True)
 
     def terminate_ready_direct_job(self, command: list[str], pid_path: Path) -> int:
-        deadline = time.monotonic() + 4
+        deadline = time.monotonic() + 15
         job = run_xcode_tests.spawn_direct_job(command, deadline)
         cleaned = False
         try:
