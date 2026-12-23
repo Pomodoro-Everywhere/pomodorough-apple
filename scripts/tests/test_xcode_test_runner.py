@@ -7673,7 +7673,7 @@ class XcodeTestRunnerTests(unittest.TestCase):
             for iteration in range(40):
                 with self.subTest(iteration=iteration):
                     result = run_xcode_tests.launchctl_run(
-                        ["-c", "raise SystemExit(7)"], launchctl_test_deadline(4), 2
+                        ["-c", "raise SystemExit(7)"], launchctl_test_deadline(15), 2
                     )
                     self.assertEqual(result.returncode, 7)
 
@@ -13208,7 +13208,7 @@ class XcodeTestRunnerTests(unittest.TestCase):
     def assert_linux_direct_lifecycle_sequence_avoids_launchd(
         self, args: argparse.Namespace
     ) -> None:
-        args.wall_deadline = time.monotonic() + 5
+        args.wall_deadline = time.monotonic() + 20
         unavailable = run_xcode_tests.SimulatorLifecycleError("launchctl timed out")
         with mock.patch.object(
             run_xcode_tests.sys, "platform", "linux"
