@@ -8,6 +8,7 @@ struct PomodoroughWatchApp: App {
         WindowGroup {
             WatchTimerView()
                 .environmentObject(sync)
+                .fontDesign(.rounded)
         }
     }
 }

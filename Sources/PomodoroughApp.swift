@@ -49,6 +49,7 @@ struct PomodoroughApp: App {
 #if os(macOS)
         MenuBarExtra {
             MenuBarTimerMenu(model: model)
+                .fontDesign(.rounded)
         } label: {
             MenuBarTimerLiveLabel(model: model)
         }
@@ -58,6 +59,7 @@ struct PomodoroughApp: App {
 
     private var rootContent: some View {
         RootView(model: model)
+            .fontDesign(.rounded)
 #if DEBUG && os(iOS) && targetEnvironment(simulator)
             .id(uiTestResetGeneration)
             .modifier(OptionalDynamicTypeSizeModifier(size: uiTestDynamicTypeSize))

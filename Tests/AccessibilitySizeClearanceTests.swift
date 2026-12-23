@@ -35,8 +35,9 @@ struct AccessibilitySizeClearanceTests {
         #expect(size.width > 44, "AX5 step button \(size)")
     }
 
-    /// The caption's sky pixels stay off the outer columns of a phone-wide
-    /// launch screen at the largest text size.
+    /// The launch content stays off the outer columns of a phone-wide
+    /// launch screen at the largest text size. The light page is the brand
+    /// sky, so every pixel that is not sky is content.
     @Test func launchCaptionKeepsScreenMargins() throws {
         let width: CGFloat = 375
         let view = LaunchView()
@@ -45,12 +46,12 @@ struct AccessibilitySizeClearanceTests {
         let renderer = ImageRenderer(content: view)
         renderer.scale = 1
         let image = try #require(renderer.cgImage)
-        let margin = try skyFreeMargin(in: image)
+        let margin = try contentFreeMargin(in: image)
         #expect(margin >= 16, "caption margin \(margin) pt at AX5")
     }
 
-    /// Smallest distance from either side to a pixel near the sky colour.
-    private func skyFreeMargin(in image: CGImage) throws -> Int {
+    /// Smallest distance from either side to a pixel away from the sky colour.
+    private func contentFreeMargin(in image: CGImage) throws -> Int {
         var bytes = [UInt8](repeating: 0, count: image.width * image.height * 4)
         let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
         let drawn: Void? = bytes.withUnsafeMutableBytes { storage in
@@ -65,7 +66,7 @@ struct AccessibilitySizeClearanceTests {
         var margin = image.width
         for offset in stride(from: 0, to: bytes.count, by: 4) {
             let pixel = [Int(bytes[offset]), Int(bytes[offset + 1]), Int(bytes[offset + 2])]
-            guard zip(pixel, target).allSatisfy({ abs($0 - $1) <= 12 }) else { continue }
+            guard zip(pixel, target).contains(where: { abs($0 - $1) > 12 }) else { continue }
             let column = (offset / 4) % image.width
             margin = min(margin, column, image.width - 1 - column)
         }

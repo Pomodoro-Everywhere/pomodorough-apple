@@ -33,7 +33,7 @@ struct TaskBoardHeader: View {
                         alignment: .center
                     )
             }
-            .font(.caption2.monospaced().bold())
+            .font(.caption2.monospacedDigit().bold())
             .foregroundStyle(PomodoroughTheme.panelDetail)
             .padding(.horizontal)
             .padding(.vertical)

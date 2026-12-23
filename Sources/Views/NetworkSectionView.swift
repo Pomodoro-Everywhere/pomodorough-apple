@@ -261,14 +261,14 @@ struct NetworkSectionView: View {
             Text(room.roomName ?? String(localized: "Unnamed room"))
                 .font(.headline)
             Text(String(localized: "Room \(room.roomID.prefix(8))"))
-                .font(.caption2.monospaced().bold())
+                .font(.caption2.monospacedDigit().bold())
                 .foregroundStyle(PomodoroughTheme.panelMuted)
         }
     }
 
     private func roomStatusLabel(_ room: IrohRoomSnapshot) -> some View {
         Text(model.replicationMode == .iroh ? model.irohStatusLabel : String(localized: "Saved"))
-            .font(.caption.monospaced().bold())
+            .font(.caption.monospacedDigit().bold())
             .foregroundStyle(room.conflict == nil ? PomodoroughTheme.panelHealthy : PomodoroughTheme.signalText)
     }
 
@@ -361,7 +361,7 @@ struct NetworkSectionView: View {
     private func invitePanel(_ invite: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Room invite")
-                .font(.caption2.monospaced().bold())
+                .font(.caption2.monospacedDigit().bold())
                 .foregroundStyle(PomodoroughTheme.panelAccent)
             Text(invite)
                 .font(.caption.monospaced())

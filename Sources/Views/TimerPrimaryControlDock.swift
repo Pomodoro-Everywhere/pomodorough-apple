@@ -93,7 +93,7 @@ struct TimerPrimaryControlDock: View {
         TimerControls(model: model, layout: .portrait, group: .primaryOnly)
             .padding(TimerPortraitSpacing.controlInset)
             .foregroundStyle(PomodoroughTheme.panelInk)
-            .background(PomodoroughTheme.panel, in: .rect(cornerRadius: 24))
+            .background(PomodoroughTheme.panelRaised, in: .rect(cornerRadius: 24))
             .overlay {
                 RoundedRectangle(cornerRadius: 24)
                     .stroke(.white.opacity(0.18), lineWidth: 1)

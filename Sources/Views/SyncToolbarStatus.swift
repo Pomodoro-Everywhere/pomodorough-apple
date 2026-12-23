@@ -67,7 +67,7 @@ struct SyncToolbarStatus: View {
                     .lineLimit(2)
                     .minimumScaleFactor(0.85)
             }
-            .font(.caption2.monospaced().bold())
+            .font(.caption2.monospacedDigit().bold())
             .foregroundStyle(canSync ? AnyShapeStyle(.tint) : AnyShapeStyle(PomodoroughTheme.secondaryText))
     }
 

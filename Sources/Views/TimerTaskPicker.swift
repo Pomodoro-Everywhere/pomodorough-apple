@@ -104,7 +104,7 @@ struct TimerTaskPicker: View {
     private func portraitMorphingRow(for dynamicTypeSize: DynamicTypeSize) -> some View {
         PortraitTaskRowLayout(focused: focused, showsHint: showsRunningHint, minHeight: 48) {
             Label("Focus task", systemImage: "checklist")
-                .font(.caption.monospaced().bold())
+                .font(.caption.monospacedDigit().bold())
                 .foregroundStyle(PomodoroughTheme.panelDetail)
                 .labelStyle(.titleAndIcon)
                 .opacity(focused ? 0 : 1)
@@ -314,7 +314,7 @@ struct TimerTaskPicker: View {
     @ViewBuilder
     private func pickerContent(for dynamicTypeSize: DynamicTypeSize) -> some View {
         Label("Focus task", systemImage: "checklist")
-            .font(.caption.monospaced().bold())
+            .font(.caption.monospacedDigit().bold())
             .foregroundStyle(PomodoroughTheme.panelDetail)
             .labelStyle(.titleAndIcon)
             .accessibilityHidden(true)

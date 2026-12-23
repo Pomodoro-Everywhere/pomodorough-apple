@@ -774,9 +774,9 @@ struct SecondaryButtonContrastTests {
     }
 
     @Test func auditSourceMatchesShippedSecondaryFills() {
-        #expect(abs(PomodoroughTheme.skySRGB.red - 220.0 / 255) < 0.0001)
-        #expect(abs(PomodoroughTheme.skySRGB.green - 234.0 / 255) < 0.0001)
-        #expect(abs(PomodoroughTheme.skySRGB.blue - 241.0 / 255) < 0.0001)
+        #expect(abs(PomodoroughTheme.skySRGB.red - 215.0 / 255) < 0.0001)
+        #expect(abs(PomodoroughTheme.skySRGB.green - 239.0 / 255) < 0.0001)
+        #expect(abs(PomodoroughTheme.skySRGB.blue - 255.0 / 255) < 0.0001)
         let dark = PomodoroughTheme.glassSecondaryDarkFillSRGB
         #expect(abs(dark.red - (23.0 * 0.84 + 247.0 * 0.16) / 255) < 0.0001)
         #expect(abs(dark.green - (36.0 * 0.84 + 248.0 * 0.16) / 255) < 0.0001)

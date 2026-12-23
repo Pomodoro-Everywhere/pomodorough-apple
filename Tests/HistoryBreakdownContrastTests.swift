@@ -38,7 +38,7 @@ struct HistoryBreakdownContrastTests {
         let white = (red: 1.0, green: 1.0, blue: 1.0)
         let black = (red: 0.0, green: 0.0, blue: 0.0)
         #expect(ratio(label: PomodoroughTheme.signalTextSRGB(onFill: white), fill: white) >= 4.5)
-        #expect(abs(ratio(label: PomodoroughTheme.signalTextSRGB(onFill: white), fill: white) - 7.05289) < 0.01)
+        #expect(abs(ratio(label: PomodoroughTheme.signalTextSRGB(onFill: white), fill: white) - 5.53670) < 0.01)
         #expect(ratio(label: PomodoroughTheme.signalTextSRGB(onFill: black), fill: black) >= 4.5)
         #expect(abs(ratio(label: PomodoroughTheme.signalTextSRGB(onFill: black), fill: black) - 7.03805) < 0.01)
     }

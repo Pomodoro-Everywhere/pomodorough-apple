@@ -149,6 +149,7 @@ struct TimerStandByWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: TimerWidgetSnapshot.kind, provider: TimerWidgetProvider()) { entry in
             TimerWidgetView(entry: entry)
+                .fontDesign(.rounded)
                 .containerBackground(for: .widget) { DialSpec.brandTrack.color }
                 .widgetURL(WidgetURLs.open)
         }
