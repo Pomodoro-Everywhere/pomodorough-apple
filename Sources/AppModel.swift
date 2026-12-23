@@ -330,6 +330,8 @@ final class AppModel {
     var taskBoardDone: Set<UUID> { taskBoardPlan.done }
     private(set) var lastAccountSync: Date?
     private(set) var completionSyncFailed = false
+    /// A 401 ended the session. Cleared by the next sign-in or a sign-out.
+    private(set) var signInExpired = false
     private var supportsTaskCompletionSync: Bool?
     /// IOS27-23: the person used a timer control in this process, from the
     /// Timer screen, the menu bar, a widget link or the Watch. A timer change
@@ -936,6 +938,19 @@ final class AppModel {
             + pendingDurationOperationCount
             + pendingAutoStartOperationCount
             + pendingSelectedTaskOperationCount
+    }
+
+    /// The one sync state that needs the person now, or nil when sync is
+    /// quiet.
+    var syncAttention: SyncAttention? {
+        SyncAttention.current(SyncAttention.Signals(
+            signInExpired: signInExpired,
+            needsAccountChoice: isHistoryResolutionBlocking || activeRoom?.conflict != nil,
+            refusedChange: conflictMessage,
+            storageFailed: snapshotLoadFailure != nil,
+            oldestPendingChange: timerState.oldestPendingChange,
+            now: Date()
+        ))
     }
 
     private func hasPendingSyncWork(_ state: PersistedTimerState) -> Bool {
@@ -1980,6 +1995,7 @@ final class AppModel {
         // sign-out, so the person sees why the task is back.
         guard pendingTaskDeletion.flush() else { return }
         let preservesBootstrapResolution = timerState.cachedUser == nil && timerState.bootstrapUser != nil
+        signInExpired = false
         isWorking = true
         isSignOutTransitionActive = true
         roomReplicationController.revokeTransitions()
@@ -4742,6 +4758,7 @@ final class AppModel {
             pendingStrategy: timerState.pendingBootstrapResolution?.strategy
         ) else { return }
         applyAccountReset(transition)
+        signInExpired = true
         errorMessage = [AppError.unauthorized.localizedDescription, deletionRefusal]
             .compactMap { $0 }
             .joined(separator: " ")
@@ -4811,6 +4828,7 @@ final class AppModel {
         _ publication: CentralizedAccountSessionCoordinator.PublicationSnapshot
     ) {
         if sessionState != publication.sessionState { sessionState = publication.sessionState }
+        if signInExpired, case .signedIn = publication.sessionState { signInExpired = false }
         if isSyncing != publication.isSyncing { isSyncing = publication.isSyncing }
         if isOffline != publication.isOffline { isOffline = publication.isOffline }
         if historyResolutionState != publication.historyResolutionState {

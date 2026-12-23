@@ -953,7 +953,7 @@ struct PortraitTimerTabsAndToolbarTests {
     }
 
     @Test @MainActor func leadingToolbarSwapsToCompactShowTabsWithoutCrowdingTrailing() {
-        #expect(PrimaryRouteToolbarLayout.leadingItem(hasShowTabsAction: false) == .syncStatus)
+        #expect(PrimaryRouteToolbarLayout.leadingItem(hasShowTabsAction: false) == .empty)
         #expect(PrimaryRouteToolbarLayout.leadingItem(hasShowTabsAction: true) == .showTabs)
         #expect(PrimaryRouteShowTabsAction.accessibilityIdentifier == "timer.show-tabs")
         #expect(PrimaryRouteShowTabsAction.symbolName == "menubar.dock.rectangle")

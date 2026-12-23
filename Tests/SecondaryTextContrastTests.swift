@@ -72,8 +72,8 @@ struct SecondaryTextContrastTests {
     }
 }
 
-// Pins R56-AP11: SyncToolbarStatus (and macOS AccountSyncToolbarButton) use
-// adaptive `syncHealthyStatus` instead of static `platform` navy, which falls
+// Pins R56-AP11: the macOS AccountSyncToolbarButton (and, before sync went
+// quiet, the iOS SyncToolbarStatus) use adaptive `syncHealthyStatus` instead of static `platform` navy, which falls
 // to ~1.0-1.5:1 on Dark Mode navigation bars and Liquid Glass.
 @Suite("R56-AP11 SyncToolbarStatus contrast")
 struct R56AP11SyncToolbarStatusContrastTests {
@@ -157,46 +157,6 @@ struct R56AP11SyncToolbarStatusContrastTests {
         for fill in Self.darkToolbarFills {
             #expect(ratio(dark, on: fill) >= 4.5)
         }
-    }
-
-    @Test @MainActor func syncToolbarStatusHealthyIconResolvesAdaptiveColorAndClearsAA() throws {
-        let view = SyncToolbarStatus(model: AppModel.preview(.signedIn))
-        let bodyColor = try #require(Self.firstColor(in: view.body))
-        for color in [view.statusIconColor, bodyColor] {
-            let lightRGB = resolve(color, scheme: .light)
-            let darkRGB = resolve(color, scheme: .dark)
-            expectClose(lightRGB, PomodoroughTheme.platformSRGB)
-            expectClose(darkRGB, PomodoroughTheme.skySRGB)
-            #expect(abs(darkRGB.red - lightRGB.red) > 0.5)
-            for fill in Self.lightToolbarFills {
-                #expect(ratio(lightRGB, on: fill) >= 4.5)
-            }
-            for fill in Self.darkToolbarFills {
-                #expect(ratio(darkRGB, on: fill) >= 4.5)
-            }
-        }
-    }
-
-    @Test @MainActor func syncToolbarStatusUnhealthyIconResolvesAdaptiveSignalText() {
-        let view = SyncToolbarStatus(model: AppModel.preview(.resolving))
-        let lightRGB = resolve(view.statusIconColor, scheme: .light)
-        let darkRGB = resolve(view.statusIconColor, scheme: .dark)
-        expectClose(lightRGB, PomodoroughTheme.signalTextLightRGB)
-        expectClose(darkRGB, PomodoroughTheme.signalSRGB)
-        for fill in Self.lightToolbarFills {
-            #expect(ratio(lightRGB, on: fill) >= 4.5)
-        }
-        for fill in Self.darkToolbarFills {
-            #expect(ratio(darkRGB, on: fill) >= 3.0)
-        }
-    }
-
-    @Test @MainActor func syncToolbarStatusKeepsStableIdentityAndBlocksBarAnimation() {
-        let view = SyncToolbarStatus(model: AppModel.preview(.signedIn))
-        let bodyType = String(reflecting: type(of: view.body))
-        #expect(!bodyType.contains("StateChangeAnimation"))
-        #expect(!bodyType.contains("_ConditionalContent"))
-        #expect(bodyType.contains("_TransactionModifier"))
     }
 
 #if os(macOS)

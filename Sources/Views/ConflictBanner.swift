@@ -1,13 +1,31 @@
 import SwiftUI
 
+/// The one sync message that needs the person. It has one action: Dismiss
+/// for a refused change, or a titled button that opens Account.
 struct ConflictBanner: View {
+    enum Action {
+        case dismiss(() -> Void)
+        case open(title: String, perform: () -> Void)
+    }
+
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     let message: String
-    let dismiss: () -> Void
+    let action: Action
+
+    init(message: String, dismiss: @escaping () -> Void) {
+        self.message = message
+        self.action = .dismiss(dismiss)
+    }
+
+    init(message: String, actionTitle: String, perform: @escaping () -> Void) {
+        self.message = message
+        self.action = .open(title: actionTitle, perform: perform)
+    }
 
     static let identifier = "conflict-banner"
     static let dismissIdentifier = "conflict-banner.dismiss"
+    static let actionIdentifier = "conflict-banner.action"
 
     var body: some View {
         content
@@ -30,7 +48,7 @@ struct ConflictBanner: View {
                 HStack(alignment: .top, spacing: 12) {
                     icon
                     Spacer()
-                    dismissButton
+                    actionButton
                 }
                 text
             }
@@ -39,7 +57,7 @@ struct ConflictBanner: View {
                 icon
                 text
                 Spacer()
-                dismissButton
+                actionButton
             }
         }
     }
@@ -57,7 +75,22 @@ struct ConflictBanner: View {
         .accessibilityHidden(true)
     }
 
-    @ViewBuilder private var dismissButton: some View {
+    @ViewBuilder private var actionButton: some View {
+        switch action {
+        case .dismiss(let dismiss):
+            dismissButton(dismiss)
+        case .open(let title, let perform):
+            // White fill with danger text keeps the danger/white contrast.
+            Button(title, action: perform)
+                .buttonStyle(.borderedProminent)
+                .tint(.white)
+                .foregroundStyle(PomodoroughTheme.danger)
+                .accessibilityLabel(Self.accessibilityLabel(message: message, actionTitle: title))
+                .accessibilityIdentifier(Self.actionIdentifier)
+        }
+    }
+
+    @ViewBuilder private func dismissButton(_ dismiss: @escaping () -> Void) -> some View {
 #if os(iOS)
         // R55-AU08: the row keeps the glyph's own size, so the banner does
         // not grow when its text is shorter than the touch target. The
@@ -66,13 +99,13 @@ struct ConflictBanner: View {
         Image(systemName: "xmark")
             .hidden()
             .accessibilityHidden(true)
-            .overlay(alignment: .topTrailing) { dismissControl }
+            .overlay(alignment: .topTrailing) { dismissControl(dismiss) }
 #else
-        dismissControl
+        dismissControl(dismiss)
 #endif
     }
 
-    private var dismissControl: some View {
+    private func dismissControl(_ dismiss: @escaping () -> Void) -> some View {
         Button(action: dismiss) {
             Label("Dismiss", systemImage: "xmark")
                 .labelStyle(.iconOnly)
@@ -92,6 +125,10 @@ struct ConflictBanner: View {
     /// Otherwise "…was rejected." reads as "…was rejected.. Dismiss".
     static func accessibilityLabel(message: String) -> String {
         String(localized: "Sync needs attention. \(labelClause(message)). Dismiss")
+    }
+
+    static func accessibilityLabel(message: String, actionTitle: String) -> String {
+        String(localized: "Sync needs attention. \(labelClause(message)). \(actionTitle)")
     }
 
     /// The message without its trailing closing punctuation (`.`, `?`, `!`,

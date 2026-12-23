@@ -116,7 +116,7 @@ struct TimerScreen: View {
             let hinge = TimerHingeLayout.measured(in: geometry)
             timerStack(layout: layout, hinge: hinge, geometry: geometry)
                 .animation(reduceMotion ? nil : .default, value: layout)
-                .animateChange(of: model.conflictMessage)
+                .animateChange(of: model.syncAttention)
             #if DEBUG && os(iOS)
                 .overlay(alignment: .topLeading) {
                     layoutTestProbe(size: geometry.size)
@@ -132,7 +132,7 @@ struct TimerScreen: View {
         .navigationTitle("Timer")
         .inlineNavigationTitleIfSupported()
         .refreshable { await model.refreshForPull() }
-        .primaryRouteAccountToolbar(model: model)
+        .primaryRouteAccountToolbar(model: model, attention: .insideScreen)
         .environment(\.primaryRouteShowTabsAction, portraitShowTabsAction)
         .onChange(of: model.activeTimer?.status) {
             if model.activeTimer?.status != .running { focusedTimer.wrappedValue = false }
@@ -232,13 +232,12 @@ struct TimerScreen: View {
             spansBottomEdge: spansBottomEdge,
             tabsHidden: tabsHidden
         )
-        let dockHeight = dock == .bottom ? primaryControlDockHeight : 0
-        return ScrollView {
+        let scroll = ScrollView {
             portraitContent(
                 compactDial: usesCompactDial(for: geometry.size),
                 containerSize: CGSize(
                     width: geometry.size.width,
-                    height: cardAreaHeight - dockHeight
+                    height: cardAreaHeight - (dock == .bottom ? primaryControlDockHeight : 0)
                 ),
                 topGap: topGap,
                 bottomPadding: bottomPadding,
@@ -253,20 +252,7 @@ struct TimerScreen: View {
         .onChange(of: geometry.size, initial: true) { _, size in
             if !tabsHidden { portraitSizeWithTabs = size }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if dock == .bottom {
-                TimerPrimaryControlDock(model: model, placement: .bottom)
-                    .onGeometryChange(for: CGFloat.self, of: \.size.height) { primaryControlDockHeight = $0 }
-                    .accessibilitySortPriority(1)
-            }
-        }
-        .safeAreaInset(edge: .trailing, spacing: 0) {
-            if dock == .trailing {
-                TimerPrimaryControlDock(model: model, placement: .trailing)
-                    .frame(width: geometry.size.width * TimerPrimaryControlDock.trailingWidthShare)
-                    .accessibilitySortPriority(1)
-            }
-        }
+        return withDockedPrimaryControl(scroll, dock: dock, containerWidth: geometry.size.width)
         // One container, so the dock's sort priority orders it against the card.
         .accessibilityElement(children: .contain)
         .modifier(PortraitTimerTabs(
@@ -276,6 +262,30 @@ struct TimerScreen: View {
             state: $portraitTabs,
             currentEligible: $portraitTabsEligible
         ))
+    }
+
+    /// The docked primary control rides in a safe-area inset beside the
+    /// scrolling card, at the bottom or the trailing edge.
+    private func withDockedPrimaryControl(
+        _ scroll: some View,
+        dock: TimerPrimaryControlDock.Placement?,
+        containerWidth: CGFloat
+    ) -> some View {
+        scroll
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if dock == .bottom {
+                    TimerPrimaryControlDock(model: model, placement: .bottom)
+                        .onGeometryChange(for: CGFloat.self, of: \.size.height) { primaryControlDockHeight = $0 }
+                        .accessibilitySortPriority(1)
+                }
+            }
+            .safeAreaInset(edge: .trailing, spacing: 0) {
+                if dock == .trailing {
+                    TimerPrimaryControlDock(model: model, placement: .trailing)
+                        .frame(width: containerWidth * TimerPrimaryControlDock.trailingWidthShare)
+                        .accessibilitySortPriority(1)
+                }
+            }
     }
 
     private func revealPortraitTabs() {
@@ -324,7 +334,7 @@ struct TimerScreen: View {
                 hinge: hinge,
                 isVerticallyCompact: verticalSizeClass == .compact
             ),
-            clearingBannerOfHeight: model.conflictMessage == nil ? nil : conflictBannerHeight,
+            clearingBannerOfHeight: model.syncAttention == nil ? nil : conflictBannerHeight,
             dockHeight: primaryControlDockHeight,
             visibleHeight: geometry.size.height,
             topGap: topGap
@@ -338,7 +348,7 @@ struct TimerScreen: View {
             usesCompactDial: usesCompactDial(for: size),
             voiceOverEnabled: voiceOver,
             usesAccessibleType: dynamicTypeSize.isAccessibilitySize,
-            hasSyncAlert: model.conflictMessage != nil || model.isHistoryResolutionBlocking
+            hasSyncAlert: model.syncAttention != nil || model.isHistoryResolutionBlocking
         )
     }
     #endif
@@ -416,15 +426,15 @@ struct TimerScreen: View {
         onDialTap: (() -> Void)? = nil
     ) -> some View {
         VStack(spacing: 20) {
-            if let conflict = model.conflictMessage {
-                ConflictBanner(message: conflict, dismiss: model.dismissConflict)
+            if model.syncAttention != nil {
+                SyncAttentionBanner(model: model)
                     .onGeometryChange(for: CGFloat.self, of: \.size.height) { conflictBannerHeight = $0 }
             }
             TimerMachineCard(
                 model: model,
                 layout: .portrait,
                 usesCompactDial: compactDial,
-                minimumHeight: model.conflictMessage == nil ? Self.portraitMinimumHeight(availableHeight: containerSize.height, topGap: topGap) : nil,
+                minimumHeight: model.syncAttention == nil ? Self.portraitMinimumHeight(availableHeight: containerSize.height, topGap: topGap) : nil,
                 portraitContainerSize: containerSize,
                 hinge: hinge,
                 docksPrimaryControl: docksPrimaryControl,
@@ -460,8 +470,8 @@ private struct TimerScreenMacOSContent: View {
 
     var body: some View {
         VStack(spacing: 16) {
-            if let conflict = model.conflictMessage {
-                ConflictBanner(message: conflict, dismiss: { model.dismissConflict() })
+            if model.syncAttention != nil {
+                SyncAttentionBanner(model: model)
             }
             TimerMachineCard(model: model, layout: layout)
         }
@@ -476,8 +486,8 @@ private struct TimerScreenIPadLandscapeContent: View {
 
     var body: some View {
         VStack {
-            if let conflict = model.conflictMessage {
-                ConflictBanner(message: conflict, dismiss: model.dismissConflict)
+            if model.syncAttention != nil {
+                SyncAttentionBanner(model: model)
             }
             TimerMachineCard(model: model, layout: layout, hinge: hinge)
         }
@@ -507,8 +517,8 @@ private struct TimerScreenIOSLandscapeContent: View {
         // of extending past the visible area.
         ScrollView {
             VStack(spacing: 10) {
-                if let conflict = model.conflictMessage {
-                    ConflictBanner(message: conflict, dismiss: { model.dismissConflict() })
+                if model.syncAttention != nil {
+                    SyncAttentionBanner(model: model)
                 }
                 TimerMachineCard(
                     model: model,

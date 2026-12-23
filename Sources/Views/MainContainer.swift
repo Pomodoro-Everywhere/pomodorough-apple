@@ -91,6 +91,7 @@ struct MainContainer: View {
 #if os(macOS)
     private var macOSContent: some View {
         macOSDestination
+            .environment(\.openAccount, OpenAccountAction { showsAccount = true })
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if destinationState.selectedTab != .timer { MiniTimer(model: model) }
             }

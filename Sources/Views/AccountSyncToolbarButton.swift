@@ -11,11 +11,10 @@ struct AccountSyncToolbarButton: View {
         } label: {
             if !model.isSignedIn {
                 Text("Sign in")
-            } else if model.isSyncing {
-                ProgressView()
-                    .controlSize(.small)
             } else {
-                Image(systemName: statusSymbol)
+                // Sync is quiet: the account symbol takes a badge only when
+                // the person must act.
+                Image(systemName: PrimaryRouteToolbarLayout.accountSymbol(needsAttention: needsAttention))
                     .foregroundStyle(statusColor)
             }
         }
@@ -23,25 +22,10 @@ struct AccountSyncToolbarButton: View {
         .accessibilityLabel(model.isSignedIn ? String(localized: "Account, \(model.syncLabel)") : String(localized: "Sign in"))
     }
 
-    private var statusSymbol: String {
-        if model.conflictMessage != nil || model.isHistoryResolutionBlocking {
-            return "exclamationmark.triangle.fill"
-        }
-        if model.isOffline {
-            return "wifi.slash"
-        }
-        if model.pendingChangeCount > 0 {
-            return "clock.arrow.circlepath"
-        }
-        return "checkmark.circle.fill"
-    }
+    private var needsAttention: Bool { model.syncAttention != nil }
 
     var statusColor: Color {
-        if model.conflictMessage != nil || model.isHistoryResolutionBlocking
-            || model.isOffline || model.pendingChangeCount > 0 {
-            return PomodoroughTheme.signalText
-        }
-        return PomodoroughTheme.syncHealthyStatus
+        needsAttention ? PomodoroughTheme.signalText : PomodoroughTheme.syncHealthyStatus
     }
 }
 
