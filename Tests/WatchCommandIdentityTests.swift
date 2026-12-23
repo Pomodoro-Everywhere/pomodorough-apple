@@ -91,6 +91,24 @@ struct WatchCommandIdentityTests {
     }
 
     @Test @MainActor
+    func liveStartPublishesRunningTimerBeforeApplicationContextArrives() throws {
+        let (model, defaults, suite) = makeModel()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let idle = model.makeWatchSnapshot()
+        try #require(model.applyWatchCommand(.start()))
+        var running = model.makeWatchSnapshot()
+        running.sequence = 42
+        let data = try JSONEncoder().encode(running)
+        let message = WatchSyncService.liveMessage(snapshot: data, report: "ok")
+        #expect(message[WatchSyncKeys.report] as? String == "ok")
+        let live = try #require(message[WatchSyncKeys.snapshot] as? Data)
+        let received = try JSONDecoder().decode(WatchTimerSnapshot.self, from: live)
+        #expect(received.isRunning)
+        #expect(shouldAdoptWatchSnapshot(received, over: idle))
+        #expect(!shouldAdoptWatchSnapshot(running, over: received))
+    }
+
+    @Test @MainActor
     func refreshReplyContainsDecodableCurrentSnapshot() throws {
         let (model, defaults, suite) = makeModel()
         defer { defaults.removePersistentDomain(forName: suite) }
