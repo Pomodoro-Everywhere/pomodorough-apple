@@ -30,8 +30,9 @@ SUCCESSOR_BOUNDARY = "\n  retain-completed-native-log:\n"
 # macOS command and watchOS schemes, and the new test-ios-ui job (needs
 # candidate-source only) runs the UI bundle with the 5400 s wall.
 # Push trigger restricted to branches: ["main"] so PR branches run once via
-# pull_request and release tags run release.yml only; contracts runs on
-# macos-26-intel so routine PRs only request 2 concurrent macos-26 ARM64 slots.
+# pull_request and release tags run release.yml only; contracts chains after
+# test-macos so routine PRs pace macos-26 into 2 balanced lanes (build-ios ->
+# build-and-test and test-macos -> contracts).
 # OptimizedTests.xcconfig (-O WMO for WasmKit/app, -Onone for test targets),
 # SwiftPM/DerivedData caching, and 8-shard UI test matrix via scripts/ui_test_shards.py.
 # Build-once iOS test products, parallel CI jobs (contracts/iOS/macOS/watchOS),
@@ -60,7 +61,7 @@ SUCCESSOR_BOUNDARY = "\n  retain-completed-native-log:\n"
 # so a partial retry can restore products from the successful build attempt;
 # test-ios-ui and test-ios-18-se retry transient UI failures and SE warms up
 # both the app and XCUITest runner before testing.
-WORKFLOW_PREFIX_SHA256 = "20ea59f234d8faf115c0e99ee2436d08a22409dd38c21ed96488cbad759ccc31"
+WORKFLOW_PREFIX_SHA256 = "bd5824a8d4ff2480e3a6a34eafd7d135fe2e1f53d31e6aaacd34db2af87d4759"
 SUCCESSOR_SOURCE = '''    name: <name>
     if: <condition>
     needs: <needs>

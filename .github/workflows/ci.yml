@@ -79,9 +79,9 @@ jobs:
           retention-days: 14
 
   contracts:
-    needs: candidate-source
-    runs-on: macos-26-intel
-    timeout-minutes: 20
+    needs: test-macos
+    runs-on: macos-26
+    timeout-minutes: 15
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:
@@ -103,7 +103,7 @@ jobs:
 
       - name: Check interface and localization contract
         run: |
-          python3 scripts/run_script_tests.py --workers 1
+          python3 scripts/run_script_tests.py
           python3 scripts/check_interface_contract.py
 
       - name: Check cross-client protocol fixture
