@@ -60,7 +60,7 @@ SUCCESSOR_BOUNDARY = "\n  retain-completed-native-log:\n"
 # so a partial retry can restore products from the successful build attempt;
 # test-ios-ui and test-ios-18-se retry transient UI failures and SE warms up
 # both the app and XCUITest runner before testing.
-WORKFLOW_PREFIX_SHA256 = "be19ee6208710511bef6eb57c45537ad17d87dff1f3f575749db3b2cb8d9683b"
+WORKFLOW_PREFIX_SHA256 = "20ea59f234d8faf115c0e99ee2436d08a22409dd38c21ed96488cbad759ccc31"
 SUCCESSOR_SOURCE = '''    name: <name>
     if: <condition>
     needs: <needs>

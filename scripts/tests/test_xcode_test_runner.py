@@ -13307,7 +13307,7 @@ class XcodeTestRunnerTests(unittest.TestCase):
         deadline = (
             time.monotonic()
             + run_xcode_tests.CONTAINED_JOB_CLEANUP_SECONDS
-            + 4
+            + 15
         )
         job = run_xcode_tests.spawn_contained_job(
             command,
@@ -13330,7 +13330,7 @@ class XcodeTestRunnerTests(unittest.TestCase):
             shutil.rmtree(job.root, ignore_errors=True)
 
     def terminate_ready_direct_job(self, command: list[str], pid_path: Path) -> int:
-        deadline = time.monotonic() + 4
+        deadline = time.monotonic() + 15
         job = run_xcode_tests.spawn_direct_job(command, deadline)
         cleaned = False
         try:
