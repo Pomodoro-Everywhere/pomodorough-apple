@@ -63,11 +63,7 @@ struct WatchTimerView: View {
                     if canFinish { Button("Timer control") { showingActions = true } }
                 }
                 .overlay(alignment: .topLeading) {
-                    HStack {
-                        if snapshot.isRunning || snapshot.isPaused {
-                            Image(systemName: snapshot.isRunning ? "play.fill" : "pause.fill")
-                                .accessibilityHidden(true)
-                        }
+                    Group {
                         if !sync.isReachable { WatchConnectionNotice() }
                     }
                     .font(.caption.bold())
@@ -160,7 +156,7 @@ struct WatchTimerView: View {
             ZStack {
                 ring(progress: progress, sky: sky)
                 VStack(spacing: 0) {
-                    dialCaption(phase.title, sky: sky, font: .caption.weight(.medium), in: layout.caption)
+                    dialCaption(phase.title, sky: sky, snapshot: snapshot, font: .caption.weight(.medium), in: layout.caption)
                     Text(readout.displayText)
                         // The ring bounds the digits at every text size, so
                         // their size comes from the ring, not from Dynamic
@@ -231,10 +227,14 @@ struct WatchTimerView: View {
         }
     }
 
-    private func dialCaption(_ text: String, sky: DialSkyFrame? = nil, font: Font, in size: CGSize) -> some View {
+    private func dialCaption(_ text: String, sky: DialSkyFrame? = nil, snapshot: WatchTimerSnapshot? = nil, font: Font, in size: CGSize) -> some View {
         HStack {
             if let sky { DialSkySymbol(frame: sky) }
             Text(text)
+            if let snapshot, snapshot.isRunning || snapshot.isPaused {
+                Image(systemName: snapshot.isRunning ? "play.fill" : "pause.fill")
+                    .accessibilityHidden(true)
+            }
         }
         .font(font)
         .lineLimit(1)
