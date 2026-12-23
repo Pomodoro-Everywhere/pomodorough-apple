@@ -109,13 +109,8 @@ private struct WidgetTimerDisplay {
         }
     }
 
-    var tint: Color {
-        switch phase {
-        case "short_break": Color(red: 168 / 255, green: 217 / 255, blue: 203 / 255)
-        case "long_break": Color(red: 245 / 255, green: 208 / 255, blue: 91 / 255)
-        default: Color(red: 255 / 255, green: 96 / 255, blue: 79 / 255)
-        }
-    }
+    var theme: DialTheme { DialTheme.widget(phase: phase) }
+    var tint: Color { theme.ring.color }
 
     var buttonTitle: LocalizedStringKey {
         if !hasTimer || complete { "Start" }
@@ -154,7 +149,7 @@ struct TimerStandByWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: TimerWidgetSnapshot.kind, provider: TimerWidgetProvider()) { entry in
             TimerWidgetView(entry: entry)
-                .containerBackground(for: .widget) { Color(red: 0.06, green: 0.08, blue: 0.11) }
+                .containerBackground(for: .widget) { DialSpec.brandTrack.color }
                 .widgetURL(WidgetURLs.open)
         }
         .configurationDisplayName("Pomodorough Timer")
@@ -329,9 +324,11 @@ private struct TimerDialView: View {
             let diameter = min(geometry.size.width, geometry.size.height)
             ZStack {
                 Circle()
-                    .stroke(.white.opacity(0.12), lineWidth: max(4, diameter * 0.07))
-                WidgetTickMarks(count: max(1, Int((display.duration / 60).rounded())))
-                    .stroke(.white.opacity(0.3), lineWidth: max(1, diameter * 0.008))
+                    .stroke(display.theme.ringTrack.color, lineWidth: max(4, diameter * 0.07))
+                // The widget has no sky, so every tick sits on dark ground.
+                TickMarks(count: max(1, Int((display.duration / 60).rounded())))
+                    .stroke(display.theme.tickOnLand.color, lineWidth: max(1, diameter * DialSpec.ticksWidth / 100))
+                    .opacity(DialSpec.ticksOpacity)
                 Circle()
                     .trim(from: 0, to: display.progress)
                     .stroke(display.tint, style: StrokeStyle(lineWidth: max(4, diameter * 0.07), lineCap: .round))
@@ -342,7 +339,7 @@ private struct TimerDialView: View {
                         .monospacedDigit()
                         .lineLimit(1)
                         .minimumScaleFactor(0.5)
-                        .foregroundStyle(Color(red: 0.97, green: 0.82, blue: 0.34))
+                        .foregroundStyle(DialSpec.brandTicket.color)
                     Text(display.title)
                         .font(.system(size: max(8, diameter * 0.085), weight: .semibold))
                         .foregroundStyle(display.tint)
@@ -362,28 +359,6 @@ private struct TimerDialView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .widgetDialAccessibility(display)
-    }
-}
-
-/// Minute notches inside the widget ring, mirroring the app dial's
-/// TickMarks. All lengths derive from the rect; every fifth notch runs
-/// longer. The widget extension cannot see app-target views, hence the copy.
-private struct WidgetTickMarks: Shape {
-    var count: Int
-
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        let diameter = min(rect.width, rect.height)
-        let center = CGPoint(x: rect.midX, y: rect.midY)
-        let outer = diameter * 0.44
-        let total = max(1, count)
-        for index in 0..<total {
-            let angle = Double(index) * .pi * 2 / Double(total) - .pi / 2
-            let inner = outer - (index.isMultiple(of: 5) ? diameter * 0.07 : diameter * 0.035)
-            path.move(to: CGPoint(x: center.x + cos(angle) * inner, y: center.y + sin(angle) * inner))
-            path.addLine(to: CGPoint(x: center.x + cos(angle) * outer, y: center.y + sin(angle) * outer))
-        }
-        return path
     }
 }
 
@@ -446,7 +421,7 @@ private struct WidgetTopStartProgress: Shape {
 }
 
 /// Minute notches around a rounded-rectangle perimeter, mirroring the
-/// circular WidgetTickMarks. Every fifth notch runs longer.
+/// circular TickMarks. Every fifth notch runs longer.
 private struct WidgetRoundedRectTicks: Shape {
     var cornerRadius: CGFloat
     var count: Int
@@ -479,12 +454,13 @@ private struct WidgetCompactDial: View {
             let radius = min(height * 0.3, geometry.size.width / 2, height / 2)
             ZStack {
                 RoundedRectangle(cornerRadius: radius)
-                    .stroke(.white.opacity(0.12), lineWidth: line)
+                    .stroke(display.theme.ringTrack.color, lineWidth: line)
                 WidgetRoundedRectTicks(
                     cornerRadius: radius,
                     count: max(1, Int((display.duration / 60).rounded()))
                 )
-                .stroke(.white.opacity(0.3), lineWidth: max(1, line * 0.18))
+                .stroke(display.theme.tickOnLand.color, lineWidth: max(1, line * 0.18))
+                .opacity(DialSpec.ticksOpacity)
                 WidgetTopStartProgress(cornerRadius: radius, fraction: display.progress)
                     .stroke(display.tint, style: StrokeStyle(lineWidth: line, lineCap: .round))
                 VStack(spacing: max(1, height * 0.03)) {
@@ -493,7 +469,7 @@ private struct WidgetCompactDial: View {
                         .monospacedDigit()
                         .lineLimit(1)
                         .minimumScaleFactor(0.5)
-                        .foregroundStyle(Color(red: 0.97, green: 0.82, blue: 0.34))
+                        .foregroundStyle(DialSpec.brandTicket.color)
                     Text(display.title)
                         .font(.system(size: max(8, height * 0.13), weight: .semibold))
                         .foregroundStyle(display.tint)
@@ -633,4 +609,15 @@ private func widgetPreviewEntry(
     TimerStandByWidget()
 } timeline: {
     widgetPreviewEntry()
+}
+
+extension DialTheme {
+    /// The dial theme of a widget or Live Activity phase name.
+    static func widget(phase: String?) -> DialTheme {
+        switch phase {
+        case "short_break": DialSpec.shortBreak
+        case "long_break": DialSpec.longBreak
+        default: DialSpec.focus
+        }
+    }
 }

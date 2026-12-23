@@ -3,22 +3,36 @@ import SwiftUI
 extension TimerPhase {
     var dialSymbol: String { isBreak ? "moon.fill" : "sun.max.fill" }
 
-    // Progress moves the sun or moon, but only a phase change can switch day and night.
-    var dialSkyColors: [Color] {
-        let night = Color(red: 0.05, green: 0.10, blue: 0.23)
+    /// The dial spec theme this phase draws with.
+    var dialTheme: DialTheme {
         switch self {
-        case .focus:
-            return [Color(red: 0.24, green: 0.69, blue: 1), Color(red: 0.64, green: 0.89, blue: 1),
-                    Color(red: 1, green: 0.96, blue: 0.80)]
-        case .shortBreak:
-            return [night, Color(red: 0.05, green: 0.20, blue: 0.29), Color(red: 0.06, green: 0.31, blue: 0.36)]
-        case .longBreak:
-            return [night, Color(red: 0.15, green: 0.13, blue: 0.33), Color(red: 0.31, green: 0.23, blue: 0.52)]
+        case .focus: DialSpec.focus
+        case .shortBreak: DialSpec.shortBreak
+        case .longBreak: DialSpec.longBreak
         }
     }
 
-    var dialSky: LinearGradient {
-        LinearGradient(colors: dialSkyColors, startPoint: .top, endPoint: .bottom)
+    // Progress moves the sun or moon, but only a phase change can switch day and night.
+    var dialSkyColors: [Color] { dialTheme.sky.map(\.color.color) }
+
+    var dialSky: LinearGradient { LinearGradient.dialSky(dialTheme.sky) }
+}
+
+extension LinearGradient {
+    /// A top-to-bottom sky from dial spec stops.
+    static func dialSky(_ stops: [DialStop]) -> LinearGradient {
+        LinearGradient(
+            stops: stops.map { Gradient.Stop(color: $0.color.color, location: $0.offset) },
+            startPoint: .top, endPoint: .bottom
+        )
+    }
+}
+
+extension Animation {
+    /// The dial spec's day and night change.
+    static var dialSky: Animation {
+        let curve = DialSpec.transitionEasing
+        return .timingCurve(curve[0], curve[1], curve[2], curve[3], duration: DialSpec.transitionSeconds)
     }
 }
 
@@ -47,15 +61,15 @@ struct DialSkyFrame: Equatable {
     }
 
     // Switch ink once at twilight. Interpolating ink through grey loses contrast.
-    var dark: Bool { night >= 0.5 }
+    var dark: Bool { night >= DialSpec.transitionInkSwitch }
     var sun: DialSkyOrbit { DialSkyOrbit(distance: sunset ? night : -night, departing: destination.isBreak) }
     var moon: DialSkyOrbit { DialSkyOrbit(distance: sunset ? night - 1 : 1 - night, departing: !destination.isBreak) }
     var twilight: Double { 4 * night * (1 - night) }
 
-    // User shadow preset: day alpha 0, night alpha 0, twilight #3a5a73 @ 0.59, power 4.5.
+    // Label shadow: none by day or night, strongest at twilight.
     var shadowOpacity: Double {
         guard night > 0, night < 1 else { return 0 }
-        return 0.59 * pow(sin(night * .pi), 4.5)
+        return DialSpec.transitionShadowOpacity * pow(sin(night * .pi), DialSpec.transitionShadowPower)
     }
 
     var arrival: Double {
@@ -66,21 +80,37 @@ struct DialSkyFrame: Equatable {
         }
     }
 
-    // A deep blue crossing keeps the sky chromatic through the change of ink.
-    var twilightBlue: Color {
-        let depth = min(1, max(0, (night - 0.54) / 0.28))
-        return Color(red: 0.20, green: 0.48, blue: 0.69)
-            .mix(with: Color(red: 0.05, green: 0.14, blue: 0.27), by: depth)
+    /// A theme colour of this frame: day blends into the break's night, and the
+    /// two breaks blend by their share.
+    func color(_ key: KeyPath<DialTheme, DialColor>) -> Color {
+        Self.mix(DialSpec.focus[keyPath: key], nightColor(key), by: night)
     }
 
-    func tint(day: Color, shortBreak: Color, longBreak: Color, via dusk: Color) -> Color {
-        let moonlight = shortBreak.mix(with: longBreak, by: longBreakShare)
-        return day.mix(with: moonlight, by: night).mix(with: dusk, by: twilight)
+    /// A theme colour of the break night alone, for the moon and night land.
+    func nightColor(_ key: KeyPath<DialTheme, DialColor>) -> Color {
+        Self.mix(DialSpec.shortBreak[keyPath: key], DialSpec.longBreak[keyPath: key], by: longBreakShare)
     }
 
-    func ink(day: Color, night moonlight: Color) -> Color {
+    func nightValue(_ key: KeyPath<DialTheme, Double>) -> Double {
+        let short = DialSpec.shortBreak[keyPath: key]
+        return short + (DialSpec.longBreak[keyPath: key] - short) * longBreakShare
+    }
+
+    /// Text ink switches once at twilight and gains contrast while the sky changes.
+    func ink(_ key: KeyPath<DialTheme, DialColor>, night nightKey: KeyPath<DialTheme, DialColor>? = nil) -> Color {
         let contrast = twilight * twilight
-        return dark ? moonlight.mix(with: .white, by: contrast) : day.mix(with: .black, by: contrast)
+        let day = DialSpec.focus[keyPath: key].color
+        return dark
+            ? nightColor(nightKey ?? key).mix(with: .white, by: contrast)
+            : day.mix(with: .black, by: contrast)
+    }
+
+    private static func mix(_ from: DialColor, _ to: Color, by amount: Double) -> Color {
+        from.color.mix(with: to, by: amount)
+    }
+
+    private static func mix(_ from: DialColor, _ to: DialColor, by amount: Double) -> Color {
+        from.color.mix(with: to.color, by: amount)
     }
 
     var background: some View {
@@ -88,9 +118,7 @@ struct DialSkyFrame: Equatable {
             TimerPhase.shortBreak.dialSky
             TimerPhase.longBreak.dialSky.opacity(longBreakShare)
             TimerPhase.focus.dialSky.opacity(1 - night)
-            twilightBlue.opacity(twilight * twilight)
-            LinearGradient(colors: [.clear, .orange.opacity(0.36)], startPoint: UnitPoint(x: 0.5, y: 0.72), endPoint: .bottom)
-                .opacity(twilight)
+            LinearGradient.dialSky(DialSpec.transitionTwilightSky).opacity(twilight * twilight)
         }
         .accessibilityHidden(true)
     }
@@ -100,11 +128,11 @@ struct DialSkyFrame: Equatable {
 struct DialSkyOrbit: Sendable {
     private let departing: Bool
     private let travel: Double
-    private static let rim = 70.0 * Double.pi / 180
+    private static let rim = DialSpec.orbitSetDegrees * Double.pi / 180
 
     init(distance: Double, departing: Bool) {
         self.departing = departing
-        travel = min(1, max(-1, distance / 0.62))
+        travel = min(1, max(-1, distance / DialSpec.orbitSetShare))
     }
 
     var visibility: Double {
@@ -115,11 +143,11 @@ struct DialSkyOrbit: Sendable {
     // Keep the exact resting position on the existing 100-unit dial, including early finishes.
     func point(progress: Double, departingProgress: Double) -> CGPoint {
         let position = 2 * (departing ? departingProgress : progress) - 1
-        let x = 16 * position
-        let up = 34 - 3 * position * position
+        let x = DialSpec.orbitReachX * position
+        let up = DialSpec.orbitTopRise - DialSpec.orbitSideDrop * position * position
         let radius = hypot(x, up)
         let angle = (1 - abs(travel)) * atan2(x, up) + travel * Self.rim
-        return CGPoint(x: 50 + radius * sin(angle), y: 50 - radius * cos(angle))
+        return CGPoint(x: DialSpec.orbitCenterX + radius * sin(angle), y: DialSpec.orbitCenterY - radius * cos(angle))
     }
 
     func symbolOffset(in size: CGSize) -> CGSize {
@@ -143,7 +171,7 @@ struct DialSkyTransition<Content: View>: View {
 
     var body: some View {
         InterpolatedSky(animatableData: DialSkyFrame.weights(for: phase), destination: phase, content: content)
-            .animation(reduceMotion || isDimmed ? nil : .easeInOut(duration: 1.2), value: phase)
+            .animation(reduceMotion || isDimmed ? nil : .dialSky, value: phase)
     }
 }
 

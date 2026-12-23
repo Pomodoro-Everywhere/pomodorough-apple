@@ -48,7 +48,7 @@ struct TimerBackdrop: View {
 
     private func glow(in size: CGSize) -> some View {
         Circle()
-            .fill(sky.tint(day: PomodoroughTheme.ticket, shortBreak: PomodoroughTheme.mint, longBreak: PomodoroughTheme.platform, via: sky.twilightBlue)
+            .fill(sky.color(\.light)
                 .opacity(colorScheme == .dark ? 0.06 : 0.14))
             .frame(width: Self.glowDiameter(for: size), height: Self.glowDiameter(for: size))
             .blur(radius: 18)

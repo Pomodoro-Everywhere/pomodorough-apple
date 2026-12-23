@@ -22,7 +22,7 @@ struct AccessibleDialFace: View {
             .background { sky.background.clipShape(.rect(cornerRadius: 18)) }
             .overlay {
                 RoundedRectangle(cornerRadius: 18)
-                    .stroke(sky.track.opacity(0.8), lineWidth: 2)
+                    .stroke(sky.rim, lineWidth: 2)
             }
     }
 
@@ -44,7 +44,7 @@ struct AccessibleDialFace: View {
             Label { Text(status.dialTitle(phase)) } icon: { DialSkySymbol(frame: sky) }
                 .labelStyle(.titleAndIcon)
                 .font(.title2.bold())
-                .foregroundStyle(sky.ink(day: PomodoroughTheme.platformDeep, night: sky.ringAccent))
+                .foregroundStyle(sky.titleInk)
             Text(timeText)
                 .font(.system(size: countdownSize, weight: .black, design: .rounded))
                 .monospacedDigit()

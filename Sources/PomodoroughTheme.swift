@@ -17,7 +17,7 @@ enum PomodoroughTheme {
     static let platform = Color(red: platformSRGB.red, green: platformSRGB.green, blue: platformSRGB.blue)
     static let platformDeep = Color(red: platformDeepSRGB.red, green: platformDeepSRGB.green, blue: platformDeepSRGB.blue)
     static let signalSRGB = (red: 255.0 / 255, green: 96.0 / 255, blue: 79.0 / 255)
-    static let mintSRGB = (red: 168.0 / 255, green: 217.0 / 255, blue: 203.0 / 255)
+    static let mintSRGB = (red: 168.0 / 255, green: 231.0 / 255, blue: 215.0 / 255)
     static let ticketSRGB = (red: 245.0 / 255, green: 208.0 / 255, blue: 91.0 / 255)
     static let signal = Color(red: signalSRGB.red, green: signalSRGB.green, blue: signalSRGB.blue)
     static let ticket = Color(red: ticketSRGB.red, green: ticketSRGB.green, blue: ticketSRGB.blue)

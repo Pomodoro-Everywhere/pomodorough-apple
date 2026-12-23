@@ -51,7 +51,7 @@ struct InProcessAccessibilityLayoutTests {
             style: .dark
         )
         let mintPixels = try RenderedImagePixels.count(in: shortBreak.bounds, of: shortBreak) { r, g, b in
-            abs(r - 0xA8) <= 20 && abs(g - 0xD9) <= 20 && abs(b - 0xCB) <= 20
+            abs(r - 0xA8) <= 20 && abs(g - 0xE7) <= 20 && abs(b - 0xD7) <= 20
         }
         #expect(mintPixels > 30, "Vivid short-break mint accent drawn: \(mintPixels) px")
 

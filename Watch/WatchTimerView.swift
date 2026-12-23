@@ -9,7 +9,7 @@ struct WatchTimerView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showingActions = false
 
-    private let timerYellow = Color(red: 245 / 255, green: 208 / 255, blue: 91 / 255)
+    private let timerYellow = DialSpec.brandTicket.color
 
     private var animation: Animation? {
         reduceMotion || isLuminanceReduced ? nil : .smooth(duration: 0.22)
@@ -146,7 +146,7 @@ struct WatchTimerView: View {
         )
         let duration = Double(snapshot.plannedDurationMs) / 1_000
         let progress = duration > 0 ? min(1, max(0, 1 - remaining / duration)) : 0
-        let digits = isLuminanceReduced ? timerYellow : sky.ink(day: .black, night: timerYellow)
+        let digits = isLuminanceReduced ? timerYellow : sky.digitInk
         let completed = snapshot.focusProgress(at: date)
         let status = statusCaption(for: snapshot, at: date)
         let spoken = snapshot.isRunning && !status.isEmpty ? status : spokenStatus(for: snapshot)
@@ -171,7 +171,7 @@ struct WatchTimerView: View {
                         .frame(width: layout.countdown.width, height: layout.countdown.height)
                     focusDots(completed, fallback: status, in: layout.caption)
                 }
-                .foregroundStyle(isLuminanceReduced ? Color.white : sky.ink(day: .black, night: .white))
+                .foregroundStyle(isLuminanceReduced ? Color.white : sky.labelInk)
             }
             .frame(width: layout.diameter, height: layout.diameter)
             .background {
@@ -209,19 +209,14 @@ struct WatchTimerView: View {
     /// Both strokes sit inside the dial's frame, so WatchDialLayout's inner
     /// diameter is the space the text may use.
     private func ring(progress: Double, sky: DialSkyFrame) -> some View {
-        let accent = sky.tint(
-            day: Color(red: 0.88, green: 0.29, blue: 0.24),
-            shortBreak: Color(red: 0.66, green: 0.85, blue: 0.80),
-            longBreak: timerYellow, via: timerYellow
-        )
-        return ZStack {
+        ZStack {
             Circle()
                 .inset(by: WatchDialLayout.ringLineWidth / 2)
-                .stroke(accent.opacity(0.20), lineWidth: 4)
+                .stroke(sky.track, lineWidth: WatchDialLayout.ringLineWidth)
             Circle()
                 .inset(by: WatchDialLayout.ringLineWidth / 2)
                 .trim(from: 0, to: progress)
-                .stroke(accent.opacity(0.8),
+                .stroke(sky.ringAccent,
                         style: StrokeStyle(lineWidth: WatchDialLayout.ringLineWidth, lineCap: .round))
                 .rotationEffect(.degrees(-90))
         }

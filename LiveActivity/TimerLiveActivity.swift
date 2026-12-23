@@ -60,7 +60,7 @@ private struct ActivityDisplay {
     }
 
     var tint: Color {
-        phase == "focus" ? Color(red: 1, green: 0.38, blue: 0.31) : Color(red: 0.36, green: 0.8, blue: 0.68)
+        DialTheme.widget(phase: phase).ring.color
     }
 
     init(_ state: TimerActivityAttributes.ContentState, stale: Bool) {
@@ -176,7 +176,7 @@ private struct ActivityLockScreen: View {
             ActivityProgress(display: display)
         }
         .padding(16)
-        .activityBackgroundTint(Color(red: 0.08, green: 0.1, blue: 0.11))
+        .activityBackgroundTint(DialSpec.brandTrack.color)
         .activitySystemActionForegroundColor(.white)
         .foregroundStyle(.white)
         .widgetURL(timerURL)

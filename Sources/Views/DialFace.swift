@@ -1,29 +1,5 @@
 import SwiftUI
 
-extension DialSkyFrame {
-    var ringAccent: Color {
-        tint(day: PomodoroughTheme.signal, shortBreak: PomodoroughTheme.mint,
-             longBreak: PomodoroughTheme.ticket, via: PomodoroughTheme.ticket)
-    }
-
-    var track: Color {
-        tint(day: PomodoroughTheme.platformDeep, shortBreak: PomodoroughTheme.mint,
-             longBreak: PomodoroughTheme.ticket, via: PomodoroughTheme.platform)
-    }
-
-    var halo: Color {
-        let day = Color(red: 0xEE / 255.0, green: 0xF9 / 255.0, blue: 1.0)
-        let twilightTone = Color(red: 0x3A / 255.0, green: 0x5A / 255.0, blue: 0x73 / 255.0)
-        let nightTone = Color(red: 0x0C / 255.0, green: 0x1B / 255.0, blue: 0x39 / 255.0)
-        return night <= 0.5
-            ? day.mix(with: twilightTone, by: night * 2)
-            : twilightTone.mix(with: nightTone, by: (night - 0.5) * 2)
-    }
-
-    var digitInk: Color { ink(day: PomodoroughTheme.platformDeep, night: PomodoroughTheme.ticket) }
-    var labelInk: Color { ink(day: PomodoroughTheme.platformDeep, night: PomodoroughTheme.porcelain) }
-}
-
 struct DialDeparture {
     let minutes: Int
     let progress: Double?
