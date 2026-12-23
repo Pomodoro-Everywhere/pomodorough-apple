@@ -3,9 +3,9 @@ run-name: candidate-${{ inputs.candidate-request || github.run_id }}
 
 on:
   push:
-    # Release tags run the full Apple matrix through release.yml.
+    # Run push CI on main only; PR branches run via pull_request and release tags via release.yml.
     branches:
-      - "**"
+      - "main"
   pull_request:
   schedule:
     - cron: "37 4 * * *"
