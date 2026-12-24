@@ -932,6 +932,12 @@ final class AppModel {
     var pendingDurationOperationCount: Int { timerState.pendingDurationOperations.count }
     var pendingAutoStartOperationCount: Int { timerState.pendingAutoStartOperations.count }
     var pendingSelectedTaskOperationCount: Int { timerState.pendingSelectedTaskOperations.count }
+    /// A current timer that a different device started.
+    var activeTimerStartedElsewhere: Bool {
+        guard let timer = activeTimer else { return false }
+        return timerState.startedElsewhere(timer)
+    }
+
     var pendingChangeCount: Int {
         pendingCommandCount
             + timerState.pendingTaskOperations.count

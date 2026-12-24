@@ -6537,6 +6537,56 @@
           }
         }
       }
+    },
+    "device.role.full": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Everything"
+          }
+        }
+      }
+    },
+    "device.role.dial": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A clock"
+          }
+        }
+      }
+    },
+    "device.role.remote": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A remote"
+          }
+        }
+      }
+    },
+    "Show as clock": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show as clock"
+          }
+        }
+      }
+    },
+    "This device is": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This device is"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

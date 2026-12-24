@@ -15,6 +15,7 @@ struct ServicePatternScreen: View {
                 VStack(spacing: 12) {
                     ServicePatternCard(model: model)
                     TimerPreferences(model: model)
+                    DeviceRolePicker()
 #if os(macOS)
                     MenuBarTimerPicker()
                         .padding(18)

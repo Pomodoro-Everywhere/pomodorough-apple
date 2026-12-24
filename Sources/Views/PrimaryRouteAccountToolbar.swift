@@ -63,6 +63,8 @@ private struct PrimaryRouteAccountToolbar: ViewModifier {
     let attentionPlacement: SyncAttentionPlacement
     @Environment(\.primaryRouteShowTabsAction) private var showTabsAction
     @State private var showsAccount = false
+    @AppStorage(DeviceRole.storageKey, store: DefaultStorageLocation.defaults)
+    private var role = DeviceRole.full
 
     func body(content: Content) -> some View {
 #if os(iOS)
@@ -73,6 +75,9 @@ private struct PrimaryRouteAccountToolbar: ViewModifier {
                     ToolbarItem(placement: .navigation) {
                         showTabsButton
                     }
+                }
+                if DeviceRole.offersClock(role: role, startedElsewhere: model.activeTimerStartedElsewhere) {
+                    ToolbarItem(placement: .primaryAction) { ShowAsClockButton() }
                 }
                 ToolbarItem(placement: .primaryAction) {
                     accountButton

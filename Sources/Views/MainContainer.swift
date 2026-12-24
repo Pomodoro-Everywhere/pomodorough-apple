@@ -7,6 +7,8 @@ extension EnvironmentValues {
 struct MainContainer: View {
     let model: AppModel
     @State private var focusedTimer = false
+    @AppStorage(DeviceRole.storageKey, store: DefaultStorageLocation.defaults)
+    private var role = DeviceRole.full
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 #if os(iOS)
     @State private var selectedTab = MainTab.timer
@@ -24,7 +26,7 @@ struct MainContainer: View {
     }
 
     var body: some View {
-        platformContent
+        roleContent
             .environment(\.portraitTimerFocus, $focusedTimer)
 #if os(iOS)
             .environment(\.mainTabSelection, $selectedTab)
@@ -74,6 +76,16 @@ struct MainContainer: View {
             }
         }
         return true
+    }
+
+    /// The role only changes what this device shows; it never sends a command.
+    @ViewBuilder
+    private var roleContent: some View {
+        switch role {
+        case .full: platformContent
+        case .dial: DeviceClockScreen(model: model) { role = .full }
+        case .remote: DeviceRemoteScreen(model: model) { role = .full }
+        }
     }
 
     @ViewBuilder
