@@ -18,7 +18,6 @@ struct SyncAttentionTests {
             needsAccountChoice: true,
             refusedChange: "Refused.",
             storageFailed: true,
-            versionTooOld: true,
             oldestPendingChange: now.addingTimeInterval(-3 * 24 * 60 * 60),
             now: now
         )
@@ -30,8 +29,6 @@ struct SyncAttentionTests {
         signals.refusedChange = nil
         #expect(SyncAttention.current(signals) == .storageFailed)
         signals.storageFailed = false
-        #expect(SyncAttention.current(signals) == .versionTooOld)
-        signals.versionTooOld = false
         #expect(SyncAttention.current(signals) == .longWait)
     }
 
@@ -69,7 +66,7 @@ struct SyncAttentionTests {
         #expect(SyncAttention.refusedChange("Refused.").actionTitle == "Dismiss")
         #expect(SyncAttention.signInExpired.actionTitle == "Sign in")
         #expect(SyncAttention.accountChoice.actionTitle == "Choose")
-        for attention in [SyncAttention.storageFailed, .versionTooOld, .longWait] {
+        for attention in [SyncAttention.storageFailed, .longWait] {
             #expect(attention.actionTitle == "Details")
             #expect(!attention.message.isEmpty)
         }

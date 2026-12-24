@@ -8,7 +8,6 @@ enum SyncAttention: Equatable, Sendable {
     case accountChoice
     case refusedChange(String)
     case storageFailed
-    case versionTooOld
     case longWait
 
     /// Changes older than this are at risk of being lost.
@@ -19,7 +18,6 @@ enum SyncAttention: Equatable, Sendable {
         var needsAccountChoice = false
         var refusedChange: String?
         var storageFailed = false
-        var versionTooOld = false
         var oldestPendingChange: Date?
         var now = Date()
     }
@@ -29,7 +27,6 @@ enum SyncAttention: Equatable, Sendable {
         if signals.needsAccountChoice { return .accountChoice }
         if let message = signals.refusedChange { return .refusedChange(message) }
         if signals.storageFailed { return .storageFailed }
-        if signals.versionTooOld { return .versionTooOld }
         if let oldest = signals.oldestPendingChange,
            signals.now.timeIntervalSince(oldest) > longWaitLimit {
             return .longWait
@@ -47,8 +44,6 @@ enum SyncAttention: Equatable, Sendable {
             message
         case .storageFailed:
             String(localized: "sync.attention.storage-failed", defaultValue: "This device could not save your data.")
-        case .versionTooOld:
-            String(localized: "sync.attention.version-too-old", defaultValue: "This version is too old to sync. Update the app.")
         case .longWait:
             String(localized: "sync.attention.long-wait", defaultValue: "Some changes have waited more than a day to sync.")
         }
@@ -59,7 +54,7 @@ enum SyncAttention: Equatable, Sendable {
         case .signInExpired: String(localized: "sync.attention.action.sign-in", defaultValue: "Sign in")
         case .accountChoice: String(localized: "sync.attention.action.choose", defaultValue: "Choose")
         case .refusedChange: String(localized: "Dismiss")
-        case .storageFailed, .versionTooOld, .longWait:
+        case .storageFailed, .longWait:
             String(localized: "sync.attention.action.details", defaultValue: "Details")
         }
     }

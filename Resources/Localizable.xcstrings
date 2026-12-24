@@ -6198,16 +6198,6 @@
         }
       }
     },
-    "sync.attention.version-too-old": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This version is too old to sync. Update the app."
-          }
-        }
-      }
-    },
     "task-deletion.delete-now": {
       "localizations": {
         "en": {
