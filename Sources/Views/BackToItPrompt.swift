@@ -4,17 +4,7 @@ import SwiftUI
 /// blocks the rest of the app.
 struct BackToItPrompt: View {
     let model: AppModel
-    let dismiss: () -> Void
-    @State private var choosingTask = false
-
-    static func continueTitle(task: String?) -> String {
-        guard let task else { return String(localized: "Continue") }
-        return String(localized: "Continue \(task)")
-    }
-
-    private var taskTitle: String? {
-        model.tasks.first { $0.id == model.selectedTaskID }?.title
-    }
+    let offer: BackToItOffer
 
     var body: some View {
         VStack(alignment: .leading) {
@@ -30,29 +20,23 @@ struct BackToItPrompt: View {
         .background(.regularMaterial)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("back-to-it")
-        .sheet(isPresented: $choosingTask) {
-            BackToItTaskChoice(tasks: model.tasks) { task in
-                choosingTask = false
-                if model.continueFocus(on: task) { dismiss() }
-            }
-        }
     }
 
     @ViewBuilder
     private var choices: some View {
-        Button(Self.continueTitle(task: taskTitle)) {
-            if model.continueFocus(on: model.selectedTaskID) { dismiss() }
+        Button(BackToItOffer.continueTitle(task: BackToItOffer.selectedTaskTitle(in: model))) {
+            offer.accept(task: model.selectedTaskID, model: model)
         }
         .buttonStyle(.borderedProminent)
         .lineLimit(2)
-        Button("Switch task") { choosingTask = true }
+        Button("Switch task", action: offer.chooseTask)
             .buttonStyle(.bordered)
-        Button("Stop for now", action: dismiss)
+        Button("Stop for now", action: offer.dismiss)
             .buttonStyle(.bordered)
     }
 }
 
-private struct BackToItTaskChoice: View {
+struct BackToItTaskChoice: View {
     let tasks: [FocusTask]
     let choose: (UUID) -> Void
     @Environment(\.dismiss) private var close
@@ -74,6 +58,6 @@ private struct BackToItTaskChoice: View {
 
 #if DEBUG
 #Preview {
-    BackToItPrompt(model: AppModel.preview()) {}
+    BackToItPrompt(model: AppModel.preview(), offer: BackToItOffer(historyID: "preview", dismiss: {}, chooseTask: {}))
 }
 #endif

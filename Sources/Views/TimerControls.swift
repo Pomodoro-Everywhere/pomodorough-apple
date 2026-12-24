@@ -7,6 +7,7 @@ extension EnvironmentValues {
 
 struct TimerControls: View {
     @Environment(\.portraitTimerFocus) private var portraitTimerFocus
+    @Environment(\.backToItOffer) private var backToItOffer
 
     private enum GlassControlID: Hashable {
         case primary
@@ -15,11 +16,14 @@ struct TimerControls: View {
         case cancel
         case skip
         case showTabs
+        case switchTask
+        case stopForNow
     }
 
     private struct SecondaryRowState: Equatable {
         let isTimerActive: Bool
         let hasActiveCompletionAlert: Bool
+        let showsBackToIt: Bool
     }
     /// The controls one instance shows. The primary control is Start, Pause
     /// or Resume. While the screen docks the primary control (R54-AU05), the
@@ -57,7 +61,15 @@ struct TimerControls: View {
     @Namespace private var glassNamespace
 
     var body: some View {
-        controls(glass: usesGlass)
+        VStack(spacing: 14) {
+            if backToIt != nil, group != .primaryOnly {
+                Text("Back to it?")
+                    .font(.title3.weight(.semibold))
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("back-to-it")
+            }
+            controls(glass: usesGlass)
+        }
             .animation(reduceMotion ? nil : .spring(duration: 0.40, bounce: 0.0), value: secondaryRowState)
             .animateChange(of: model.selectedPhase)
     }
@@ -67,7 +79,16 @@ struct TimerControls: View {
         return false
     }
 
+    /// The finished break's question, while no timer runs.
+    private var backToIt: BackToItOffer? {
+        let set = TimerControlSet.resolve(offerPresent: backToItOffer != nil, isTimerActive: model.isTimerActive)
+        return set == .backToIt ? backToItOffer : nil
+    }
+
     private var primaryAccessibilityTitle: String {
+        if backToIt != nil {
+            return BackToItOffer.continueTitle(task: BackToItOffer.selectedTaskTitle(in: model))
+        }
         if model.canonicalTimer?.status == .running { return String(localized: "Pause") }
         if model.canonicalTimer?.status == .paused { return String(localized: "Resume") }
         return String(localized: "Start \(model.selectedPhase.title.lowercased())")
@@ -205,7 +226,9 @@ struct TimerControls: View {
     private func secondaryInlineButtons(glass: Bool) -> some View {
         secondaryContainer {
             HStack(spacing: 14) {
-                if model.isTimerActive {
+                if let backToIt {
+                    backToItChoices(backToIt, glass: glass)
+                } else if model.isTimerActive {
                     finishCancelButtons(glass: glass)
                     if model.hasActiveCompletionAlert {
                         controlButton(stopSoundTitle, symbol: "speaker.slash", glassID: .stopSound, prominent: false, glass: glass, action: model.stopSound)
@@ -260,12 +283,16 @@ struct TimerControls: View {
     private func secondaryStackedButtons(glass: Bool, pairInline: Bool = true) -> some View {
         secondaryContainer {
             VStack(spacing: 14) {
-                if model.isTimerActive, pairInline {
+                if let backToIt {
+                    backToItChoicePair(backToIt, glass: glass)
+                } else if model.isTimerActive, pairInline {
                     finishCancelPair(glass: glass)
                 } else if model.isTimerActive {
                     finishCancelButtons(glass: glass)
                 }
-                if model.isTimerActive {
+                if backToIt != nil {
+                    EmptyView()
+                } else if model.isTimerActive {
                     if model.hasActiveCompletionAlert {
                         controlButton(stopSoundTitle, symbol: "speaker.slash", glassID: .stopSound, prominent: false, glass: glass, action: model.stopSound)
                     }
@@ -282,6 +309,21 @@ struct TimerControls: View {
                     }
                 }
             }
+        }
+    }
+
+    /// Switch task and Stop for now sit where Finish and Cancel do.
+    @ViewBuilder
+    private func backToItChoices(_ offer: BackToItOffer, glass: Bool) -> some View {
+        controlButton(String(localized: "Switch task"), symbol: "list.bullet", glassID: .switchTask, prominent: false, glass: glass, action: offer.chooseTask)
+            .disabled(model.isWorkspaceMutationBlocked)
+        controlButton(String(localized: "Stop for now"), symbol: "moon.zzz", glassID: .stopForNow, prominent: false, glass: glass, action: offer.dismiss)
+    }
+
+    private func backToItChoicePair(_ offer: BackToItOffer, glass: Bool) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 14) { backToItChoices(offer, glass: glass) }
+            VStack(spacing: 14) { backToItChoices(offer, glass: glass) }
         }
     }
 
@@ -345,7 +387,10 @@ struct TimerControls: View {
 
     private func performPrimaryAction() {
         withAnimation(reduceMotion ? nil : .spring(duration: 0.40, bounce: 0.0)) {
-            if model.canonicalTimer?.status == .running {
+            if let backToIt {
+                backToIt.accept(task: model.selectedTaskID, model: model)
+                if model.isTimerActive { portraitTimerFocus.wrappedValue = true }
+            } else if model.canonicalTimer?.status == .running {
                 if model.pause() { portraitTimerFocus.wrappedValue = false }
             } else if model.canonicalTimer?.status == .paused {
                 if model.resume() { portraitTimerFocus.wrappedValue = true }
@@ -372,7 +417,8 @@ struct TimerControls: View {
     private var secondaryRowState: SecondaryRowState {
         SecondaryRowState(
             isTimerActive: model.isTimerActive,
-            hasActiveCompletionAlert: model.hasActiveCompletionAlert
+            hasActiveCompletionAlert: model.hasActiveCompletionAlert,
+            showsBackToIt: backToIt != nil
         )
     }
     private func controlButton(
@@ -418,7 +464,7 @@ struct TimerControls: View {
                     .foregroundStyle(prominentText)
                     .controlSize(compact ? .regular : .large)
             } else {
-                let morphID: GlassControlID = glassID == .skip ? .finish : glassID
+                let morphID = Self.morphID(for: glassID)
                 button
                     .buttonStyle(.glass)
                     .tint(PomodoroughTheme.porcelain.opacity(0.16))
@@ -433,6 +479,15 @@ struct TimerControls: View {
                 .tint(prominent ? phaseAccent : PomodoroughTheme.sky)
                 .foregroundStyle(prominent ? prominentText : secondaryFallbackText)
                 .controlSize(compact ? .regular : .large)
+        }
+    }
+
+    /// Skip and the Back to it? choices morph from the Finish and Cancel slots.
+    private static func morphID(for glassID: GlassControlID) -> GlassControlID {
+        switch glassID {
+        case .skip, .switchTask: .finish
+        case .stopForNow: .cancel
+        default: glassID
         }
     }
 

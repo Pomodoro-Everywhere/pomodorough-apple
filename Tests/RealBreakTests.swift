@@ -58,9 +58,49 @@ struct RealBreakTests {
         }
     }
 
+    @Test func finishedBreakTakesTheTimerControlsAndSitsAboveOtherPages() {
+        let rest = TestFixtures.history(id: "rest", phase: .shortBreak, durationMs: 60_000,
+                                        elapsedMs: 60_000, date: TestFixtures.anchor)
+        let focus = TestFixtures.history(id: "focus", phase: .focus, durationMs: 60_000,
+                                         elapsedMs: 60_000, date: TestFixtures.anchor)
+        #expect(SessionFeedback.placement(for: rest, on: .timer) == .timerControls)
+        #expect(SessionFeedback.placement(for: focus, on: .timer) == nil)
+        #expect(SessionFeedback.placement(for: nil, on: .timer) == nil)
+        for tab in [MainTab.tasks, .history, .pattern] {
+            #expect(SessionFeedback.placement(for: rest, on: tab) == .pageTop)
+            #expect(SessionFeedback.placement(for: focus, on: tab) == .pageTop)
+        }
+    }
+
+    @Test func questionReplacesTheControlsOnlyWhileNoTimerRuns() {
+        #expect(TimerControlSet.resolve(offerPresent: true, isTimerActive: false) == .backToIt)
+        #expect(TimerControlSet.resolve(offerPresent: true, isTimerActive: true) == .timer)
+        #expect(TimerControlSet.resolve(offerPresent: false, isTimerActive: false) == .timer)
+        #expect(TimerControlSet.resolve(offerPresent: false, isTimerActive: true) == .timer)
+    }
+
+    @Test func acceptingTheOfferStartsFocusAndClearsTheQuestion() throws {
+        var state = TimerControlFixture.state(seededTimerStatus: nil)
+        let task = try #require(FocusTask(title: "Plan sprint"))
+        state.tasks = [task]
+        state.knownTasks = [task]
+        let fixture = try TimerControlFixture(state: state, now: TimerControlFixture.launchDate)
+        defer { fixture.cleanUp() }
+        var dismissed = 0
+        var chose = 0
+        let offer = BackToItOffer(historyID: "rest", dismiss: { dismissed += 1 }, chooseTask: { chose += 1 })
+        #expect(fixture.model.selectPhase(.shortBreak, from: .timerControls))
+        offer.accept(task: task.id, model: fixture.model)
+        #expect(fixture.model.activeTimer?.phase == .focus)
+        #expect(dismissed == 1)
+        offer.accept(task: task.id, model: fixture.model)
+        #expect(dismissed == 1, "a refused continue keeps the question")
+        #expect(chose == 0)
+    }
+
     @Test func continueTitleNamesTheTask() {
-        #expect(BackToItPrompt.continueTitle(task: "Plan sprint") == "Continue Plan sprint")
-        #expect(BackToItPrompt.continueTitle(task: nil) == "Continue")
+        #expect(BackToItOffer.continueTitle(task: "Plan sprint") == "Continue Plan sprint")
+        #expect(BackToItOffer.continueTitle(task: nil) == "Continue")
     }
 
     @Test func continueStartsFocusOnTheChosenTask() throws {

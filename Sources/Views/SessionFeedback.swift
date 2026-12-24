@@ -7,6 +7,7 @@ struct SessionFeedback: ViewModifier {
     @AppStorage(FocusRain.storageKey, store: DefaultStorageLocation.defaults) private var rain = false
     @State private var audio: FocusRain?
     @State private var completedID: String?
+    @State private var choosingTask = false
 
     func body(content: Content) -> some View {
         let play = FocusRain.shouldPlay(enabled: rain, foreground: scene == .active, timer: model.activeTimer)
@@ -22,15 +23,45 @@ struct SessionFeedback: ViewModifier {
             .onChange(of: selectedTab) { _, tab in
                 if Self.visibleSummary(for: completedID, in: model.history, on: tab) == nil { completedID = nil }
             }
+            .environment(\.backToItOffer, offer(at: .timerControls))
+            // An inset, not an overlay: the page content moves down under it.
             .safeAreaInset(edge: .top) {
-                if let item = Self.visibleSummary(for: completedID, in: model.history, on: selectedTab) {
-                    if item.phase.isBreak {
-                        BackToItPrompt(model: model) { self.completedID = nil }
+                if let item = visibleItem, Self.placement(for: item, on: selectedTab) == .pageTop {
+                    if let offer = offer(at: .pageTop) {
+                        BackToItPrompt(model: model, offer: offer)
                     } else {
                         SessionSummary(model: model, item: item) { self.completedID = nil }
                     }
                 }
             }
+            .sheet(isPresented: $choosingTask) {
+                BackToItTaskChoice(tasks: model.tasks) { task in
+                    choosingTask = false
+                    offer(at: Self.placement(for: visibleItem, on: selectedTab))?.accept(task: task, model: model)
+                }
+            }
+    }
+
+    private var visibleItem: HistoryItem? {
+        Self.visibleSummary(for: completedID, in: model.history, on: selectedTab)
+    }
+
+    /// The finished break's question, when it shows at `placement`.
+    private func offer(at placement: SessionFeedbackPlacement?) -> BackToItOffer? {
+        guard let item = visibleItem, item.phase.isBreak,
+              Self.placement(for: item, on: selectedTab) == placement else { return nil }
+        return BackToItOffer(
+            historyID: item.id,
+            dismiss: { completedID = nil },
+            chooseTask: { choosingTask = true }
+        )
+    }
+
+    /// A finished break asks on the Timer tab in place of its controls;
+    /// every other feedback sits above the page.
+    static func placement(for item: HistoryItem?, on tab: MainTab) -> SessionFeedbackPlacement? {
+        guard let item, shows(item, on: tab) else { return nil }
+        return tab == .timer ? .timerControls : .pageTop
     }
 
     /// Suppress the top summary banner on the Timer tab, where the main
