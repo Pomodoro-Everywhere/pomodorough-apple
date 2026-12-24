@@ -76,12 +76,14 @@ private struct PrimaryRouteAccountToolbar: ViewModifier {
                         showTabsButton
                     }
                 }
-                if DeviceRole.offersClock(role: role, startedElsewhere: model.activeTimerStartedElsewhere) {
-                    ToolbarItem(placement: .primaryAction) { ShowAsClockButton() }
-                }
                 ToolbarItem(placement: .primaryAction) {
-                    accountButton
-                        .background { bottomMeasurement }
+                    HStack {
+                        if DeviceRole.offersClock(role: role, startedElsewhere: model.activeTimerStartedElsewhere) {
+                            ShowAsClockButton()
+                        }
+                        accountButton
+                    }
+                    .background { bottomMeasurement }
                 }
             }
             .sheet(isPresented: $showsAccount) {
