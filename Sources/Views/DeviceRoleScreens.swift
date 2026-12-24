@@ -49,6 +49,9 @@ struct DeviceRemoteScreen: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 24) {
+                // The way back owns its own row so long phase titles never run under it.
+                BackToEverythingButton(leave: leave)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
                 Text((model.activeTimer?.phase ?? model.selectedPhase).title)
                     .font(.largeTitle.weight(.bold))
                 TimerTaskPicker(model: model, layout: .portrait)
@@ -57,9 +60,6 @@ struct DeviceRemoteScreen: View {
             }
             .padding()
             .frame(maxWidth: .infinity)
-        }
-        .overlay(alignment: .topTrailing) {
-            BackToEverythingButton(leave: leave).padding()
         }
         .background(TimerBackdrop())
     }
