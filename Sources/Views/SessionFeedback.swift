@@ -20,24 +20,32 @@ struct SessionFeedback: ViewModifier {
                 completedID = Self.completion(for: previous, in: model.history, on: selectedTab)?.id
             }
             .onChange(of: selectedTab) { _, tab in
-                if tab == .timer { completedID = nil }
+                if Self.visibleSummary(for: completedID, in: model.history, on: tab) == nil { completedID = nil }
             }
             .safeAreaInset(edge: .top) {
                 if let item = Self.visibleSummary(for: completedID, in: model.history, on: selectedTab) {
-                    SessionSummary(model: model, item: item) { self.completedID = nil }
+                    if item.phase.isBreak {
+                        BackToItPrompt(model: model) { self.completedID = nil }
+                    } else {
+                        SessionSummary(model: model, item: item) { self.completedID = nil }
+                    }
                 }
             }
     }
 
     /// Suppress the top summary banner on the Timer tab, where the main
-    /// controls are already visible.
+    /// controls are already visible. A finished break asks "Back to it?"
+    /// on every tab instead of offering "Start next".
     static func completion(
         for previous: String?,
         in history: [HistoryItem],
         on tab: MainTab
     ) -> HistoryItem? {
-        guard tab != .timer, let previous else { return nil }
-        return history.first { $0.timerId == previous && $0.status == CanonicalTimer.Status.completed.rawValue }
+        guard let previous,
+              let item = history.first(where: {
+                  $0.timerId == previous && $0.status == CanonicalTimer.Status.completed.rawValue
+              }) else { return nil }
+        return shows(item, on: tab) ? item : nil
     }
 
     static func visibleSummary(
@@ -45,8 +53,12 @@ struct SessionFeedback: ViewModifier {
         in history: [HistoryItem],
         on tab: MainTab
     ) -> HistoryItem? {
-        guard tab != .timer, let completedID else { return nil }
-        return history.first { $0.id == completedID }
+        guard let completedID, let item = history.first(where: { $0.id == completedID }) else { return nil }
+        return shows(item, on: tab) ? item : nil
+    }
+
+    private static func shows(_ item: HistoryItem, on tab: MainTab) -> Bool {
+        tab != .timer || item.phase.isBreak
     }
 }
 

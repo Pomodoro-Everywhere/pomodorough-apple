@@ -2,6 +2,8 @@ import SwiftUI
 
 struct TimerBackdrop: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.breakNight) private var breakNight
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var sky = DialSkyFrame(phase: .focus)
 
     /// Glow diameter follows the smaller container dimension so the wash
@@ -37,9 +39,18 @@ struct TimerBackdrop: View {
                     startPoint: .topLeading,
                     endPoint: .bottomTrailing
                 )
+                if let breakNight {
+                    LinearGradient(
+                        colors: Self.nightColors(breakNight),
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                    .transition(.opacity)
+                }
                 glow(in: proxy.size)
                 band(in: proxy.size)
             }
+            .animation(BreakNight.animation(reduceMotion: reduceMotion), value: breakNight != nil)
             .frame(width: proxy.size.width, height: proxy.size.height)
         }
         .ignoresSafeArea()
@@ -66,8 +77,14 @@ struct TimerBackdrop: View {
 
     /// Opaque bottom-edge backdrop color shared with docked controls above the
     /// tab bar so their full-bleed backing blends seamlessly in both schemes.
-    static func bottomEdgeColor(for colorScheme: ColorScheme) -> Color {
-        colorScheme == .dark ? PomodoroughTheme.nightSurface : PomodoroughTheme.sky
+    static func bottomEdgeColor(for colorScheme: ColorScheme, night: DialTheme? = nil) -> Color {
+        if let night { return night.page.color }
+        return colorScheme == .dark ? PomodoroughTheme.nightSurface : PomodoroughTheme.sky
+    }
+
+    /// The break sky of the dial spec: page at the edges, surface between.
+    static func nightColors(_ night: DialTheme) -> [Color] {
+        [night.page.color, night.surface.color, night.page.color]
     }
 
     private var backdropColors: [Color] {

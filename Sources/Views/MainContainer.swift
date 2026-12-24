@@ -39,6 +39,7 @@ struct MainContainer: View {
             }
 #endif
             .modifier(SessionFeedback(model: model, selectedTab: activeTab))
+            .modifier(BreakNightScheme(model: model))
             .disabled(model.isHistoryResolutionBlocking)
             .confirmationDialog(
                 "Switch to \(model.pendingAccountSwitchUser?.email ?? "this account")?",

@@ -6457,6 +6457,86 @@
           }
         }
       }
+    },
+    "break.suggestion.stand": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stand up. Stretch."
+          }
+        }
+      }
+    },
+    "break.suggestion.drink": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drink some water."
+          }
+        }
+      }
+    },
+    "break.suggestion.look-far": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Look at something far away."
+          }
+        }
+      }
+    },
+    "Back to it?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Back to it?"
+          }
+        }
+      }
+    },
+    "Continue": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continue"
+          }
+        }
+      }
+    },
+    "Switch task": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switch task"
+          }
+        }
+      }
+    },
+    "Stop for now": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop for now"
+          }
+        }
+      }
+    },
+    "Choose a task": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a task"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
