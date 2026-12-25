@@ -291,6 +291,7 @@ targets:
         buildPhase: resources
       - path: Sources/WatchSyncPayload.swift
       - path: Sources/WatchCommandRefusal.swift
+      - path: Sources/WatchTaskSelection.swift
       - path: Sources/TimerPhase.swift
       - path: Sources/Views/DialSkyTransition.swift
       - path: Sources/Views/DialSkyPalette.swift

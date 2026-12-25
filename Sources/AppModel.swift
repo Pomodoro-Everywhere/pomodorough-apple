@@ -1197,9 +1197,15 @@ final class AppModel {
         let reference = effectivePhysicalNow() ?? now()
         snapshot.longBreakProgress = longBreakProgress(on: reference)
         snapshot.longBreakProgressDay = Calendar.current.dateInterval(of: .day, for: reference)
+        let displayedTaskID: UUID?
         if let timer = activeTimer, timer.phase == .focus {
             snapshot.activeTaskTitle = displayTask(for: timer)?.title
+            displayedTaskID = timer.taskId.flatMap(UUID.init(uuidString:))
+        } else {
+            displayedTaskID = selectedTaskID
         }
+        snapshot.selectedTaskId = displayedTaskID?.uuidString.lowercased()
+        snapshot.tasks = watchTaskSummaries(including: displayedTaskID)
         snapshot.commandRefusal = watchCommandRefusal?.refusal(for: snapshot)
         if let timer = activeTimer, timer.phase == .focus, selectedPhase == .focus,
            !timerState.hasExplicitPhaseSelection {
@@ -1282,10 +1288,32 @@ final class AppModel {
             guard let raw = command.phase, let phase = TimerPhase(rawValue: raw),
                   let minutes = command.minutes else { return false }
             return setDurationMinutes(minutes, for: phase)
+        case "selectTask":
+            return applyWatchSelectTaskCommand(command, isDeferred: isDeferred)
         default:
             reportWatchUnknownCommand(nameCount: command.name.count)
             return false
         }
+    }
+
+    private func watchTaskSummaries(including displayedTaskID: UUID?) -> [WatchTaskSummary] {
+        tasks.compactMap { task in
+            let open = !taskBoardDone.contains(task.id) && task.id != pendingTaskDeletion.entry?.id
+            guard open || task.id == displayedTaskID else { return nil }
+            return WatchTaskSummary(id: task.id.uuidString.lowercased(), title: task.title)
+        }
+    }
+
+    private func applyWatchSelectTaskCommand(_ command: WatchTimerCommand, isDeferred: Bool) -> Bool {
+        guard isWatchSettingsWorkspaceCurrent(command, isDeferred: isDeferred) else { return false }
+        let targetID: UUID?
+        if let raw = command.taskId {
+            guard let parsed = UUID(uuidString: raw) else { return false }
+            targetID = parsed
+        } else {
+            targetID = nil
+        }
+        return selectFocusTask(targetID, from: .timerControls)
     }
 
     private func reportWatchUnknownCommand(nameCount: Int) {
