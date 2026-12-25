@@ -76,10 +76,72 @@ struct BackToEverythingButton: View {
     var body: some View {
         Button(action: leave) {
             Label(DeviceRole.full.title, systemImage: "square.grid.2x2")
-                .frame(minHeight: 44)
+                .font(.subheadline.weight(.semibold))
+                .frame(minHeight: DeviceRemoteLayout.minimumTouchTarget)
         }
-        .buttonStyle(.bordered)
+        .neutralGlassButtonStyle()
         .keyboardShortcut(.cancelAction) // Escape leaves the clock or the remote.
         .accessibilityIdentifier("device-role.everything")
+    }
+}
+
+/// Geometry-derived proportions for the remote screen so controls are large
+/// and thumb-reachable without hardcoded layout sizes.
+struct DeviceRemoteLayout: Equatable, Sendable {
+    static let minimumTouchTarget: CGFloat = 44
+
+    let primaryMinHeight: CGFloat
+    let secondaryMinHeight: CGFloat
+    let contentMaxWidth: CGFloat
+
+    init(containerSize: CGSize) {
+        let width = max(0, containerSize.width)
+        let height = max(0, containerSize.height)
+        primaryMinHeight = max(Self.minimumTouchTarget, min(height * 0.12, width * 0.22))
+        secondaryMinHeight = max(Self.minimumTouchTarget, min(height * 0.075, width * 0.14))
+        contentMaxWidth = min(width, max(width * 0.6, height * 0.85))
+    }
+}
+
+/// Neutral glass control style matching TimerControls' secondary glass
+/// buttons: translucent glass on iOS/macOS 26+, neutral sky fill on older
+/// releases. Keeps controls clear of the coral accent tint.
+private struct NeutralGlassButtonModifier: ViewModifier {
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var appearance: PomodoroughTheme.Appearance {
+        colorScheme == .dark ? .dark : .light
+    }
+
+    private var glassLabel: Color {
+        let label = PomodoroughTheme.glassSecondaryLabelSRGB(for: appearance)
+        return Color(red: label.red, green: label.green, blue: label.blue)
+    }
+
+    private var fallbackLabel: Color {
+        let label = PomodoroughTheme.secondaryFallbackLabelSRGB(for: appearance)
+        return Color(red: label.red, green: label.green, blue: label.blue)
+    }
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26, macOS 26, *) {
+            content
+                .buttonStyle(.glass)
+                .tint(PomodoroughTheme.porcelain.opacity(0.16))
+                .foregroundStyle(glassLabel)
+                .buttonBorderShape(.capsule)
+        } else {
+            content
+                .buttonStyle(.borderedProminent)
+                .tint(PomodoroughTheme.sky)
+                .foregroundStyle(fallbackLabel)
+                .buttonBorderShape(.capsule)
+        }
+    }
+}
+
+extension View {
+    func neutralGlassButtonStyle() -> some View {
+        modifier(NeutralGlassButtonModifier())
     }
 }

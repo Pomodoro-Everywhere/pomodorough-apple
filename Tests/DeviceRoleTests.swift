@@ -53,4 +53,30 @@ struct DeviceRoleTests {
         #expect(model.activeTimer != nil)
         #expect(!model.activeTimerStartedElsewhere)
     }
+
+    @Test func remoteLayoutSizesControlsFromGeometryAboveTouchFloor() {
+        let phone = DeviceRemoteLayout(containerSize: CGSize(width: 402, height: 780))
+        let landscape = DeviceRemoteLayout(containerSize: CGSize(width: 780, height: 340))
+        let tiny = DeviceRemoteLayout(containerSize: .zero)
+        for layout in [phone, landscape, tiny] {
+            #expect(layout.primaryMinHeight >= DeviceRemoteLayout.minimumTouchTarget)
+            #expect(layout.secondaryMinHeight >= DeviceRemoteLayout.minimumTouchTarget)
+            #expect(layout.primaryMinHeight >= layout.secondaryMinHeight)
+        }
+        #expect(phone.primaryMinHeight > phone.secondaryMinHeight)
+        #expect(phone.primaryMinHeight > landscape.primaryMinHeight)
+        #expect(phone.contentMaxWidth == 402)
+        #expect(landscape.contentMaxWidth < 780)
+    }
+
+    @Test func remoteAndBackButtonUseNeutralGlassWithoutAccentBordered() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let roleSource = try String(contentsOf: root.appendingPathComponent("Sources/DeviceRole.swift"), encoding: .utf8)
+        let screenSource = try String(contentsOf: root.appendingPathComponent("Sources/Views/DeviceRoleScreens.swift"), encoding: .utf8)
+        #expect(roleSource.contains(".neutralGlassButtonStyle()"))
+        #expect(!roleSource.contains(".buttonStyle(.bordered)"))
+        #expect(screenSource.contains("Spacer(minLength: 0)"))
+        #expect(screenSource.contains(".neutralGlassButtonStyle()"))
+        #expect(!screenSource.contains(".buttonStyle(.bordered)"))
+    }
 }

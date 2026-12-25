@@ -41,33 +41,47 @@ struct DeviceClockScreen: View {
     }
 }
 
-/// "A remote": large controls and the task picker, without the dial.
+/// "A remote": large controls in the lower, thumb-reachable half of the
+/// screen, without the dial.
 struct DeviceRemoteScreen: View {
     let model: AppModel
     let leave: () -> Void
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 24) {
-                // The way back owns its own row so long phase titles never run under it.
-                BackToEverythingButton(leave: leave)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-                Text((model.activeTimer?.phase ?? model.selectedPhase).title)
-                    .font(.largeTitle.weight(.bold))
-                TimerTaskPicker(model: model, layout: .portrait)
-                DeviceRolePrimaryButton(model: model)
-                DeviceRemoteSecondaryButtons(model: model)
+        GeometryReader { geometry in
+            let layout = DeviceRemoteLayout(containerSize: geometry.size)
+            ScrollView {
+                VStack {
+                    // The way back owns its own row so long phase titles never run under it.
+                    BackToEverythingButton(leave: leave)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                    Spacer(minLength: 0)
+                    remoteControls(layout: layout)
+                        .frame(maxWidth: layout.contentMaxWidth)
+                }
+                .padding()
+                .frame(maxWidth: .infinity, minHeight: geometry.size.height)
             }
-            .padding()
-            .frame(maxWidth: .infinity)
         }
         .background(TimerBackdrop())
+    }
+
+    private func remoteControls(layout: DeviceRemoteLayout) -> some View {
+        VStack(spacing: 16) {
+            Text((model.activeTimer?.phase ?? model.selectedPhase).title)
+                .font(.largeTitle.weight(.bold))
+                .multilineTextAlignment(.center)
+            TimerTaskPicker(model: model, layout: .portrait)
+            DeviceRolePrimaryButton(model: model, minHeight: layout.primaryMinHeight)
+            DeviceRemoteSecondaryButtons(model: model, minHeight: layout.secondaryMinHeight)
+        }
     }
 }
 
 /// Start, pause or resume: the one large control both roles share.
 private struct DeviceRolePrimaryButton: View {
     let model: AppModel
+    var minHeight: CGFloat = DeviceRemoteLayout.minimumTouchTarget
 
     private var title: String {
         switch model.activeTimer?.status {
@@ -77,12 +91,18 @@ private struct DeviceRolePrimaryButton: View {
         }
     }
 
+    private var symbol: String {
+        model.activeTimer?.status == .running ? "pause.fill" : "play.fill"
+    }
+
     var body: some View {
         Button(action: model.toggleTimer) {
-            Text(title).font(.title.weight(.bold)).frame(maxWidth: .infinity, minHeight: 44)
+            Label(title, systemImage: symbol)
+                .font(.title.weight(.bold))
+                .frame(maxWidth: .infinity, minHeight: minHeight)
         }
         .primaryActionButtonStyle()
-        .controlSize(.extraLarge)
+        .buttonBorderShape(.capsule)
         .disabled(model.isWorkspaceMutationBlocked)
         .accessibilityIdentifier("device-role.primary")
     }
@@ -91,20 +111,38 @@ private struct DeviceRolePrimaryButton: View {
 /// Next and stop map to the app's Finish and Cancel; Skip when idle.
 private struct DeviceRemoteSecondaryButtons: View {
     let model: AppModel
+    let minHeight: CGFloat
 
     var body: some View {
-        HStack {
-            if model.isTimerActive {
-                Button("Finish") { model.finish() }
-                Button("Cancel") { model.cancel() }
-            } else {
-                Button("Skip") { model.skipSelectedPhase() }
-            }
+        ViewThatFits(in: .horizontal) {
+            HStack { buttons }
+            VStack { buttons }
         }
-        .font(.title2.weight(.semibold))
-        .buttonStyle(.bordered)
-        .controlSize(.large)
+        .font(.title3.weight(.semibold))
+        .neutralGlassButtonStyle()
         .disabled(model.isWorkspaceMutationBlocked)
+    }
+
+    @ViewBuilder
+    private var buttons: some View {
+        if model.isTimerActive {
+            secondaryButton("Finish", systemImage: "flag.fill") { model.finish() }
+            secondaryButton("Cancel", systemImage: "xmark") { model.cancel() }
+        } else {
+            secondaryButton("Skip", systemImage: "forward.fill") { model.skipSelectedPhase() }
+        }
+    }
+
+    private func secondaryButton(
+        _ title: LocalizedStringKey,
+        systemImage: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: systemImage)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, minHeight: minHeight)
+        }
     }
 }
 
