@@ -11,6 +11,7 @@ struct TimerActivityAttributes: ActivityAttributes {
         let endsAt: Date
         let remaining: TimeInterval
         let isPaused: Bool
+        var openEnded: Bool? = nil
     }
 }
 

@@ -7,13 +7,15 @@ import WidgetKit
 
 extension TimerActivityAttributes.ContentState {
     init(timer: CanonicalTimer, taskTitle: String?) {
-        let remaining = max(0, timer.plannedDuration - Double(timer.elapsedAtAnchorMs) / 1_000)
+        let elapsedAtAnchor = Double(timer.elapsedAtAnchorMs) / 1_000
+        let remaining = max(0, timer.plannedDuration - elapsedAtAnchor)
         phase = timer.phase.rawValue
         self.taskTitle = taskTitle
-        startedAt = timer.anchorAt.addingTimeInterval(-Double(timer.elapsedAtAnchorMs) / 1_000)
-        endsAt = timer.anchorAt.addingTimeInterval(remaining)
+        startedAt = timer.anchorAt.addingTimeInterval(-elapsedAtAnchor)
+        endsAt = startedAt.addingTimeInterval(timer.plannedDuration)
         self.remaining = remaining
         isPaused = timer.status == .paused
+        openEnded = timer.isOpenEnded ? true : nil
     }
 }
 
@@ -48,7 +50,12 @@ final class TimerLiveActivityCoordinator {
         if endedTracked { trackedActivityID = nil }
         guard let desired else { return }
         let state = TimerActivityAttributes.ContentState(timer: desired, taskTitle: taskTitle)
-        let content = ActivityContent(state: state, staleDate: state.isPaused ? nil : state.endsAt)
+        let staleDate: Date? = state.isPaused ? nil : (
+            desired.isOpenEnded
+                ? state.startedAt.addingTimeInterval(FlowModePreference.maxOpenEndedDuration)
+                : state.endsAt
+        )
+        let content = ActivityContent(state: state, staleDate: staleDate)
         let step = TimerLiveActivityPolicy.step(
             for: desired,
             matchingActivityExists: matching != nil,

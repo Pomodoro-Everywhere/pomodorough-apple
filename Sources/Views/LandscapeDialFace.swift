@@ -3,7 +3,10 @@ import SwiftUI
 struct LandscapeDialFace: View {
     @Environment(\.dialSkyFrame) private var skyFrame
     @Environment(\.departingDial) private var departure
-    private var sky: DialSkyFrame { skyFrame ?? DialSkyFrame(phase: phase) }
+    private var sky: DialSkyFrame {
+        if isFlowOvertime { return .dusk }
+        return skyFrame ?? DialSkyFrame(phase: phase)
+    }
 
     @ScaledMetric(relativeTo: .caption) private var captionSize: CGFloat = 12
     let progress: Double
@@ -12,6 +15,7 @@ struct LandscapeDialFace: View {
     let timeText: String
     var completedFocusCount = 0
     var isIdle = false
+    var isFlowOvertime = false
 
     var body: some View {
         GeometryReader { geometry in
@@ -77,7 +81,7 @@ struct LandscapeDialFace: View {
 
     private func countdown(size: CGSize, labelFont: Font, spacing: CGFloat) -> some View {
         VStack(spacing: spacing) {
-            Label { Text(status.dialTitle(phase)) } icon: { DialSkySymbol(frame: sky) }
+            Label { Text(status.dialTitle(phase, isFlowOvertime: isFlowOvertime)) } icon: { DialSkySymbol(frame: sky) }
                 .labelStyle(.titleAndIcon)
                 .font(labelFont)
                 .foregroundStyle(sky.titleInk)

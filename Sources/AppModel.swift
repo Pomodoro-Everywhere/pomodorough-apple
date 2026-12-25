@@ -263,10 +263,12 @@ final class AppModel {
     private var knownTasksRevision = 0
     @ObservationIgnored private var alarmOperationTask: Task<Void, Never>?
     @ObservationIgnored private var timerCompletionTask: Task<Void, Never>?
+    @ObservationIgnored private var flowZeroAlertTask: Task<Void, Never>?
+    @ObservationIgnored private var flowZeroAlertedTimerIDs: Set<String> = []
     @ObservationIgnored private var scheduledCompletionTimer: CanonicalTimer?
     @ObservationIgnored private var timerCompletionSuspensions = 0
     private enum DeferredTimerControl: Equatable {
-        case start(TimerPhase, UUID?, Int64)
+        case start(TimerPhase, UUID?, Int64, Int64?, Bool)
         case pause(timerID: String, at: Date)
         case resume(timerID: String, at: Date)
         case cancel(timerID: String, at: Date)
@@ -292,7 +294,16 @@ final class AppModel {
     }
 
     private var startControl: DeferredTimerControl {
-        .start(selectedPhase, selectedTaskID, timerState.effectiveDurationMs(for: selectedPhase))
+        startControl(plannedDurationMs: nil, openEnded: resolvedOpenEndedForStart(nil))
+    }
+
+    private func startControl(plannedDurationMs: Int64?, openEnded: Bool) -> DeferredTimerControl {
+        .start(selectedPhase, selectedTaskID, timerState.effectiveDurationMs(for: selectedPhase), plannedDurationMs, openEnded)
+    }
+
+    private func resolvedOpenEndedForStart(_ explicit: Bool?) -> Bool {
+        guard selectedPhase == .focus else { return false }
+        return (explicit ?? false) || FlowModePreference.isEnabled(in: defaults)
     }
 
     @ObservationIgnored private var centralizedSyncTask: Task<Bool, Never>?
@@ -373,6 +384,7 @@ final class AppModel {
     private(set) var irohStatus: IrohConnectionStatus = .stopped
     private(set) var roomInvite: String?
     private(set) var completionAlertTimerID: String?
+    private(set) var flowZeroAlertTimerID: String?
     private(set) var isIrohRoomLeaveConfirmationPresented = false
     /// A requested room leave that the person has neither confirmed nor
     /// cancelled. It outlives the dialog's dismissal, so the Leave button
@@ -879,6 +891,14 @@ final class AppModel {
 #endif
 
     var hasActiveCompletionAlert: Bool { completionAlertTimerID != nil }
+    var hasActiveFlowZeroAlert: Bool {
+        guard let alertID = flowZeroAlertTimerID, let timer = activeTimer else { return false }
+        return timer.id == alertID && timer.isOpenEnded && (timer.status == .running || timer.status == .paused)
+    }
+
+    func dismissFlowZeroAlert() {
+        flowZeroAlertTimerID = nil
+    }
 
     var activeTimer: CanonicalTimer? {
         if isTimerActive { return canonicalTimer }
@@ -891,6 +911,24 @@ final class AppModel {
 
     func remainingForDisplay(_ timer: CanonicalTimer) -> TimeInterval {
         timer.remaining(at: effectivePhysicalNow() ?? now())
+    }
+
+    func overtimeForDisplay(_ timer: CanonicalTimer) -> TimeInterval {
+        timer.overtime(at: effectivePhysicalNow() ?? now())
+    }
+
+    func isInFlowOvertime(_ timer: CanonicalTimer) -> Bool {
+        timer.isInFlowOvertime(at: effectivePhysicalNow() ?? now())
+    }
+
+    func nextBreakDurationMs(for phase: TimerPhase) -> Int64 {
+        guard phase.isBreak else { return timerState.effectiveDurationMs(for: phase) }
+        return timerSessionController.breakDurationMs(for: phase, state: timerState, history: history)
+    }
+
+    func idleDisplayMinutes(for phase: TimerPhase) -> Int {
+        let durationMs = phase.isBreak ? nextBreakDurationMs(for: phase) : timerState.effectiveDurationMs(for: phase)
+        return max(1, Int((durationMs + 59_999) / 60_000))
     }
 
     @ObservationIgnored private var breakPreview: (version: Int, day: Date, phase: TimerPhase?)?
@@ -1243,7 +1281,8 @@ final class AppModel {
                 focusDurationMs: settings.durationsMs.focus,
                 shortBreakDurationMs: settings.durationsMs.shortBreak,
                 longBreakDurationMs: settings.durationsMs.longBreak,
-                updatedAt: nowDate
+                updatedAt: nowDate,
+                openEnded: timer.isOpenEnded
             )
         }
         let selected = settings.selectedPhase
@@ -2619,12 +2658,20 @@ final class AppModel {
     }
 
     @discardableResult
-    func start() -> Bool {
+    func start(plannedDurationMs: Int64? = nil, openEnded: Bool? = nil) -> Bool {
+        let shouldOpenEnd = resolvedOpenEndedForStart(openEnded)
+        let control = startControl(plannedDurationMs: plannedDurationMs, openEnded: shouldOpenEnd)
         if !isWorkspaceMutationBlocked,
            canonicalTimer?.status != .running,
            canonicalTimer?.status != .paused,
-           deferTimerControlIfSyncInFlight(startControl) {
+           deferTimerControlIfSyncInFlight(control) {
             return true
+        }
+        if plannedDurationMs != nil || shouldOpenEnd {
+            return performWorkspaceMutation(.startTimerWithOptions(
+                plannedDurationMs: plannedDurationMs,
+                openEnded: shouldOpenEnd
+            ))
         }
         return performWorkspaceMutation(.startTimer)
     }
@@ -2869,10 +2916,13 @@ final class AppModel {
 
     private func applyDeferredTimerControl(_ tap: TimerTap) {
         switch tap.control {
-        case .start:
+        case .start(_, _, _, let plannedDurationMs, let openEnded):
             guard canonicalTimer?.status != .running, canonicalTimer?.status != .paused else { return }
-            guard tap.control == startControl else { return }
-            _ = performWorkspaceMutation(.startTimer, tap: tap)
+            guard tap.control == startControl(plannedDurationMs: plannedDurationMs, openEnded: openEnded) else { return }
+            let intent: SynchronizedWorkspaceMutationController.Intent = (plannedDurationMs != nil || openEnded)
+                ? .startTimerWithOptions(plannedDurationMs: plannedDurationMs, openEnded: openEnded)
+                : .startTimer
+            _ = performWorkspaceMutation(intent, tap: tap)
         case .pause(let timerID, let date):
             guard canonicalTimer?.id == timerID, canonicalTimer?.status == .running else { return }
             _ = performWorkspaceMutation(.pauseTimer(at: date), tap: tap)
@@ -2915,8 +2965,9 @@ final class AppModel {
               timer.status == .running,
               completionQueuedFor != timer.id else { return }
         // Fire-time canonical revalidation: drop stale finish when paused or
-        // when canonical remaining is still positive post-sync.
-        guard timer.remaining(at: date) <= 0 else { return }
+        // when canonical auto-completion remaining is still positive post-sync.
+        // Open-ended focus only auto-finishes at its 4-hour limit, never at 0.
+        guard timer.autoCompletionRemaining(at: date) <= 0 else { return }
         if replicationMode == .iroh {
             completeIrohTimerIfNeeded(timer, at: date)
             return
@@ -2932,7 +2983,7 @@ final class AppModel {
 
     private func retryAutomaticCompletion(timer: CanonicalTimer, at date: Date) {
         guard timerForCompletionDeadline()?.id == timer.id,
-              timer.remaining(at: date) <= 0,
+              timer.autoCompletionRemaining(at: date) <= 0,
               conflictMessage != nil || errorMessage != nil else { return }
         cancelTimerCompletion()
         scheduleTimerCompletion(minimumDelay: 5)
@@ -3000,7 +3051,8 @@ final class AppModel {
                 nextPhase: nextPhase,
                 occurredAt: occurredAt,
                 localDate: localDate,
-                state: state
+                state: state,
+                history: history
             )
         } catch {
             reportIrohBreakFailure(error)
@@ -3037,6 +3089,8 @@ final class AppModel {
     private func cancelTimerCompletion() {
         timerCompletionTask?.cancel()
         timerCompletionTask = nil
+        flowZeroAlertTask?.cancel()
+        flowZeroAlertTask = nil
         scheduledCompletionTimer = nil
     }
 
@@ -3062,9 +3116,33 @@ final class AppModel {
         guard scheduledCompletionTimer != timer else { return }
         cancelTimerCompletion()
         scheduledCompletionTimer = timer
-        let delay = max(minimumDelay, timer.remaining(at: date))
+        let delay = max(minimumDelay, timer.autoCompletionRemaining(at: date))
         timerCompletionTask = completionScheduler.schedule(after: delay) { [weak self] in
             self?.timerCompletionDeadlineFired(timerID: timer.id)
+        }
+        scheduleFlowZeroAlertIfNeeded(for: timer, at: date)
+    }
+
+    private func scheduleFlowZeroAlertIfNeeded(for timer: CanonicalTimer, at date: Date) {
+        guard timer.isOpenEnded, !flowZeroAlertedTimerIDs.contains(timer.id) else { return }
+        let untilPlannedEnd = timer.remaining(at: date)
+        guard untilPlannedEnd > 0 else { return }
+        flowZeroAlertTask = completionScheduler.schedule(after: untilPlannedEnd) { [weak self] in
+            self?.flowZeroAlertFired(timerID: timer.id)
+        }
+    }
+
+    private func flowZeroAlertFired(timerID: String) {
+        guard let timer = activeTimer,
+              timer.id == timerID,
+              timer.status == .running,
+              timer.isOpenEnded,
+              let date = effectivePhysicalNow(),
+              timer.remaining(at: date) <= 0,
+              flowZeroAlertedTimerIDs.insert(timerID).inserted else { return }
+        flowZeroAlertTimerID = timerID
+        if CompletionChimePlayer.isForeground {
+            CompletionChimePlayer.shared.play()
         }
     }
 
@@ -3072,7 +3150,7 @@ final class AppModel {
         completeIfNeeded(timerID: timerID)
         guard let timer = timerForCompletionDeadline(),
               timer.id == timerID, timer.status == .running,
-              let date = effectivePhysicalNow(), timer.remaining(at: date) > 0 else { return }
+              let date = effectivePhysicalNow(), timer.autoCompletionRemaining(at: date) > 0 else { return }
         cancelTimerCompletion()
         scheduleTimerCompletion()
     }
@@ -3081,7 +3159,7 @@ final class AppModel {
         cancelTimerCompletion()
         scheduleTimerCompletion()
         guard let timer = scheduledCompletionTimer,
-              let date = effectivePhysicalNow(), timer.remaining(at: date) <= 0 else { return }
+              let date = effectivePhysicalNow(), timer.autoCompletionRemaining(at: date) <= 0 else { return }
         timerCompletionTask?.cancel()
         timerCompletionDeadlineFired(timerID: timer.id)
     }
@@ -3898,7 +3976,8 @@ final class AppModel {
             replicationMode: replicationMode,
             localDate: tap?.localDate ?? effectivePhysicalNow() ?? now(),
             trustedClockUptime: tap?.uptime ?? uptime(),
-            isWorkspaceMutationBlocked: isWorkspaceMutationBlocked
+            isWorkspaceMutationBlocked: isWorkspaceMutationBlocked,
+            history: history
         )
     }
 
@@ -3927,7 +4006,7 @@ final class AppModel {
             return assignment.id == hidden
         case .selectTask(let id):
             return id == hidden
-        case .startTimer:
+        case .startTimer, .startTimerWithOptions:
             return projectedSelectedTaskID == hidden
         case .resumeTimer:
             return timerTask == hidden
@@ -4264,39 +4343,41 @@ final class AppModel {
         for effect in effects {
             switch effect {
             case .schedule(let timerID, let phase, _):
-                enqueueAlarmOperation { [weak self] in
-                    guard let self else { return }
-                    let now = self.effectivePhysicalNow() ?? self.now()
-                    guard let timer = self.canonicalTimer,
-                          timer.id == timerID,
-                          timer.status == .running else { return }
-                    try await self.alarmScheduler.schedule(
-                        timerID: timerID,
-                        phase: phase,
-                        duration: max(1, timer.remaining(at: now))
-                    )
-                }
+                enqueueActiveAlarmEffect(timerID: timerID, phase: phase, isResume: false)
             case .pause(let timerID):
                 enqueueAlarmOperation { [alarmScheduler] in
                     try await alarmScheduler.pause(timerID: timerID)
                 }
             case .resume(let timerID, let phase, _):
-                enqueueAlarmOperation { [weak self] in
-                    guard let self else { return }
-                    let now = self.effectivePhysicalNow() ?? self.now()
-                    guard let timer = self.canonicalTimer,
-                          timer.id == timerID,
-                          timer.status == .running else { return }
-                    try await self.alarmScheduler.resume(
-                        timerID: timerID,
-                        phase: phase,
-                        duration: max(1, timer.remaining(at: now))
-                    )
-                }
+                enqueueActiveAlarmEffect(timerID: timerID, phase: phase, isResume: true)
             case .cancel(let timerID):
                 enqueueAlarmOperation { [alarmScheduler] in
                     try await alarmScheduler.cancel(timerID: timerID)
                 }
+            }
+        }
+    }
+
+    private func enqueueActiveAlarmEffect(timerID: String, phase: TimerPhase, isResume: Bool) {
+        enqueueAlarmOperation { [weak self] in
+            guard let self else { return }
+            let now = self.effectivePhysicalNow() ?? self.now()
+            guard let timer = self.canonicalTimer,
+                  timer.id == timerID,
+                  timer.status == .running else { return }
+            let remaining = timer.remaining(at: now)
+            if timer.isOpenEnded && remaining <= 0 {
+                try await self.alarmScheduler.cancel(timerID: timerID)
+                return
+            }
+            if isResume {
+                try await self.alarmScheduler.resume(
+                    timerID: timerID, phase: phase, duration: max(1, remaining), openEnded: timer.isOpenEnded
+                )
+            } else {
+                try await self.alarmScheduler.schedule(
+                    timerID: timerID, phase: phase, duration: max(1, remaining), openEnded: timer.isOpenEnded
+                )
             }
         }
     }

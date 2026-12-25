@@ -8,9 +8,13 @@ struct AccessibleDialFace: View {
     let status: CanonicalTimerStatus?
     let timeText: String
     var completedFocusCount = 0
+    var isFlowOvertime = false
 
     @Environment(\.dialSkyFrame) private var skyFrame
-    private var sky: DialSkyFrame { skyFrame ?? DialSkyFrame(phase: phase) }
+    private var sky: DialSkyFrame {
+        if isFlowOvertime { return .dusk }
+        return skyFrame ?? DialSkyFrame(phase: phase)
+    }
 
     @ScaledMetric(relativeTo: .largeTitle) private var countdownSize: CGFloat = 56
 
@@ -41,7 +45,7 @@ struct AccessibleDialFace: View {
 
     private var readout: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label { Text(status.dialTitle(phase)) } icon: { DialSkySymbol(frame: sky) }
+            Label { Text(status.dialTitle(phase, isFlowOvertime: isFlowOvertime)) } icon: { DialSkySymbol(frame: sky) }
                 .labelStyle(.titleAndIcon)
                 .font(.title2.bold())
                 .foregroundStyle(sky.titleInk)

@@ -183,33 +183,79 @@ struct WatchTimerView: View {
     }
 
     private func dial(_ snapshot: WatchTimerSnapshot, phase: TimerPhase, sky: DialSkyFrame, at date: Date) -> some View {
+        let isFlowOvertime = snapshot.isInFlowOvertime(at: date)
+        let activeSky = isFlowOvertime ? DialSkyFrame.dusk : sky
+        let metrics = dialMetrics(for: snapshot, at: date, isFlowOvertime: isFlowOvertime)
+        let digits = isLuminanceReduced ? timerYellow : activeSky.digitInk
+        let completed = snapshot.focusProgress(at: date)
+        let status = statusCaption(for: snapshot, at: date)
+        let spoken = snapshot.isRunning && !status.isEmpty ? status : spokenStatus(for: snapshot)
+        let header = WatchTaskSelection.headerTitle(
+            for: snapshot,
+            phase: phase,
+            isLuminanceReduced: isLuminanceReduced
+        )
+        return dialBody(
+            snapshot: snapshot,
+            phase: phase,
+            sky: activeSky,
+            header: header,
+            displayText: metrics.displayText,
+            spokenText: metrics.spokenText,
+            progress: metrics.progress,
+            digits: digits,
+            completed: completed,
+            status: status,
+            spoken: spoken,
+            isFlowOvertime: isFlowOvertime
+        )
+    }
+
+    private func dialMetrics(
+        for snapshot: WatchTimerSnapshot,
+        at date: Date,
+        isFlowOvertime: Bool
+    ) -> (displayText: String, spokenText: String, progress: Double) {
+        let duration = Double(snapshot.plannedDurationMs) / 1_000
+        if isFlowOvertime {
+            let extra = snapshot.overtime(at: date)
+            let seconds = max(0, Int64(floor(extra)))
+            let formatted = String(format: "+%02lld:%02lld", seconds / 60, seconds % 60)
+            let lap = duration > 0 ? (extra / duration).truncatingRemainder(dividingBy: 1) : 0
+            return (formatted, formatted, extra > 0 && lap == 0 ? 1 : lap)
+        }
         let remaining = snapshot.remaining(at: date)
         let readout = WatchTimerFormatting.readout(
             remaining: remaining,
             isRunning: snapshot.isRunning,
             isLuminanceReduced: isLuminanceReduced
         )
-        let duration = Double(snapshot.plannedDurationMs) / 1_000
         let progress = duration > 0 ? min(1, max(0, 1 - remaining / duration)) : 0
-        let digits = isLuminanceReduced ? timerYellow : sky.digitInk
-        let completed = snapshot.focusProgress(at: date)
-        let status = statusCaption(for: snapshot, at: date)
-        let spoken = snapshot.isRunning && !status.isEmpty ? status : spokenStatus(for: snapshot)
+        return (readout.displayText, readout.accessibilityValue, progress)
+    }
 
-        let header = WatchTaskSelection.headerTitle(
-            for: snapshot,
-            phase: phase,
-            isLuminanceReduced: isLuminanceReduced
-        )
-
-        return GeometryReader { geometry in
+    private func dialBody(
+        snapshot: WatchTimerSnapshot,
+        phase: TimerPhase,
+        sky: DialSkyFrame,
+        header: (title: String, isTaskTitle: Bool),
+        displayText: String,
+        spokenText: String,
+        progress: Double,
+        digits: Color,
+        completed: Int?,
+        status: String,
+        spoken: String,
+        isFlowOvertime: Bool
+    ) -> some View {
+        GeometryReader { geometry in
             let layout = WatchDialLayout(available: geometry.size)
             ZStack {
                 ring(progress: progress, sky: sky)
                 VStack(spacing: 0) {
-                    dialCaption(header.title, sky: sky, snapshot: snapshot, font: .caption.weight(.medium), in: layout.caption)
-                        .privacySensitive(header.isTaskTitle)
-                    countdownDigits(readout.displayText, color: digits, in: layout.countdown)
+                    dialCaption(isFlowOvertime ? String(localized: "Flow") : header.title, sky: sky, snapshot: snapshot, font: .caption.weight(.medium), in: layout.caption)
+                        .privacySensitive(!isFlowOvertime && header.isTaskTitle)
+                    countdownDigits(displayText, color: digits, in: layout.countdown)
                     focusDots(completed, fallback: status, in: layout.caption)
                 }
                 .foregroundStyle(isLuminanceReduced ? Color.white : sky.labelInk)
@@ -221,8 +267,8 @@ struct WatchTimerView: View {
             .frame(width: geometry.size.width, height: geometry.size.height)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(String(localized: "\(phase.title), \(spoken)"))
-        .accessibilityValue(dialValue(readout.accessibilityValue, completed: completed))
+        .accessibilityLabel(String(localized: "\(isFlowOvertime ? String(localized: "Flow") : phase.title), \(spoken)"))
+        .accessibilityValue(dialValue(spokenText, completed: completed))
     }
 
     private func countdownDigits(_ text: String, color: Color, in size: CGSize) -> some View {
@@ -310,8 +356,11 @@ struct WatchTimerView: View {
     }
 
     private func primaryControl(_ snapshot: WatchTimerSnapshot) -> some View {
-        Button {
-            if snapshot.isRunning {
+        let isFlowOvertime = snapshot.isInFlowOvertime(at: .now)
+        return Button {
+            if isFlowOvertime {
+                sync.send(.finish(timerId: snapshot.timerId))
+            } else if snapshot.isRunning {
                 sync.send(.pause(timerId: snapshot.timerId))
             } else if snapshot.isPaused {
                 sync.send(.resume(timerId: snapshot.timerId))
@@ -319,8 +368,8 @@ struct WatchTimerView: View {
                 sync.send(.start())
             }
         } label: {
-            Label(primaryActionTitle(for: snapshot),
-                  systemImage: snapshot.isRunning ? "pause.fill" : "play.fill")
+            Label(primaryActionTitle(for: snapshot, isFlowOvertime: isFlowOvertime),
+                  systemImage: isFlowOvertime ? "flag.fill" : (snapshot.isRunning ? "pause.fill" : "play.fill"))
                 .labelStyle(.iconOnly)
                 .font(.title3.bold())
                 .dynamicTypeSize(...DynamicTypeSize.large)
@@ -330,7 +379,8 @@ struct WatchTimerView: View {
         .overlay { Circle().strokeBorder(PrimaryActionStyle.label, lineWidth: 2).allowsHitTesting(false) }
     }
 
-    private func primaryActionTitle(for snapshot: WatchTimerSnapshot) -> String {
+    private func primaryActionTitle(for snapshot: WatchTimerSnapshot, isFlowOvertime: Bool) -> String {
+        if isFlowOvertime { return String(localized: "Finish") }
         if snapshot.isRunning { return String(localized: "Pause") }
         if snapshot.isPaused { return String(localized: "Resume") }
         return String(localized: "Start")

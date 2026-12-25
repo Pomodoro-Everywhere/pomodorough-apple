@@ -20,7 +20,7 @@ struct TaskRenameIntentTests {
         let admission = WorkspaceIntentAdmission(sharedCoreProvider: { try SharedCore.bundled() })
         #expect(admission.identityCount(kind: .renameTask(taskId: "t", title: "x")) == 4)
         #expect(admission.identityCount(kind: .deleteTask("t")) == 3)
-        #expect(admission.identityCount(kind: .start) == 2)
+        #expect(admission.identityCount(kind: .start()) == 2)
         #expect(!admission.needsTimerUuid(kind: .renameTask(taskId: "t", title: "x")))
     }
 

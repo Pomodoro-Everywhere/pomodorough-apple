@@ -394,7 +394,7 @@ private enum IrohElapsedMessage {
         operation["history"] = [row]
         recordObject["operation"] = operation
         let message: [String: Any] = [
-            "protocolVersion": 1,
+            "protocolVersion": 2,
             "roomId": try IrohProtocolV1.roomID(for: Data(0...31)),
             "requestId": try IrohProtocolV1.makeRequestID(at: Date(timeIntervalSince1970: 1_000)),
             "kind": "operationsResult",

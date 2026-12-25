@@ -10,7 +10,8 @@ struct HistoryBlock: Identifiable {
         guard item.phase == .focus,
               item.status == CanonicalTimer.Status.completed.rawValue,
               let end = item.date else { return nil }
-        let start = observedStart.flatMap { $0 <= end ? $0 : nil }
+        let candidateStart = item.knownStartedAt ?? (item.startEstimated == true ? nil : observedStart)
+        let start = candidateStart.flatMap { $0 <= end ? $0 : nil }
         // Remote or older rows may carry counted duration without a recorded wall-clock start.
         let left = start ?? end.addingTimeInterval(-Double(item.recordedElapsedMs) / 1000)
         guard left < day.end, end > day.start || (end == day.start && left == end) else { return nil }

@@ -42,13 +42,16 @@ private struct ActivityDisplay {
     let phase: String
     let taskTitle: String?
     let interval: ClosedRange<Date>?
+    let countsDown: Bool
     let remaining: TimeInterval
     let progress: Double
     let paused: Bool
     let complete: Bool
+    let isFlowOvertime: Bool
 
     var title: LocalizedStringKey {
-        switch phase {
+        if isFlowOvertime { return "Flow" }
+        return switch phase {
         case "short_break": "Short break"
         case "long_break": "Long break"
         default: "Focus"
@@ -62,16 +65,31 @@ private struct ActivityDisplay {
     }
 
     var tint: Color {
-        DialTheme.widget(phase: phase).ring.color
+        if isFlowOvertime { return DialSpec.dusk.ring.color }
+        return DialTheme.widget(phase: phase).ring.color
     }
 
     init(_ state: TimerActivityAttributes.ContentState, stale: Bool) {
+        let now = Date()
         phase = state.phase
         taskTitle = state.taskTitle
         paused = state.isPaused
-        complete = !paused && stale
-        interval = paused || complete ? nil : min(state.startedAt, state.endsAt)...state.endsAt
-        remaining = complete ? 0 : state.remaining
+        let isOpenEnded = state.openEnded == true && state.phase == "focus"
+        let flowLimit = state.startedAt.addingTimeInterval(14_400)
+        let inOvertime = isOpenEnded && now >= state.endsAt && now < flowLimit
+        isFlowOvertime = inOvertime
+        complete = !paused && (isOpenEnded ? now >= flowLimit : stale)
+        if paused || complete {
+            interval = nil
+            countsDown = true
+        } else if inOvertime {
+            interval = state.endsAt...flowLimit
+            countsDown = false
+        } else {
+            interval = min(state.startedAt, state.endsAt)...state.endsAt
+            countsDown = true
+        }
+        remaining = complete ? 0 : (inOvertime ? max(0, now.timeIntervalSince(state.endsAt)) : state.remaining)
         let duration = state.endsAt.timeIntervalSince(state.startedAt)
         progress = !complete && duration > 0 ? min(1, max(0, state.remaining / duration)) : 0
     }
@@ -80,6 +98,8 @@ private struct ActivityDisplay {
     init(_ context: ActivityViewContext<AlarmAttributes<TimerAlarmMetadata>>) {
         phase = context.attributes.metadata?.phase ?? "focus"
         taskTitle = nil
+        countsDown = true
+        isFlowOvertime = false
         switch context.state.mode {
         case .countdown(let countdown):
             let start = countdown.startDate.addingTimeInterval(-countdown.previouslyElapsedDuration)
@@ -191,10 +211,18 @@ private struct ActivityCountdown: View {
     var body: some View {
         Group {
             if let interval = display.interval {
-                Text(timerInterval: interval, countsDown: true)
+                if display.isFlowOvertime {
+                    HStack(spacing: 0) {
+                        Text(verbatim: "+")
+                        Text(timerInterval: interval, countsDown: false)
+                    }
+                } else {
+                    Text(timerInterval: interval, countsDown: display.countsDown)
+                }
             } else {
                 let seconds = max(0, Int(display.remaining.rounded(.up)))
-                Text(Duration.seconds(seconds).formatted(.time(pattern: seconds >= 3600 ? .hourMinuteSecond : .minuteSecond)))
+                let formatted = Duration.seconds(seconds).formatted(.time(pattern: seconds >= 3600 ? .hourMinuteSecond : .minuteSecond))
+                Text(display.isFlowOvertime ? "+\(formatted)" : formatted)
             }
         }
         .monospacedDigit()

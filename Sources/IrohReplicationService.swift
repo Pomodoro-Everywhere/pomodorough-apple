@@ -1021,6 +1021,7 @@ actor IrohReplicationService {
         case .authenticationFailed: code = .unauthorized
         case .wrongRoom: code = .wrongRoom
         case .invalidFrame: code = .badFrame
+        case .outdatedInvite: code = .unsupportedVersion
         case .invalidInvite, .invalidMessage, .roomAlreadyActive: code = .invalidRequest
         case .unavailable: code = .internal
         }

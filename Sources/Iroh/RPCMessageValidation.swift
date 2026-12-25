@@ -103,8 +103,13 @@ enum IrohRPCMessageValidation {
         try exactKeys(operation, required: [
             "id", "deviceSequence", "timerId", "type", "phase", "plannedDurationMs",
             "occurredAt", "hlcWallMs", "hlcCounter", "observedElapsedMs"
-        ], optional: ["taskId"])
-        try rejectNull(operation, keys: ["taskId"])
+        ], optional: ["taskId", "openEnded"])
+        try rejectNull(operation, keys: ["taskId", "openEnded"])
+        try validateOpenEndedField(
+            operation,
+            allowed: (operation["type"] as? String) == "start"
+                && (operation["phase"] as? String) == "focus"
+        )
         try validateRawClock(operation, allowsEpochSentinel: false)
     }
 
@@ -152,8 +157,12 @@ enum IrohRPCMessageValidation {
         }
         try exactKeys(timer, required: [
             "id", "phase", "status", "plannedDurationMs", "elapsedAtAnchorMs", "anchorAt"
-        ], optional: ["taskId", "startedByDeviceId", "lastIntent"])
-        try rejectNull(timer, keys: ["taskId", "startedByDeviceId"])
+        ], optional: ["taskId", "startedByDeviceId", "lastIntent", "openEnded", "startedAt"])
+        try rejectNull(timer, keys: ["taskId", "startedByDeviceId", "openEnded", "startedAt"])
+        try validateOpenEndedField(timer, allowed: (timer["phase"] as? String) == "focus")
+        if let startedAt = timer["startedAt"], !(startedAt is String) {
+            throw IrohProtocolError.invalidMessage("canonical timer startedAt is invalid")
+        }
         if let taskID = timer["taskId"] as? String, !IrohProtocolV1.isValidTaskID(taskID) {
             throw IrohProtocolError.invalidMessage("canonical timer task ID is invalid")
         }
@@ -172,11 +181,25 @@ enum IrohRPCMessageValidation {
         for item in history {
             try exactKeys(item, required: [
                 "id", "timerId", "phase", "status", "plannedDurationMs"
-            ], optional: ["commandId", "taskId", "completedAt", "endedAt", "elapsedMs"])
-            try rejectNull(item, keys: ["commandId", "taskId", "completedAt", "endedAt", "elapsedMs"])
+            ], optional: ["commandId", "taskId", "completedAt", "endedAt", "elapsedMs", "openEnded", "startedAt"])
+            try rejectNull(item, keys: ["commandId", "taskId", "completedAt", "endedAt", "elapsedMs", "openEnded", "startedAt"])
+            try validateOpenEndedField(item, allowed: (item["phase"] as? String) == "focus")
+            if let startedAt = item["startedAt"], !(startedAt is String) {
+                throw IrohProtocolError.invalidMessage("history startedAt is invalid")
+            }
             if let taskID = item["taskId"] as? String, !IrohProtocolV1.isValidTaskID(taskID) {
                 throw IrohProtocolError.invalidMessage("history task ID is invalid")
             }
+        }
+    }
+
+    static func validateOpenEndedField(_ object: [String: Any], allowed: Bool) throws {
+        guard object.keys.contains("openEnded") else { return }
+        guard let flag = object["openEnded"] as? NSNumber,
+              CFGetTypeID(flag) == CFBooleanGetTypeID(),
+              flag.boolValue,
+              allowed else {
+            throw IrohProtocolError.invalidMessage("openEnded may only be true on a focus start or focus record")
         }
     }
 

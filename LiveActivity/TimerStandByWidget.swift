@@ -22,13 +22,21 @@ struct TimerWidgetProvider: TimelineProvider {
         var entries = [TimerWidgetEntry(date: now, snapshot: current.snapshot)]
         // Precompute one entry per minute so the dial ring stays fresh without
         // burning timeline-reload budget; digits tick live via Text(timerInterval:).
-        if let timer = current.snapshot.timer, !timer.isPaused, timer.endsAt > now {
-            var tick = now.addingTimeInterval(60)
-            while tick < timer.endsAt, entries.count < 90 {
-                entries.append(TimerWidgetEntry(date: tick, snapshot: current.snapshot))
-                tick = tick.addingTimeInterval(60)
+        if let timer = current.snapshot.timer, !timer.isPaused {
+            let isOpenEnded = timer.openEnded == true && timer.phase == "focus"
+            let finalEnd = isOpenEnded ? timer.startedAt.addingTimeInterval(14_400) : timer.endsAt
+            if finalEnd > now {
+                var tick = now.addingTimeInterval(60)
+                while tick < finalEnd, entries.count < 88 {
+                    entries.append(TimerWidgetEntry(date: tick, snapshot: current.snapshot))
+                    tick = tick.addingTimeInterval(60)
+                }
+                if isOpenEnded, timer.endsAt > now, timer.endsAt < finalEnd {
+                    entries.append(TimerWidgetEntry(date: timer.endsAt, snapshot: current.snapshot))
+                }
+                entries.append(TimerWidgetEntry(date: finalEnd, snapshot: current.snapshot))
+                entries.sort { $0.date < $1.date }
             }
-            entries.append(TimerWidgetEntry(date: timer.endsAt, snapshot: current.snapshot))
         }
         completion(Timeline(entries: entries, policy: .atEnd))
     }
@@ -59,48 +67,111 @@ private struct WidgetTimerDisplay {
     let taskTitle: String?
     /// Live countdown range while running; nil when paused/complete/idle.
     let countdownInterval: ClosedRange<Date>?
+    let overtimeInterval: ClosedRange<Date>?
     /// Seconds left in the phase. The dial fills with elapsed time,
     /// starting empty, while the digits count down to zero.
     let remaining: TimeInterval
+    let overtime: TimeInterval
     let duration: TimeInterval
     /// Elapsed fraction (0 = just started, 1 = done).
     let progress: Double
     let paused: Bool
     let complete: Bool
     let hasTimer: Bool
+    let isFlowOvertime: Bool
 
     init(timer: TimerActivityAttributes.ContentState?, at date: Date) {
         hasTimer = timer != nil
         phase = timer?.phase
         taskTitle = timer?.taskTitle
         paused = timer?.isPaused ?? false
-        complete = timer.map { !$0.isPaused && $0.endsAt <= date } ?? false
-        if let timer {
-            duration = max(0, timer.endsAt.timeIntervalSince(timer.startedAt))
-            if timer.isPaused {
-                remaining = max(0, min(duration, timer.remaining))
-            } else if timer.endsAt <= date {
-                remaining = 0
-            } else {
-                remaining = max(0, min(duration, timer.endsAt.timeIntervalSince(date)))
-            }
-            progress = duration > 0 ? 1 - remaining / duration : 0
-            countdownInterval = TimerWidgetAccessibility.countdownInterval(
+        let isOpenEnded = timer?.openEnded == true && timer?.phase == "focus"
+        complete = timer.map { item in
+            guard !item.isPaused else { return false }
+            return isOpenEnded ? item.startedAt.addingTimeInterval(14_400) <= date : item.endsAt <= date
+        } ?? false
+        guard let timer else {
+            duration = 0
+            remaining = 0
+            overtime = 0
+            progress = 0
+            isFlowOvertime = false
+            countdownInterval = nil
+            overtimeInterval = nil
+            return
+        }
+        duration = max(0, timer.endsAt.timeIntervalSince(timer.startedAt))
+        let metrics = Self.timingMetrics(
+            for: timer,
+            at: date,
+            duration: duration,
+            isOpenEnded: isOpenEnded,
+            complete: complete
+        )
+        remaining = metrics.remaining
+        overtime = metrics.overtime
+        progress = metrics.progress
+        isFlowOvertime = metrics.isFlowOvertime
+        countdownInterval = metrics.countdownInterval
+        overtimeInterval = metrics.overtimeInterval
+    }
+
+    private struct TimingMetrics {
+        let remaining: TimeInterval
+        let overtime: TimeInterval
+        let progress: Double
+        let isFlowOvertime: Bool
+        let countdownInterval: ClosedRange<Date>?
+        let overtimeInterval: ClosedRange<Date>?
+    }
+
+    private static func timingMetrics(
+        for timer: TimerActivityAttributes.ContentState,
+        at date: Date,
+        duration: TimeInterval,
+        isOpenEnded: Bool,
+        complete: Bool
+    ) -> TimingMetrics {
+        let inOvertime = isOpenEnded && !complete && (timer.isPaused ? timer.remaining <= 0 : date >= timer.endsAt)
+        if inOvertime {
+            let flowLimit = timer.startedAt.addingTimeInterval(14_400)
+            let elapsed = timer.isPaused ? duration : min(14_400, max(duration, date.timeIntervalSince(timer.startedAt)))
+            let extra = max(0, elapsed - duration)
+            let lap = duration > 0 ? (extra / duration).truncatingRemainder(dividingBy: 1) : 0
+            return TimingMetrics(
+                remaining: 0,
+                overtime: extra,
+                progress: extra > 0 && lap == 0 ? 1 : lap,
+                isFlowOvertime: true,
+                countdownInterval: nil,
+                overtimeInterval: timer.isPaused ? nil : timer.endsAt...flowLimit
+            )
+        }
+        let remaining: TimeInterval = if timer.isPaused {
+            max(0, min(duration, timer.remaining))
+        } else if timer.endsAt <= date {
+            0
+        } else {
+            max(0, min(duration, timer.endsAt.timeIntervalSince(date)))
+        }
+        return TimingMetrics(
+            remaining: remaining,
+            overtime: 0,
+            progress: duration > 0 ? 1 - remaining / duration : 0,
+            isFlowOvertime: false,
+            countdownInterval: TimerWidgetAccessibility.countdownInterval(
                 startedAt: timer.startedAt,
                 endsAt: timer.endsAt,
                 isPaused: timer.isPaused,
                 isComplete: complete
-            )
-        } else {
-            duration = 0
-            remaining = 0
-            progress = 0
-            countdownInterval = nil
-        }
+            ),
+            overtimeInterval: nil
+        )
     }
 
     var title: LocalizedStringKey {
-        switch phase {
+        if isFlowOvertime { return "Flow" }
+        return switch phase {
         case "short_break": "Short break"
         case "long_break": "Long break"
         case "focus": "Focus"
@@ -109,7 +180,7 @@ private struct WidgetTimerDisplay {
         }
     }
 
-    var theme: DialTheme { DialTheme.widget(phase: phase) }
+    var theme: DialTheme { isFlowOvertime ? DialSpec.dusk : DialTheme.widget(phase: phase) }
     var tint: Color { theme.ring.color }
 
     var buttonTitle: LocalizedStringKey {
@@ -497,7 +568,15 @@ private struct WidgetCountdown: View {
 
     var body: some View {
         Group {
-            if let interval = display.countdownInterval {
+            if let overtimeInterval = display.overtimeInterval {
+                HStack(spacing: 0) {
+                    Text(verbatim: "+")
+                    Text(timerInterval: overtimeInterval, countsDown: false)
+                }
+            } else if display.isFlowOvertime {
+                let seconds = max(0, Int(floor(display.overtime)))
+                Text("+" + Duration.seconds(seconds).formatted(.time(pattern: seconds >= 3600 ? .hourMinuteSecond : .minuteSecond)))
+            } else if let interval = display.countdownInterval {
                 Text(timerInterval: interval)
             } else if !display.hasTimer {
                 Text("Ready")

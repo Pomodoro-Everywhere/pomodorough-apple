@@ -56,8 +56,13 @@ struct IrohRoomInvite: Equatable, Sendable {
         }
         guard let version = object["v"] as? NSNumber,
               CFGetTypeID(version) != CFBooleanGetTypeID(),
-              version.intValue == IrohProtocolV1.version,
               version.doubleValue == Double(version.intValue) else {
+            throw IrohProtocolError.invalidInvite("unsupported version")
+        }
+        if version.intValue == 1 {
+            throw IrohProtocolError.outdatedInvite
+        }
+        guard version.intValue == IrohProtocolV1.version else {
             throw IrohProtocolError.invalidInvite("unsupported version")
         }
         guard let roomID = object["roomId"] as? String,

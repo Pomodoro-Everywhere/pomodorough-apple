@@ -113,9 +113,16 @@ struct AlarmEffectCoordinator {
         guard transition.queueAutoBreak else {
             return .finish(transition)
         }
+        let projectedHistory = (try? timerSessionController.project(
+            transition.state,
+            now: input.completionDate,
+            replicationMode: input.replicationMode,
+            physicalNow: input.physicalNow
+        ).history) ?? transition.state.history
         let automaticBreak = timerSessionController.makeAutomaticBreak(
             phase: transition.nextPhase,
-            state: transition.state
+            state: transition.state,
+            history: projectedHistory
         )
         if input.replicationMode == .iroh {
             return .irohBreak(automaticBreak, transition)

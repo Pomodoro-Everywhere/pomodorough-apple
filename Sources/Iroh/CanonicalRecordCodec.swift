@@ -230,6 +230,7 @@ struct IrohOperationRecord: Codable, Equatable, Sendable {
             return (1...WireBounds.maxSafeInteger).contains(value.deviceSequence)
                 && (60_000...14_400_000).contains(value.plannedDurationMs)
                 && (-WireBounds.maxSafeInteger...WireBounds.maxSafeInteger).contains(value.observedElapsedMs)
+                && (value.openEnded == nil || (value.openEnded == true && value.type == .start && value.phase == .focus))
                 && WireBounds.isValidClock(wallMs: value.hlcWallMs, counter: value.hlcCounter)
                 && WireBounds.isWithinClockSkew(wallMs: value.hlcWallMs, occurredAt: value.occurredAt)
                 && IrohProtocolV1.isValidIdentifier(value.id)

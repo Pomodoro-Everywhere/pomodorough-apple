@@ -18,8 +18,9 @@ private extension CanonicalTimerStatus {
 extension Optional where Wrapped == CanonicalTimerStatus {
     var spokenText: String { self?.localizedText ?? String(localized: "Idle") }
 
-    func dialTitle(_ phase: TimerPhase) -> String {
-        showsSymbol ? phase.title + CanonicalTimerStatus.symbolSeparator + dialText : phase.title
+    func dialTitle(_ phase: TimerPhase, isFlowOvertime: Bool = false) -> String {
+        let label = isFlowOvertime ? FlowModePreference.flowLabel : phase.title
+        return showsSymbol ? label + CanonicalTimerStatus.symbolSeparator + dialText : label
     }
 
     var showsSymbol: Bool { self == .running || self == .paused }
@@ -45,15 +46,16 @@ struct DialFace: View {
     var minutes: Int = 60
     var completedFocusCount = 0
     var isIdle = false
+    var isFlowOvertime = false
 
     @ViewBuilder
     var body: some View {
         if dynamicTypeSize.isAccessibilitySize {
-            AccessibleDialFace(progress: progress, phase: phase, status: status, timeText: timeText, completedFocusCount: completedFocusCount)
+            AccessibleDialFace(progress: progress, phase: phase, status: status, timeText: timeText, completedFocusCount: completedFocusCount, isFlowOvertime: isFlowOvertime)
         } else if layout == .landscape {
-            LandscapeDialFace(progress: progress, phase: phase, status: status, timeText: timeText, completedFocusCount: completedFocusCount, isIdle: isIdle)
+            LandscapeDialFace(progress: progress, phase: phase, status: status, timeText: timeText, completedFocusCount: completedFocusCount, isIdle: isIdle, isFlowOvertime: isFlowOvertime)
         } else {
-            PortraitDialFace(progress: progress, phase: phase, status: status, timeText: timeText, minutes: minutes, completedFocusCount: completedFocusCount, isIdle: isIdle)
+            PortraitDialFace(progress: progress, phase: phase, status: status, timeText: timeText, minutes: minutes, completedFocusCount: completedFocusCount, isIdle: isIdle, isFlowOvertime: isFlowOvertime)
         }
     }
 }

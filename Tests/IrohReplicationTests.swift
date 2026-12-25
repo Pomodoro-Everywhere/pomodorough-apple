@@ -887,7 +887,7 @@ struct IrohReplicationTests {
         let requestID = try IrohProtocolV1.makeRequestID(at: Date(timeIntervalSince1970: 1_000))
         func decodeRecord(_ record: [String: Any]) throws -> IrohOperationRecord {
             let message = try JSONSerialization.data(withJSONObject: [
-                "protocolVersion": 1,
+                "protocolVersion": 2,
                 "roomId": roomID,
                 "requestId": requestID,
                 "kind": "operationsResult",
@@ -937,7 +937,7 @@ struct IrohReplicationTests {
         let requestID = try IrohProtocolV1.makeRequestID(at: Date(timeIntervalSince1970: 1_000))
         func message(operation: String) -> Data {
             Data("""
-            {"protocolVersion":1,"roomId":"\(roomID)","requestId":"\(requestID)","kind":"operationsResult","records":[{"domain":"selectedTask","deviceId":"device-test0001","operation":\(operation)}]}
+            {"protocolVersion":2,"roomId":"\(roomID)","requestId":"\(requestID)","kind":"operationsResult","records":[{"domain":"selectedTask","deviceId":"device-test0001","operation":\(operation)}]}
             """.utf8)
         }
         let valid = #"{"id":"selected-task-operation-peer0001","taskId":null,"occurredAt":"1970-01-01T00:16:40Z","hlcWallMs":1000000,"hlcCounter":0}"#
@@ -1416,7 +1416,10 @@ struct IrohReplicationTests {
     }
 
     @Test func inviteRejectsUnknownFieldsAndMalformedBase64() throws {
-        let unknownFieldJSON = Data(#"{"v":1,"roomId":"Z_qLtnvZQsi-d2Giw1lvj7yy1x20hyE4jUgODkFsQBs","endpointTicket":"endpoint","roomSecret":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8","extra":true}"#.utf8) // gitleaks:allow -- deterministic public protocol vector
+        let secretText = Base64URL.encode(Data(0...31))
+        let unknownFieldJSON = Data("""
+        {"v":2,"roomId":"Z_qLtnvZQsi-d2Giw1lvj7yy1x20hyE4jUgODkFsQBs","endpointTicket":"endpoint","roomSecret":"\(secretText)","extra":true}
+        """.utf8)
         let invite = IrohProtocolV1.invitePrefix + Base64URL.encode(unknownFieldJSON)
 
         #expect(throws: IrohProtocolError.self) { try IrohRoomInvite.decode(invite) }
@@ -1538,7 +1541,7 @@ struct IrohReplicationTests {
         let roomID = try IrohProtocolV1.roomID(for: Data(0...31))
         let requestID = try IrohProtocolV1.makeRequestID(at: Date(timeIntervalSince1970: 1_000))
         let json = Data("""
-        {"protocolVersion":1,"roomId":"\(roomID)","requestId":"\(requestID)","kind":"operationsResult","records":[{"domain":"autoStart","deviceId":"device-test0001","operation":{"id":"auto-start-operation-peer0001","enabled":true,"occurredAt":"1970-01-01T00:16:40Z","hlcWallMs":1000000,"hlcCounter":0}}]}
+        {"protocolVersion":2,"roomId":"\(roomID)","requestId":"\(requestID)","kind":"operationsResult","records":[{"domain":"autoStart","deviceId":"device-test0001","operation":{"id":"auto-start-operation-peer0001","enabled":true,"occurredAt":"1970-01-01T00:16:40Z","hlcWallMs":1000000,"hlcCounter":0}}]}
         """.utf8)
         let object = try #require(JSONSerialization.jsonObject(with: json) as? [String: Any])
         let rawRecord = try #require((object["records"] as? [Any])?.first)
@@ -1564,7 +1567,7 @@ struct IrohReplicationTests {
         let roomID = try IrohProtocolV1.roomID(for: Data(0...31))
         let requestID = try IrohProtocolV1.makeRequestID(at: Date(timeIntervalSince1970: 1_000))
         let request = IrohRPCMessage.inventory(IrohInventoryRequest(
-            protocolVersion: 1,
+            protocolVersion: 2,
             roomId: roomID,
             requestId: requestID,
             kind: "inventory",
@@ -1572,7 +1575,7 @@ struct IrohReplicationTests {
             limit: 1_024
         ))
         let result = IrohRPCMessage.inventoryResult(IrohInventoryResult(
-            protocolVersion: 1,
+            protocolVersion: 2,
             roomId: roomID,
             requestId: requestID,
             kind: "inventoryResult",
@@ -1592,7 +1595,7 @@ struct IrohReplicationTests {
         let roomID = try IrohProtocolV1.roomID(for: Data(0...31))
         let requestID = try IrohProtocolV1.makeRequestID(at: Date(timeIntervalSince1970: 1_000))
         let hello = Data("""
-        {"protocolVersion":1,"roomId":"\(roomID)","requestId":"\(requestID)","kind":"hello","deviceId":"device-windows01","endpointTicket":"endpoint-ticket","platform":"windows"}
+        {"protocolVersion":2,"roomId":"\(roomID)","requestId":"\(requestID)","kind":"hello","deviceId":"device-windows01","endpointTicket":"endpoint-ticket","platform":"windows"}
         """.utf8)
 
         guard case .hello(let decoded) = try IrohMessageCodec.decode(hello) else {

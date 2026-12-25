@@ -172,7 +172,10 @@ enum IrohRoomProjection {
                     commandId: intent.commandId,
                     occurredAt: intent.occurredAt,
                     deviceId: deviceID
-                )
+                ),
+                openEnded: timer.openEnded,
+                startedAt: timer.startedAt,
+                startEstimated: timer.startEstimated
             )
         }
     }
@@ -219,7 +222,10 @@ enum IrohRoomProjection {
                     occurredAt: $0.occurredAt,
                     deviceId: operations.deviceByCommand[$0.id]
                 )
-            }
+            },
+            openEnded: terminal.openEnded,
+            startedAt: terminal.startedAt,
+            startEstimated: terminal.startEstimated
         )
     }
 

@@ -55,7 +55,7 @@ enum TimerLiveActivityPolicy {
     ) -> CanonicalTimer? {
         guard let timer else { return nil }
         let active = timer.status == .running || timer.status == .paused
-        if !active || timer.remaining(at: now) <= 0
+        if !active || timer.autoCompletionRemaining(at: now) <= 0
             || hasNativeAlarm(timer.id) || dismissedTimerID == timer.id {
             return nil
         }
