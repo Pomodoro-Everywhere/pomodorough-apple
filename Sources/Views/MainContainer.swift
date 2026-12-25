@@ -1,7 +1,7 @@
 import SwiftUI
 
 extension EnvironmentValues {
-    @Entry var mainTabSelection: Binding<MainTab> = .constant(.timer)
+    @Entry var mainTabSelection: Binding<MainTab> = .constant(.today)
 }
 
 struct MainContainer: View {
@@ -11,10 +11,9 @@ struct MainContainer: View {
     private var role = DeviceRole.full
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 #if os(iOS)
-    @State private var selectedTab = MainTab.timer
+    @State private var selectedTab = MainTab.today
 #else
     @State private var destinationState = MacOSDestinationState()
-    @State private var showsAccount = false
 #endif
 
     private var activeTab: MainTab {
@@ -28,18 +27,13 @@ struct MainContainer: View {
     var body: some View {
         roleContent
             .environment(\.portraitTimerFocus, $focusedTimer)
-#if os(iOS)
-            .environment(\.mainTabSelection, $selectedTab)
-#else
-            .environment(\.mainTabSelection, destinationBinding(\.selectedTab))
-#endif
-#if os(iOS)
+            .environment(\.mainTabSelection, tabSelectionBinding)
+            .environment(\.openAccount, OpenAccountAction { openSection(.settings) })
             .onOpenURL { url in
-                if Self.handleTimerURL(url, model: model) {
-                    selectedTab = .timer
+                if let route = Self.route(for: url, model: model) {
+                    openSection(route)
                 }
             }
-#endif
             .modifier(SessionFeedback(model: model, selectedTab: activeTab, role: role))
             .modifier(BreakNightScheme(model: model))
             .disabled(model.isHistoryResolutionBlocking)
@@ -61,6 +55,25 @@ struct MainContainer: View {
             }
     }
 
+    /// Maps both current and legacy `pomodorough://` routes to Today, Mountains, or Settings.
+    @discardableResult
+    static func route(for url: URL, model: AppModel) -> MainTab? {
+        guard url.scheme == "pomodorough", let host = url.host?.lowercased() else { return nil }
+        switch host {
+        case "timer":
+            _ = handleTimerURL(url, model: model)
+            return .today
+        case "today", "tasks":
+            return .today
+        case "history", "mountains":
+            return .mountains
+        case "settings", "pattern", "sync", "network", "account":
+            return .settings
+        default:
+            return nil
+        }
+    }
+
     @discardableResult
     static func handleTimerURL(_ url: URL, model: AppModel) -> Bool {
         guard url.scheme == "pomodorough", url.host == "timer" else { return false }
@@ -78,6 +91,22 @@ struct MainContainer: View {
         return true
     }
 
+    private var tabSelectionBinding: Binding<MainTab> {
+#if os(iOS)
+        $selectedTab
+#else
+        destinationBinding(\.selectedTab)
+#endif
+    }
+
+    private func openSection(_ section: MainTab) {
+#if os(iOS)
+        selectedTab = section
+#else
+        destinationState.selectedTab = section
+#endif
+    }
+
     /// The role only changes what this device shows; it never sends a command.
     @ViewBuilder
     private var roleContent: some View {
@@ -91,78 +120,85 @@ struct MainContainer: View {
     @ViewBuilder
     private var platformContent: some View {
 #if os(iOS)
-        if #available(iOS 18, *) {
-            ModernTabs(model: model, selection: $selectedTab)
-        } else {
-            LegacyTabs(model: model, selection: $selectedTab)
-        }
+        iOSContent
 #else
         macOSContent
 #endif
     }
 
+#if os(iOS)
+    private var iOSContent: some View {
+        NavigationStack {
+            TodayScreen(
+                model: model,
+                openMountains: { selectedTab = .mountains },
+                openSettings: { selectedTab = .settings }
+            )
+            .toolbar(.hidden, for: .navigationBar)
+            .navigationDestination(isPresented: Binding(
+                get: { selectedTab == .mountains },
+                set: { if !$0 && selectedTab == .mountains { selectedTab = .today } }
+            )) {
+                MountainsScreen(model: model, openToday: { selectedTab = .today })
+                    .safeAreaInset(edge: .bottom, spacing: 0) { MiniTimer(model: model) }
+            }
+        }
+        .sheet(isPresented: Binding(
+            get: { selectedTab == .settings },
+            set: { if !$0 && selectedTab == .settings { selectedTab = .today } }
+        )) {
+            NavigationStack {
+                ServicePatternScreen(model: model)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { selectedTab = .today }
+                        }
+                    }
+            }
+        }
+        .onChange(of: selectedTab) { _, tab in
+            if tab == .settings { model.pendingTaskDeletion.flush() }
+        }
+        .animation(reduceMotion ? nil : .default, value: selectedTab)
+    }
+#endif
+
 #if os(macOS)
     private var macOSContent: some View {
         macOSDestination
-            .environment(\.openAccount, OpenAccountAction { showsAccount = true })
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if destinationState.selectedTab != .timer { MiniTimer(model: model) }
+                if destinationState.selectedTab != .today { MiniTimer(model: model) }
             }
             .animation(reduceMotion ? nil : .default, value: destinationState.selectedTab)
             .navigationTitle(MacOSSectionTitle.title(for: destinationState.selectedTab))
             .focusedSceneValue(\.macOSDestination, destinationState)
-            // A section command may have opened this window with nothing focused.
             .adoptsRequestedSection(into: destinationState)
             .toolbar {
                 ToolbarItem(placement: .principal) {
                     macOSNavigation
-                        .opacity(focusedTimer ? 0.8 : 1)
-                        .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: focusedTimer)
                 }
-                ToolbarItem(placement: .primaryAction) {
-                    AccountSyncToolbarButton(model: model, showsAccount: $showsAccount)
-                }
-            }
-            .sheet(isPresented: $showsAccount) { AccountView(model: model) }
-            .onChange(of: showsAccount) { _, isShown in
-                // Account covers the Tasks screen, so the undo window ends.
-                if isShown { model.pendingTaskDeletion.flush() }
             }
     }
 
     @ViewBuilder
     private var macOSDestination: some View {
         switch destinationState.selectedTab {
-        case .timer:
-            NavigationStack { TimerScreen(model: model) }
-        case .tasks:
+        case .today:
             NavigationStack {
-                TasksScreen(
+                TodayScreen(
                     model: model,
-                    newTaskTitle: destinationBinding(\.taskDraft)
+                    openMountains: { destinationState.selectedTab = .mountains },
+                    openSettings: { destinationState.selectedTab = .settings }
                 )
             }
-        case .history:
+        case .mountains:
             NavigationStack {
-                HistoryScreen(model: model) {
-                    destinationState.showsCompletedFocusBreakdown = true
-                }
-                .navigationDestination(
-                    isPresented: destinationBinding(\.showsCompletedFocusBreakdown)
-                ) {
-                    CompletedFocusBreakdownScreen(model: model)
-                }
+                MountainsScreen(model: model, openToday: { destinationState.selectedTab = .today })
             }
-        case .network:
+        case .settings:
             NavigationStack {
-                NetworkScreen(
-                    model: model,
-                    roomName: destinationBinding(\.networkRoomName),
-                    isCreatingRoom: destinationBinding(\.isCreatingRoom)
-                )
+                ServicePatternScreen(model: model)
             }
-        case .pattern:
-            NavigationStack { ServicePatternScreen(model: model) }
         }
     }
 
@@ -175,21 +211,16 @@ struct MainContainer: View {
         )
     }
 
-    /// MAC-02: Pattern is a section like the others, in the order of
-    /// MacOSSectionCommands.sections, so it opens in the window instead of
-    /// an inspector that widened the window.
     private var macOSNavigation: some View {
         Picker("Section", selection: destinationBinding(\.selectedTab)) {
-            Text("Timer").tag(MainTab.timer)
-            Text("Tasks").tag(MainTab.tasks)
-            Text("Settings").tag(MainTab.pattern)
-            Text("History").tag(MainTab.history)
-            Text("Sync").tag(MainTab.network)
+            Text("Today").tag(MainTab.today)
+            Text("Mountains").tag(MainTab.mountains)
+            Text("Settings").tag(MainTab.settings)
         }
         .pickerStyle(.segmented)
         .labelsHidden()
         .accessibilityLabel("Section")
-        .help("Navigate between Timer, Tasks, Settings, History, and Sync")
+        .help("Navigate between Today, Mountains, and Settings")
     }
 #endif
 }

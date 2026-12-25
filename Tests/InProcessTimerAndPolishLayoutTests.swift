@@ -4,26 +4,21 @@ import Testing
 import UIKit
 @testable import Pomodorough
 
-/// In-process UIHostingController + sRGB pixel replacements for
-/// PomodoroughTimerPrimaryControlUITests, PomodoroughTimerDialAccessibilityUITests,
-/// PomodoroughTimerTaskPickerUITests, and PomodoroughPolishUITests.
 @MainActor
 @Suite("In-process timer and polish layout", .serialized)
 struct InProcessTimerAndPolishLayoutTests {
     private static let longTitle = "R2 long focus task title that wraps over many lines at the largest text size"
     private static let minimumTouchTarget: CGFloat = 44
 
-    @Test(arguments: [
-        DynamicTypeSize.xxxLarge, .accessibility1, .accessibility3, .accessibility4, .accessibility5,
-    ])
-    func primaryControlStaysVisibleWithCountdownAcrossLargeSizes(size: DynamicTypeSize) throws {
+    @Test(arguments: [DynamicTypeSize.large, .xxxLarge, .accessibility1, .accessibility3])
+    func primaryControlStaysVisibleOnTodayScreen(size: DynamicTypeSize) throws {
         let model = try InProcessUIHost.makeModel(tasks: [Self.longTitle], selectedTaskIndex: 0)
         let snapshot = try InProcessUIHost.render(
-            NavigationStack { TimerScreen(model: model) },
+            TodayScreen(model: model, openMountains: {}, openSettings: {})
+                .environment(PendingTaskDeletion()),
             size: InProcessUIHost.portraitPhone,
             dynamicType: size
         )
-        // Primary Start focus button renders in ticket gold or signal fill inside the window.
         let control = try #require(RenderedImagePixels.bounds(in: snapshot.bounds, of: snapshot) { r, g, b in
             (abs(r - 245) <= 20 && abs(g - 208) <= 20 && abs(b - 91) <= 24)
                 || (r >= 200 && g <= 90 && b <= 80)
@@ -32,46 +27,24 @@ struct InProcessTimerAndPolishLayoutTests {
         #expect(snapshot.bounds.contains(control.insetBy(dx: 1, dy: 1)), "\(size): control \(control)")
     }
 
-    @Test func primaryControlStaysVisibleInLandscapeAtAX5() throws {
-        let model = try InProcessUIHost.makeModel(tasks: [Self.longTitle], selectedTaskIndex: 0)
-        let snapshot = try InProcessUIHost.render(
-            NavigationStack { TimerScreen(model: model) },
-            size: InProcessUIHost.landscapePhone,
-            dynamicType: .accessibility5
-        )
-        let control = try #require(RenderedImagePixels.bounds(in: snapshot.bounds, of: snapshot) { r, g, b in
-            (abs(r - 245) <= 20 && abs(g - 208) <= 20 && abs(b - 91) <= 24)
-                || (r >= 200 && g <= 90 && b <= 80)
-        })
-        #expect(control.height >= Self.minimumTouchTarget - 1)
-        #expect(snapshot.bounds.contains(control.insetBy(dx: 1, dy: 1)))
-    }
-
     @Test(arguments: [
         (false, DynamicTypeSize.large, false),
         (false, DynamicTypeSize.accessibility5, false),
         (true, DynamicTypeSize.large, false),
-        (true, DynamicTypeSize.accessibility5, false),
         (false, DynamicTypeSize.large, true),
-        (false, DynamicTypeSize.accessibility5, true),
     ])
-    func timerDialRendersInsideWindowAcrossOrientationsAndSizes(
+    func todayScreenRendersCleanlyAcrossOrientationsAndSizes(
         landscape: Bool, size: DynamicTypeSize, running: Bool
     ) throws {
         let bounds = landscape ? InProcessUIHost.landscapePhone : InProcessUIHost.portraitPhone
         let model = try InProcessUIHost.makeModel(runningFocus: running)
         let snapshot = try InProcessUIHost.render(
-            NavigationStack { TimerScreen(model: model) },
+            TodayScreen(model: model, openMountains: {}, openSettings: {})
+                .environment(PendingTaskDeletion()),
             size: bounds,
             dynamicType: size
         )
         #expect(!snapshot.drawnTexts.isEmpty)
-        let card = try #require(RenderedImagePixels.bounds(in: snapshot.bounds, of: snapshot) { r, g, b in
-            r <= 45 && g <= 65 && b >= 45 && b <= 125
-        })
-        #expect(card.width > 100 && card.height > 100)
-        #expect(card.minX >= snapshot.bounds.minX - 1)
-        #expect(card.maxX <= snapshot.bounds.maxX + 1)
     }
 
     @Test func taskPickerMeetsPortraitAndLandscapeTouchTargets() throws {

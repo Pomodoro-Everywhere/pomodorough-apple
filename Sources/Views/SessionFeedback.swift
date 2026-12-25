@@ -69,10 +69,10 @@ struct SessionFeedback: ViewModifier {
         role: DeviceRole = .full
     ) -> SessionFeedbackPlacement? {
         guard let item, shows(item, on: tab) else { return nil }
-        return (role == .full && tab == .timer) ? .timerControls : .pageTop
+        return (role == .full && tab == .today) ? .timerControls : .pageTop
     }
 
-    /// Suppress the top summary banner on the Timer tab, where the main
+    /// Suppress the top summary banner on Today, where the main
     /// controls are already visible. A finished break asks "Back to it?"
     /// on every tab instead of offering "Start next".
     static func completion(
@@ -97,7 +97,7 @@ struct SessionFeedback: ViewModifier {
     }
 
     private static func shows(_ item: HistoryItem, on tab: MainTab) -> Bool {
-        tab != .timer || item.phase.isBreak
+        tab != .today || item.phase.isBreak
     }
 }
 

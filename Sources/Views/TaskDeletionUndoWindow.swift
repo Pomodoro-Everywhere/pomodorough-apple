@@ -27,7 +27,7 @@ struct TaskDeletionUndoWindow: ViewModifier {
                 // A new deletion is a new banner, so it is announced again.
                 .id(entry.id)
                 .padding(.horizontal)
-                .padding(.bottom, TabBarScrollInset.minimumClearance / 4)
+                .padding(.bottom, 12)
                 .frame(maxWidth: 760)
                 .transition(reduceMotion ? .identity : .move(edge: .bottom).combined(with: .opacity))
         }

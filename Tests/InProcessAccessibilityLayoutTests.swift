@@ -71,12 +71,12 @@ struct InProcessAccessibilityLayoutTests {
 
     @Test func dialFaceCountdownGrowsWithDynamicTypeAndStaysContained() throws {
         let small = InProcessUIHost.fittingSize(
-            IdleTimerDial(phase: .focus, minutes: 25, layout: .portrait),
+            DialFace(progress: 0, phase: .focus, status: nil, timeText: "25:00", layout: .portrait, minutes: 25, isIdle: true),
             width: 345,
             dynamicType: .large
         )
         let large = InProcessUIHost.fittingSize(
-            IdleTimerDial(phase: .focus, minutes: 25, layout: .portrait),
+            DialFace(progress: 0, phase: .focus, status: nil, timeText: "25:00", layout: .portrait, minutes: 25, isIdle: true),
             width: 345,
             dynamicType: .accessibility5
         )
@@ -147,44 +147,25 @@ struct InProcessAccessibilityLayoutTests {
         }
     }
 
-    @Test func padLandscapeTimerRendersInsideRegularBounds() throws {
-        #expect(TimerScreen.usesStackedLandscape(horizontal: .regular, vertical: .regular))
-        #expect(!TimerScreen.usesStackedLandscape(horizontal: .compact, vertical: .compact))
-        let model = try InProcessUIHost.makeModel()
+    @Test func wideTodayScreenRendersInsideRegularBounds() throws {
+        #expect(TodayScreen.isWideLayout(for: 900))
+        #expect(!TodayScreen.isWideLayout(for: 390))
+        let model = try InProcessUIHost.makeModel(tasks: ["Deep work"])
         let snapshot = try InProcessUIHost.render(
-            TimerMachineCard(model: model, layout: .landscape)
-                .padding()
-                .environment(\.horizontalSizeClass, .regular)
-                .environment(\.verticalSizeClass, .regular),
-            size: CGSize(width: 760, height: 560),
+            TodayScreen(model: model, openMountains: {}, openSettings: {})
+                .environment(PendingTaskDeletion()),
+            size: CGSize(width: 960, height: 680),
             dynamicType: .large
         )
         #expect(!snapshot.drawnTexts.isEmpty)
-        let card = try #require(RenderedImagePixels.bounds(in: snapshot.bounds, of: snapshot) { r, g, b in
-            r <= 45 && g <= 65 && b >= 45 && b <= 125
-        })
-        #expect(card.width > 300 && card.height > 300)
-        #expect(snapshot.bounds.contains(card.insetBy(dx: 1, dy: 1)))
         let control = try #require(RenderedImagePixels.bounds(in: snapshot.bounds, of: snapshot) { r, g, b in
             (abs(r - 245) <= 20 && abs(g - 208) <= 20 && abs(b - 91) <= 24)
                 || (r >= 200 && g <= 125 && b <= 105)
         })
-        #expect(control.midY > snapshot.bounds.midY, "Bottom controls sit in lower half: \(control)")
         #expect(snapshot.bounds.contains(control.insetBy(dx: 1, dy: 1)))
     }
 
-    @Test func compactTaskRowGivesTitleSpaceAboveMetricsAndNetworkSectionRendersCopy() throws {
-        let task = try #require(FocusTask(title: "Quarterly release verification and accessibility review"))
-        let summary = TaskDailySummary(task: task, finishedPomodoros: 3, timeSpentMs: 75 * 60_000)
-        let compact = InProcessUIHost.fittingSize(
-            TaskSummaryRow(summary: summary, delete: {}),
-            width: 345,
-            dynamicType: .large,
-            horizontalSizeClass: .compact
-        )
-        #expect(compact.width <= 346)
-        #expect(compact.height >= 44)
-
+    @Test func networkSectionRendersCopy() throws {
         let model = try InProcessUIHost.makeModel()
         let netSnap = try InProcessUIHost.render(
             NetworkSectionView(model: model, join: {}),

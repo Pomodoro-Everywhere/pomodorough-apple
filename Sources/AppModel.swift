@@ -1930,13 +1930,6 @@ final class AppModel {
         )
     }
 
-    func focusWeek(_ interval: DateInterval, calendar: Calendar = .current) -> FocusWeek {
-        let tasks = historyTaskLookup
-        return FocusWeek(history: history, interval: interval, calendar: calendar) { item in
-            item.taskId.flatMap(UUID.init(uuidString:)).flatMap { tasks[$0] }
-        }
-    }
-
     func taskContext(for item: HistoryItem) -> String {
         guard item.taskId != nil else { return String(localized: "Unassigned") }
         return statePublisher.taskContext(for: item, taskByID: historyTaskLookup)

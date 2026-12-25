@@ -13,7 +13,7 @@ struct TaskBoardDayRefresh: ViewModifier {
     func body(content: Content) -> some View {
         content
             .task(id: today) {
-                let midnight = TasksScreen.nextMidnight(after: today)
+                let midnight = Self.nextMidnight(after: today)
                 let delay = midnight.timeIntervalSinceNow
                 guard delay > 0 else {
                     today = Date.now
@@ -32,6 +32,14 @@ struct TaskBoardDayRefresh: ViewModifier {
             .onReceive(Self.mainThreadPublisher(for: Self.clockChange)) { _ in
                 today = Date.now
             }
+    }
+
+    static func nextMidnight(after date: Date, calendar: Calendar = .current) -> Date {
+        calendar.nextDate(
+            after: date,
+            matching: DateComponents(hour: 0, minute: 0),
+            matchingPolicy: .nextTime
+        ) ?? date.addingTimeInterval(24 * 60 * 60)
     }
 
     static func mainThreadPublisher(

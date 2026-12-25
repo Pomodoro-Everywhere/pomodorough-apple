@@ -15,7 +15,6 @@ struct TimerControls: View {
         case stopSound
         case cancel
         case skip
-        case showTabs
         case switchTask
         case stopForNow
     }
@@ -52,7 +51,6 @@ struct TimerControls: View {
     var group = ControlGroup.all
     var finishCancelArrangement = FinishCancelArrangement.fitted
     var hinge = TimerHingeLayout(containerSize: .zero, divisions: [])
-    var onShowTabs: (() -> Void)? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -181,17 +179,8 @@ struct TimerControls: View {
     @ViewBuilder
     private func controls(glass: Bool) -> some View {
         switch group {
-        case .all:
+        case .all, .buttonsOnly:
             allControls(glass: glass)
-        case .buttonsOnly:
-            if let onShowTabs {
-                VStack(spacing: 14) {
-                    allControls(glass: glass)
-                    showTabsButton(glass: glass, action: onShowTabs)
-                }
-            } else {
-                allControls(glass: glass)
-            }
         case .primaryOnly:
             primaryButton(glass: glass)
         case .secondaryOnly:
@@ -376,19 +365,6 @@ struct TimerControls: View {
             HStack(spacing: 14) { backToItChoices(offer, glass: glass) }
             VStack(spacing: 14) { backToItChoices(offer, glass: glass) }
         }
-    }
-
-    private func showTabsButton(glass: Bool, action: @escaping () -> Void) -> some View {
-        controlButton(
-            PrimaryRouteShowTabsAction.accessibilityLabel,
-            symbol: PrimaryRouteShowTabsAction.symbolName,
-            glassID: .showTabs,
-            prominent: false,
-            glass: glass,
-            action: action
-        )
-        .accessibilityHint(String(localized: "Shows the tab bar and the toolbar"))
-        .accessibilityIdentifier(PrimaryRouteShowTabsAction.accessibilityIdentifier)
     }
 
     private var skipTitle: String {

@@ -54,12 +54,14 @@ extension EnvironmentValues {
 struct BreakNightScheme: ViewModifier {
     let model: AppModel
     @Environment(\.colorSchemeContrast) private var contrast
+    @AppStorage(AppAppearancePreference.storageKey, store: DefaultStorageLocation.defaults)
+    private var appearance = AppAppearancePreference.system
 
     func body(content: Content) -> some View {
         let night = BreakNight.theme(for: model.activeTimer?.phase, contrast: contrast)
         content
             .environment(\.breakNight, night)
-            .preferredColorScheme(night == nil ? nil : .dark)
+            .preferredColorScheme(night != nil ? .dark : appearance.colorScheme)
     }
 }
 

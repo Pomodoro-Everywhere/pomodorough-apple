@@ -51,7 +51,7 @@ struct RealBreakTests {
         let skipped = TestFixtures.history(id: "skip", phase: .longBreak, status: "cancelled",
                                            durationMs: 60_000, elapsedMs: 1_000, date: TestFixtures.anchor)
         let history = [skipped, rest]
-        for tab in [MainTab.timer, .tasks, .history, .pattern] {
+        for tab in [MainTab.today, .mountains, .settings] {
             #expect(SessionFeedback.completion(for: "rest", in: history, on: tab)?.id == rest.id)
             #expect(SessionFeedback.visibleSummary(for: rest.id, in: history, on: tab)?.id == rest.id)
             #expect(SessionFeedback.completion(for: "skip", in: history, on: tab) == nil)
@@ -63,12 +63,12 @@ struct RealBreakTests {
                                         elapsedMs: 60_000, date: TestFixtures.anchor)
         let focus = TestFixtures.history(id: "focus", phase: .focus, durationMs: 60_000,
                                          elapsedMs: 60_000, date: TestFixtures.anchor)
-        #expect(SessionFeedback.placement(for: rest, on: .timer) == .timerControls)
-        #expect(SessionFeedback.placement(for: rest, on: .timer, role: .remote) == .pageTop)
-        #expect(SessionFeedback.placement(for: rest, on: .timer, role: .dial) == .pageTop)
-        #expect(SessionFeedback.placement(for: focus, on: .timer) == nil)
-        #expect(SessionFeedback.placement(for: nil, on: .timer) == nil)
-        for tab in [MainTab.tasks, .history, .pattern] {
+        #expect(SessionFeedback.placement(for: rest, on: .today) == .timerControls)
+        #expect(SessionFeedback.placement(for: rest, on: .today, role: .remote) == .pageTop)
+        #expect(SessionFeedback.placement(for: rest, on: .today, role: .dial) == .pageTop)
+        #expect(SessionFeedback.placement(for: focus, on: .today) == nil)
+        #expect(SessionFeedback.placement(for: nil, on: .today) == nil)
+        for tab in [MainTab.mountains, .settings] {
             #expect(SessionFeedback.placement(for: rest, on: tab) == .pageTop)
             #expect(SessionFeedback.placement(for: focus, on: tab) == .pageTop)
         }

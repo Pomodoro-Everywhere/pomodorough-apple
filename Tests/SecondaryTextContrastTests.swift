@@ -158,26 +158,4 @@ struct R56AP11SyncToolbarStatusContrastTests {
             #expect(ratio(dark, on: fill) >= 4.5)
         }
     }
-
-#if os(macOS)
-    @Test @MainActor func macAccountSyncToolbarHealthyCheckmarkResolvesAdaptiveColor() throws {
-        let view = AccountSyncToolbarButton(
-            model: AppModel.preview(.signedIn),
-            showsAccount: .constant(false)
-        )
-        let bodyColor = try #require(Self.firstColor(in: view.body))
-        for color in [view.statusColor, bodyColor] {
-            let lightRGB = resolve(color, scheme: .light)
-            let darkRGB = resolve(color, scheme: .dark)
-            expectClose(lightRGB, PomodoroughTheme.platformSRGB)
-            expectClose(darkRGB, PomodoroughTheme.skySRGB)
-            for fill in Self.lightToolbarFills {
-                #expect(ratio(lightRGB, on: fill) >= 4.5)
-            }
-            for fill in Self.darkToolbarFills {
-                #expect(ratio(darkRGB, on: fill) >= 4.5)
-            }
-        }
-    }
-#endif
 }

@@ -37,7 +37,7 @@ struct MiniTimer: View {
     private func clock(_ timer: CanonicalTimer) -> some View {
         let title = model.displayTask(for: timer)?.title ?? timer.phase.title
         return Button {
-            selection.wrappedValue = .timer
+            selection.wrappedValue = .today
         } label: {
             VStack(alignment: .leading) {
                 TimelineView(.animation(minimumInterval: 1, paused: timer.status == .paused)) { _ in

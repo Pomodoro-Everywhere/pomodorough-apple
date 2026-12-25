@@ -21,12 +21,29 @@ struct AccountView: View {
     @State private var isEnablingTimerAlerts = false
 
     let model: AppModel
+    var embedded = false
 
     var body: some View {
-        NavigationStack {
-            accountSections
+        Group {
+            if embedded {
+                accountPage
+            } else {
+                NavigationStack {
+                    accountPage
+                        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+                }
+            }
+        }
+        // On the stack, not the list: a pushed page must keep the alert here.
+        .modifier(ErrorMessageAlert(model: model, host: .accountSheet))
+#if os(macOS)
+        .frame(minWidth: embedded ? nil : 480, minHeight: embedded ? nil : 420)
+#endif
+    }
+
+    private var accountPage: some View {
+        accountSections
             .navigationTitle("Account")
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .confirmationDialog("Sign out of Pomodorough?", isPresented: $confirmsSignOut) {
                 Button("Sign out", role: .destructive, action: model.signOut)
                 Button("Cancel", role: .cancel) { }
@@ -51,12 +68,6 @@ struct AccountView: View {
             .onChange(of: model.historyResolutionState) {
                 if model.isHistoryResolutionBlocking { dismiss() }
             }
-        }
-        // On the stack, not the list: a pushed page must keep the alert here.
-        .modifier(ErrorMessageAlert(model: model, host: .accountSheet))
-#if os(macOS)
-        .frame(minWidth: 480, minHeight: 420)
-#endif
     }
 
     private var accountSections: some View {
