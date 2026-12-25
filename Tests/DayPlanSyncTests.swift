@@ -153,6 +153,93 @@ struct DayPlanSyncTests {
         #expect(state.plans.first { $0.taskId == knownID }?.estimate == 5)
     }
 
+    @Test func restoreAfterBootstrapPreservesLivePlansRequeuesAndClearsIncarnation() throws {
+        let liveID = "167a0fe5-9ab6-86f6-9c82-7b695782770d"
+        let alreadyPendingID = "195bf367-ce30-8562-a566-c7d576060e49"
+        let deletedID = "295bf367-ce30-8562-a566-c7d576060e50"
+        let livePlan = makePlan(taskID: liveID, rank: 0, estimate: 2, suffix: 1, updatedAtMs: 1_800_000_000_001)
+        let pendingOld = makePlan(taskID: alreadyPendingID, rank: 1024, estimate: 1, suffix: 2, updatedAtMs: 1_800_000_000_002)
+        let pendingNew = makePlan(taskID: alreadyPendingID, rank: 1024, estimate: 4, suffix: 3, updatedAtMs: 1_800_000_000_003)
+        let deletedPlan = makePlan(taskID: deletedID, rank: 2048, estimate: 1, suffix: 4, updatedAtMs: 1_800_000_000_004)
+        var state = DayPlanState(
+            plans: [livePlan, pendingOld, deletedPlan],
+            pendingEdits: [alreadyPendingID: pendingNew, deletedID: deletedPlan],
+            incarnation: String(repeating: "a", count: 64)
+        )
+
+        state.restoreAfterBootstrap(liveTaskIDs: [liveID, alreadyPendingID])
+        #expect(state.incarnation == nil)
+        #expect(Set(state.plans.map(\.taskId)) == [liveID, alreadyPendingID])
+        #expect(state.pendingEdits[liveID] == livePlan)
+        #expect(state.pendingEdits[alreadyPendingID] == pendingNew)
+        #expect(state.pendingEdits[deletedID] == nil)
+    }
+
+    @Test(arguments: [BootstrapResolutionStrategy.replaceRemote, .keepRemote])
+    func bootstrapSubmissionRestoresDayPlanOnlyWhenKeepingLocal(
+        strategy: BootstrapResolutionStrategy
+    ) async throws {
+        let scenario = "bootstrap-day-plan-\(strategy.rawValue)-\(UUID().uuidString)"
+        let suite = "day-plan-bootstrap-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let localTask = try #require(FocusTask(title: "Local task"))
+        let plan = makePlan(taskID: localTask.id.uuidString.lowercased(), rank: 0, estimate: 3, suffix: 1, updatedAtMs: 1_700_000_000_100)
+        try seedBootstrapDefaults(defaults, task: localTask, plan: plan)
+        let session = TestFixtures.session(for: scenario)
+        defer { session.cancelRequestsKeepingSessionValid() }
+        let model = AppModel(api: APIClient(session: session, keychain: StaticTokenStore()), defaults: defaults, alarmScheduler: RecordingAlarmScheduler())
+        await model.restore()
+        model.requestHistoryResolution(strategy)
+        await model.confirmHistoryResolution()
+        if strategy == .replaceRemote {
+            #expect(model.dayPlanState.plans.first?.taskId == plan.taskId)
+            #expect(model.dayPlanState.pendingEdits[plan.taskId] == plan)
+        } else {
+            #expect(model.dayPlanState.plans.isEmpty)
+            #expect(model.dayPlanState.pendingEdits.isEmpty)
+        }
+    }
+
+    @Test func applyServerSnapshotChunksOver256HandlesClockSkewAndIsAtomicOnFailure() throws {
+        let core = try SharedCore.bundled()
+        let baseMs: Int64 = 1_800_000_000_000
+        var state = DayPlanState()
+        var live = Set<String>()
+        var firstID = ""
+        for index in 0..<270 {
+            let task = try #require(FocusTask(title: "Chunk task \(index)"))
+            let id = task.id.uuidString.lowercased()
+            if index == 0 { firstID = id }
+            live.insert(id)
+            // 10 minutes ahead of server nowMs (> 5 min future horizon).
+            let skewed = makePlan(taskID: id, rank: Int64(index * 1024), estimate: 2, suffix: index + 1, updatedAtMs: baseMs + 600_000 + Int64(index))
+            state.pendingEdits[id] = skewed
+        }
+        try state.applyServerSnapshot([], sent: [], liveTaskIDs: live, nowMs: baseMs, core: core)
+        #expect(state.plans.count == 270)
+        #expect(state.pendingEdits.count == 270)
+
+        let badTask = try #require(FocusTask(title: "Invalid edit task"))
+        let badID = badTask.id.uuidString.lowercased()
+        let sentEdit = try #require(state.pendingEdits[firstID])
+        state.pendingEdits[badID] = TaskPlan(
+            taskId: badID, day: "not-a-day", rank: 0, estimate: 99,
+            editId: "not-a-uuid", updatedAtMs: baseMs
+        )
+        let snapshotBeforeThrow = state
+        #expect(throws: Error.self) {
+            try state.applyServerSnapshot([], sent: [sentEdit], liveTaskIDs: live.union([badID]), nowMs: baseMs, core: core)
+        }
+        #expect(state == snapshotBeforeThrow)
+    }
+
+    @Test func pendingChangeCountAndSyncLabelSurfaceDayPlanQueueFailureAndLegacyFallback() async throws {
+        try await verifyDayPlanSyncStatus(host: "fail.invalid", expectedPending: 1, expectedLabel: "Day plan waiting. Retry sync.")
+        try await verifyDayPlanSyncStatus(host: "legacy.invalid", expectedPending: 0, expectedLabel: "Day plan saved on this device")
+        try await verifyInFlightLocalTaskPlanPreserved()
+    }
+
     @Test(arguments: ["compatible.invalid", "legacy.invalid"])
     func taskPlansAPISendsIncarnationHeaderAndTreats404AsOptional(host: String) async throws {
         let configuration = URLSessionConfiguration.ephemeral
@@ -188,6 +275,223 @@ struct DayPlanSyncTests {
         )
         return (model, { defaults.removePersistentDomain(forName: suite) })
     }
+
+    private func makePlan(
+        taskID: String,
+        rank: Int64,
+        estimate: Int?,
+        suffix: Int,
+        updatedAtMs: Int64
+    ) -> TaskPlan {
+        TaskPlan(
+            taskId: taskID,
+            day: "2026-12-23",
+            rank: rank,
+            estimate: estimate,
+            editId: String(format: "01a0219e-0800-4101-8000-%012d", suffix),
+            updatedAtMs: updatedAtMs
+        )
+    }
+
+    private func seedBootstrapDefaults(_ defaults: UserDefaults, task: FocusTask, plan: TaskPlan) throws {
+        var state = PersistedTimerState.fresh()
+        state.bootstrapUser = TestFixtures.user
+        let start = TestFixtures.command(.start, sequence: 1, elapsed: 0, timerID: "local-timer")
+        let finish = TestFixtures.command(.finish, sequence: 2, elapsed: 60_000, timerID: "local-timer")
+        state.pendingCommands = [start, finish]
+        state.recordNeverSentCommand(id: start.id)
+        state.recordNeverSentCommand(id: finish.id)
+        let op = TaskOperation(
+            id: "task-op-bootstrap-day-plan",
+            taskId: task.id.uuidString.lowercased(),
+            type: .upsert,
+            title: task.title,
+            occurredAt: TestFixtures.anchor,
+            hlcWallMs: 1_000_002,
+            hlcCounter: 0
+        )
+        state.pendingTaskOperations = [op]
+        state.recordNeverSentTaskOperation(id: op.id)
+        defaults.set(try JSONEncoder.api.encode(state), forKey: PersistedStateLoader.storageKey)
+        let dayPlan = DayPlanState(plans: [plan], pendingEdits: [:], incarnation: String(repeating: "a", count: 64))
+        defaults.set(try JSONEncoder().encode(dayPlan), forKey: DayPlanState.storageKey)
+    }
+
+    private func verifyDayPlanSyncStatus(
+        host: String,
+        expectedPending: Int,
+        expectedLabel: String
+    ) async throws {
+        let suite = "day-plan-status-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let serverTask = try #require(FocusTask(title: "Server task"))
+        try seedSignedInDayPlanState(defaults: defaults, serverTask: serverTask)
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [DayPlanSyncStatusStub.self]
+        let session = URLSession(configuration: config)
+        defer { session.cancelRequestsKeepingSessionValid() }
+        let api = APIClient(baseURL: try #require(URL(string: "https://\(host)")), session: session, keychain: StaticTokenStore())
+        let model = AppModel(api: api, defaults: defaults, alarmScheduler: RecordingAlarmScheduler(), now: { Date(timeIntervalSince1970: 1_800_000_000) })
+        await model.restore()
+        #expect(model.pendingChangeCount == expectedPending, "\(host)")
+        #expect(model.syncLabel == expectedLabel, "\(host)")
+        await model.stopCentralizedReplicationForTesting()
+    }
+
+    private func verifyInFlightLocalTaskPlanPreserved() async throws {
+        let suite = "day-plan-inflight-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let serverTask = try #require(FocusTask(title: "Server task"))
+        let localTask = try #require(FocusTask(title: "Created while syncing"))
+        try seedSignedInDayPlanState(defaults: defaults, serverTask: serverTask)
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [DayPlanSyncStatusStub.self]
+        let session = URLSession(configuration: config)
+        defer { session.cancelRequestsKeepingSessionValid() }
+        let api = APIClient(baseURL: try #require(URL(string: "https://inflight.invalid")), session: session, keychain: StaticTokenStore())
+        let model = AppModel(api: api, defaults: defaults, alarmScheduler: RecordingAlarmScheduler(), now: { Date(timeIntervalSince1970: 1_800_000_000) })
+        let results = InFlightResultBox()
+        DayPlanSyncStatusStub.resetInFlightSyncGate()
+        DayPlanSyncStatusStub.setInFlightHook {
+            let group = DispatchGroup()
+            group.enter()
+            Task { @MainActor in
+                let added = await model.addTask(localTask.title, selectForTimer: false)
+                let planned = model.planTask(localTask.id, position: .first)
+                results.record(added: added, planned: planned)
+                group.leave()
+            }
+            group.wait()
+        }
+        defer { DayPlanSyncStatusStub.setInFlightHook(nil) }
+        await model.restore()
+        let localID = localTask.id.uuidString.lowercased()
+        #expect(results.added)
+        #expect(results.planned)
+        #expect(model.dayPlanState.plans.contains { $0.taskId == localID })
+        #expect(model.dayPlanState.pendingEdits[localID] != nil)
+        #expect(model.pendingChangeCount == 3)
+        #expect(model.syncLabel == "3 changes waiting")
+        await model.stopCentralizedReplicationForTesting()
+    }
+
+    private func seedSignedInDayPlanState(defaults: UserDefaults, serverTask: FocusTask) throws {
+        var state = PersistedTimerState.fresh()
+        state.cachedUser = TestFixtures.user
+        state.tasks = [serverTask]
+        state.knownTasks = [serverTask]
+        defaults.set(try JSONEncoder.api.encode(state), forKey: PersistedStateLoader.storageKey)
+        let serverEdit = makePlan(taskID: serverTask.id.uuidString.lowercased(), rank: 0, estimate: 2, suffix: 1, updatedAtMs: 1_800_000_000_000)
+        let dayPlan = DayPlanState(plans: [serverEdit], pendingEdits: [serverEdit.taskId: serverEdit], incarnation: DayPlanSyncStatusStub.account)
+        defaults.set(try JSONEncoder().encode(dayPlan), forKey: DayPlanState.storageKey)
+    }
+}
+
+private final class InFlightResultBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _added = false
+    private var _planned = false
+
+    var added: Bool { lock.withLock { _added } }
+    var planned: Bool { lock.withLock { _planned } }
+
+    func record(added: Bool, planned: Bool) {
+        lock.withLock {
+            _added = added
+            _planned = planned
+        }
+    }
+}
+
+private final class DayPlanSyncStatusStub: URLProtocol, @unchecked Sendable {
+    static let account = String(repeating: "c", count: 64)
+    static let serverTaskID = FocusTask(title: "Server task")!.id.uuidString.lowercased()
+    private static let lock = NSLock()
+    private nonisolated(unsafe) static var inFlightHook: (@Sendable () -> Void)?
+    private nonisolated(unsafe) static var inFlightSyncCount = 0
+
+    static func resetInFlightSyncGate() {
+        lock.lock()
+        inFlightSyncCount = 0
+        lock.unlock()
+    }
+
+    static func setInFlightHook(_ hook: (@Sendable () -> Void)?) {
+        lock.lock()
+        inFlightHook = hook
+        lock.unlock()
+    }
+
+    private static func nextInFlightSyncCount() -> Int {
+        lock.lock()
+        inFlightSyncCount += 1
+        let count = inFlightSyncCount
+        lock.unlock()
+        return count
+    }
+
+    private static func takeInFlightHook() -> (@Sendable () -> Void)? {
+        lock.lock()
+        let hook = inFlightHook
+        inFlightHook = nil
+        lock.unlock()
+        return hook
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        guard let url = request.url else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badURL))
+            return
+        }
+        let host = url.host ?? ""
+        if url.path == "/api/v1/me" {
+            respond(url: url, status: 200, headers: [:], body: Self.meBody)
+            return
+        }
+        if url.path == "/api/v1/sync" {
+            if host == "inflight.invalid", Self.nextInFlightSyncCount() > 1 {
+                client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
+                return
+            }
+            let headers = host == "legacy.invalid" ? [:] : ["X-Pomodorough-Task-Plans": "1"]
+            respond(url: url, status: 200, headers: headers, body: Self.syncBody)
+            return
+        }
+        if url.path == "/api/v1/task-plans" {
+            if host == "inflight.invalid", let hook = Self.takeInFlightHook() {
+                hook()
+            }
+            if host == "fail.invalid" {
+                respond(url: url, status: 500, headers: [:], body: Data("{}".utf8))
+            } else {
+                respond(url: url, status: 200, headers: ["X-Pomodorough-Task-Plans": "1"], body: Data("{\"plans\":[]}".utf8))
+            }
+            return
+        }
+        respond(url: url, status: 200, headers: [:], body: Data("{}".utf8))
+    }
+
+    override func stopLoading() {}
+
+    private func respond(url: URL, status: Int, headers: [String: String], body: Data) {
+        guard let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: headers) else { return }
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: body)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    private static let meBody = Data("""
+    {"user":{"id":"\(TestFixtures.user.id)","email":"\(TestFixtures.user.email)","name":"\(TestFixtures.user.name)","avatarUrl":"\(TestFixtures.user.avatarUrl)"},"csrfToken":"csrf"}
+    """.utf8)
+
+    private static let syncBody = Data("""
+    {"serverTime":"2027-01-15T08:00:00.000Z","serverHlcWallMs":1800000000000,"serverHlcCounter":0,"canonicalHlcWallMs":1800000000000,"canonicalHlcCounter":0,"revision":1,"accountIncarnation":"\(account)","canonicalTimer":null,"tasks":[{"id":"\(serverTaskID)","title":"Server task"}],"history":[],"durationsMs":{"focus":1500000,"short_break":300000,"long_break":900000},"autoStartBreaks":false,"selectedTaskId":null,"acknowledgements":[],"taskAcknowledgements":[],"durationAcknowledgements":[],"autoStartAcknowledgements":[],"selectedTaskAcknowledgements":[]}
+    """.utf8)
 }
 
 private final class TaskPlanAPIStub: URLProtocol, @unchecked Sendable {

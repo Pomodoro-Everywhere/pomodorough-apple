@@ -6,6 +6,7 @@ struct TaskPlansSnapshot: Decodable, Sendable {
 
 struct DayPlanState: Codable, Equatable, Sendable {
     static let storageKey = "task-day-plans-v1"
+    static let maxBatchSize = 256
 
     var plans: [TaskPlan] = []
     var pendingEdits: [String: TaskPlan] = [:]
@@ -50,7 +51,20 @@ struct DayPlanState: Codable, Equatable, Sendable {
         let sortedKeys = pendingEdits.keys
             .filter { serverKnownTaskIDs.contains($0.lowercased()) }
             .sorted()
-        return sortedKeys.prefix(256).compactMap { pendingEdits[$0] }
+        return sortedKeys.prefix(Self.maxBatchSize).compactMap { pendingEdits[$0] }
+    }
+
+    mutating func restoreAfterBootstrap(liveTaskIDs: Set<String>) {
+        let live = Set(liveTaskIDs.map { $0.lowercased() })
+        incarnation = nil
+        plans = plans.filter { live.contains($0.taskId.lowercased()) }
+        pendingEdits = pendingEdits.filter { live.contains($0.key.lowercased()) }
+        for plan in plans {
+            let key = plan.taskId.lowercased()
+            if pendingEdits[key] == nil {
+                pendingEdits[key] = plan
+            }
+        }
     }
 
     mutating func applyServerSnapshot(
@@ -60,20 +74,61 @@ struct DayPlanState: Codable, Equatable, Sendable {
         nowMs: Int64,
         core: SharedCore
     ) throws {
+        var nextPending = pendingEdits
         for edit in sent {
             let key = edit.taskId.lowercased()
-            if pendingEdits[key] == edit {
-                pendingEdits.removeValue(forKey: key)
+            if nextPending[key] == edit {
+                nextPending.removeValue(forKey: key)
             }
         }
-        let remaining = Array(pendingEdits.values.filter { liveTaskIDs.contains($0.taskId.lowercased()) })
-        let merged = try core.mergeTaskPlans(CoreTaskPlansInput(
-            taskIds: liveTaskIDs.sorted(),
-            plans: serverPlans,
-            changes: remaining,
-            nowMs: nowMs
-        ))
+        let live = Set(liveTaskIDs.map { $0.lowercased() })
+        let sortedLive = live.sorted()
+        let remaining = nextPending
+            .filter { live.contains($0.key.lowercased()) }
+            .sorted { $0.key < $1.key }
+            .map(\.value)
+        let merged = try Self.mergeInChunks(
+            serverPlans: serverPlans,
+            remaining: remaining,
+            liveTaskIDs: sortedLive,
+            nowMs: nowMs,
+            core: core
+        )
+        pendingEdits = nextPending
         plans = merged
+    }
+
+    private static func mergeInChunks(
+        serverPlans: [TaskPlan],
+        remaining: [TaskPlan],
+        liveTaskIDs: [String],
+        nowMs: Int64,
+        core: SharedCore
+    ) throws -> [TaskPlan] {
+        guard !remaining.isEmpty else {
+            return try core.mergeTaskPlans(CoreTaskPlansInput(
+                taskIds: liveTaskIDs,
+                plans: serverPlans,
+                changes: [],
+                nowMs: nowMs
+            ))
+        }
+        let remainingMaxUpdatedAtMs = remaining.map(\.updatedAtMs).max() ?? nowMs
+        let mergeNowMs = max(nowMs, remainingMaxUpdatedAtMs)
+        var current = serverPlans
+        var offset = 0
+        while offset < remaining.count {
+            let end = min(offset + maxBatchSize, remaining.count)
+            let chunk = Array(remaining[offset..<end])
+            current = try core.mergeTaskPlans(CoreTaskPlansInput(
+                taskIds: liveTaskIDs,
+                plans: current,
+                changes: chunk,
+                nowMs: mergeNowMs
+            ))
+            offset = end
+        }
+        return current
     }
 
     func estimate(for taskID: UUID) -> Int? {

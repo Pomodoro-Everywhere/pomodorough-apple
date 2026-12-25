@@ -132,10 +132,12 @@ private struct WidgetTimerDisplay {
         isOpenEnded: Bool,
         complete: Bool
     ) -> TimingMetrics {
-        let inOvertime = isOpenEnded && !complete && (timer.isPaused ? timer.remaining <= 0 : date >= timer.endsAt)
+        let inOvertime = isOpenEnded && !complete && (timer.isPaused ? timer.isPausedInFlowOvertime : date >= timer.endsAt)
         if inOvertime {
-            let flowLimit = timer.startedAt.addingTimeInterval(14_400)
-            let elapsed = timer.isPaused ? duration : min(14_400, max(duration, date.timeIntervalSince(timer.startedAt)))
+            let flowLimit = timer.flowLimit
+            let elapsed = timer.isPaused
+                ? (timer.pausedElapsed ?? duration)
+                : min(TimerActivityAttributes.ContentState.maxOpenEndedDuration, max(duration, date.timeIntervalSince(timer.startedAt)))
             let extra = max(0, elapsed - duration)
             let lap = duration > 0 ? (extra / duration).truncatingRemainder(dividingBy: 1) : 0
             return TimingMetrics(
@@ -575,7 +577,8 @@ private struct WidgetCountdown: View {
                 }
             } else if display.isFlowOvertime {
                 let seconds = max(0, Int(floor(display.overtime)))
-                Text("+" + Duration.seconds(seconds).formatted(.time(pattern: seconds >= 3600 ? .hourMinuteSecond : .minuteSecond)))
+                let formatted = "+" + Duration.seconds(seconds).formatted(.time(pattern: seconds >= 3600 ? .hourMinuteSecond : .minuteSecond))
+                Text(verbatim: formatted)
             } else if let interval = display.countdownInterval {
                 Text(timerInterval: interval)
             } else if !display.hasTimer {

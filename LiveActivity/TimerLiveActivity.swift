@@ -69,29 +69,17 @@ private struct ActivityDisplay {
         return DialTheme.widget(phase: phase).ring.color
     }
 
-    init(_ state: TimerActivityAttributes.ContentState, stale: Bool) {
-        let now = Date()
+    init(_ state: TimerActivityAttributes.ContentState, stale: Bool, now: Date = Date()) {
         phase = state.phase
         taskTitle = state.taskTitle
         paused = state.isPaused
-        let isOpenEnded = state.openEnded == true && state.phase == "focus"
-        let flowLimit = state.startedAt.addingTimeInterval(14_400)
-        let inOvertime = isOpenEnded && now >= state.endsAt && now < flowLimit
-        isFlowOvertime = inOvertime
-        complete = !paused && (isOpenEnded ? now >= flowLimit : stale)
-        if paused || complete {
-            interval = nil
-            countsDown = true
-        } else if inOvertime {
-            interval = state.endsAt...flowLimit
-            countsDown = false
-        } else {
-            interval = min(state.startedAt, state.endsAt)...state.endsAt
-            countsDown = true
-        }
-        remaining = complete ? 0 : (inOvertime ? max(0, now.timeIntervalSince(state.endsAt)) : state.remaining)
-        let duration = state.endsAt.timeIntervalSince(state.startedAt)
-        progress = !complete && duration > 0 ? min(1, max(0, state.remaining / duration)) : 0
+        let timing = state.liveActivityTiming(stale: stale, at: now)
+        interval = timing.interval
+        countsDown = timing.countsDown
+        remaining = timing.remaining
+        progress = timing.progress
+        complete = timing.complete
+        isFlowOvertime = timing.isFlowOvertime
     }
 
     @available(iOS 26.0, *)
@@ -220,9 +208,12 @@ private struct ActivityCountdown: View {
                     Text(timerInterval: interval, countsDown: display.countsDown)
                 }
             } else {
-                let seconds = max(0, Int(display.remaining.rounded(.up)))
+                let seconds = display.isFlowOvertime
+                    ? max(0, Int(floor(display.remaining)))
+                    : max(0, Int(display.remaining.rounded(.up)))
                 let formatted = Duration.seconds(seconds).formatted(.time(pattern: seconds >= 3600 ? .hourMinuteSecond : .minuteSecond))
-                Text(display.isFlowOvertime ? "+\(formatted)" : formatted)
+                let text = display.isFlowOvertime ? "+\(formatted)" : formatted
+                Text(verbatim: text)
             }
         }
         .monospacedDigit()
@@ -261,7 +252,7 @@ private struct ActivityProgress: View {
     var body: some View {
         Group {
             if let interval = display.interval {
-                ProgressView(timerInterval: interval, countsDown: true) {
+                ProgressView(timerInterval: interval, countsDown: display.countsDown) {
                     Text("Time remaining")
                 } currentValueLabel: { EmptyView() }
             } else {

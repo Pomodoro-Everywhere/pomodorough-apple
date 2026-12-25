@@ -207,9 +207,19 @@ struct TodayTaskListSection: View {
 
     private func startOrQueue(_ id: UUID) {
         selectedTaskID = nil
-        if model.isTimerActive {
+        Self.startOrQueue(id, model: model, today: today)
+    }
+
+    @MainActor
+    static func startOrQueue(_ id: UUID, model: AppModel, today: Date) {
+        if let active = model.activeTimer, model.isTimerActive {
             _ = model.planTask(id, position: .first, on: today)
-            _ = model.selectFocusTask(id, from: .tasksScreen)
+            if active.phase == .focus {
+                _ = model.assignFocus(
+                    FocusAssignment(id: id, timerID: active.id, surface: .tasksScreen),
+                    scope: .next
+                )
+            }
             return
         }
         guard model.selectedTaskID == id || model.selectFocusTask(id, from: .tasksScreen),

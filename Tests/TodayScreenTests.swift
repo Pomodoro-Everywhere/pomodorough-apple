@@ -68,6 +68,42 @@ struct TodayScreenTests {
         #expect(TodayScreen.stripHeight(for: wide, wide: true) > TodayScreen.stripHeight(for: phone, wide: false))
     }
 
+    @Test func startOrQueueDoesNotRetargetActiveFocusTimer() async throws {
+        let anchor = Date(timeIntervalSince1970: 1_798_030_000)
+        let suite = "today-start-or-queue-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let model = AppModel(defaults: defaults, now: { anchor }, uptime: { 100 })
+        #expect(await model.addTask("Current task", selectForTimer: true))
+        #expect(await model.addTask("Queued task", selectForTimer: false))
+        let currentID = try #require(model.tasks.first { $0.title == "Current task" }?.id)
+        let queuedID = try #require(model.tasks.first { $0.title == "Queued task" }?.id)
+
+        #expect(model.start())
+        #expect(model.activeTimer?.taskId?.lowercased() == currentID.uuidString.lowercased())
+
+        TodayTaskListSection.startOrQueue(queuedID, model: model, today: anchor)
+        #expect(model.activeTimer?.taskId?.lowercased() == currentID.uuidString.lowercased())
+        #expect(model.dayPlanLists(for: anchor).today.first?.taskId == queuedID.uuidString.lowercased())
+        #expect(model.selectedTaskID == queuedID)
+    }
+
+    @Test func sessionFeedbackReadsEstimateFromDayPlanStateOnly() async throws {
+        let suite = "session-feedback-estimate-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let model = AppModel(defaults: defaults, now: { Date(timeIntervalSince1970: 1_798_030_000) }, uptime: { 100 })
+        #expect(await model.addTask("Taxes", selectForTimer: false))
+        let taskID = try #require(model.tasks.first?.id)
+
+        model.setEstimate(9, for: taskID)
+        #expect(SessionFeedback.taskEstimate(for: taskID, in: model) == nil)
+        #expect(model.setPlanEstimate(3, for: taskID))
+        #expect(SessionFeedback.taskEstimate(for: taskID, in: model) == 3)
+        #expect(model.setPlanEstimate(nil, for: taskID))
+        #expect(SessionFeedback.taskEstimate(for: taskID, in: model) == nil)
+    }
+
 #if os(iOS)
     @Test func firstPlannedTaskAndDialFitAboveTheFoldAt390x844() async throws {
         let suite = "today-above-fold-\(UUID().uuidString)"

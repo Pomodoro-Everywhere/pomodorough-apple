@@ -9,7 +9,7 @@ struct TimerControls: View {
     @Environment(\.portraitTimerFocus) private var portraitTimerFocus
     @Environment(\.backToItOffer) private var backToItOffer
 
-    private enum GlassControlID: Hashable {
+    enum GlassControlID: Hashable {
         case primary
         case finish
         case stopSound
@@ -56,9 +56,17 @@ struct TimerControls: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.scenePhase) private var scenePhase
     @Namespace private var glassNamespace
 
     var body: some View {
+        let _ = scenePhase
+        TimelineView(.animation(minimumInterval: 0.5, paused: !needsFlowZeroTick)) { _ in
+            controlStack
+        }
+    }
+
+    private var controlStack: some View {
         VStack(spacing: 14) {
             if model.hasActiveFlowZeroAlert, group != .primaryOnly {
                 flowZeroAlertBanner
@@ -73,6 +81,39 @@ struct TimerControls: View {
         }
             .animation(reduceMotion ? nil : .spring(duration: 0.40, bounce: 0.0), value: secondaryRowState)
             .animateChange(of: model.selectedPhase)
+    }
+
+    private var needsFlowZeroTick: Bool {
+        Self.needsFlowZeroTick(for: model.activeTimer, isFlowOvertime: isFlowOvertime)
+    }
+
+    static func needsFlowZeroTick(for timer: CanonicalTimer?, isFlowOvertime: Bool) -> Bool {
+        guard let timer, timer.isOpenEnded, timer.status == .running else { return false }
+        return !isFlowOvertime
+    }
+
+    static func accessibilityTitle(
+        for glassID: GlassControlID,
+        title: String,
+        primaryTitle: String,
+        isFlowOvertime: Bool,
+        timerStatus: CanonicalTimer.Status?
+    ) -> String {
+        switch glassID {
+        case .primary:
+            return primaryTitle
+        case .finish:
+            if isFlowOvertime {
+                return timerStatus == .running
+                    ? String(localized: "Pause timer")
+                    : String(localized: "Resume timer")
+            }
+            return String(localized: "Finish timer")
+        case .cancel:
+            return String(localized: "Cancel timer")
+        default:
+            return title
+        }
     }
 
     private var flowZeroAlertBanner: some View {
@@ -464,7 +505,13 @@ struct TimerControls: View {
                 .frame(maxWidth: .infinity, minHeight: compact ? 32 : 44)
         }
             .font(.headline)
-        let accessibilityTitle = glassID == .primary ? primaryAccessibilityTitle : glassID == .finish ? String(localized: "Finish timer") : glassID == .cancel ? String(localized: "Cancel timer") : title
+        let accessibilityTitle = Self.accessibilityTitle(
+            for: glassID,
+            title: title,
+            primaryTitle: primaryAccessibilityTitle,
+            isFlowOvertime: isFlowOvertime,
+            timerStatus: model.canonicalTimer?.status
+        )
         return sizedButton(
             styledButton(button, prominent: prominent, glass: glass, glassID: glassID),
             accessibilityTitle: accessibilityTitle

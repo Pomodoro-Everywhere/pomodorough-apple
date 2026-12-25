@@ -99,6 +99,11 @@ struct SessionFeedback: ViewModifier {
     private static func shows(_ item: HistoryItem, on tab: MainTab) -> Bool {
         tab != .today || item.phase.isBreak
     }
+
+    @MainActor
+    static func taskEstimate(for id: UUID, in model: AppModel) -> Int? {
+        model.dayPlanState.estimate(for: id)
+    }
 }
 
 private struct SessionSummary: View {
@@ -184,7 +189,7 @@ private struct SessionSummary: View {
         if let id = item.taskId.flatMap(UUID.init(uuidString:)),
            let total = model.completedFocusSummaries().first(where: { UUID(uuidString: $0.id) == id }) {
             let title = model.taskContext(for: item)
-            if let estimate = model.taskBoardPlan.estimates[id] {
+            if let estimate = SessionFeedback.taskEstimate(for: id, in: model) {
                 Text("\(title) · \(total.completedPomodoros) of \(estimate)").lineLimit(2)
             } else {
                 Text("\(title) · \(total.completedPomodoros) sessions").lineLimit(2)

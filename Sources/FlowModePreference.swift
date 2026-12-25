@@ -27,12 +27,11 @@ enum FlowModePreference {
 
     static func overtimeText(_ overtime: TimeInterval) -> String {
         let seconds = max(0, Int64(floor(overtime)))
-        let formatted = String.localizedStringWithFormat(
-            String(localized: "timer.time.minutes_seconds", defaultValue: "%1$02lld:%2$02lld"),
+        return String.localizedStringWithFormat(
+            String(localized: "timer.time.overtime", defaultValue: "+%1$02lld:%2$02lld"),
             seconds / 60,
             seconds % 60
         )
-        return "+\(formatted)"
     }
 
     static func secondLapProgress(elapsed: TimeInterval, planned: TimeInterval) -> Double {

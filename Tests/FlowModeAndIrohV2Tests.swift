@@ -160,7 +160,66 @@ struct FlowModeAndIrohV2Tests {
         )
         #expect(watch.isInFlowOvertime(at: overtime) == true)
         #expect(watch.overtime(at: overtime) == 440)
+        #expect(watch.isInFlowOvertime(at: start.addingTimeInterval(1_499)) == false)
     }
+
+    @Test func timerControlsFlowVoiceOverLabelsAndZeroBoundaryTick() {
+        let anchor = Date(timeIntervalSince1970: 1_700_000_000)
+        let runningFlow = CanonicalTimer(
+            id: "t-flow", taskId: nil, phase: .focus, status: .running,
+            plannedDurationMs: 1_500_000, elapsedAtAnchorMs: 0, anchorAt: anchor,
+            lastIntent: nil, openEnded: true, startedAt: anchor
+        )
+        let pausedFlow = CanonicalTimer(
+            id: "t-flow", taskId: nil, phase: .focus, status: .paused,
+            plannedDurationMs: 1_500_000, elapsedAtAnchorMs: 1_940_000, anchorAt: anchor,
+            lastIntent: nil, openEnded: true, startedAt: anchor
+        )
+        #expect(TimerControls.accessibilityTitle(
+            for: .finish, title: "Pause", primaryTitle: "Finish", isFlowOvertime: true, timerStatus: .running
+        ) == String(localized: "Pause timer"))
+        #expect(TimerControls.accessibilityTitle(
+            for: .finish, title: "Resume", primaryTitle: "Finish", isFlowOvertime: true, timerStatus: .paused
+        ) == String(localized: "Resume timer"))
+        #expect(TimerControls.accessibilityTitle(
+            for: .finish, title: "Finish", primaryTitle: "Pause", isFlowOvertime: false, timerStatus: .running
+        ) == String(localized: "Finish timer"))
+        #expect(TimerControls.needsFlowZeroTick(for: runningFlow, isFlowOvertime: false) == true)
+        #expect(TimerControls.needsFlowZeroTick(for: runningFlow, isFlowOvertime: true) == false)
+        #expect(TimerControls.needsFlowZeroTick(for: pausedFlow, isFlowOvertime: false) == false)
+    }
+
+#if os(iOS)
+    @Test func liveActivityAndWidgetFreezePausedFlowOvertimeAndTransitionAtZero() {
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        let plannedEnd = start.addingTimeInterval(1_500)
+        let pausedTimer = CanonicalTimer(
+            id: "t-paused-flow", taskId: nil, phase: .focus, status: .paused,
+            plannedDurationMs: 1_500_000, elapsedAtAnchorMs: 1_940_000,
+            anchorAt: start.addingTimeInterval(1_940), lastIntent: nil, openEnded: true, startedAt: start
+        )
+        let pausedState = TimerActivityAttributes.ContentState(timer: pausedTimer, taskTitle: "Taxes")
+        #expect(pausedState.pausedElapsed == 1_940)
+        #expect(pausedState.isPausedInFlowOvertime == true)
+        #expect(pausedState.frozenFlowOvertime == 440)
+        let pausedTiming = pausedState.liveActivityTiming(stale: false, at: start.addingTimeInterval(5_000))
+        #expect(pausedTiming.isFlowOvertime == true)
+        #expect(pausedTiming.interval == nil)
+        #expect(pausedTiming.remaining == 440)
+
+        let runningState = TimerActivityAttributes.ContentState(
+            phase: "focus", taskTitle: "Taxes", startedAt: start, endsAt: plannedEnd,
+            remaining: 1_500, isPaused: false, openEnded: true
+        )
+        #expect(TimerLiveActivityCoordinator.staleDate(for: runningState, at: start.addingTimeInterval(600)) == plannedEnd)
+        #expect(TimerLiveActivityCoordinator.staleDate(for: runningState, at: plannedEnd) == runningState.flowLimit)
+        let zeroStaleTiming = runningState.liveActivityTiming(stale: true, at: plannedEnd.addingTimeInterval(-1))
+        #expect(zeroStaleTiming.isFlowOvertime == true)
+        #expect(zeroStaleTiming.complete == false)
+        #expect(zeroStaleTiming.countsDown == false)
+        #expect(zeroStaleTiming.interval == plannedEnd...runningState.flowLimit)
+    }
+#endif
 
     @Test @MainActor func openEndedFocusDoesNotAutoFinishAtZeroAndScalesBreak() throws {
         let anchor = Date(timeIntervalSince1970: 1_700_000_000)

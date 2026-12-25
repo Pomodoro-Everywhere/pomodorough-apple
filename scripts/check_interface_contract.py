@@ -99,16 +99,15 @@ def has_tagged_primary_destination(source: str, title: str, tab: str) -> bool:
 
 
 def macos_navigation_failures(main_container: str, app: str, commands: str) -> list[str]:
-    """MAC-01 and MAC-02: every section, Pattern included, is a toolbar
-    destination with a menu command, and Settings (Command-comma) opens
-    Pattern in the window instead of an inspector that resizes it. With no
-    focused window (menu bar only), the commands open the main window."""
+    """MAC-01 and MAC-02: every section (Today, Mountains, Settings) is a
+    toolbar destination with a menu command, and Settings (Command-comma)
+    opens Settings in the window instead of an inspector that resizes it.
+    With no focused window (menu bar only), the commands open the main window."""
     failures: list[str] = []
-    for title, tab in (("Timer", "timer"), ("Tasks", "tasks"), ("Settings", "pattern"),
-                       ("History", "history"), ("Sync", "network")):
+    for title, tab in (("Today", "today"), ("Mountains", "mountains"), ("Settings", "settings")):
         require(has_tagged_primary_destination(main_container, title, tab),
                 f"macOS {title} primary destination missing", failures)
-    require(".inspector(" not in main_container, "macOS Pattern must not open as an inspector", failures)
+    require(".inspector(" not in main_container, "macOS Settings must not open as an inspector", failures)
     require("setFrame(" not in main_container, "macOS navigation must not resize the window", failures)
     require(".focusedSceneValue(\\.macOSDestination" in main_container,
             "macOS window does not publish its sections to the menu commands", failures)
@@ -722,30 +721,34 @@ def main() -> int:
     failures.extend(validate_pseudo_fixture(catalog, pseudo_fixture))
     failures.extend(validate_source_coverage(ROOT, catalog))
 
-    for screen in ("TimerScreen.swift", "TasksScreen.swift", "ServicePatternScreen.swift", "HistoryScreen.swift"):
-        require(
-            re.search(r"\.primaryRouteAccountToolbar\(model:\s*model(?:\)|,\s*)", read(f"Sources/Views/{screen}")) is not None,
-            f"mobile primary route lacks Account toolbar: {screen}", failures,
-        )
-    # IOS27-22: list screens keep their content off an active fold; Timer
-    # splits its own card around it.
-    for screen in ("TasksScreen.swift", "ServicePatternScreen.swift", "HistoryScreen.swift"):
+    # IOS27-22: primary routes keep their content off an active fold.
+    for screen in ("TodayScreen.swift", "MountainsScreen.swift", "ServicePatternScreen.swift"):
         require(
             ".avoidsDisplayDivisions()" in read(f"Sources/Views/{screen}"),
             f"primary route lays content across the fold: {screen}", failures,
         )
 
-    modern_tabs = read("Sources/Views/ModernTabs.swift")
-    legacy_tabs = read("Sources/Views/LegacyTabs.swift")
-    for tabs, name in ((modern_tabs, "ModernTabs"), (legacy_tabs, "LegacyTabs")):
-        require(tabs.count('"Timer"') == 1, f"{name} Timer route mismatch", failures)
-        require(tabs.count('"Tasks"') == 1, f"{name} Tasks route mismatch", failures)
-        require(tabs.count('"Settings"') == 1, f"{name} Pattern route mismatch", failures)
-        require(tabs.count('"History"') == 1, f"{name} History route mismatch", failures)
-        require('"Sync"' not in tabs, f"{name} must not add Sync as a fifth mobile tab", failures)
+    today_screen = read("Sources/Views/TodayScreen.swift")
+    mountains_screen = read("Sources/Views/MountainsScreen.swift")
+    settings_screen = read("Sources/Views/ServicePatternScreen.swift")
+    main_container = read("Sources/Views/MainContainer.swift")
+    require("settingsButton" in today_screen and "today.settings-button" in today_screen,
+            "Today screen lacks Settings/Account entry button", failures)
+    require("SyncAttentionBanner(model: model)" in today_screen,
+            "Today screen lacks sync attention banner", failures)
+    require("SyncAttentionBanner(model: model)" in settings_screen
+            and "SettingsSyncCard(model: model)" in settings_screen,
+            "Settings screen lacks sync and account section", failures)
+    require("MountainsRidgeView(" in mountains_screen and "accessibleList(" in mountains_screen,
+            "Mountains screen lacks ridge view and accessible list", failures)
+    for route_view in ("TodayScreen(", "MountainsScreen(", "ServicePatternScreen("):
+        require(route_view in main_container, f"MainContainer lacks {route_view}", failures)
+    for legacy_host in ('"today"', '"timer"', '"tasks"', '"history"', '"mountains"',
+                        '"settings"', '"pattern"', '"sync"', '"network"', '"account"'):
+        require(legacy_host in main_container, f"MainContainer.route missing deep-link host {legacy_host}", failures)
 
     failures.extend(macos_navigation_failures(
-        read("Sources/Views/MainContainer.swift"),
+        main_container,
         read("Sources/PomodoroughApp.swift"),
         read("Sources/Views/MacOSAppCommands.swift"),
     ))
@@ -783,17 +786,8 @@ def main() -> int:
     require("https://pomodorough.egigoka.me/privacy" in account,
             "contractual privacy policy link missing", failures)
 
-    timer_screen = read("Sources/Views/TimerScreen.swift")
-    timer_card = read("Sources/Views/TimerMachineCard.swift")
-    require(
-        "model.syncAttention == nil ? Self.portraitMinimumHeight" in timer_screen
-        or "model.conflictMessage == nil ? Self.portraitMinimumHeight" in timer_screen,
-        "portrait conflict banner must defer to a content-sized card", failures,
-    )
-    require(
-        "minHeight: minimumHeight" in timer_card,
-        "portrait card must plumb minimumHeight", failures,
-    )
+    require("Self.dialDiameter(for:" in today_screen and "Self.stripHeight(for:" in today_screen,
+            "Today screen must size dial and mountain strip proportionally from container geometry", failures)
 
     pbx = read("Pomodorough.xcodeproj/project.pbxproj")
     project_yml = read("project.yml")

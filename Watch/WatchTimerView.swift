@@ -60,19 +60,10 @@ struct WatchTimerView: View {
         let hasTasks = !snapshot.tasks.isEmpty && !isLuminanceReduced
         return GeometryReader { geometry in
             let inset = geometry.size.width * 0.055
-            liveDial(snapshot)
-                .contentShape(Rectangle())
-                .onLongPressGesture { showingActions = canFinish }
-                .accessibilityActions {
-                    if canFinish { Button("Timer control") { showingActions = true } }
-                    if hasTasks { Button("Switch task") { showingTasks = true } }
-                }
+            liveDial(snapshot, canFinish: canFinish, hasTasks: hasTasks, inset: inset)
                 .overlay(alignment: .topLeading) { connectionOverlay(inset: inset) }
                 .overlay(alignment: .bottomLeading) {
                     if hasTasks { taskListButton.padding(inset) }
-                }
-                .overlay(alignment: .bottomTrailing) {
-                    if !isLuminanceReduced { primaryControl(snapshot).padding(inset) }
                 }
         }
         .ignoresSafeArea()
@@ -167,19 +158,51 @@ struct WatchTimerView: View {
         }
     }
 
-    private func liveDial(_ snapshot: WatchTimerSnapshot) -> some View {
+    private func liveDial(
+        _ snapshot: WatchTimerSnapshot,
+        canFinish: Bool,
+        hasTasks: Bool,
+        inset: CGFloat
+    ) -> some View {
         let phase = TimerPhase(rawValue: snapshot.status == "idle" ? snapshot.selectedPhase : snapshot.phase) ?? .focus
         return DialSkyTransition(phase: phase, isDimmed: isLuminanceReduced) { sky in
             if !snapshot.isRunning || isLuminanceReduced {
                 TimelineView(.everyMinute) { context in
-                    dial(snapshot, phase: phase, sky: sky, at: context.date)
+                    dialWithPrimaryControl(
+                        snapshot, phase: phase, sky: sky,
+                        canFinish: canFinish, hasTasks: hasTasks, inset: inset, at: context.date
+                    )
                 }
             } else {
                 TimelineView(.periodic(from: .now, by: 1)) { context in
-                    dial(snapshot, phase: phase, sky: sky, at: context.date)
+                    dialWithPrimaryControl(
+                        snapshot, phase: phase, sky: sky,
+                        canFinish: canFinish, hasTasks: hasTasks, inset: inset, at: context.date
+                    )
                 }
             }
         }
+    }
+
+    private func dialWithPrimaryControl(
+        _ snapshot: WatchTimerSnapshot,
+        phase: TimerPhase,
+        sky: DialSkyFrame,
+        canFinish: Bool,
+        hasTasks: Bool,
+        inset: CGFloat,
+        at date: Date
+    ) -> some View {
+        dial(snapshot, phase: phase, sky: sky, at: date)
+            .contentShape(Rectangle())
+            .onLongPressGesture { showingActions = canFinish }
+            .accessibilityActions {
+                if canFinish { Button("Timer control") { showingActions = true } }
+                if hasTasks { Button("Switch task") { showingTasks = true } }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if !isLuminanceReduced { primaryControl(snapshot, at: date).padding(inset) }
+            }
     }
 
     private func dial(_ snapshot: WatchTimerSnapshot, phase: TimerPhase, sky: DialSkyFrame, at date: Date) -> some View {
@@ -360,8 +383,8 @@ struct WatchTimerView: View {
         }
     }
 
-    private func primaryControl(_ snapshot: WatchTimerSnapshot) -> some View {
-        let isFlowOvertime = snapshot.isInFlowOvertime(at: .now)
+    private func primaryControl(_ snapshot: WatchTimerSnapshot, at date: Date) -> some View {
+        let isFlowOvertime = snapshot.isInFlowOvertime(at: date)
         return Button {
             if isFlowOvertime {
                 sync.send(.finish(timerId: snapshot.timerId))

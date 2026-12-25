@@ -19,6 +19,57 @@ struct MountainsTests {
         #expect(span.end.timeIntervalSince(span.start) == TimeInterval(expectedHours * 3_600))
     }
 
+    @Test func midnightDSTInAmericaHavanaNeverDriftsSubsequentDaysOrWeeks() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "America/Havana"))
+        let dstDay = try #require(calendar.date(from: DateComponents(year: 2026, month: 3, day: 8, hour: 12)))
+        let afterDST = try #require(calendar.date(from: DateComponents(year: 2026, month: 3, day: 12, hour: 12)))
+
+        let daySpan = try #require(MountainsSpans.build(range: .day, anchor: dstDay, calendar: calendar).first)
+        #expect(daySpan.end.timeIntervalSince(daySpan.start) == 23 * 3_600)
+        #expect(calendar.component(.hour, from: daySpan.end) == 0)
+
+        let week = MountainsSpans.build(range: .week, anchor: afterDST, calendar: calendar)
+        #expect(week.count == 7)
+        for span in week.dropFirst(3) {
+            #expect(calendar.component(.hour, from: span.start) == 0)
+            #expect(calendar.component(.hour, from: span.end) == 0)
+            #expect(span.end.timeIntervalSince(span.start) == 24 * 3_600)
+        }
+
+        let quarter = MountainsSpans.build(range: .quarter, anchor: afterDST, calendar: calendar)
+        #expect(quarter.count == 13)
+        let lastWeek = try #require(quarter.last)
+        #expect(calendar.component(.hour, from: lastWeek.end) == 0)
+    }
+
+    @Test func estimatedStartIsSanitizedForCoreAndHiddenInPeakDetail() throws {
+        let end = Date(timeIntervalSince1970: 1_798_030_000)
+        let start = end.addingTimeInterval(-1_500)
+        let estimated = HistoryItem(
+            id: "est-1", timerId: "t1", commandId: nil, taskId: nil, phase: .focus,
+            status: "completed", plannedDurationMs: 1_500_000,
+            completedAt: end, endedAt: end, elapsedMs: 1_500_000,
+            startedAt: start, startEstimated: true
+        )
+        let exact = HistoryItem(
+            id: "real-1", timerId: "t2", commandId: nil, taskId: nil, phase: .focus,
+            status: "completed", plannedDurationMs: 1_500_000,
+            completedAt: end, endedAt: end, elapsedMs: 1_500_000,
+            startedAt: start, startEstimated: false
+        )
+        let sanitized = MountainsSpans.sanitizeHistoryForLandscape([estimated, exact])
+        #expect(sanitized[0].startedAt == nil)
+        #expect(sanitized[0].startEstimated == nil)
+        #expect(sanitized[1].startedAt == start)
+        #expect(sanitized[1].startEstimated == nil)
+
+        let estPeak = CoreLandscapePeak(x: 5_000, y: 5_000, elapsedMs: 1_500_000, historyId: "est-1", startedAt: start, endedAt: end, span: nil, sessions: nil, longestHistoryId: nil)
+        let realPeak = CoreLandscapePeak(x: 5_000, y: 5_000, elapsedMs: 1_500_000, historyId: "real-1", startedAt: start, endedAt: end, span: nil, sessions: nil, longestHistoryId: nil)
+        #expect(MountainsScreen.peakDetail(estPeak, history: [estimated, exact]) == end.formatted(date: .omitted, time: .shortened))
+        #expect(MountainsScreen.peakDetail(realPeak, history: [estimated, exact]).contains("–"))
+    }
+
     @Test func allFiveRangesStayWithinCoreSpanBoundsAndAreNonOverlapping() throws {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = try #require(TimeZone(identifier: "UTC"))

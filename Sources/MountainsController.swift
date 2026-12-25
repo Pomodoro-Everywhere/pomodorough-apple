@@ -83,7 +83,7 @@ enum MountainsSpans {
             }
             let startText = first.formatted(.dateTime.month(.abbreviated).day())
             let endText = last.formatted(.dateTime.month(.abbreviated).day())
-            return "\(startText) – \(endText)"
+            return String(localized: "\(startText) – \(endText)")
         case .month:
             return anchor.formatted(.dateTime.month(.wide).year())
         case .year:
@@ -116,7 +116,8 @@ enum MountainsSpans {
 
     private static func weekSpans(anchor: Date, calendar: Calendar) -> [LocalLandscapeSpan] {
         let endDay = calendar.startOfDay(for: anchor)
-        let startDay = calendar.date(byAdding: .day, value: -6, to: endDay) ?? endDay
+        let shifted = calendar.date(byAdding: .day, value: -6, to: endDay) ?? endDay
+        let startDay = calendar.startOfDay(for: shifted)
         return consecutiveDaySpans(startingAt: startDay, count: 7, calendar: calendar)
     }
 
@@ -131,15 +132,17 @@ enum MountainsSpans {
 
     private static func quarterSpans(anchor: Date, calendar: Calendar) -> [LocalLandscapeSpan] {
         let weekInterval = calendar.dateInterval(of: .weekOfYear, for: anchor)
-        let currentWeekStart = weekInterval?.start ?? calendar.startOfDay(for: anchor)
-        let firstWeekStart = calendar.date(byAdding: .day, value: -7 * 12, to: currentWeekStart) ?? currentWeekStart
+        let currentWeekStart = calendar.startOfDay(for: weekInterval?.start ?? anchor)
+        let shiftedFirst = calendar.date(byAdding: .day, value: -7 * 12, to: currentWeekStart) ?? currentWeekStart
         var result: [LocalLandscapeSpan] = []
-        var cursor = firstWeekStart
+        var cursor = calendar.startOfDay(for: shiftedFirst)
         for _ in 0..<13 {
-            let next = calendar.date(byAdding: .day, value: 7, to: cursor)
+            let rawNext = calendar.date(byAdding: .day, value: 7, to: cursor)
                 ?? cursor.addingTimeInterval(7 * 24 * 60 * 60)
+            let next = calendar.startOfDay(for: rawNext)
             let label = cursor.formatted(.dateTime.month(.abbreviated).day())
-            let anchorEnd = calendar.date(byAdding: .day, value: 6, to: cursor) ?? cursor
+            let rawAnchorEnd = calendar.date(byAdding: .day, value: 6, to: cursor) ?? cursor
+            let anchorEnd = calendar.startOfDay(for: rawAnchorEnd)
             result.append(LocalLandscapeSpan(
                 start: cursor, end: next, label: label, drillDownRange: .week, drillDownAnchor: anchorEnd
             ))
@@ -152,8 +155,10 @@ enum MountainsSpans {
         let year = calendar.component(.year, from: anchor)
         var result: [LocalLandscapeSpan] = []
         for month in 1...12 {
-            guard let start = calendar.date(from: DateComponents(year: year, month: month, day: 1)),
-                  let end = calendar.date(byAdding: .month, value: 1, to: start) else { continue }
+            guard let rawStart = calendar.date(from: DateComponents(year: year, month: month, day: 1)),
+                  let interval = calendar.dateInterval(of: .month, for: rawStart) else { continue }
+            let start = interval.start
+            let end = interval.end
             let label = start.formatted(.dateTime.month(.abbreviated).year())
             result.append(LocalLandscapeSpan(
                 start: start, end: end, label: label, drillDownRange: .month, drillDownAnchor: start
@@ -181,8 +186,18 @@ enum MountainsSpans {
     }
 
     private static func nextDay(after dayStart: Date, calendar: Calendar) -> Date {
-        calendar.date(byAdding: .day, value: 1, to: dayStart)
+        calendar.dateInterval(of: .day, for: dayStart)?.end
+            ?? calendar.date(byAdding: .day, value: 1, to: dayStart)
             ?? dayStart.addingTimeInterval(24 * 60 * 60)
+    }
+
+    static func sanitizeHistoryForLandscape(_ history: [HistoryItem]) -> [HistoryItem] {
+        history.map { item in
+            var copy = item
+            copy.startedAt = item.knownStartedAt
+            copy.startEstimated = nil
+            return copy
+        }
     }
 }
 
@@ -196,7 +211,7 @@ extension AppModel {
         guard !spans.isEmpty else { return nil }
         let input = CoreLandscapeInput(
             spans: spans.map(\.coreSpan),
-            history: history
+            history: MountainsSpans.sanitizeHistoryForLandscape(history)
         )
         do {
             return try SharedCore.bundled().historyLandscape(input)

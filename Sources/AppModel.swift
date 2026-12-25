@@ -979,12 +979,22 @@ final class AppModel {
         return timerState.startedElsewhere(timer)
     }
 
+    private var pendingTaskCompletionCount: Int {
+        supportsTaskCompletionSync == false ? 0 : taskBoardPlan.pending.count
+    }
+
+    private var pendingDayPlanCount: Int {
+        supportsTaskPlanSync == false ? 0 : dayPlanState.pendingEdits.count
+    }
+
     var pendingChangeCount: Int {
         pendingCommandCount
             + timerState.pendingTaskOperations.count
             + pendingDurationOperationCount
             + pendingAutoStartOperationCount
             + pendingSelectedTaskOperationCount
+            + pendingTaskCompletionCount
+            + pendingDayPlanCount
     }
 
     /// The one sync state that needs the person now, or nil when sync is
@@ -1091,13 +1101,16 @@ final class AppModel {
         }
         if conflictMessage != nil { return String(localized: "Review conflict") }
         if completionSyncFailed { return String(localized: "Checkmarks waiting. Retry sync.") }
-        let localOnly = supportsTaskCompletionSync == false && !taskBoardPlan.pending.isEmpty
-        let waiting = pendingChangeCount + (localOnly ? 0 : taskBoardPlan.pending.count)
+        if planSyncFailed { return String(localized: "Day plan waiting. Retry sync.") }
+        let localOnlyCompletions = supportsTaskCompletionSync == false && !taskBoardPlan.pending.isEmpty
+        let localOnlyPlans = supportsTaskPlanSync == false && !dayPlanState.pendingEdits.isEmpty
+        let waiting = pendingChangeCount
         if waiting == 1 { return String(localized: "1 change waiting") }
         if waiting > 1 { return String(localized: "\(waiting) changes waiting") }
         if isOffline { return String(localized: "Offline") }
         if isSyncing { return String(localized: "Syncing") }
-        if localOnly { return String(localized: "Checkmarks saved on this device") }
+        if localOnlyCompletions { return String(localized: "Checkmarks saved on this device") }
+        if localOnlyPlans { return String(localized: "Day plan saved on this device") }
         if let lastAccountSync, now().timeIntervalSince(lastAccountSync) < 60 {
             return String(localized: "Synced just now")
         }
@@ -3512,7 +3525,8 @@ final class AppModel {
                     planSyncFailed = false
                     return
                 }
-                let live = serverTaskIDs.intersection(tasks.map { $0.id.uuidString.lowercased() })
+                let localTaskIDs = Set(tasks.map { $0.id.uuidString.lowercased() })
+                let live = serverTaskIDs.union(localTaskIDs)
                 try dayPlanState.applyServerSnapshot(snapshot.plans, sent: sent, liveTaskIDs: live, nowMs: nowMs, core: core)
                 saveDayPlanState()
                 planSyncFailed = false
@@ -4861,21 +4875,40 @@ final class AppModel {
         )
         let localPlan = taskBoardPlan
         let localOrder = taskBoardOrder
+        let localDayPlan = dayPlanState
         try installBootstrapResolution(transition.state, clockSample: sampledResponse)
         if request.strategy != .keepRemote {
-            taskBoardPlan = localPlan
-            taskBoardPlan.incarnation = nil
-            taskBoardPlan.acceptedAtMs = [:]
-            taskBoardOrder = localOrder
-            for id in localPlan.done where localPlan.pending[id] == nil {
-                taskBoardPlan.setDone(true, id: id, at: 0)
-            }
-            pruneTaskBoardPreferences()
-            saveTaskBoardPreferences()
+            restoreLocalPlansAfterBootstrap(
+                taskBoardPlan: localPlan,
+                taskBoardOrder: localOrder,
+                dayPlanState: localDayPlan
+            )
         }
         reconcileAlarm(from: previousTimer, to: activeTimer, at: effectivePhysicalNow() ?? receivedAt)
         watchSync.push()
         await sync(force: true)
+    }
+
+    private func restoreLocalPlansAfterBootstrap(
+        taskBoardPlan localPlan: TaskBoardPlan,
+        taskBoardOrder localOrder: [UUID],
+        dayPlanState localDayPlan: DayPlanState
+    ) {
+        taskBoardPlan = localPlan
+        taskBoardPlan.incarnation = nil
+        taskBoardPlan.acceptedAtMs = [:]
+        taskBoardOrder = localOrder
+        for id in localPlan.done where localPlan.pending[id] == nil {
+            taskBoardPlan.setDone(true, id: id, at: 0)
+        }
+        pruneTaskBoardPreferences()
+        saveTaskBoardPreferences()
+        var restoredDayPlan = localDayPlan
+        restoredDayPlan.restoreAfterBootstrap(
+            liveTaskIDs: Set(tasks.map { $0.id.uuidString.lowercased() })
+        )
+        dayPlanState = restoredDayPlan
+        saveDayPlanState()
     }
 
     private func handleBootstrapFailure(

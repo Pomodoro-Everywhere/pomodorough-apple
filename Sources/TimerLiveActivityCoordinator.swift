@@ -16,6 +16,7 @@ extension TimerActivityAttributes.ContentState {
         self.remaining = remaining
         isPaused = timer.status == .paused
         openEnded = timer.isOpenEnded ? true : nil
+        pausedElapsed = timer.status == .paused ? elapsedAtAnchor : nil
     }
 }
 
@@ -50,11 +51,7 @@ final class TimerLiveActivityCoordinator {
         if endedTracked { trackedActivityID = nil }
         guard let desired else { return }
         let state = TimerActivityAttributes.ContentState(timer: desired, taskTitle: taskTitle)
-        let staleDate: Date? = state.isPaused ? nil : (
-            desired.isOpenEnded
-                ? state.startedAt.addingTimeInterval(FlowModePreference.maxOpenEndedDuration)
-                : state.endsAt
-        )
+        let staleDate = Self.staleDate(for: state, at: .now)
         let content = ActivityContent(state: state, staleDate: staleDate)
         let step = TimerLiveActivityPolicy.step(
             for: desired,
@@ -148,6 +145,15 @@ final class TimerLiveActivityCoordinator {
 // Silent delivery kept: timer and alarm operation continue unaffected.
 // captureOnce: a denied Live Activity would otherwise spam on every sync.
 extension TimerLiveActivityCoordinator {
+    nonisolated static func staleDate(
+        for state: TimerActivityAttributes.ContentState,
+        at now: Date
+    ) -> Date? {
+        guard !state.isPaused else { return nil }
+        guard state.isOpenEndedFocus else { return state.endsAt }
+        return now < state.endsAt ? state.endsAt : state.flowLimit
+    }
+
     nonisolated static func startFailed(_ error: Error) {
         SentryCapture.captureOnce(key: "live-activity-start", error: error)
     }
@@ -193,6 +199,7 @@ struct TimerLiveActivityModifier: ViewModifier {
             .onChange(of: taskTitle) { synchronize() }
             .onChange(of: scenePhase) { synchronize() }
             .onChange(of: model.timerControlUsedInProcess) { synchronize() }
+            .onChange(of: model.hasActiveFlowZeroAlert) { synchronize() }
             .task {
                 if #available(iOS 26.0, *) {
                     for await _ in AlarmManager.shared.alarmUpdates {

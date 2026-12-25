@@ -8,7 +8,8 @@ enum TodayFinishedSessions {
         calendar: Calendar = .autoupdatingCurrent
     ) -> [HistoryItem] {
         let dayStart = calendar.startOfDay(for: date)
-        let dayEnd = calendar.date(byAdding: .day, value: 1, to: dayStart)
+        let dayEnd = calendar.dateInterval(of: .day, for: dayStart)?.end
+            ?? calendar.date(byAdding: .day, value: 1, to: dayStart)
             ?? dayStart.addingTimeInterval(24 * 60 * 60)
         return history
             .filter { item in

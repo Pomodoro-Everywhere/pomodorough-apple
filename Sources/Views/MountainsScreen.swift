@@ -212,13 +212,19 @@ struct MountainsScreen: View {
     }
 
     private func peakDetail(_ peak: CoreLandscapePeak) -> String {
+        Self.peakDetail(peak, history: model.history)
+    }
+
+    static func peakDetail(_ peak: CoreLandscapePeak, history: [HistoryItem]) -> String {
         if let sessions = peak.sessions {
             return String(localized: "\(sessions) sessions · \(TaskTimeText.compact(peak.elapsedMs))")
         }
-        if let started = peak.startedAt, let ended = peak.endedAt {
+        let matchedItem = peak.historyId.flatMap { id in history.first { $0.id == id } }
+        let knownStart = matchedItem != nil ? matchedItem?.knownStartedAt : peak.startedAt
+        if let started = knownStart, let ended = peak.endedAt {
             let startText = started.formatted(date: .omitted, time: .shortened)
             let endText = ended.formatted(date: .omitted, time: .shortened)
-            return "\(startText) – \(endText)"
+            return String(localized: "\(startText) – \(endText)")
         }
         if let ended = peak.endedAt {
             return ended.formatted(date: .omitted, time: .shortened)

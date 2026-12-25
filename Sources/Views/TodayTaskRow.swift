@@ -180,7 +180,7 @@ struct TodayTaskRow: View {
         if let futureDayLabel {
             parts.append(futureDayLabel)
         }
-        return parts.joined(separator: ", ")
+        return ListFormatter.localizedString(byJoining: parts)
     }
 }
 
