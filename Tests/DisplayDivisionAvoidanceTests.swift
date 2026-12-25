@@ -82,7 +82,7 @@ struct DisplayDivisionAvoidanceTests {
             .appending(path: "Sources/Views")
         let backdropScreens = [
             "ServicePatternScreen.swift",
-            "MountainsPlaceholderScreen.swift",
+            "MountainsScreen.swift",
             "NetworkScreen.swift",
         ]
         for fileName in backdropScreens + ["TodayScreen.swift"] {

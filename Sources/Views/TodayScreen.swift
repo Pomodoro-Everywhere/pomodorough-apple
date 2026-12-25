@@ -220,13 +220,19 @@ struct TodayMountainsStrip: View {
     let openMountains: () -> Void
 
     var body: some View {
-        Button(action: openMountains) {
-            ZStack(alignment: .bottomLeading) {
-                Rectangle()
-                    .fill(DialSpec.focus.peaks.color.opacity(0.18))
-                Rectangle()
-                    .fill(DialSpec.focus.valley.color.opacity(0.32))
-                    .frame(height: max(4, height * 0.22))
+        let spans = MountainsSpans.build(range: .day, anchor: today)
+        let landscape = model.landscape(for: spans)
+        return Button(action: openMountains) {
+            Group {
+                if let landscape {
+                    MountainsRidgeView(
+                        landscape: landscape,
+                        nowFraction: MountainsSpans.nowFraction(in: landscape.window, now: today),
+                        interactive: false
+                    )
+                } else {
+                    Rectangle().fill(DialSpec.focus.peaks.color.opacity(0.18))
+                }
             }
             .frame(maxWidth: .infinity, minHeight: 44, maxHeight: height)
             .contentShape(.rect)
