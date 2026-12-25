@@ -44,7 +44,7 @@ struct TypedStartTests {
         #expect(executed?.action == .plan)
         #expect(model.activeTimer?.id == runningID)
         #expect(model.activeTimer?.status == .running)
-        #expect(model.taskBoardOrder.first == landlordID)
+        #expect(model.dayPlanLists().today.first?.taskId == landlordID.uuidString.lowercased())
     }
 
     @Test func doneMatchedTaskReopensBeforeStartingAndCoreCleansTitle() async throws {

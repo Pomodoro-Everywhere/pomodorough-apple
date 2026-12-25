@@ -118,6 +118,20 @@ actor APIClient: LogoutRevoking, LogoutSessionDetaching {
         }
     }
 
+    func syncTaskPlans(
+        _ changes: [TaskPlan], incarnation: String
+    ) async throws -> TaskPlansSnapshot? {
+        do {
+            let result = try await perform(
+                "/api/v1/task-plans", method: "POST", body: ["changes": changes],
+                authenticated: true, reportsMissingRoute: true, incarnation: incarnation
+            )
+            return try JSONDecoder.apiResponse(TaskPlansSnapshot.self, from: result.data)
+        } catch is MissingRouteError {
+            return nil
+        }
+    }
+
     func bootstrap(_: SyncRequest) async throws -> TimedHTTPResponse<BootstrapResponse> {
         do {
             let response: TimedHTTPResponse<BootstrapResponse> = try await sendTimed(
@@ -447,7 +461,8 @@ actor APIClient: LogoutRevoking, LogoutSessionDetaching {
             requestWall: requestWall,
             requestUptime: requestUptime,
             responseUptime: responseUptime,
-            supportsTaskCompletions: result.supportsTaskCompletions
+            supportsTaskCompletions: result.supportsTaskCompletions,
+            supportsTaskPlans: result.supportsTaskPlans
         )
     }
 
@@ -492,6 +507,7 @@ actor APIClient: LogoutRevoking, LogoutSessionDetaching {
         }
         return HTTPResult(
             supportsTaskCompletions: http.value(forHTTPHeaderField: "X-Pomodorough-Task-Completions") == "1",
+            supportsTaskPlans: http.value(forHTTPHeaderField: "X-Pomodorough-Task-Plans") == "1",
             data: data,
             requestWall: requestWall,
             requestUptime: requestUptime,
@@ -603,6 +619,7 @@ struct TimedHTTPResponse<Value: Sendable>: Sendable {
     let requestUptime: TimeInterval
     let responseUptime: TimeInterval
     var supportsTaskCompletions = false
+    var supportsTaskPlans = false
 
     func map<Mapped: Sendable>(_ transform: (Value) throws -> Mapped) rethrows -> TimedHTTPResponse<Mapped> {
         TimedHTTPResponse<Mapped>(
@@ -610,13 +627,15 @@ struct TimedHTTPResponse<Value: Sendable>: Sendable {
             requestWall: requestWall,
             requestUptime: requestUptime,
             responseUptime: responseUptime,
-            supportsTaskCompletions: supportsTaskCompletions
+            supportsTaskCompletions: supportsTaskCompletions,
+            supportsTaskPlans: supportsTaskPlans
         )
     }
 }
 
 private struct HTTPResult: Sendable {
     let supportsTaskCompletions: Bool
+    let supportsTaskPlans: Bool
     let data: Data
     let requestWall: Date?
     let requestUptime: TimeInterval?

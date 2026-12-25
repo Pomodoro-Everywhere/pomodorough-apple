@@ -338,12 +338,15 @@ final class AppModel {
     private(set) var historyStarts: [String: Date] = [:]
     private(set) var taskBoardOrder: [UUID] = []
     private(set) var taskBoardPlan = TaskBoardPlan()
+    var dayPlanState = DayPlanState()
     var taskBoardDone: Set<UUID> { taskBoardPlan.done }
     private(set) var lastAccountSync: Date?
     private(set) var completionSyncFailed = false
+    private(set) var planSyncFailed = false
     /// A 401 ended the session. Cleared by the next sign-in or a sign-out.
     private(set) var signInExpired = false
     private var supportsTaskCompletionSync: Bool?
+    private var supportsTaskPlanSync: Bool?
     /// IOS27-23: the person used a timer control in this process, from the
     /// Timer screen, the menu bar, a widget link or the Watch. A timer change
     /// that sync or automatic completion delivers leaves it false. It never
@@ -1156,6 +1159,14 @@ final class AppModel {
         try SharedCore.bundled().parseStart(input)
     }
 
+    var currentLocalDate: Date {
+        effectivePhysicalNow() ?? now()
+    }
+
+    func reportDayPlanClockError() {
+        reportInvalidLocalClock()
+    }
+
     func toggleTaskBoardDone(_ id: UUID) {
         setTaskBoardDone(!taskBoardDone.contains(id), id: id)
     }
@@ -1176,16 +1187,7 @@ final class AppModel {
     }
 
     func planTaskForTypedStart(_ id: UUID, position: CoreStartParsePosition) {
-        let date = effectivePhysicalNow() ?? now()
-        taskBoardPlan.pinned[id] = date
-        var order = taskBoardOrder.filter { $0 != id }
-        if position == .first {
-            order.insert(id, at: 0)
-        } else {
-            order.append(id)
-        }
-        taskBoardOrder = order
-        saveTaskBoardPreferences()
+        _ = planTask(id, position: position == .first ? .first : .last)
     }
 
     func togglePin(_ id: UUID, on date: Date) {
@@ -1204,16 +1206,43 @@ final class AppModel {
     func clearTaskBoardPreferences() {
         taskBoardOrder = []
         taskBoardPlan = TaskBoardPlan()
+        dayPlanState = DayPlanState()
         lastAccountSync = nil
         supportsTaskCompletionSync = nil
+        supportsTaskPlanSync = nil
         completionSyncFailed = false
+        planSyncFailed = false
         defaults.removeObject(forKey: TaskBoardPlan.storageKey)
+        defaults.removeObject(forKey: DayPlanState.storageKey)
         defaults.removeObject(forKey: Self.taskBoardOrderKey)
         defaults.removeObject(forKey: Self.taskBoardDoneKey)
     }
 
+    func saveDayPlanState() {
+        do {
+            defaults.set(try JSONEncoder().encode(dayPlanState), forKey: DayPlanState.storageKey)
+        } catch {
+            Self.logger.error("Day plan save failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
+            errorMessage = String(localized: "Couldn’t save day plan.")
+        }
+    }
+
+    private func loadDayPlanState() {
+        guard let stored = defaults.data(forKey: DayPlanState.storageKey) else {
+            dayPlanState = DayPlanState()
+            return
+        }
+        do {
+            dayPlanState = try JSONDecoder().decode(DayPlanState.self, from: stored)
+        } catch {
+            Self.logger.error("Day plan load failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
+            dayPlanState = DayPlanState()
+        }
+    }
+
     private func loadTaskBoardPreferences() {
         historyStarts = defaults.dictionary(forKey: Self.historyStartsKey) as? [String: Date] ?? [:]
+        loadDayPlanState()
         let rawOrder = defaults.string(forKey: Self.taskBoardOrderKey) ?? ""
         let rawDone = defaults.string(forKey: Self.taskBoardDoneKey) ?? ""
         taskBoardOrder = Self.parseTaskBoardUUIDs(rawOrder)
@@ -1815,7 +1844,9 @@ final class AppModel {
             return false
         }
         guard renamed.id != task.id else { return true }
-        return performWorkspaceMutation(.renameTask(task, renamed.title))
+        guard performWorkspaceMutation(.renameTask(task, renamed.title)) else { return false }
+        applyDayPlanRename(oldID: task.id, newID: renamed.id)
+        return true
     }
 
     func task(forTimerID timerID: String) -> FocusTask? {
@@ -3436,8 +3467,70 @@ final class AppModel {
         if !centralizedWorkspace.hasPendingOperations {
             lastAccountSync = now()
             await syncTaskCompletions(sampledResponse, lease: lease)
+            await syncTaskPlans(sampledResponse, lease: lease)
         }
         return true
+    }
+
+    private func syncTaskPlans(
+        _ response: TimedHTTPResponse<SyncResponse>, lease: CentralizedAccountSessionCoordinator.SyncLease
+    ) async {
+        guard let account = response.value.accountIncarnation,
+              account.utf8.count == 64, account.allSatisfy(\.isHexDigit) else {
+            supportsTaskPlanSync = false
+            planSyncFailed = false
+            return
+        }
+        let serverTaskIDs = Set(response.value.tasks.map { $0.id.uuidString.lowercased() })
+        let localTaskIDs = Set(tasks.map { $0.id.uuidString.lowercased() })
+        if dayPlanState.incarnation != account {
+            dayPlanState.bind(to: account)
+            saveDayPlanState()
+        }
+        dayPlanState.pruneUnreferencedPendingEdits(localTaskIDs: localTaskIDs, serverTaskIDs: serverTaskIDs)
+        supportsTaskPlanSync = response.supportsTaskPlans
+        guard response.supportsTaskPlans else {
+            planSyncFailed = false
+            return
+        }
+        await uploadTaskPlanBatches(serverTaskIDs: serverTaskIDs, account: account, response: response, lease: lease)
+    }
+
+    private func uploadTaskPlanBatches(
+        serverTaskIDs: Set<String>,
+        account: String,
+        response: TimedHTTPResponse<SyncResponse>,
+        lease: CentralizedAccountSessionCoordinator.SyncLease
+    ) async {
+        do {
+            let core = try SharedCore.bundled()
+            let nowMs = WireBounds.physicalMilliseconds(for: response.value.serverTime) ?? 0
+            repeat {
+                let sent = dayPlanState.batch(for: serverTaskIDs)
+                let snapshot = try await api.syncTaskPlans(sent, incarnation: account)
+                guard ownsPlanSync(lease, account: account) else { return }
+                guard let snapshot else {
+                    supportsTaskPlanSync = false
+                    planSyncFailed = false
+                    return
+                }
+                let live = serverTaskIDs.intersection(tasks.map { $0.id.uuidString.lowercased() })
+                try dayPlanState.applyServerSnapshot(snapshot.plans, sent: sent, liveTaskIDs: live, nowMs: nowMs, core: core)
+                saveDayPlanState()
+                planSyncFailed = false
+            } while !dayPlanState.batch(for: serverTaskIDs).isEmpty && !centralizedWorkspace.hasPendingOperations
+        } catch {
+            guard ownsPlanSync(lease, account: account) else { return }
+            planSyncFailed = true
+            Self.logger.error("Task plan sync failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
+        }
+    }
+
+    private func ownsPlanSync(_ lease: CentralizedAccountSessionCoordinator.SyncLease, account: String) -> Bool {
+        dayPlanState.incarnation == account && accountSessionCoordinator.ownsSyncLease(lease)
+            && accountSessionCoordinator.ownsCentralizedReplication(
+                lease.operation, modeGeneration: lease.modeGeneration, workspace: centralizedWorkspace
+            )
     }
 
     private func syncTaskCompletions(
