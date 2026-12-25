@@ -65,6 +65,7 @@ final class RoomReplicationController {
     private var revisionHints = RevisionHintCoalescer()
     private var revisionStreamTask: Task<Void, Never>?
     private var revisionStreamTaskID: UUID?
+    private var isRevisionStreamConnected = false
     private var remotePollingTask: Task<Void, Never>?
     private var retryTask: Task<Void, Never>?
     private var endpointStartupTask: Task<Void, Never>?
@@ -776,6 +777,7 @@ final class RoomReplicationController {
         revisionTask.task?.cancel()
         revisionStreamTask = nil
         revisionStreamTaskID = nil
+        isRevisionStreamConnected = false
         remotePollingTask?.cancel()
         remotePollingTask = nil
         return revisionTask
@@ -849,7 +851,8 @@ final class RoomReplicationController {
     private func pollingLoop(owner: RoomReplicationOwnership) async {
         while !Task.isCancelled, ownsCurrent(owner) {
             let interval = RemotePolling.interval(
-                isTimerActive: dependencies.centralizedState().isTimerActive
+                isTimerActive: dependencies.centralizedState().isTimerActive,
+                isStreamConnected: isRevisionStreamConnected
             )
             do {
                 try await dependencies.sleep(.seconds(interval))
@@ -901,10 +904,12 @@ final class RoomReplicationController {
         delay: Double
     ) async -> RevisionConnectionResult {
         var nextDelay = delay
+        defer { isRevisionStreamConnected = false }
         do {
             let events = try await dependencies.revisionEvents()
             for try await revision in events {
                 guard !Task.isCancelled, ownsCurrent(owner, streamID: streamID) else { return .stop }
+                isRevisionStreamConnected = true
                 nextDelay = 1
                 await receiveRevisionHint(revision)
             }
@@ -913,6 +918,11 @@ final class RoomReplicationController {
             return .stop
         } catch AppError.unauthorized {
             return await handleUnauthorizedRevisionStream(owner: owner, streamID: streamID)
+        } catch let rateLimited as RevisionStreamRateLimitError {
+            guard ownsCurrent(owner, streamID: streamID), !Task.isCancelled else { return .stop }
+            let backoff = max(nextDelay, rateLimited.retryAfterSeconds ?? 30)
+            Self.logger.warning("revision stream rate limited, backing off \(backoff, privacy: .public)s")
+            return .reconnect(after: backoff)
         } catch {
             guard ownsCurrent(owner, streamID: streamID), !Task.isCancelled else { return .stop }
             Self.logger.error("revision stream failed, reconnecting: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
