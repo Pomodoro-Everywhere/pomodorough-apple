@@ -42,6 +42,10 @@ class FleetCITests(unittest.TestCase):
         self.assertNotIn("-skip-testing:PomodoroughUITests", ios_cmd)
         self.assertIn("platform=watchOS Simulator,id=W1", dict(steps)["watchos-tests"])
 
+    def test_full_mode_fails_closed_without_watch_simulator(self) -> None:
+        with self.assertRaisesRegex(RuntimeError, "watchOS simulator"):
+            fleet_ci.build_xcode_steps("full", Path("/tmp/dd"), "platform=iOS Simulator,id=IOS1", None)
+
 
 if __name__ == "__main__":
     unittest.main()

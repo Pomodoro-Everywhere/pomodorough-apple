@@ -48,8 +48,16 @@ def verify_xcodegen_idempotence() -> tuple[str, int, float, str]:
         ["git", "diff", "--exit-code", "--", str(PROJECT)],
         cwd=ROOT, capture_output=True, text=True,
     )
-    out = (diff.stdout + diff.stderr).strip()
-    return "xcodegen-check", diff.returncode, time.monotonic() - started, out
+    untracked = subprocess.run(
+        ["git", "ls-files", "--others", "--exclude-standard", "--", str(PROJECT)],
+        cwd=ROOT, capture_output=True, text=True,
+    ).stdout.strip()
+    if diff.returncode != 0 or untracked:
+        subprocess.run(["git", "checkout", "--", str(PROJECT)], cwd=ROOT, check=False)
+        subprocess.run(["git", "clean", "-fdq", "--", str(PROJECT)], cwd=ROOT, check=False)
+        detail = "\n".join(part for part in ((diff.stdout + diff.stderr).strip(), untracked) if part)
+        return "xcodegen-check", 1, time.monotonic() - started, detail
+    return "xcodegen-check", 0, time.monotonic() - started, ""
 
 
 def build_xcode_steps(
@@ -73,7 +81,9 @@ def build_xcode_steps(
         ("ios-tests", run_fast_tests.xcodebuild_base("Pomodorough-iOS", ios_dest, ios_dd, pkgs) + ios_unit_extra + ["test"]),
         ("ios-compat", run_fast_tests.xcodebuild_base("PersistedStateCompatibility-iOS", ios_dest, ios_dd, pkgs) + ["test"]),
     ]
-    if mode == "full" and watch_dest:
+    if mode == "full":
+        if not watch_dest:
+            raise RuntimeError("No available watchOS simulator found for --mode full")
         steps.append(("watchos-tests", run_fast_tests.xcodebuild_base("Pomodorough-watchOS", watch_dest, watch_dd, pkgs) + ["test"]))
     return steps
 
