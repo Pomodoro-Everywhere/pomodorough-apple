@@ -149,6 +149,9 @@ private struct DeviceRemoteSecondaryButtons: View {
 /// Keeps the clock awake only while its timer runs; full screen on Mac.
 private struct ClockScreenAwake: ViewModifier {
     let model: AppModel
+#if os(macOS)
+    @State private var sleepAssertion: NSObjectProtocol?
+#endif
 
     func body(content: Content) -> some View {
         let awake = DeviceRole.keepsScreenAwake(role: .dial, timer: model.activeTimer)
@@ -160,11 +163,29 @@ private struct ClockScreenAwake: ViewModifier {
             .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
 #elseif os(macOS)
             .onAppear { Self.setFullScreen(true) }
-            .onDisappear { Self.setFullScreen(false) }
+            .onChange(of: awake, initial: true) { _, keep in
+                updateSleepAssertion(keep)
+            }
+            .onDisappear {
+                updateSleepAssertion(false)
+                Self.setFullScreen(false)
+            }
 #endif
     }
 
 #if os(macOS)
+    private func updateSleepAssertion(_ keep: Bool) {
+        if keep, sleepAssertion == nil {
+            sleepAssertion = ProcessInfo.processInfo.beginActivity(
+                options: .idleDisplaySleepDisabled,
+                reason: "Pomodorough clock"
+            )
+        } else if !keep, let token = sleepAssertion {
+            ProcessInfo.processInfo.endActivity(token)
+            sleepAssertion = nil
+        }
+    }
+
     private static func setFullScreen(_ wanted: Bool) {
         guard let window = NSApp.keyWindow ?? NSApp.mainWindow,
               window.styleMask.contains(.fullScreen) != wanted else { return }

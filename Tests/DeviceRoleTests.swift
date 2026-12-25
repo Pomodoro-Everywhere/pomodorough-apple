@@ -78,5 +78,6 @@ struct DeviceRoleTests {
         #expect(screenSource.contains("Spacer(minLength: 0)"))
         #expect(screenSource.contains(".neutralGlassButtonStyle()"))
         #expect(!screenSource.contains(".buttonStyle(.bordered)"))
+        #expect(screenSource.contains(".idleDisplaySleepDisabled"))
     }
 }

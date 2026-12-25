@@ -228,6 +228,9 @@ struct TimerControls: View {
             HStack(spacing: 14) {
                 if let backToIt {
                     backToItChoices(backToIt, glass: glass)
+                    if model.hasActiveCompletionAlert {
+                        controlButton(stopSoundTitle, symbol: "speaker.slash", glassID: .stopSound, prominent: false, glass: glass, action: model.stopSound)
+                    }
                 } else if model.isTimerActive {
                     finishCancelButtons(glass: glass)
                     if model.hasActiveCompletionAlert {
@@ -291,7 +294,9 @@ struct TimerControls: View {
                     finishCancelButtons(glass: glass)
                 }
                 if backToIt != nil {
-                    EmptyView()
+                    if model.hasActiveCompletionAlert {
+                        controlButton(stopSoundTitle, symbol: "speaker.slash", glassID: .stopSound, prominent: false, glass: glass, action: model.stopSound)
+                    }
                 } else if model.isTimerActive {
                     if model.hasActiveCompletionAlert {
                         controlButton(stopSoundTitle, symbol: "speaker.slash", glassID: .stopSound, prominent: false, glass: glass, action: model.stopSound)

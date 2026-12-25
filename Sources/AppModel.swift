@@ -949,13 +949,15 @@ final class AppModel {
     /// The one sync state that needs the person now, or nil when sync is
     /// quiet.
     var syncAttention: SyncAttention? {
-        SyncAttention.current(SyncAttention.Signals(
-            signInExpired: signInExpired,
+        let tracksQueueAge = (replicationMode == .centralized && isSignedIn)
+            || (replicationMode == .iroh && hasIrohRoom)
+        return SyncAttention.current(SyncAttention.Signals(
+            signInExpired: replicationMode == .centralized && signInExpired,
             needsAccountChoice: isHistoryResolutionBlocking || activeRoom?.conflict != nil,
             refusedChange: conflictMessage,
             storageFailed: snapshotLoadFailure != nil,
-            oldestPendingChange: timerState.oldestPendingChange,
-            now: Date()
+            oldestPendingChange: tracksQueueAge ? timerState.oldestPendingChange : nil,
+            now: now()
         ))
     }
 

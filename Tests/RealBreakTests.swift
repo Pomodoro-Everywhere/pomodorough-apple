@@ -64,6 +64,8 @@ struct RealBreakTests {
         let focus = TestFixtures.history(id: "focus", phase: .focus, durationMs: 60_000,
                                          elapsedMs: 60_000, date: TestFixtures.anchor)
         #expect(SessionFeedback.placement(for: rest, on: .timer) == .timerControls)
+        #expect(SessionFeedback.placement(for: rest, on: .timer, role: .remote) == .pageTop)
+        #expect(SessionFeedback.placement(for: rest, on: .timer, role: .dial) == .pageTop)
         #expect(SessionFeedback.placement(for: focus, on: .timer) == nil)
         #expect(SessionFeedback.placement(for: nil, on: .timer) == nil)
         for tab in [MainTab.tasks, .history, .pattern] {

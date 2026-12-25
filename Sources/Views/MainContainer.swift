@@ -40,7 +40,7 @@ struct MainContainer: View {
                 }
             }
 #endif
-            .modifier(SessionFeedback(model: model, selectedTab: activeTab))
+            .modifier(SessionFeedback(model: model, selectedTab: activeTab, role: role))
             .modifier(BreakNightScheme(model: model))
             .disabled(model.isHistoryResolutionBlocking)
             .confirmationDialog(

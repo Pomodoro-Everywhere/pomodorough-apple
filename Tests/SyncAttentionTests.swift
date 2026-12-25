@@ -91,4 +91,18 @@ struct SyncAttentionTests {
         #expect(AppModel.preview(.signedIn).syncAttention == nil)
         #expect(AppModel.preview(.local).syncAttention == nil)
     }
+
+    @Test @MainActor func signedOutLocalQueueNeverTriggersLongWaitBanner() throws {
+        var state = TimerControlFixture.state(seededTimerStatus: nil)
+        state.pendingDurationOperations = [TestFixtures.durationOperation(
+            id: "old-local-op", phase: .focus, durationMs: 60_000, wallMs: 1_000
+        )]
+        let fixture = try TimerControlFixture(
+            state: state,
+            now: Date(timeIntervalSince1970: 10 * 24 * 60 * 60)
+        )
+        defer { fixture.cleanUp() }
+        #expect(!fixture.model.isSignedIn)
+        #expect(fixture.model.syncAttention == nil)
+    }
 }
