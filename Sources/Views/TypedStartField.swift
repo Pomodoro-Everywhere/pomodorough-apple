@@ -7,6 +7,13 @@ struct TypedStartField: View {
     var onExecuted: ((CoreStartParseOutput) -> Void)? = nil
 
     @State private var parsed: CoreStartParseOutput?
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.breakNight) private var breakNight
+
+    private var surfaceFill: Color {
+        if let breakNight { return breakNight.surface.color }
+        return colorScheme == .dark ? DialSpec.shortBreak.surface.color : DialSpec.focus.surface.color
+    }
 
     private var previewText: String? {
         parsed.flatMap { TypedStartPreview.text(for: $0, model: model) }
@@ -40,8 +47,10 @@ struct TypedStartField: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
                 TextField(
-                    String(localized: "Type to start, for example 50 taxes"),
-                    text: $text
+                    "",
+                    text: $text,
+                    prompt: Text(String(localized: "Type to start, for example 50 taxes"))
+                        .foregroundStyle(PomodoroughTheme.secondaryText)
                 )
                 .focused(focus)
                 .textFieldStyle(.plain)
@@ -73,7 +82,7 @@ struct TypedStartField: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 6)
-        .background(.background, in: .rect(cornerRadius: 22))
+        .background(surfaceFill, in: .rect(cornerRadius: 22))
     }
 
     private var matchesList: some View {
@@ -91,7 +100,7 @@ struct TypedStartField: View {
                 .buttonStyle(.plain)
             }
         }
-        .background(.background, in: .rect(cornerRadius: 16))
+        .background(surfaceFill, in: .rect(cornerRadius: 16))
         .accessibilityIdentifier("typed-start-matches")
     }
 

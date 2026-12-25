@@ -190,11 +190,12 @@ struct WatchTimerView: View {
         let completed = snapshot.focusProgress(at: date)
         let status = statusCaption(for: snapshot, at: date)
         let spoken = snapshot.isRunning && !status.isEmpty ? status : spokenStatus(for: snapshot)
-        let header = WatchTaskSelection.headerTitle(
+        let baseHeader = WatchTaskSelection.headerTitle(
             for: snapshot,
             phase: phase,
             isLuminanceReduced: isLuminanceReduced
         )
+        let header = isFlowOvertime ? (title: String(localized: "Flow"), isTaskTitle: false) : baseHeader
         return dialBody(
             snapshot: snapshot,
             phase: phase,
@@ -253,8 +254,8 @@ struct WatchTimerView: View {
             ZStack {
                 ring(progress: progress, sky: sky)
                 VStack(spacing: 0) {
-                    dialCaption(isFlowOvertime ? String(localized: "Flow") : header.title, sky: sky, snapshot: snapshot, font: .caption.weight(.medium), in: layout.caption)
-                        .privacySensitive(!isFlowOvertime && header.isTaskTitle)
+                    dialCaption(header.title, sky: sky, snapshot: snapshot, font: .caption.weight(.medium), in: layout.caption)
+                        .privacySensitive(header.isTaskTitle)
                     countdownDigits(displayText, color: digits, in: layout.countdown)
                     focusDots(completed, fallback: status, in: layout.caption)
                 }
@@ -267,7 +268,11 @@ struct WatchTimerView: View {
             .frame(width: geometry.size.width, height: geometry.size.height)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(String(localized: "\(isFlowOvertime ? String(localized: "Flow") : phase.title), \(spoken)"))
+        .accessibilityLabel(
+            isFlowOvertime
+                ? String(localized: "Flow, \(spoken)")
+                : String(localized: "\(phase.title), \(spoken)")
+        )
         .accessibilityValue(dialValue(spokenText, completed: completed))
     }
 

@@ -11,12 +11,23 @@ struct TodayScreen: View {
     @AppStorage(DeviceRole.storageKey, store: DefaultStorageLocation.defaults)
     private var role = DeviceRole.full
 
-    @State private var today = Date.now
+    @State private var today: Date
     @State private var typedText = ""
     @State private var selectedTaskID: UUID?
     @State private var renameDraft: TaskRenameDraft?
     @State private var estimateTask: FocusTask?
     @FocusState private var typedFieldFocused: Bool
+
+    init(
+        model: AppModel,
+        openMountains: @escaping () -> Void,
+        openSettings: @escaping () -> Void
+    ) {
+        self.model = model
+        self.openMountains = openMountains
+        self.openSettings = openSettings
+        _today = State(initialValue: model.currentLocalDate)
+    }
 
     static let wideLayoutThreshold: CGFloat = 840
 
@@ -73,19 +84,27 @@ struct TodayScreen: View {
         .taskDeletionUndoWindow()
         .sheet(item: $estimateTask) { task in TodayEstimateSheet(model: model, task: task) }
         .taskRenameDialog(draft: $renameDraft, rename: commitRename)
-        .modifier(TaskBoardDayRefresh(today: $today))
+        .modifier(TaskBoardDayRefresh(today: $today, now: { model.currentLocalDate }))
         .onAppear { model.adoptLegacyDayPlanIfNeeded(on: today) }
         .onChange(of: model.tasks) { model.adoptLegacyDayPlanIfNeeded(on: today) }
     }
 
     private var topBar: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text("Today")
-                .font(.title2.weight(.bold))
-                .accessibilityAddTraits(.isHeader)
-            Text(today, format: .dateTime.weekday(.abbreviated).month(.abbreviated).day())
-                .font(.subheadline)
-                .foregroundStyle(PomodoroughTheme.secondaryText)
+        HStack(alignment: .center, spacing: 10) {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text("Today").font(.title2.weight(.bold)).accessibilityAddTraits(.isHeader)
+                    Text(today, format: .dateTime.weekday(.abbreviated).month(.abbreviated).day())
+                        .font(.subheadline)
+                        .foregroundStyle(PomodoroughTheme.secondaryText)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Today").font(.title2.weight(.bold)).accessibilityAddTraits(.isHeader)
+                    Text(today, format: .dateTime.weekday(.abbreviated).month(.abbreviated).day())
+                        .font(.subheadline)
+                        .foregroundStyle(PomodoroughTheme.secondaryText)
+                }
+            }
             Spacer(minLength: 8)
             if DeviceRole.offersClock(role: role, startedElsewhere: model.activeTimerStartedElsewhere) {
                 ShowAsClockButton()
@@ -185,7 +204,7 @@ struct TodayScreen: View {
 
     private var nowLine: some View {
         HStack(spacing: 8) {
-            Text(Date.now, format: .dateTime.hour().minute())
+            Text(today, format: .dateTime.hour().minute())
                 .font(.caption.weight(.semibold).monospacedDigit())
                 .foregroundStyle(PomodoroughTheme.signalText)
             Rectangle()
