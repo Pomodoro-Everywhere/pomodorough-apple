@@ -1148,18 +1148,44 @@ final class AppModel {
         saveTaskBoardPreferences()
     }
 
+    var isFlowModeEnabled: Bool {
+        FlowModePreference.isEnabled(in: defaults)
+    }
+
+    func parseStartWithCore(_ input: CoreStartParseInput) throws -> CoreStartParseOutput {
+        try SharedCore.bundled().parseStart(input)
+    }
+
     func toggleTaskBoardDone(_ id: UUID) {
+        setTaskBoardDone(!taskBoardDone.contains(id), id: id)
+    }
+
+    func setTaskBoardDone(_ done: Bool, id: UUID) {
         guard !isWorkspaceMutationBlocked, tasks.contains(where: { $0.id == id }) else { return }
+        guard taskBoardDone.contains(id) != done else { return }
         let date = effectivePhysicalNow() ?? now()
         guard let timestamp = WireBounds.physicalMilliseconds(for: date) else {
             reportInvalidLocalClock()
             return
         }
-        taskBoardPlan.setDone(!taskBoardDone.contains(id), id: id, at: timestamp)
+        taskBoardPlan.setDone(done, id: id, at: timestamp)
         saveTaskBoardPreferences()
         if replicationMode == .centralized, isSignedIn {
             Task { await sync(force: true) }
         }
+    }
+
+    func planTaskForTypedStart(_ id: UUID, position: CoreStartParsePosition) {
+        let date = effectivePhysicalNow() ?? now()
+        taskBoardPlan.pinned[id] = date
+        var order = taskBoardOrder.filter { $0 != id }
+        if position == .first {
+            order.insert(id, at: 0)
+        } else {
+            order.append(id)
+        }
+        taskBoardOrder = order
+        saveTaskBoardPreferences()
     }
 
     func togglePin(_ id: UUID, on date: Date) {

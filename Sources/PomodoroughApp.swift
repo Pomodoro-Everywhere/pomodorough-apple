@@ -33,6 +33,7 @@ struct PomodoroughApp: App {
 #if os(iOS)
         appModel.registerWidgetActions()
 #endif
+        appModel.registerStartFocusIntent()
         _model = State(initialValue: appModel)
     }
 

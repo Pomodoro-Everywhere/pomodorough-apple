@@ -1,0 +1,110 @@
+import SwiftUI
+
+struct TypedStartField: View {
+    let model: AppModel
+    @Binding var text: String
+    var focus: FocusState<Bool>.Binding
+    var onExecuted: ((CoreStartParseOutput) -> Void)? = nil
+
+    @State private var parsed: CoreStartParseOutput?
+
+    private var previewText: String? {
+        parsed.flatMap { TypedStartPreview.text(for: $0, model: model) }
+    }
+
+    private var matchedTasks: [FocusTask] {
+        guard let ids = parsed?.matches, !ids.isEmpty else { return [] }
+        let byID = Dictionary(uniqueKeysWithValues: model.tasks.map { ($0.id.uuidString.lowercased(), $0) })
+        return ids.compactMap { byID[$0.lowercased()] }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            inputRow
+            if !matchedTasks.isEmpty, focus.wrappedValue {
+                matchesList
+            }
+        }
+        .onChange(of: text, initial: true) { _, newValue in
+            parsed = newValue.isEmpty ? nil : model.parseTypedStart(newValue)
+        }
+        .onChange(of: model.activeTimer?.status) {
+            if !text.isEmpty { parsed = model.parseTypedStart(text) }
+        }
+        .onChange(of: model.tasks) {
+            if !text.isEmpty { parsed = model.parseTypedStart(text) }
+        }
+    }
+
+    private var inputRow: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                TextField(
+                    String(localized: "Type to start, for example 50 taxes"),
+                    text: $text
+                )
+                .focused(focus)
+                .textFieldStyle(.plain)
+                .submitLabel(.go)
+                .onSubmit { submit() }
+                .frame(minHeight: 44)
+                .accessibilityIdentifier("typed-start-field")
+
+                if !text.isEmpty {
+                    Button {
+                        submit()
+                    } label: {
+                        Image(systemName: "arrow.up.circle.fill")
+                            .font(.title3)
+                            .frame(minWidth: 44, minHeight: 44)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(parsed == nil || parsed?.action == .none || model.isWorkspaceMutationBlocked)
+                    .accessibilityLabel("Run typed command")
+                }
+            }
+            if let previewText {
+                Text(previewText)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(PomodoroughTheme.secondaryText)
+                    .lineLimit(2)
+                    .accessibilityIdentifier("typed-start-preview")
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 6)
+        .background(.background, in: .rect(cornerRadius: 22))
+    }
+
+    private var matchesList: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(matchedTasks) { task in
+                Button {
+                    text = task.title
+                    submit()
+                } label: {
+                    Text(verbatim: task.title)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .padding(.horizontal, 14)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .background(.background, in: .rect(cornerRadius: 16))
+        .accessibilityIdentifier("typed-start-matches")
+    }
+
+    private func submit() {
+        let current = text
+        guard !current.isEmpty else { return }
+        Task {
+            if let result = await model.executeTypedStart(current) {
+                text = ""
+                parsed = nil
+                focus.wrappedValue = false
+                onExecuted?(result)
+            }
+        }
+    }
+}
