@@ -2708,7 +2708,12 @@ final class AppModel {
     }
 
     @discardableResult
-    func start(plannedDurationMs: Int64? = nil, openEnded: Bool? = nil) -> Bool {
+    func start() -> Bool {
+        start(plannedDurationMs: nil, openEnded: nil)
+    }
+
+    @discardableResult
+    func start(plannedDurationMs: Int64?, openEnded: Bool? = nil) -> Bool {
         let shouldOpenEnd = resolvedOpenEndedForStart(openEnded)
         let control = startControl(plannedDurationMs: plannedDurationMs, openEnded: shouldOpenEnd)
         if !isWorkspaceMutationBlocked,

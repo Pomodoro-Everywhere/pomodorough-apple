@@ -131,6 +131,7 @@ struct FlowModeAndIrohV2Tests {
         let start = Date(timeIntervalSince1970: 1_700_000_000)
         let plannedEnd = start.addingTimeInterval(1_500)
         let overtime = plannedEnd.addingTimeInterval(440)
+#if os(iOS)
         let snapshot = TimerWidgetSnapshot(timer: TimerActivityAttributes.ContentState(
             phase: "focus",
             taskTitle: "Taxes",
@@ -142,6 +143,7 @@ struct FlowModeAndIrohV2Tests {
         ))
         #expect(snapshot.isComplete(at: overtime) == false)
         #expect(snapshot.isComplete(at: start.addingTimeInterval(14_400)) == true)
+#endif
 
         let watch = WatchTimerSnapshot(
             phase: "focus",
