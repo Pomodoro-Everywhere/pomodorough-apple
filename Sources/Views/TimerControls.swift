@@ -54,6 +54,9 @@ struct TimerControls: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    #if os(macOS)
+    @Environment(\.controlActiveState) private var controlActiveState
+    #endif
     @Namespace private var glassNamespace
 
     var body: some View {
@@ -400,6 +403,20 @@ struct TimerControls: View {
         )
     }
 
+    #if os(macOS)
+    static func usesInactiveStyle(for state: ControlActiveState) -> Bool {
+        state == .inactive
+    }
+    #endif
+
+    private var usesInactiveMacStyle: Bool {
+        #if os(macOS)
+        return Self.usesInactiveStyle(for: controlActiveState)
+        #else
+        return false
+        #endif
+    }
+
     @ViewBuilder
     private func styledButton<Content: View>(
         _ button: Content,
@@ -407,7 +424,9 @@ struct TimerControls: View {
         glass: Bool,
         glassID: GlassControlID
     ) -> some View {
-        if #available(iOS 26, macOS 26, *), glass {
+        if usesInactiveMacStyle {
+            inactiveMacButton(button, prominent: prominent)
+        } else if #available(iOS 26, macOS 26, *), glass {
             if prominent {
                 // Keep the prominent button out of GlassEffectContainer's
                 // matched-geometry pool: it stays mounted across every state
@@ -434,6 +453,25 @@ struct TimerControls: View {
                 .foregroundStyle(prominent ? prominentText : secondaryFallbackText)
                 .controlSize(compact ? .regular : .large)
         }
+    }
+
+    /// macOS 26 glass/bordered styles dim both capsule tint and label ink
+    /// when the window loses focus, dropping contrast below legibility.
+    /// Full-opacity theme fills keep the audited WCAG AA contrast pairs.
+    private func inactiveMacButton<Content: View>(
+        _ button: Content,
+        prominent: Bool
+    ) -> some View {
+        button
+            .buttonStyle(.plain)
+            .padding(.horizontal)
+            .frame(maxWidth: .infinity, minHeight: rowMinHeight)
+            .foregroundStyle(prominent ? prominentText : secondaryFallbackText)
+            .background(
+                prominent ? phaseAccent : PomodoroughTheme.sky,
+                in: .capsule
+            )
+            .contentShape(.capsule)
     }
 
     /// Fallback secondary label from the actual sky fill (R48-AP08):
