@@ -1,6 +1,8 @@
 #if os(macOS)
+import AppKit
 import CryptoKit
 import Foundation
+import SwiftUI
 import Testing
 @testable import Pomodorough
 
@@ -237,6 +239,73 @@ struct MacOSTests {
             .schedule(identifier: "pomodorough.\(timerID)", phase: .focus, duration: 30),
             .remove(identifier: "pomodorough.\(timerID)"),
         ])
+    }
+
+    @Test func timerControlsUseInactiveStyleOnlyWhenWindowIsInactive() {
+        #expect(TimerControls.usesInactiveStyle(for: .inactive))
+        #expect(!TimerControls.usesInactiveStyle(for: .active))
+        #expect(!TimerControls.usesInactiveStyle(for: .key))
+    }
+
+    @Test func inactiveTimerControlsAndConflictPreviewRenderWithContrast() throws {
+        let timerView = TimerControls(model: AppModel.preview(.running), layout: .landscape)
+            .padding(24)
+            .background(PomodoroughTheme.panel)
+            .environment(\.colorScheme, .light)
+            .environment(\.controlActiveState, .inactive)
+        let timerBitmap = try renderLightBitmap(timerView, size: CGSize(width: 520, height: 140))
+        #expect(hasDarkInkPixel(timerBitmap))
+        #expect(hasSaturatedAccentPixel(timerBitmap))
+
+        let conflictView = HistoryResolutionView(model: AppModel.preview(.resolving))
+            .environment(\.colorScheme, .light)
+        let conflictBitmap = try renderLightBitmap(conflictView, size: CGSize(width: 560, height: 520))
+        #expect(hasDarkInkPixel(conflictBitmap))
+    }
+
+    private func renderLightBitmap<V: View>(_ view: V, size: CGSize) throws -> NSBitmapImageRep {
+        let host = NSHostingView(rootView: view)
+        host.appearance = NSAppearance(named: .aqua)
+        host.frame = CGRect(origin: .zero, size: size)
+        let window = NSWindow(
+            contentRect: CGRect(origin: .zero, size: size),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: false
+        )
+        window.appearance = NSAppearance(named: .aqua)
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        let rep = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: rep)
+        return rep
+    }
+
+    private func hasDarkInkPixel(_ rep: NSBitmapImageRep) -> Bool {
+        for y in stride(from: 0, to: rep.pixelsHigh, by: 2) {
+            for x in stride(from: 0, to: rep.pixelsWide, by: 2) {
+                guard let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+                let lum = PomodoroughTheme.relativeLuminance(
+                    red: Double(c.redComponent),
+                    green: Double(c.greenComponent),
+                    blue: Double(c.blueComponent)
+                )
+                if lum < 0.12 { return true }
+            }
+        }
+        return false
+    }
+
+    private func hasSaturatedAccentPixel(_ rep: NSBitmapImageRep) -> Bool {
+        for y in stride(from: 0, to: rep.pixelsHigh, by: 2) {
+            for x in stride(from: 0, to: rep.pixelsWide, by: 2) {
+                guard let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+                let hi = max(c.redComponent, max(c.greenComponent, c.blueComponent))
+                let lo = min(c.redComponent, min(c.greenComponent, c.blueComponent))
+                if hi - lo > 0.35 { return true }
+            }
+        }
+        return false
     }
 }
 

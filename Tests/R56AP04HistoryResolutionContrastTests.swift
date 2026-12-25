@@ -82,6 +82,29 @@ struct R56AP04HistoryResolutionContrastTests {
         }
     }
 
+    @Test @MainActor func historyConflictPreviewUsesAdaptivePanelInkAndClearsAA() throws {
+        var light = EnvironmentValues()
+        light.colorScheme = .light
+        var dark = EnvironmentValues()
+        dark.colorScheme = .dark
+        func rgb(_ color: Color, _ environment: EnvironmentValues) -> RGB {
+            let resolved = color.resolve(in: environment)
+            return (Double(resolved.red), Double(resolved.green), Double(resolved.blue))
+        }
+        for ink in [HistoryConflictPreview.headingForeground, HistoryConflictPreview.detailForeground] {
+            for fill in [PomodoroughTheme.panel, PomodoroughTheme.panelEdge, PomodoroughTheme.panelEnd] {
+                #expect(ratio(rgb(ink, light), on: rgb(fill, light)) >= 4.5)
+                #expect(ratio(rgb(ink, dark), on: rgb(fill, dark)) >= 4.5)
+            }
+        }
+        let sourceURL = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appending(path: "Sources/Views/HistoryConflictPreview.swift")
+        let source = try String(contentsOf: sourceURL, encoding: .utf8)
+        #expect(!source.contains("PomodoroughTheme.porcelain"))
+    }
+
     @Test @MainActor func historyResolutionInheritsSchemeOutsideNavigationStack() {
         let view = HistoryResolutionView(model: AppModel.preview(.resolving))
         #expect(!Self.writesColorScheme(.dark, outsideNavigationStack: true, in: view.body))

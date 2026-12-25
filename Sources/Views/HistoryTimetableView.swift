@@ -4,6 +4,7 @@ struct HistoryTimetableView: View {
     let model: AppModel
     @Environment(\.calendar) private var calendar
     @State private var date = Date.now
+    @State private var currentDay = Date.now
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -15,6 +16,26 @@ struct HistoryTimetableView: View {
         }
         .padding(.vertical, 8)
         .animateChange(of: date)
+        .modifier(TaskBoardDayRefresh(today: $currentDay))
+        .onChange(of: currentDay) { previousToday, newToday in
+            date = Self.refreshedDate(
+                selected: date,
+                previousToday: previousToday,
+                newToday: newToday,
+                calendar: calendar
+            )
+        }
+    }
+
+    /// Advances the selected day when the user was viewing today and local
+    /// midnight passes, while leaving explicitly chosen past dates alone.
+    static func refreshedDate(
+        selected: Date,
+        previousToday: Date,
+        newToday: Date,
+        calendar: Calendar = .current
+    ) -> Date {
+        calendar.isDate(selected, inSameDayAs: previousToday) ? newToday : selected
     }
 
     @ViewBuilder

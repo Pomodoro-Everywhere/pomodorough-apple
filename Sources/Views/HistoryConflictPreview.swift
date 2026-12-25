@@ -1,6 +1,9 @@
 import SwiftUI
 
 struct HistoryConflictPreview: View {
+    static var headingForeground: Color { PomodoroughTheme.panelInk }
+    static var detailForeground: Color { PomodoroughTheme.panelDetail }
+
     let model: AppModel
 
     var body: some View {
@@ -10,7 +13,7 @@ struct HistoryConflictPreview: View {
                 summary("Account", preview)
             }
         }
-        .foregroundStyle(PomodoroughTheme.porcelain)
+        .foregroundStyle(Self.detailForeground)
     }
 
     private func summary(
@@ -18,7 +21,9 @@ struct HistoryConflictPreview: View {
     ) -> some View {
         let settings = preview.settings
         return VStack(alignment: .leading) {
-            Text(label).font(.headline)
+            Text(label)
+                .font(.headline)
+                .foregroundStyle(Self.headingForeground)
             Text("Tasks: \(preview.taskCount) · Sessions: \(preview.sessionCount)")
             if !preview.taskTitles.isEmpty {
                 Text(preview.taskTitles.formatted(.list(type: .and)))

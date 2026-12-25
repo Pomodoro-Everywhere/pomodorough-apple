@@ -67,4 +67,28 @@ struct HistoryTimetableTests {
         #expect(focus.dailyTimeMs == [Calendar.current.startOfDay(for: week.start): 30_000])
         #expect(focus.mostWorked.first?.taskTitle == task.title)
     }
+
+    @Test func refreshedDateAdvancesTodayAcrossMidnightAndPreservesPastSelection() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(secondsFromGMT: 0))
+        let yesterday = try #require(calendar.date(from: DateComponents(year: 2026, month: 12, day: 23, hour: 15)))
+        let previousToday = try #require(calendar.date(from: DateComponents(year: 2026, month: 12, day: 24, hour: 23, minute: 58)))
+        let newToday = try #require(calendar.date(from: DateComponents(year: 2026, month: 12, day: 25, hour: 0, minute: 1)))
+
+        let advanced = HistoryTimetableView.refreshedDate(
+            selected: previousToday,
+            previousToday: previousToday,
+            newToday: newToday,
+            calendar: calendar
+        )
+        #expect(calendar.isDate(advanced, inSameDayAs: newToday))
+
+        let preserved = HistoryTimetableView.refreshedDate(
+            selected: yesterday,
+            previousToday: previousToday,
+            newToday: newToday,
+            calendar: calendar
+        )
+        #expect(calendar.isDate(preserved, inSameDayAs: yesterday))
+    }
 }
