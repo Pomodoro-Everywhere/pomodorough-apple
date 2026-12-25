@@ -724,7 +724,7 @@ def main() -> int:
 
     for screen in ("TimerScreen.swift", "TasksScreen.swift", "ServicePatternScreen.swift", "HistoryScreen.swift"):
         require(
-            ".primaryRouteAccountToolbar(model: model)" in read(f"Sources/Views/{screen}"),
+            re.search(r"\.primaryRouteAccountToolbar\(model:\s*model(?:\)|,\s*)", read(f"Sources/Views/{screen}")) is not None,
             f"mobile primary route lacks Account toolbar: {screen}", failures,
         )
     # IOS27-22: list screens keep their content off an active fold; Timer
@@ -786,7 +786,8 @@ def main() -> int:
     timer_screen = read("Sources/Views/TimerScreen.swift")
     timer_card = read("Sources/Views/TimerMachineCard.swift")
     require(
-        "model.conflictMessage == nil ? Self.portraitMinimumHeight" in timer_screen,
+        "model.syncAttention == nil ? Self.portraitMinimumHeight" in timer_screen
+        or "model.conflictMessage == nil ? Self.portraitMinimumHeight" in timer_screen,
         "portrait conflict banner must defer to a content-sized card", failures,
     )
     require(
