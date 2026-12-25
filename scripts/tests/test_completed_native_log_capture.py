@@ -61,7 +61,9 @@ SUCCESSOR_BOUNDARY = "\n  retain-completed-native-log:\n"
 # so a partial retry can restore products from the successful build attempt;
 # test-ios-ui and test-ios-18-se retry transient UI failures and SE warms up
 # both the app and XCUITest runner before testing.
-WORKFLOW_PREFIX_SHA256 = "bd5824a8d4ff2480e3a6a34eafd7d135fe2e1f53d31e6aaacd34db2af87d4759"
+# Routine Apple CI runs on the fleet Mac via `fleet-run fuckingm1 -- python3 scripts/fleet_ci.py`,
+# keeping GitHub Actions `ci.yml` on `workflow_dispatch` only as a manual fallback.
+WORKFLOW_PREFIX_SHA256 = "45416addf7b80d31b3d09d3701301f752eadff455328a17975ea13f3ad2e15ca"
 SUCCESSOR_SOURCE = '''    name: <name>
     if: <condition>
     needs: <needs>
