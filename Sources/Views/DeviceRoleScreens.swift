@@ -81,7 +81,7 @@ private struct DeviceRolePrimaryButton: View {
         Button(action: model.toggleTimer) {
             Text(title).font(.title.weight(.bold)).frame(maxWidth: .infinity, minHeight: 44)
         }
-        .buttonStyle(.borderedProminent)
+        .primaryActionButtonStyle()
         .controlSize(.extraLarge)
         .disabled(model.isWorkspaceMutationBlocked)
         .accessibilityIdentifier("device-role.primary")

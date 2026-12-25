@@ -27,7 +27,7 @@ struct BackToItPrompt: View {
         Button(BackToItOffer.continueTitle(task: BackToItOffer.selectedTaskTitle(in: model))) {
             offer.accept(task: model.selectedTaskID, model: model)
         }
-        .buttonStyle(.borderedProminent)
+        .primaryActionButtonStyle()
         .lineLimit(2)
         Button("Switch task", action: offer.chooseTask)
             .buttonStyle(.bordered)

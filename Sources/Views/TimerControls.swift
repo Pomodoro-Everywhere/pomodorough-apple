@@ -348,11 +348,6 @@ struct TimerControls: View {
         TimerAlarmScheduler.stopSoundTitle
     }
 
-    /// Prominent-button tint follows the selected phase so Start/Pause/
-    /// Resume leaves red behind on breaks, matching the dial ring.
-    private var phaseAccent: Color {
-        PomodoroughTheme.accent(for: model.selectedPhase)
-    }
 
     /// At accessibility sizes the icon is dropped and the title may take
     /// two lines: icon + headline text no longer fits side by side, and a
@@ -460,7 +455,7 @@ struct TimerControls: View {
                 // and otherwise lags behind Finish/Cancel during vertical slides.
                 button
                     .buttonStyle(.glassProminent)
-                    .tint(phaseAccent)
+                    .tint(PrimaryActionStyle.fill)
                     .foregroundStyle(prominentText)
                     .controlSize(compact ? .regular : .large)
             } else {
@@ -476,7 +471,7 @@ struct TimerControls: View {
         } else {
             button
                 .buttonStyle(.borderedProminent)
-                .tint(prominent ? phaseAccent : PomodoroughTheme.sky)
+                .tint(prominent ? PrimaryActionStyle.fill : PomodoroughTheme.sky)
                 .foregroundStyle(prominent ? prominentText : secondaryFallbackText)
                 .controlSize(compact ? .regular : .large)
         }
@@ -509,16 +504,9 @@ struct TimerControls: View {
         colorScheme == .dark ? .dark : .light
     }
 
-    /// Prominent-button label (AP116): dark-mode-aware via the theme's
-    /// audited pair, black in both appearances so focus and both break
-    /// tints clear WCAG AA 4.5:1. Previous white-on-dark reached only
-    /// ~2.9:1 on signal red and ~1.5:1 on mint/ticket.
-    private var prominentText: Color {
-        let label = PomodoroughTheme.prominentLabelSRGB(
-            for: colorScheme == .dark ? .dark : .light
-        )
-        return Color(red: label.red, green: label.green, blue: label.blue)
-    }
+    /// Primary label (DESIGN.md §3): platformDeep on ticket in both
+    /// appearances; the pair is pinned at WCAG AA by PrimaryActionStyleTests.
+    private var prominentText: Color { PrimaryActionStyle.label }
 
     /// Floor after the style: the iOS 26 glass style imposes its own
     /// content sizing on the label it exposes, so the inner floor above is

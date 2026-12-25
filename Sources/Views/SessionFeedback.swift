@@ -134,7 +134,6 @@ private struct SessionSummary: View {
             }
             if !compact {
                 VStack(alignment: .leading) { handoff }
-                    .buttonStyle(.borderedProminent)
                     .padding(.bottom)
             }
         }
@@ -167,6 +166,7 @@ private struct SessionSummary: View {
             Button("Start next: \(model.selectedPhase.title)") {
                 if model.start() { dismiss() }
             }
+            .primaryActionButtonStyle()
             .disabled(model.isWorkspaceMutationBlocked)
         }
     }

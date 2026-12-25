@@ -207,6 +207,7 @@ targets:
       - path: Sources/TimerWidgetAccessibility.swift
       - path: Sources/TickMarks.swift
       - path: Sources/Views/DialSpec.swift
+      - path: Sources/Views/PrimaryActionStyle.swift
       - path: Resources/Localizable.xcstrings
         buildPhase: resources
     info:
@@ -294,6 +295,7 @@ targets:
       - path: Sources/Views/DialSkyTransition.swift
       - path: Sources/Views/DialSkyPalette.swift
       - path: Sources/Views/DialSpec.swift
+      - path: Sources/Views/PrimaryActionStyle.swift
       - path: Resources/Localizable.xcstrings
         buildPhase: resources
     dependencies:

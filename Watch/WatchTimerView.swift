@@ -270,9 +270,9 @@ struct WatchTimerView: View {
                 .font(.title3.bold())
                 .dynamicTypeSize(...DynamicTypeSize.large)
         }
-        .buttonStyle(WatchControlButtonStyle(shape: Circle(), fill: timerYellow))
-        .foregroundStyle(.black)
-        .overlay { Circle().strokeBorder(.black, lineWidth: 2).allowsHitTesting(false) }
+        .buttonStyle(WatchControlButtonStyle(shape: Circle(), fill: PrimaryActionStyle.fill))
+        .foregroundStyle(PrimaryActionStyle.label)
+        .overlay { Circle().strokeBorder(PrimaryActionStyle.label, lineWidth: 2).allowsHitTesting(false) }
     }
 
     private func primaryActionTitle(for snapshot: WatchTimerSnapshot) -> String {

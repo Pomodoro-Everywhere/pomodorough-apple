@@ -213,9 +213,9 @@ private struct TimerWidgetView: View {
                 Button(intent: primary) {
                     Image(systemName: display.buttonSymbol)
                         .font(.system(size: diameter * 0.11, weight: .bold))
-                        .foregroundStyle(Color.black)
+                        .foregroundStyle(PrimaryActionStyle.label)
                         .frame(width: diameter * 0.26, height: diameter * 0.26)
-                        .background(display.tint, in: Circle())
+                        .background(PrimaryActionStyle.fill, in: Circle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(display.accessibility.actionLabel)
@@ -237,9 +237,9 @@ private struct TimerWidgetView: View {
                 Button(intent: primary) {
                     Image(systemName: display.buttonSymbol)
                         .font(.system(size: height * 0.13, weight: .bold))
-                        .foregroundStyle(Color.black)
+                        .foregroundStyle(PrimaryActionStyle.label)
                         .frame(width: height * 0.3, height: height * 0.3)
-                        .background(display.tint, in: Circle())
+                        .background(PrimaryActionStyle.fill, in: Circle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(display.accessibility.actionLabel)
@@ -538,9 +538,9 @@ private struct WidgetToggleButton: View {
         Button(intent: primary) {
             Label(display.buttonTitle, systemImage: display.buttonSymbol)
                 .font(.headline)
-                .foregroundStyle(Color.black)
+                .foregroundStyle(PrimaryActionStyle.label)
                 .frame(maxWidth: .infinity, minHeight: 44)
-                .background(display.tint, in: Capsule())
+                .background(PrimaryActionStyle.fill, in: Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(display.accessibility.actionLabel)
