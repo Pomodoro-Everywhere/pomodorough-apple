@@ -267,7 +267,7 @@ final class AppModel {
     @ObservationIgnored private var flowZeroAlertedTimerIDs: Set<String> = []
     @ObservationIgnored private var scheduledCompletionTimer: CanonicalTimer?
     @ObservationIgnored private var timerCompletionSuspensions = 0
-    private enum DeferredTimerControl: Equatable {
+    nonisolated enum DeferredTimerControl: Codable, Equatable, Sendable {
         case start(TimerPhase, UUID?, Int64, Int64?, Bool)
         case pause(timerID: String, at: Date)
         case resume(timerID: String, at: Date)
@@ -287,7 +287,7 @@ final class AppModel {
         }
     }
 
-    private struct TimerTap {
+    nonisolated struct TimerTap: Codable, Equatable, Sendable {
         let control: DeferredTimerControl
         let localDate: Date
         let uptime: TimeInterval
@@ -308,7 +308,10 @@ final class AppModel {
 
     @ObservationIgnored private var centralizedSyncTask: Task<Bool, Never>?
     @ObservationIgnored private var centralizedSyncTaskID: UUID?
-    @ObservationIgnored private var deferredTimerControl: TimerTap?
+    private var deferredTimerControl: TimerTap? {
+        get { timerState.deferredTimerControl }
+        set { timerState.deferredTimerControl = newValue }
+    }
 #if DEBUG
     @ObservationIgnored private var centralizedReplicationStoppedForTesting = false
 #endif
@@ -2754,8 +2757,8 @@ final class AppModel {
         if !isWorkspaceMutationBlocked,
            canonicalTimer?.status != .running,
            canonicalTimer?.status != .paused,
-           deferTimerControlIfSyncInFlight(control) {
-            return true
+           let saved = deferTimerControlIfSyncInFlight(control) {
+            return saved
         }
         if plannedDurationMs != nil || shouldOpenEnd {
             return performWorkspaceMutation(.startTimerWithOptions(
@@ -2772,8 +2775,8 @@ final class AppModel {
         if !isWorkspaceMutationBlocked,
            let timer = canonicalTimer,
            timer.status == .running,
-           deferTimerControlIfSyncInFlight(.pause(timerID: timer.id, at: date)) {
-            return true
+           let saved = deferTimerControlIfSyncInFlight(.pause(timerID: timer.id, at: date)) {
+            return saved
         }
         return performWorkspaceMutation(.pauseTimer(at: date))
     }
@@ -2784,8 +2787,8 @@ final class AppModel {
         if !isWorkspaceMutationBlocked,
            let timer = canonicalTimer,
            timer.status == .paused,
-           deferTimerControlIfSyncInFlight(.resume(timerID: timer.id, at: date)) {
-            return true
+           let saved = deferTimerControlIfSyncInFlight(.resume(timerID: timer.id, at: date)) {
+            return saved
         }
         return performWorkspaceMutation(.resumeTimer(at: date))
     }
@@ -2817,8 +2820,8 @@ final class AppModel {
         let date = explicitDate ?? effectivePhysicalNow() ?? now()
         if let timer = canonicalTimer,
            timer.status == .running || timer.status == .paused,
-           deferTimerControlIfSyncInFlight(.finish(timerID: timer.id, at: date)) {
-            return true
+           let saved = deferTimerControlIfSyncInFlight(.finish(timerID: timer.id, at: date)) {
+            return saved
         }
         return finish(at: date, cancelsAlarm: true)
     }
@@ -2974,7 +2977,7 @@ final class AppModel {
         if !isWorkspaceMutationBlocked,
            let timer = canonicalTimer,
            timer.status == .running || timer.status == .paused,
-           deferTimerControlIfSyncInFlight(.cancel(timerID: timer.id, at: date)) {
+           deferTimerControlIfSyncInFlight(.cancel(timerID: timer.id, at: date)) != nil {
             return
         }
         _ = performWorkspaceMutation(.cancelTimer(at: date))
@@ -2985,23 +2988,29 @@ final class AppModel {
     // command (appleWorkspace checks the safe base). Defer the tap with its
     // exact timestamp until the sync round commits so rapid toggles never
     // fail with an ineligible-mutation alert.
-    private func deferTimerControlIfSyncInFlight(_ control: DeferredTimerControl) -> Bool {
+    private func deferTimerControlIfSyncInFlight(_ control: DeferredTimerControl) -> Bool? {
         guard replicationMode == .centralized,
               centralizedSyncTask != nil || isOffline,
-              timerState.outgoingSyncClaim?.commands.isEmpty == false else { return false }
+              timerState.outgoingSyncClaim?.commands.isEmpty == false else { return nil }
         timerControlUsedInProcess = true
-        if deferredTimerControl?.control.repeats(control) != true {
-            deferredTimerControl = TimerTap(control: control, localDate: effectivePhysicalNow() ?? now(), uptime: uptime())
-        }
-        return true
+        if deferredTimerControl?.control.repeats(control) == true { return true }
+        let previous = timerState
+        deferredTimerControl = TimerTap(control: control, localDate: effectivePhysicalNow() ?? now(), uptime: uptime())
+        return persistAtomically(previous: previous, rebuildsOnRollback: false)
     }
 
     private func drainDeferredTimerControl(after acknowledgements: [Acknowledgement]) {
-        guard let tap = deferredTimerControl else { return }
+        guard let tap = deferredTimerControl, timerState.outgoingSyncClaim == nil else { return }
+        let previous = timerState
         deferredTimerControl = nil
-        guard !isWorkspaceMutationBlocked, snapshotLoadFailure == nil,
-              !acknowledgements.contains(where: { $0.outcome == .rejected }) else { return }
-        applyDeferredTimerControl(tap)
+        if !isWorkspaceMutationBlocked, snapshotLoadFailure == nil,
+           !acknowledgements.contains(where: { $0.outcome == .rejected }) {
+            applyDeferredTimerControl(tap)
+        }
+        // Stale controls have no mutation to persist their removal.
+        if timerState == previous.withoutDeferredTimerControl {
+            persistAtomically(previous: previous, rebuildsOnRollback: false)
+        }
     }
 
     private func applyDeferredTimerControl(_ tap: TimerTap) {
@@ -3495,8 +3504,11 @@ final class AppModel {
         )
         if let message = transition.conflictMessage { conflictMessage = message }
         attempt.stage = .commit
+        var reconciled = transition.state
+        reconciled.deferredTimerControl = sampledResponse.value.acknowledgements.contains { $0.outcome == .rejected }
+            ? nil : deferredTimerControl
         try commitSyncedState(
-            transition.state,
+            reconciled,
             previousTimer: previousTimer,
             receivedAt: receivedAt,
             clockSample: sampledResponse

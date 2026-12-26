@@ -56,6 +56,13 @@ struct PersistedTimerState: Codable, Equatable, Sendable {
     var canonicalDurationsMs: DurationValues?
     var syncBatchCursor: String
     var outgoingSyncClaim: SyncRequest?
+    var deferredTimerControl: AppModel.TimerTap?
+
+    var withoutDeferredTimerControl: Self {
+        var copy = self
+        copy.deferredTimerControl = nil
+        return copy
+    }
     var settings: TimerSettings
     var cachedUser: User?
     var pendingAccountSwitchUser: User?
@@ -100,7 +107,7 @@ struct PersistedTimerState: Codable, Equatable, Sendable {
         case neverSentAutoStartOperationIDs, neverSentSelectedTaskOperationIDs
         case canonicalHeadWallMs, canonicalHeadCounter
         case canonicalDurationsMs
-        case syncBatchCursor, outgoingSyncClaim
+        case syncBatchCursor, outgoingSyncClaim, deferredTimerControl
         case irohLegacyTaskMigration
         case settings, cachedUser, pendingAccountSwitchUser
         case bootstrapUser, pendingBootstrapResolution
@@ -298,7 +305,9 @@ enum PersistedStateSchema {
         let room = try decodeRoom(from: values)
         let account = try decodeAccount(from: values)
         let delivery = try decodeDelivery(from: values, pending: pending)
-        return assemble(generator: generator, pending: pending, room: room, account: account, delivery: delivery)
+        var state = assemble(generator: generator, pending: pending, room: room, account: account, delivery: delivery)
+        state.deferredTimerControl = try values.decodeIfPresent(AppModel.TimerTap.self, forKey: .deferredTimerControl)
+        return state
     }
 
     // size-exception: decode assembly is atomic inventory of every durable field.
@@ -460,7 +469,7 @@ enum PersistedStateSchema {
         case neverSentAutoStartOperationIDs, neverSentSelectedTaskOperationIDs
         case canonicalHeadWallMs, canonicalHeadCounter
         case canonicalDurationsMs
-        case syncBatchCursor, outgoingSyncClaim
+        case syncBatchCursor, outgoingSyncClaim, deferredTimerControl
         case settings, cachedUser, pendingAccountSwitchUser
         case bootstrapUser, pendingBootstrapResolution
     }
