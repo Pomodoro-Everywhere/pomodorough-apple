@@ -640,7 +640,7 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
         var lastDragMoved = true
         for attempt in 0..<8 {
             if attempt > 0 { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05)) }
-            let frame = attempt == 0 ? before : (UITestSnapshot.capture(app)?.button(matching: label)?.frame ?? button.frame)
+            let frame = settledControlFrame(label: label, button: button, in: app)
             let inside = frame.minX >= viewport.minX && frame.maxX <= viewport.maxX
                 && frame.minY >= viewport.minY && frame.maxY <= viewport.maxY
             if inside && button.isHittable { return (viewport, frame) }
@@ -665,6 +665,23 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
             XCTFail("AP10 gesture delivery failure: content did not move after 8 synthesized gestures for \(label). Infra/adapter blocker, not proof the control is unreachable.")
         }
         return (viewport, before)
+    }
+
+    /// Waits for a control's spring transition to settle before tapping its frame.
+    private func settledControlFrame(label: String, button: XCUIElement, in app: XCUIApplication) -> CGRect {
+        var previous = UITestSnapshot.capture(app)?.button(matching: label)?.frame ?? button.frame
+        for _ in 0..<12 {
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.06))
+            let next = UITestSnapshot.capture(app)?.button(matching: label)?.frame ?? button.frame
+            if !next.isEmpty,
+               abs(next.minX - previous.minX) < 0.5,
+               abs(next.minY - previous.minY) < 0.5,
+               abs(next.height - previous.height) < 0.5 {
+                return next
+            }
+            previous = next
+        }
+        return previous
     }
 
     /// Drags the timer card by 55% of the viewport in the side gutter, using

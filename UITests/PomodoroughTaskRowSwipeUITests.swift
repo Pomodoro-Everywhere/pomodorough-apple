@@ -102,6 +102,7 @@ final class PomodoroughTaskRowSwipeUITests: XCTestCase {
         row.tap()
         XCTAssertTrue(waitUntilAbsent(more, timeout: 5), "tapping an open row must collapse its action strip")
         deleteRowViaMenu(named: name, in: app)
+        XCTAssertTrue(waitUntilAbsent(row, timeout: 5), "the deleted row must leave Today")
     }
 
     private func assertRowDeleteAndUndo(named name: String, in app: XCUIApplication) {
@@ -115,8 +116,14 @@ final class PomodoroughTaskRowSwipeUITests: XCTestCase {
     private func deleteRowViaMenu(named title: String, in app: XCUIApplication) {
         let row = revealRow(named: title, in: app)
         let more = app.buttons["More actions, \(title)"]
-        if !more.exists { row.tap() }
-        for _ in 0..<4 where !isElementHittable(more) { app.swipeUp() }
+        if !more.exists {
+            row.tap()
+            if !more.waitQuickly(timeout: 2) {
+                row.tap()
+            }
+        }
+        XCTAssertTrue(more.waitQuickly(timeout: 5), "tapping \(title) must reveal More actions")
+        for _ in 0..<4 where !isElementHittable(more) { app.scrollViews.firstMatch.swipeUp() }
         XCTAssertTrue(waitUntilHittable(more, in: app, timeout: 5))
         let deleteItem = app.buttons["Delete"]
         more.tap()

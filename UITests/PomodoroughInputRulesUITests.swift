@@ -51,7 +51,7 @@ final class PomodoroughInputRulesUITests: XCTestCase {
         cancel.tap()
         XCTAssertTrue(app.buttons["Start focus"].waitQuickly(timeout: 10))
         let row = app.descendants(matching: .any)
-            .matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "Focus", "1m"))
+            .matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "Unassigned", "1m"))
             .firstMatch
         XCTAssertTrue(row.waitQuickly(timeout: 10), "the cancelled focus run is listed on Today with recorded minutes")
         XCTAssertFalse(row.label.contains("planned"), "a recorded cancelled row is not worded as planned, got \(row.label)")
