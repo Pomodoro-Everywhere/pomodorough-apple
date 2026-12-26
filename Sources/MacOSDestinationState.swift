@@ -6,11 +6,10 @@ import Observation
 @MainActor
 @Observable
 final class MacOSDestinationState {
-    var selectedTab = MainTab.timer
+    var selectedTab = MainTab.today
     var taskDraft = ""
     var networkRoomName = ""
     var isCreatingRoom = false
-    var showsCompletedFocusBreakdown = false
 
     /// Takes the section a menu command asked for before this window existed.
     func adoptRequestedSection(from requests: MacOSSectionRequests) {

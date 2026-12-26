@@ -72,12 +72,9 @@ struct SyncAttentionTests {
         }
     }
 
-    @Test func accountButtonCarriesABadgeOnlyForAttention() {
-        #expect(PrimaryRouteToolbarLayout.accountSymbol(needsAttention: false) == "person.crop.circle")
-        #expect(
-            PrimaryRouteToolbarLayout.accountSymbol(needsAttention: true)
-                == "person.crop.circle.badge.exclamationmark"
-        )
+    @Test func settingsButtonReflectsAttentionState() {
+        #expect(TodayScreen.settingsSymbol(needsAttention: false) == "gearshape")
+        #expect(TodayScreen.settingsSymbol(needsAttention: true) == "gearshape.fill")
     }
 
     @Test func openActionLabelNamesItsAction() {

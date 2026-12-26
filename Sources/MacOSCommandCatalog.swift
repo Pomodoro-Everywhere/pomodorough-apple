@@ -5,11 +5,10 @@ import SwiftUI
 /// The macOS window sections in the order of the toolbar picker. Each one
 /// gets Command and its position as its shortcut (Command-1 is Timer).
 enum MacOSSectionCommands {
-    static let sections: [MainTab] = [.timer, .tasks, .pattern, .history, .network]
+    static let sections: [MainTab] = [.today, .mountains, .settings]
 
-    /// The section that Settings (Command-comma) opens: Pattern holds the
-    /// timer settings, so the app has no separate Settings window.
-    static let settingsSection = MainTab.pattern
+    /// The section that Settings (Command-comma) opens.
+    static let settingsSection = MainTab.settings
     static let settingsShortcut = KeyboardShortcut(",", modifiers: .command)
     static var settingsTitle: String { String(localized: "Settings…") }
 
@@ -23,11 +22,9 @@ enum MacOSSectionCommands {
 enum MacOSSectionTitle {
     static func title(for section: MainTab) -> String {
         switch section {
-        case .timer: String(localized: "Timer")
-        case .tasks: String(localized: "Tasks")
-        case .history: String(localized: "History")
-        case .network: String(localized: "Sync")
-        case .pattern: String(localized: "Settings")
+        case .today: String(localized: "Today")
+        case .mountains: String(localized: "Mountains")
+        case .settings: String(localized: "Settings")
         }
     }
 }

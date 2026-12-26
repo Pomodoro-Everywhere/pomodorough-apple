@@ -38,6 +38,7 @@ struct MenuBarTimerStatus {
     let status: CanonicalTimer.Status?
     let remaining: TimeInterval
     let total: TimeInterval
+    var flowOvertime: TimeInterval? = nil
 
     var symbol: String {
         if status == .paused { return "pause.circle" }
@@ -45,7 +46,12 @@ struct MenuBarTimerStatus {
         return phase == .focus ? "timer" : "cup.and.saucer"
     }
 
-    var currentText: String { Self.clock(remaining, roundingUp: true) }
+    var currentText: String {
+        if let flowOvertime {
+            return FlowModePreference.overtimeText(flowOvertime)
+        }
+        return Self.clock(remaining, roundingUp: true)
+    }
     var totalText: String { Self.clock(total, roundingUp: false) }
 
     static func clock(_ interval: TimeInterval, roundingUp: Bool) -> String {
@@ -126,11 +132,15 @@ struct MenuBarTimerLabel: View {
             ? 0
             : Double(model.dayFocusTotals(for: date).timeSpentMs) / 1000
                 + (timer?.phase == .focus ? timer.map(model.elapsedForDisplay) ?? 0 : 0)
+        let flowOvertime: TimeInterval? = timer.flatMap {
+            model.isInFlowOvertime($0) ? model.overtimeForDisplay($0) : nil
+        }
         let status = MenuBarTimerStatus(
             phase: timer?.phase ?? model.selectedPhase,
             status: timer?.status,
             remaining: remaining,
-            total: total
+            total: total,
+            flowOvertime: flowOvertime
         )
         HStack {
             Image(systemName: status.symbol)

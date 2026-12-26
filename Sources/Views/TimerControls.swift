@@ -9,13 +9,12 @@ struct TimerControls: View {
     @Environment(\.portraitTimerFocus) private var portraitTimerFocus
     @Environment(\.backToItOffer) private var backToItOffer
 
-    private enum GlassControlID: Hashable {
+    enum GlassControlID: Hashable {
         case primary
         case finish
         case stopSound
         case cancel
         case skip
-        case showTabs
         case switchTask
         case stopForNow
     }
@@ -52,16 +51,26 @@ struct TimerControls: View {
     var group = ControlGroup.all
     var finishCancelArrangement = FinishCancelArrangement.fitted
     var hinge = TimerHingeLayout(containerSize: .zero, divisions: [])
-    var onShowTabs: (() -> Void)? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.scenePhase) private var scenePhase
     @Namespace private var glassNamespace
 
     var body: some View {
+        let _ = scenePhase
+        TimelineView(.animation(minimumInterval: 0.5, paused: !needsFlowZeroTick)) { _ in
+            controlStack
+        }
+    }
+
+    private var controlStack: some View {
         VStack(spacing: 14) {
+            if model.hasActiveFlowZeroAlert, group != .primaryOnly {
+                flowZeroAlertBanner
+            }
             if backToIt != nil, group != .primaryOnly {
                 Text("Back to it?")
                     .font(.title3.weight(.semibold))
@@ -72,6 +81,62 @@ struct TimerControls: View {
         }
             .animation(reduceMotion ? nil : .spring(duration: 0.40, bounce: 0.0), value: secondaryRowState)
             .animateChange(of: model.selectedPhase)
+    }
+
+    private var needsFlowZeroTick: Bool {
+        Self.needsFlowZeroTick(for: model.activeTimer, isFlowOvertime: isFlowOvertime)
+    }
+
+    static func needsFlowZeroTick(for timer: CanonicalTimer?, isFlowOvertime: Bool) -> Bool {
+        guard let timer, timer.isOpenEnded, timer.status == .running else { return false }
+        return !isFlowOvertime
+    }
+
+    static func accessibilityTitle(
+        for glassID: GlassControlID,
+        title: String,
+        primaryTitle: String,
+        isFlowOvertime: Bool,
+        timerStatus: CanonicalTimer.Status?
+    ) -> String {
+        switch glassID {
+        case .primary:
+            return primaryTitle
+        case .finish:
+            if isFlowOvertime {
+                return timerStatus == .running
+                    ? String(localized: "Pause timer")
+                    : String(localized: "Resume timer")
+            }
+            return String(localized: "Finish timer")
+        case .cancel:
+            return String(localized: "Cancel timer")
+        default:
+            return title
+        }
+    }
+
+    private var flowZeroAlertBanner: some View {
+        HStack {
+            Text(FlowModePreference.softZeroAlertMessage)
+                .font(.subheadline.weight(.medium))
+            Spacer(minLength: 8)
+            Button {
+                model.dismissFlowZeroAlert()
+            } label: {
+                Image(systemName: "xmark")
+                    .frame(minWidth: 44, minHeight: 44)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Dismiss")
+        }
+        .padding(.horizontal, 12)
+        .background(.thinMaterial, in: .rect(cornerRadius: 12))
+        .accessibilityIdentifier("flow-zero-alert")
+    }
+
+    private var isFlowOvertime: Bool {
+        model.activeTimer.map(model.isInFlowOvertime) == true
     }
 
     private var usesGlass: Bool {
@@ -89,6 +154,7 @@ struct TimerControls: View {
         if backToIt != nil {
             return BackToItOffer.continueTitle(task: BackToItOffer.selectedTaskTitle(in: model))
         }
+        if isFlowOvertime { return String(localized: "Finish") }
         if model.canonicalTimer?.status == .running { return String(localized: "Pause") }
         if model.canonicalTimer?.status == .paused { return String(localized: "Resume") }
         return String(localized: "Start \(model.selectedPhase.title.lowercased())")
@@ -154,17 +220,8 @@ struct TimerControls: View {
     @ViewBuilder
     private func controls(glass: Bool) -> some View {
         switch group {
-        case .all:
+        case .all, .buttonsOnly:
             allControls(glass: glass)
-        case .buttonsOnly:
-            if let onShowTabs {
-                VStack(spacing: 14) {
-                    allControls(glass: glass)
-                    showTabsButton(glass: glass, action: onShowTabs)
-                }
-            } else {
-                allControls(glass: glass)
-            }
         case .primaryOnly:
             primaryButton(glass: glass)
         case .secondaryOnly:
@@ -209,9 +266,28 @@ struct TimerControls: View {
 
     @ViewBuilder
     private func finishCancelButtons(glass: Bool) -> some View {
-        controlButton(String(localized: "Finish"), symbol: "flag.fill", glassID: .finish, prominent: false, glass: glass) {
-            withAnimation(reduceMotion ? nil : .spring(duration: 0.40, bounce: 0.0)) {
-                if model.finish() { portraitTimerFocus.wrappedValue = false }
+        if isFlowOvertime {
+            let isRunning = model.canonicalTimer?.status == .running
+            controlButton(
+                isRunning ? String(localized: "Pause") : String(localized: "Resume"),
+                symbol: isRunning ? "pause.fill" : "play.fill",
+                glassID: .finish,
+                prominent: false,
+                glass: glass
+            ) {
+                withAnimation(reduceMotion ? nil : .spring(duration: 0.40, bounce: 0.0)) {
+                    if isRunning {
+                        if model.pause() { portraitTimerFocus.wrappedValue = false }
+                    } else if model.resume() {
+                        portraitTimerFocus.wrappedValue = true
+                    }
+                }
+            }
+        } else {
+            controlButton(String(localized: "Finish"), symbol: "flag.fill", glassID: .finish, prominent: false, glass: glass) {
+                withAnimation(reduceMotion ? nil : .spring(duration: 0.40, bounce: 0.0)) {
+                    if model.finish() { portraitTimerFocus.wrappedValue = false }
+                }
             }
         }
         controlButton(String(localized: "Cancel"), symbol: "xmark", glassID: .cancel, prominent: false, glass: glass) {
@@ -332,19 +408,6 @@ struct TimerControls: View {
         }
     }
 
-    private func showTabsButton(glass: Bool, action: @escaping () -> Void) -> some View {
-        controlButton(
-            PrimaryRouteShowTabsAction.accessibilityLabel,
-            symbol: PrimaryRouteShowTabsAction.symbolName,
-            glassID: .showTabs,
-            prominent: false,
-            glass: glass,
-            action: action
-        )
-        .accessibilityHint(String(localized: "Shows the tab bar and the toolbar"))
-        .accessibilityIdentifier(PrimaryRouteShowTabsAction.accessibilityIdentifier)
-    }
-
     private var skipTitle: String {
         String(localized: "Skip to \(model.skipDestination.title)")
     }
@@ -382,7 +445,8 @@ struct TimerControls: View {
     }
 
     private var primarySymbol: String {
-        model.canonicalTimer?.status == .running ? "pause.fill" : "play.fill"
+        if isFlowOvertime { return "flag.fill" }
+        return model.canonicalTimer?.status == .running ? "pause.fill" : "play.fill"
     }
 
     private func performPrimaryAction() {
@@ -390,6 +454,8 @@ struct TimerControls: View {
             if let backToIt {
                 backToIt.accept(task: model.selectedTaskID, model: model)
                 if model.isTimerActive { portraitTimerFocus.wrappedValue = true }
+            } else if isFlowOvertime {
+                if model.finish() { portraitTimerFocus.wrappedValue = false }
             } else if model.canonicalTimer?.status == .running {
                 if model.pause() { portraitTimerFocus.wrappedValue = false }
             } else if model.canonicalTimer?.status == .paused {
@@ -439,7 +505,13 @@ struct TimerControls: View {
                 .frame(maxWidth: .infinity, minHeight: compact ? 32 : 44)
         }
             .font(.headline)
-        let accessibilityTitle = glassID == .primary ? primaryAccessibilityTitle : glassID == .finish ? String(localized: "Finish timer") : glassID == .cancel ? String(localized: "Cancel timer") : title
+        let accessibilityTitle = Self.accessibilityTitle(
+            for: glassID,
+            title: title,
+            primaryTitle: primaryAccessibilityTitle,
+            isFlowOvertime: isFlowOvertime,
+            timerStatus: model.canonicalTimer?.status
+        )
         return sizedButton(
             styledButton(button, prominent: prominent, glass: glass, glassID: glassID),
             accessibilityTitle: accessibilityTitle

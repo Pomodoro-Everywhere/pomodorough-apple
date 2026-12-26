@@ -12,6 +12,7 @@ final class TimerSessionController {
         let elapsed: TimeInterval
         let occurredAt: Date
         let localDate: Date
+        var openEnded: Bool = false
     }
 
     struct CommandTransition: Sendable {
@@ -108,7 +109,8 @@ final class TimerSessionController {
             occurredAt: request.occurredAt,
             hlcWallMs: updated.hlcWallMs,
             hlcCounter: updated.hlcCounter,
-            observedElapsedMs: Int64(max(0, request.elapsed) * 1_000)
+            observedElapsedMs: Int64(max(0, request.elapsed) * 1_000),
+            openEnded: request.type == .start && request.phase == .focus && request.openEnded ? true : nil
         )
         guard command.isValid else { throw AppError.invalidLocalClock }
         updated.pendingCommands.append(command)
@@ -274,7 +276,7 @@ final class TimerSessionController {
         // milliseconds later, only when Swift already measures the session as
         // complete; anything else stays fail-closed.
         guard !quantizationCompensated,
-              timer.elapsed(at: completionDate) >= timer.plannedDuration else { return nil }
+              timer.elapsed(at: completionDate) >= timer.elapsedLimit else { return nil }
         return try planFinish(
             timer: timer,
             completionDate: completionDate.addingTimeInterval(Self.quantizationRetryDelay),
@@ -289,14 +291,41 @@ final class TimerSessionController {
         )
     }
 
+    func breakDurationMs(
+        for phase: TimerPhase,
+        state: PersistedTimerState,
+        history: [HistoryItem]
+    ) -> Int64 {
+        let fallback = state.effectiveDurationMs(for: phase)
+        guard phase.isBreak else { return fallback }
+        let durations = DurationValues(
+            focus: state.effectiveDurationMs(for: .focus),
+            shortBreak: state.effectiveDurationMs(for: .shortBreak),
+            longBreak: state.effectiveDurationMs(for: .longBreak)
+        )
+        do {
+            return try loadCore().breakLength(CoreBreakLengthInput(
+                breakPhase: phase,
+                durationsMs: durations,
+                history: history
+            )).durationMs
+        } catch {
+            Logger(subsystem: "me.egigoka.pomodorough", category: "TimerSession")
+                .error("breakLength failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
+            return fallback
+        }
+    }
+
     func makeAutomaticBreak(
         phase: TimerPhase,
-        state: PersistedTimerState
+        state: PersistedTimerState,
+        history: [HistoryItem] = []
     ) -> AutomaticBreak {
-        AutomaticBreak(
+        let durationMs = breakDurationMs(for: phase, state: state, history: history)
+        return AutomaticBreak(
             timerID: "timer-\(UUID().uuidString.lowercased())",
             phase: phase,
-            duration: TimeInterval(state.effectiveDurationMs(for: phase)) / 1_000
+            duration: TimeInterval(durationMs) / 1_000
         )
     }
 
@@ -337,10 +366,15 @@ final class TimerSessionController {
         nextPhase: TimerPhase,
         occurredAt: Date,
         localDate: Date,
-        state: PersistedTimerState
+        state: PersistedTimerState,
+        history: [HistoryItem]? = nil
     ) throws -> AutomaticBreakTransition? {
         guard occurredAt >= completedAt else { return nil }
-        let automaticBreak = makeAutomaticBreak(phase: nextPhase, state: state)
+        let automaticBreak = makeAutomaticBreak(
+            phase: nextPhase,
+            state: state,
+            history: history ?? state.history
+        )
         let start = try makeCommand(
             CommandRequest(
                 type: .start,
@@ -512,30 +546,16 @@ extension TimerSessionController {
         at date: Date,
         ownsCurrentTimer: Bool
     ) -> AlarmPlan {
+        let scheduleAction = Self.scheduleAlarmAction(for: currentTimer, at: date, ownsCurrentTimer: ownsCurrentTimer)
         guard let previousTimer,
               previousTimer.status == .running || previousTimer.status == .paused else {
-            guard let currentTimer,
-                  currentTimer.status == .running,
-                  ownsCurrentTimer else { return .none }
-            return AlarmPlan(actions: [.schedule(
-                timerID: currentTimer.id,
-                phase: currentTimer.phase,
-                duration: max(1, currentTimer.remaining(at: date))
-            )])
+            return scheduleAction.map { AlarmPlan(actions: [$0]) } ?? .none
         }
         guard let currentTimer,
               currentTimer.id == previousTimer.id,
               currentTimer.status == .running || currentTimer.status == .paused else {
             var actions: [AlarmAction] = [.cancel(timerID: previousTimer.id)]
-            if let currentTimer,
-               currentTimer.status == .running,
-               ownsCurrentTimer {
-                actions.append(.schedule(
-                    timerID: currentTimer.id,
-                    phase: currentTimer.phase,
-                    duration: max(1, currentTimer.remaining(at: date))
-                ))
-            }
+            if let scheduleAction { actions.append(scheduleAction) }
             return AlarmPlan(actions: actions)
         }
         guard currentTimer.status != previousTimer.status
@@ -544,14 +564,23 @@ extension TimerSessionController {
                 || currentTimer.elapsedAtAnchorMs != previousTimer.elapsedAtAnchorMs
                 || currentTimer.anchorAt != previousTimer.anchorAt else { return .none }
         var actions: [AlarmAction] = [.cancel(timerID: previousTimer.id)]
-        if currentTimer.status == .running, ownsCurrentTimer {
-            actions.append(.schedule(
-                timerID: currentTimer.id,
-                phase: currentTimer.phase,
-                duration: max(1, currentTimer.remaining(at: date))
-            ))
-        }
+        if let scheduleAction { actions.append(scheduleAction) }
         return AlarmPlan(actions: actions)
+    }
+
+    private static func scheduleAlarmAction(
+        for timer: CanonicalTimer?,
+        at date: Date,
+        ownsCurrentTimer: Bool
+    ) -> AlarmAction? {
+        guard let timer, timer.status == .running, ownsCurrentTimer else { return nil }
+        let remaining = timer.remaining(at: date)
+        if timer.isOpenEnded && remaining <= 0 { return nil }
+        return .schedule(
+            timerID: timer.id,
+            phase: timer.phase,
+            duration: max(1, remaining)
+        )
     }
 }
 
@@ -1018,9 +1047,9 @@ private extension TimerSessionController {
         prior: CanonicalTimer?,
         deviceID: String
     ) -> CanonicalTimer? {
-        guard let elapsed = history.first(where: {
+        guard let row = history.first(where: {
             $0.timerId == command.timerId && $0.commandId == command.id
-        })?.elapsedMs else { return nil }
+        }), let elapsed = row.elapsedMs else { return nil }
         return CanonicalTimer(
             id: command.timerId,
             taskId: command.taskId,
@@ -1035,7 +1064,10 @@ private extension TimerSessionController {
                 commandId: command.id,
                 occurredAt: command.occurredAt,
                 deviceId: deviceID
-            )
+            ),
+            openEnded: row.openEnded,
+            startedAt: row.startedAt,
+            startEstimated: row.startEstimated
         )
     }
 }

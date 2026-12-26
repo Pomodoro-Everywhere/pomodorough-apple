@@ -6,8 +6,8 @@ import Testing
 @Suite("Iroh protocol compatibility")
 struct IrohProtocolCompatibilityTests {
     @Test func wireConstantsAndCanonicalBase64StayStable() throws {
-        #expect(IrohProtocolV1.version == 1)
-        #expect(IrohProtocolV1.alpn == Data("me.egigoka.pomodorough/sync/1".utf8))
+        #expect(IrohProtocolV1.version == 2)
+        #expect(IrohProtocolV1.alpn == Data("me.egigoka.pomodorough/sync/2".utf8))
         #expect(IrohProtocolV1.invitePrefix == "pomodorough1.")
         #expect(IrohProtocolV1.maxFrameBodyBytes == 16 * 1_024 * 1_024)
         #expect(IrohProtocolV1.maxOperationBytes == 64 * 1_024)
@@ -38,7 +38,7 @@ struct IrohProtocolCompatibilityTests {
         )
         let expectedJSONString = "{\"endpointTicket\":\"\(ticket)\",\"roomId\":\"\(roomID)\"," +
             "\"roomName\":\"Protocol Room\",\"roomSecret\":" +
-            "\"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8\",\"v\":1}"
+            "\"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8\",\"v\":2}"
         let expectedJSON = Data(expectedJSONString.utf8) // gitleaks:allow -- public protocol vector
 
         let encoded = try invite.encoded()
@@ -55,7 +55,7 @@ struct IrohProtocolCompatibilityTests {
         let roomID = try IrohProtocolV1.roomID(for: Data(0...31))
         let requestID = try IrohProtocolV1.makeRequestID(at: Date(timeIntervalSince1970: 1_000))
         try assertMessageKeys(.hello(IrohHello(
-            protocolVersion: 1,
+            protocolVersion: 2,
             roomId: roomID,
             requestId: requestID,
             kind: "hello",
@@ -65,7 +65,7 @@ struct IrohProtocolCompatibilityTests {
             displayName: nil
         )), ["protocolVersion", "roomId", "requestId", "kind", "deviceId", "endpointTicket", "platform"])
         try assertMessageKeys(.inventory(IrohInventoryRequest(
-            protocolVersion: 1,
+            protocolVersion: 2,
             roomId: roomID,
             requestId: requestID,
             kind: "inventory",
@@ -73,7 +73,7 @@ struct IrohProtocolCompatibilityTests {
             limit: 1
         )), ["protocolVersion", "roomId", "requestId", "kind", "after", "limit"])
         try assertMessageKeys(.operations(IrohOperationsRequest(
-            protocolVersion: 1,
+            protocolVersion: 2,
             roomId: roomID,
             requestId: requestID,
             kind: "operations",
@@ -85,7 +85,7 @@ struct IrohProtocolCompatibilityTests {
         let roomID = try IrohProtocolV1.roomID(for: Data(0...31))
         let requestID = try IrohProtocolV1.makeRequestID(at: Date(timeIntervalSince1970: 1_000))
         try assertMessageKeys(.inventoryResult(IrohInventoryResult(
-            protocolVersion: 1,
+            protocolVersion: 2,
             roomId: roomID,
             requestId: requestID,
             kind: "inventoryResult",
@@ -93,14 +93,14 @@ struct IrohProtocolCompatibilityTests {
             next: nil
         )), ["protocolVersion", "roomId", "requestId", "kind", "entries", "next"])
         try assertMessageKeys(.operationsResult(IrohOperationsResult(
-            protocolVersion: 1,
+            protocolVersion: 2,
             roomId: roomID,
             requestId: requestID,
             kind: "operationsResult",
             records: []
         )), ["protocolVersion", "roomId", "requestId", "kind", "records"])
         try assertMessageKeys(.error(IrohErrorResponse(
-            protocolVersion: 1,
+            protocolVersion: 2,
             roomId: roomID,
             requestId: requestID,
             kind: "error",

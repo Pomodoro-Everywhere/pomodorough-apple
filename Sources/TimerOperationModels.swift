@@ -16,6 +16,7 @@ struct TimerCommand: Identifiable, Equatable, Sendable {
     let hlcWallMs: Int64
     let hlcCounter: Int64
     let observedElapsedMs: Int64
+    let openEnded: Bool?
 
     init(
         id: String,
@@ -28,7 +29,8 @@ struct TimerCommand: Identifiable, Equatable, Sendable {
         occurredAt: Date,
         hlcWallMs: Int64,
         hlcCounter: Int64,
-        observedElapsedMs: Int64
+        observedElapsedMs: Int64,
+        openEnded: Bool? = nil
     ) {
         self.id = id
         self.deviceSequence = deviceSequence
@@ -41,6 +43,11 @@ struct TimerCommand: Identifiable, Equatable, Sendable {
         self.hlcWallMs = hlcWallMs
         self.hlcCounter = hlcCounter
         self.observedElapsedMs = observedElapsedMs
+        self.openEnded = openEnded == true ? true : nil
+    }
+
+    private var maxObservedElapsedMs: Int64 {
+        phase == .focus ? max(plannedDurationMs, FlowModePreference.maxOpenEndedDurationMs) : plannedDurationMs
     }
 
     var isValid: Bool {
@@ -48,9 +55,10 @@ struct TimerCommand: Identifiable, Equatable, Sendable {
             && !timerId.isEmpty
             && (taskId == nil || taskId.flatMap(UUID.init(uuidString:)) != nil)
             && (type != .retarget || phase == .focus)
+            && (openEnded == nil || (openEnded == true && type == .start && phase == .focus))
             && (1...WireBounds.maxSafeInteger).contains(deviceSequence)
-            && DurationValues.isValidWireDuration(plannedDurationMs)
-            && (0...plannedDurationMs).contains(observedElapsedMs)
+            && DurationValues.isValidSessionDuration(plannedDurationMs)
+            && (0...maxObservedElapsedMs).contains(observedElapsedMs)
             && WireBounds.isValidClock(wallMs: hlcWallMs, counter: hlcCounter)
             && WireBounds.isWithinClockSkew(wallMs: hlcWallMs, occurredAt: occurredAt)
     }
@@ -59,7 +67,7 @@ struct TimerCommand: Identifiable, Equatable, Sendable {
 extension TimerCommand: Codable {
     private enum CodingKeys: String, CodingKey {
         case id, deviceSequence, timerId, taskId, type, phase
-        case plannedDurationMs, occurredAt, hlcWallMs, hlcCounter, observedElapsedMs
+        case plannedDurationMs, occurredAt, hlcWallMs, hlcCounter, observedElapsedMs, openEnded
     }
 
     init(from decoder: Decoder) throws {
@@ -83,6 +91,19 @@ extension TimerCommand: Codable {
         hlcWallMs = try values.decode(Int64.self, forKey: .hlcWallMs)
         hlcCounter = try values.decode(Int64.self, forKey: .hlcCounter)
         observedElapsedMs = try values.decode(Int64.self, forKey: .observedElapsedMs)
+        if values.contains(.openEnded) {
+            let flag = try values.decode(Bool.self, forKey: .openEnded)
+            guard flag, type == .start, phase == .focus else {
+                throw DecodingError.dataCorruptedError(
+                    forKey: .openEnded,
+                    in: values,
+                    debugDescription: "openEnded may only be true on a focus start."
+                )
+            }
+            openEnded = true
+        } else {
+            openEnded = nil
+        }
     }
 
     func encode(to encoder: Encoder) throws {
@@ -106,6 +127,9 @@ extension TimerCommand: Codable {
         try values.encode(hlcWallMs, forKey: .hlcWallMs)
         try values.encode(hlcCounter, forKey: .hlcCounter)
         try values.encode(observedElapsedMs, forKey: .observedElapsedMs)
+        if openEnded == true, type == .start, phase == .focus {
+            try values.encode(true, forKey: .openEnded)
+        }
     }
 }
 
@@ -339,27 +363,134 @@ struct CanonicalTimer: Codable, Equatable, Sendable {
     let anchorAt: Date
     var startedByDeviceId: String? = nil
     let lastIntent: TimerIntent?
+    var openEnded: Bool? = nil
+    var startedAt: Date? = nil
+    var startEstimated: Bool? = nil
 
     var plannedDuration: TimeInterval { TimeInterval(plannedDurationMs) / 1_000 }
+    var isOpenEnded: Bool { openEnded == true && phase == .focus }
+    var elapsedLimitMs: Int64 { isOpenEnded ? FlowModePreference.maxOpenEndedDurationMs : plannedDurationMs }
+    var elapsedLimit: TimeInterval { TimeInterval(elapsedLimitMs) / 1_000 }
+    var knownStartedAt: Date? { startEstimated == true ? nil : startedAt }
 
     var isValid: Bool {
         !id.isEmpty
             && (taskId == nil || taskId.flatMap(UUID.init(uuidString:)) != nil)
-            && DurationValues.isValidWireDuration(plannedDurationMs)
-            && (0...plannedDurationMs).contains(elapsedAtAnchorMs)
+            && (openEnded == nil || (openEnded == true && phase == .focus))
+            && DurationValues.isValidSessionDuration(plannedDurationMs)
+            && (0...elapsedLimitMs).contains(elapsedAtAnchorMs)
             && WireBounds.physicalMilliseconds(for: anchorAt) != nil
+            && (startedAt == nil || startedAt.flatMap(WireBounds.physicalMilliseconds(for:)) != nil)
             && (startedByDeviceId == nil || startedByDeviceId?.isEmpty == false)
             && (lastIntent?.isValid ?? true)
     }
 
     func elapsed(at date: Date) -> TimeInterval {
         let anchored = TimeInterval(elapsedAtAnchorMs) / 1_000
-        guard status == .running else { return min(plannedDuration, anchored) }
-        return min(plannedDuration, anchored + max(0, date.timeIntervalSince(anchorAt)))
+        guard status == .running else { return min(elapsedLimit, anchored) }
+        return min(elapsedLimit, anchored + max(0, date.timeIntervalSince(anchorAt)))
     }
 
     func remaining(at date: Date) -> TimeInterval {
         max(0, plannedDuration - elapsed(at: date))
+    }
+
+    func overtime(at date: Date) -> TimeInterval {
+        guard isOpenEnded else { return 0 }
+        return max(0, elapsed(at: date) - plannedDuration)
+    }
+
+    func isInFlowOvertime(at date: Date) -> Bool {
+        isOpenEnded && (status == .running || status == .paused) && elapsed(at: date) >= plannedDuration
+    }
+
+    func autoCompletionRemaining(at date: Date) -> TimeInterval {
+        max(0, elapsedLimit - elapsed(at: date))
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, taskId, phase, status, plannedDurationMs, elapsedAtAnchorMs, anchorAt
+        case startedByDeviceId, lastIntent, openEnded, startedAt, startEstimated
+    }
+
+    init(
+        id: String,
+        taskId: String?,
+        phase: TimerPhase,
+        status: Status,
+        plannedDurationMs: Int64,
+        elapsedAtAnchorMs: Int64,
+        anchorAt: Date,
+        startedByDeviceId: String? = nil,
+        lastIntent: TimerIntent?,
+        openEnded: Bool? = nil,
+        startedAt: Date? = nil,
+        startEstimated: Bool? = nil
+    ) {
+        self.id = id
+        self.taskId = taskId
+        self.phase = phase
+        self.status = status
+        self.plannedDurationMs = plannedDurationMs
+        self.elapsedAtAnchorMs = elapsedAtAnchorMs
+        self.anchorAt = anchorAt
+        self.startedByDeviceId = startedByDeviceId
+        self.lastIntent = lastIntent
+        self.openEnded = openEnded == true ? true : nil
+        self.startedAt = startedAt
+        self.startEstimated = startEstimated == true ? true : nil
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(String.self, forKey: .id)
+        taskId = try values.decodeIfPresent(String.self, forKey: .taskId)
+        phase = try values.decode(TimerPhase.self, forKey: .phase)
+        status = try values.decode(Status.self, forKey: .status)
+        plannedDurationMs = try values.decode(Int64.self, forKey: .plannedDurationMs)
+        elapsedAtAnchorMs = try values.decode(Int64.self, forKey: .elapsedAtAnchorMs)
+        anchorAt = try values.decode(Date.self, forKey: .anchorAt)
+        startedByDeviceId = try values.decodeIfPresent(String.self, forKey: .startedByDeviceId)
+        lastIntent = try values.decodeIfPresent(TimerIntent.self, forKey: .lastIntent)
+        openEnded = try Self.decodeOpenEnded(from: values, phase: phase)
+        startedAt = try values.decodeIfPresent(Date.self, forKey: .startedAt)
+        startEstimated = try values.decodeIfPresent(Bool.self, forKey: .startEstimated) == true ? true : nil
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(id, forKey: .id)
+        try values.encodeIfPresent(taskId, forKey: .taskId)
+        try values.encode(phase, forKey: .phase)
+        try values.encode(status, forKey: .status)
+        try values.encode(plannedDurationMs, forKey: .plannedDurationMs)
+        try values.encode(elapsedAtAnchorMs, forKey: .elapsedAtAnchorMs)
+        try values.encode(anchorAt, forKey: .anchorAt)
+        try values.encodeIfPresent(startedByDeviceId, forKey: .startedByDeviceId)
+        try values.encodeIfPresent(lastIntent, forKey: .lastIntent)
+        if openEnded == true, phase == .focus {
+            try values.encode(true, forKey: .openEnded)
+        }
+        try values.encodeIfPresent(startedAt, forKey: .startedAt)
+        if startEstimated == true {
+            try values.encode(true, forKey: .startEstimated)
+        }
+    }
+
+    private static func decodeOpenEnded(
+        from values: KeyedDecodingContainer<CodingKeys>,
+        phase: TimerPhase
+    ) throws -> Bool? {
+        guard values.contains(.openEnded) else { return nil }
+        let flag = try values.decode(Bool.self, forKey: .openEnded)
+        guard flag, phase == .focus else {
+            throw DecodingError.dataCorruptedError(
+                forKey: .openEnded,
+                in: values,
+                debugDescription: "openEnded may only be true on a focus timer."
+            )
+        }
+        return true
     }
 }
 

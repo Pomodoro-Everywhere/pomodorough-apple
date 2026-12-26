@@ -81,12 +81,11 @@ struct DisplayDivisionAvoidanceTests {
             .deletingLastPathComponent()
             .appending(path: "Sources/Views")
         let backdropScreens = [
-            "TasksScreen.swift",
             "ServicePatternScreen.swift",
-            "HistoryScreen.swift",
+            "MountainsScreen.swift",
             "NetworkScreen.swift",
         ]
-        for fileName in backdropScreens + ["CompletedFocusBreakdownScreen.swift"] {
+        for fileName in backdropScreens + ["TodayScreen.swift"] {
             let source = try String(contentsOf: views.appending(path: fileName), encoding: .utf8)
             let code = CompactSwiftCode(source: source)
             let avoidanceCalls = code.calls(to: "avoidsDisplayDivisions(")
@@ -108,14 +107,15 @@ struct DisplayDivisionAvoidanceTests {
 
     @MainActor
     @Test(arguments: [DynamicTypeSize.large, .accessibility5])
-    func breakdownAndNetworkScreensRenderCleanly(size: DynamicTypeSize) {
-        let breakdown = CompletedFocusBreakdownScreen(model: AppModel.preview(.populated))
+    func todayAndNetworkScreensRenderCleanly(size: DynamicTypeSize) {
+        let today = TodayScreen(model: AppModel.preview(.populated), openMountains: {}, openSettings: {})
+            .environment(PendingTaskDeletion())
             .environment(\.dynamicTypeSize, size)
             .frame(width: 393, height: 852)
         let network = NetworkScreen(model: AppModel.preview(.signedIn))
             .environment(\.dynamicTypeSize, size)
             .frame(width: 393, height: 852)
-        for view in [AnyView(breakdown), AnyView(network)] {
+        for view in [AnyView(today), AnyView(network)] {
             let renderer = ImageRenderer(content: view)
             renderer.scale = 1
             #expect(renderer.cgImage != nil)

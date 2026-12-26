@@ -1,8 +1,6 @@
 import SwiftUI
 
 struct ServicePatternScreen: View {
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
     @Bindable var model: AppModel
 
     var body: some View {
@@ -10,33 +8,31 @@ struct ServicePatternScreen: View {
     }
 
     private var content: some View {
-        GeometryReader { proxy in
-            ScrollView {
-                VStack(spacing: 12) {
-                    ServicePatternCard(model: model)
-                    TimerPreferences(model: model)
-                    DeviceRolePicker()
-#if os(macOS)
-                    MenuBarTimerPicker()
-                        .padding(18)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(.background, in: .rect(cornerRadius: 22))
-#endif
-                    AppVersionFooter()
+        ScrollView {
+            VStack(spacing: 12) {
+                if model.syncAttention != nil {
+                    SyncAttentionBanner(model: model)
                 }
-                .padding()
-                .padding(.bottom, TabBarScrollInset.bottom(
-                    safeBottom: proxy.safeAreaInsets.bottom,
-                    isAccessibilitySize: dynamicTypeSize.isAccessibilitySize
-                ))
-                .frame(maxWidth: 760)
-                .frame(maxWidth: .infinity)
+                ServicePatternCard(model: model)
+                TimerPreferences(model: model)
+                SettingsAppearanceCard()
+                DeviceRolePicker()
+#if os(macOS)
+                MenuBarTimerPicker()
+                    .padding(18)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(.background, in: .rect(cornerRadius: 22))
+#endif
+                SettingsSyncCard(model: model)
+                AppVersionFooter()
             }
+            .padding()
+            .frame(maxWidth: 760)
+            .frame(maxWidth: .infinity)
         }
         .avoidsDisplayDivisions()
         .background(TimerBackdrop())
         .inlineNavigationTitleIfSupported()
-        .primaryRouteAccountToolbar(model: model)
     }
 }
 

@@ -104,7 +104,7 @@ struct R56AP14AccessibilityAndReduceMotionTests {
         #expect(renderer.cgImage != nil)
     }
 
-    @Test(arguments: ["ModernTabs.swift", "LegacyTabs.swift"])
+    @Test(arguments: ["MainContainer.swift"])
     func tabContainersGuardSelectionAnimationWithReduceMotion(fileName: String) throws {
         let source = try String(
             contentsOf: Self.viewsDirectory.appending(path: fileName),
@@ -186,9 +186,6 @@ struct R56AP10AccessibilityIconBoxTests {
     }
 
     @Test func targetViewsContainNoFixedWidthOrHeightFrames() async throws {
-        let historyRow = HistoryRow(item: Self.sampleHistoryItem, taskContext: "Quarterly planning review")
-        #expect(FixedFrameInspector.fixedFrames(in: historyRow.body).isEmpty)
-
         let permissionCard = Self.samplePermissionCard
         #expect(FixedFrameInspector.fixedFrames(in: permissionCard.body).isEmpty)
 
@@ -223,20 +220,6 @@ struct R56AP10AccessibilityIconBoxTests {
         #expect(
             accessible.height > standard.height,
             "\(size): expected VStack reflow to grow height past \(standard.height), got \(accessible.height)"
-        )
-    }
-
-    @Test(arguments: [DynamicTypeSize.accessibility3, .accessibility5])
-    func historyRowReflowsAndGrowsAtAccessibilitySizes(size: DynamicTypeSize) {
-        let row = HistoryRow(item: Self.sampleHistoryItem, taskContext: "Quarterly planning review")
-        let standard = Self.measuredSize(row, width: 345, dynamicType: .large)
-        let accessible = Self.measuredSize(row, width: 345, dynamicType: size)
-
-        #expect(standard.width > 0 && standard.height > 0)
-        #expect(accessible.width <= 346, "\(size): history row overflowed width: \(accessible)")
-        #expect(
-            accessible.height > standard.height,
-            "\(size): expected AX history row to grow height past \(standard.height), got \(accessible.height)"
         )
     }
 

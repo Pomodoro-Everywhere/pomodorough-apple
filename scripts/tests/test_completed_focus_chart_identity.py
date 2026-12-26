@@ -1,48 +1,35 @@
-"""Headless source-wiring pins; Swift identity tests still require native execution."""
+"""Headless source-wiring pins for Mountains landscape and accessible list."""
 import unittest
 from pathlib import Path
 
 
-SOURCE = Path(__file__).resolve().parents[2] / "Sources/Views/CompletedFocusBreakdownScreen.swift"
+ROOT = Path(__file__).resolve().parents[2]
+SCREEN = ROOT / "Sources/Views/MountainsScreen.swift"
+RIDGE = ROOT / "Sources/Views/MountainsRidgeView.swift"
+CONTROLLER = ROOT / "Sources/MountainsController.swift"
 
 
-class CompletedFocusChartIdentityTests(unittest.TestCase):
-    def test_chart_and_list_consume_the_same_entries(self):
-        source = SOURCE.read_text()
-        self.assertIn("let entries = CompletedFocusChartEntry.entries(for: summaries)", source)
-        for caller in ("chart(entries, height:", "taskList(entries)", "Chart(entries)", "ForEach(entries)"):
-            self.assertIn(caller, source)
-        self.assertIn("var id: String { summary.id }", source)
-        self.assertIn('.foregroundStyle(by: .value("Task", entry.id))', source)
-        self.assertIn("domain: entries.map(\\.id)", source)
-        self.assertNotIn("domain: summaries.map(\\.taskTitle)", source)
+class MountainsLandscapeWiringTests(unittest.TestCase):
+    def test_ridge_draws_far_before_near_with_straight_lines_and_hides_canvas_from_voiceover(self):
+        source = RIDGE.read_text(encoding="utf-8")
+        far_pos = source.index("drawRidge(landscape.far,")
+        near_pos = source.index("drawRidge(landscape.near,")
+        self.assertLess(far_pos, near_pos)
+        self.assertIn("path.addLine(to: point)", source)
+        self.assertNotIn("addCurve(", source)
+        self.assertNotIn("addQuadCurve(", source)
+        self.assertIn(".accessibilityHidden(true)", source)
 
-    def test_numbered_legend_uses_chart_palette_and_readable_labels(self):
-        source = SOURCE.read_text()
-        self.assertIn("range: entries.map(\\.color)", source)
-        self.assertIn("ChartBadge(entry: entry)", source)
-        self.assertIn(".background(entry.color, in: .circle)", source)
-        self.assertEqual(source.count(".foregroundStyle(entry.labelColor)"), 2)
-        self.assertEqual(source.count('Text("\\(entry.index + 1)")'), 2)
-        self.assertIn(".chartLegend(.hidden)", source)
-        self.assertIn("Text(entry.summary.taskTitle)", source)
-        # IOS27-17: sectors are no longer separate VoiceOver elements; the
-        # numbered task list reads each slice and the chart is one element.
-        self.assertNotIn(".accessibilityLabel(Self.accessibilityLabel(for: entry.summary))", source)
-        self.assertNotIn(".accessibilityValue(Self.accessibilityValue(for: entry.summary))", source)
-        chart = source[source.index("private func chart("):source.index("private func chartContent(")]
-        self.assertIn(".accessibilityHidden(true)", chart)
-        self.assertIn(".accessibilityElement()", chart)
-        self.assertIn('.accessibilityLabel("Completed focus time by task")', chart)
-
-    def test_list_rows_speak_task_title_and_value(self):
-        # Without the explicit label, the combined row speaks its child text
-        # ("Deleted task, 1 completed, 1h 30m") instead of the task title.
-        source = SOURCE.read_text()
-        task_list = source[source.index("private func taskList("):source.index("private func taskRow(")]
-        row = task_list[task_list.index(".accessibilityElement(children: .combine)"):]
-        self.assertIn(".accessibilityLabel(Self.accessibilityLabel(for: summary))", row)
-        self.assertIn(".accessibilityValue(Self.accessibilityValue(for: summary))", row)
+    def test_screen_pairs_ridge_with_accessible_list_and_sanitizes_estimated_starts(self):
+        screen = SCREEN.read_text(encoding="utf-8")
+        controller = CONTROLLER.read_text(encoding="utf-8")
+        self.assertIn("MountainsRidgeView(", screen)
+        self.assertIn("accessibleList(output: output, spans: spans)", screen)
+        self.assertIn(".onKeyPress(.leftArrow)", screen)
+        self.assertIn(".onKeyPress(.rightArrow)", screen)
+        self.assertIn("knownStartedAt", screen)
+        self.assertIn("sanitizeHistoryForLandscape(history)", controller)
+        self.assertIn("calendar.dateInterval(of: .day, for: dayStart)?.end", controller)
 
 
 if __name__ == "__main__":

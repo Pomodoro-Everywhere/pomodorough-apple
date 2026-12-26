@@ -17,9 +17,8 @@ struct LargeTextWordBreakTests {
 
     @Test(arguments: [DynamicTypeSize.large, .xxxLarge, .accessibility1, .accessibility3, .accessibility5])
     func conflictBannerTextBreaksOnlyBetweenWords(size: DynamicTypeSize) throws {
-        // The banner keeps the Timer card's screen margin.
         let banner = ConflictBanner(message: Self.conflictMessage, dismiss: {})
-            .padding(.horizontal, TimerPortraitSpacing.screenMargin)
+            .padding(.horizontal, 16)
         let layouts = try drawnTextLayouts(of: banner, size: size)
         expectWholeWords(["Sync needs attention", Self.conflictMessage], in: layouts, size: size)
     }

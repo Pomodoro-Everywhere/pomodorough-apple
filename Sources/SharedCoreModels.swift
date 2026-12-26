@@ -326,6 +326,7 @@ struct CoreTimerCommand: Equatable, Sendable {
     let hlcWallMs: Int64
     let hlcCounter: Int64
     let observedElapsedMs: Int64
+    let openEnded: Bool?
 
     init(_ command: TimerCommand, deviceId: String) {
         id = command.id
@@ -340,6 +341,7 @@ struct CoreTimerCommand: Equatable, Sendable {
         hlcWallMs = command.hlcWallMs
         hlcCounter = command.hlcCounter
         observedElapsedMs = command.observedElapsedMs
+        openEnded = command.openEnded == true ? true : nil
     }
 
     func native(deviceId expectedDeviceId: String) throws -> TimerCommand {
@@ -354,7 +356,8 @@ struct CoreTimerCommand: Equatable, Sendable {
             occurredAt: occurredAt,
             hlcWallMs: hlcWallMs,
             hlcCounter: hlcCounter,
-            observedElapsedMs: observedElapsedMs
+            observedElapsedMs: observedElapsedMs,
+            openEnded: openEnded
         )
         guard deviceId == expectedDeviceId, command.isValid else {
             throw SharedCoreError.invalidResponse("invalid rebased timer command")
@@ -366,7 +369,7 @@ struct CoreTimerCommand: Equatable, Sendable {
 extension CoreTimerCommand: Codable {
     private enum CodingKeys: String, CodingKey {
         case id, deviceId, deviceSequence, timerId, taskId, type, phase
-        case plannedDurationMs, occurredAt, hlcWallMs, hlcCounter, observedElapsedMs
+        case plannedDurationMs, occurredAt, hlcWallMs, hlcCounter, observedElapsedMs, openEnded
     }
 
     init(from decoder: Decoder) throws {
@@ -390,6 +393,19 @@ extension CoreTimerCommand: Codable {
         hlcWallMs = try values.decode(Int64.self, forKey: .hlcWallMs)
         hlcCounter = try values.decode(Int64.self, forKey: .hlcCounter)
         observedElapsedMs = try values.decode(Int64.self, forKey: .observedElapsedMs)
+        if values.contains(.openEnded) {
+            let flag = try values.decode(Bool.self, forKey: .openEnded)
+            guard flag, type == .start, phase == .focus else {
+                throw DecodingError.dataCorruptedError(
+                    forKey: .openEnded,
+                    in: values,
+                    debugDescription: "openEnded may only be true on a focus start."
+                )
+            }
+            openEnded = true
+        } else {
+            openEnded = nil
+        }
     }
 
     func encode(to encoder: Encoder) throws {
@@ -414,6 +430,9 @@ extension CoreTimerCommand: Codable {
         try values.encode(hlcWallMs, forKey: .hlcWallMs)
         try values.encode(hlcCounter, forKey: .hlcCounter)
         try values.encode(observedElapsedMs, forKey: .observedElapsedMs)
+        if openEnded == true, type == .start, phase == .focus {
+            try values.encode(true, forKey: .openEnded)
+        }
     }
 }
 

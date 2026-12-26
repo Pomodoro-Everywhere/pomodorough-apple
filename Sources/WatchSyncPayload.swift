@@ -59,6 +59,7 @@ struct WatchTimerSnapshot: Codable, Equatable, Sendable {
     var shortBreakDurationMs: Int64
     var longBreakDurationMs: Int64
     var updatedAt: Date
+    var openEnded: Bool = false
     /// R55-AP02: the phone refused a command from this Watch and says why.
     /// Nil when nothing was refused, and in snapshots from older iOS apps.
     var commandRefusal: WatchCommandRefusal? = nil
@@ -117,16 +118,31 @@ struct WatchTimerSnapshot: Codable, Equatable, Sendable {
         }
     }
 
+    func elapsed(at date: Date) -> TimeInterval {
+        let planned = TimeInterval(plannedDurationMs) / 1_000
+        let limit = (openEnded && phase == "focus") ? 14_400 : planned
+        let anchored = TimeInterval(elapsedAtAnchorMs) / 1_000
+        if isRunning {
+            return min(limit, anchored + max(0, date.timeIntervalSince(anchorAt)))
+        }
+        return min(limit, anchored)
+    }
+
     func remaining(at date: Date) -> TimeInterval {
         let planned = TimeInterval(plannedDurationMs) / 1_000
-        let anchored = TimeInterval(elapsedAtAnchorMs) / 1_000
-        let elapsed: TimeInterval
-        if isRunning {
-            elapsed = min(planned, anchored + max(0, date.timeIntervalSince(anchorAt)))
-        } else {
-            elapsed = min(planned, anchored)
-        }
-        return max(0, planned - elapsed)
+        return max(0, planned - elapsed(at: date))
+    }
+
+    func overtime(at date: Date) -> TimeInterval {
+        guard openEnded && phase == "focus" else { return 0 }
+        let planned = TimeInterval(plannedDurationMs) / 1_000
+        return max(0, elapsed(at: date) - planned)
+    }
+
+    func isInFlowOvertime(at date: Date) -> Bool {
+        guard openEnded && phase == "focus", isRunning || isPaused else { return false }
+        let planned = TimeInterval(plannedDurationMs) / 1_000
+        return elapsed(at: date) >= planned
     }
 }
 
@@ -151,6 +167,7 @@ extension WatchTimerSnapshot {
         shortBreakDurationMs = try container.decode(Int64.self, forKey: .shortBreakDurationMs)
         longBreakDurationMs = try container.decode(Int64.self, forKey: .longBreakDurationMs)
         updatedAt = try container.decode(Date.self, forKey: .updatedAt)
+        openEnded = try container.decodeIfPresent(Bool.self, forKey: .openEnded) ?? false
         activeTaskTitle = try container.decodeIfPresent(String.self, forKey: .activeTaskTitle)
         selectedTaskId = try container.decodeIfPresent(String.self, forKey: .selectedTaskId)
         tasks = try container.decodeIfPresent([WatchTaskSummary].self, forKey: .tasks) ?? []

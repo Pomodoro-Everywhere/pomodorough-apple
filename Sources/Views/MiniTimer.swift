@@ -37,11 +37,14 @@ struct MiniTimer: View {
     private func clock(_ timer: CanonicalTimer) -> some View {
         let title = model.displayTask(for: timer)?.title ?? timer.phase.title
         return Button {
-            selection.wrappedValue = .timer
+            selection.wrappedValue = .today
         } label: {
             VStack(alignment: .leading) {
                 TimelineView(.animation(minimumInterval: 1, paused: timer.status == .paused)) { _ in
-                    Text(TimerDial.timeText(model.remainingForDisplay(timer)))
+                    let clockText = model.isInFlowOvertime(timer)
+                        ? FlowModePreference.overtimeText(model.overtimeForDisplay(timer))
+                        : TimerDial.timeText(model.remainingForDisplay(timer))
+                    Text(clockText)
                         .font(.headline.monospacedDigit())
                 }
                 Text(title).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)

@@ -17,34 +17,34 @@ struct MacOSSectionNavigationTests {
         )
         // The request exists before the open call, because SwiftUI may
         // create the window and its view while openWindow runs.
-        #expect(pendingWhenOpened == [.pattern])
+        #expect(pendingWhenOpened == [.settings])
     }
 
     @Test func theOpenedWindowShowsTheRequestedSection() {
         let requests = MacOSSectionRequests()
-        MacOSSectionNavigator.select(.history, focusedWindow: nil, requests: requests, openMainWindow: {})
+        MacOSSectionNavigator.select(.mountains, focusedWindow: nil, requests: requests, openMainWindow: {})
         let opened = MacOSDestinationState()
         opened.adoptRequestedSection(from: requests)
-        #expect(opened.selectedTab == .history)
+        #expect(opened.selectedTab == .mountains)
         #expect(requests.pendingSection == nil)
     }
 
     @Test func onlyTheFirstOpenedWindowTakesTheRequest() {
         let requests = MacOSSectionRequests()
-        MacOSSectionNavigator.select(.network, focusedWindow: nil, requests: requests, openMainWindow: {})
+        MacOSSectionNavigator.select(.settings, focusedWindow: nil, requests: requests, openMainWindow: {})
         let first = MacOSDestinationState()
         let second = MacOSDestinationState()
         first.adoptRequestedSection(from: requests)
         second.adoptRequestedSection(from: requests)
-        #expect(first.selectedTab == .network)
-        #expect(second.selectedTab == .timer)
+        #expect(first.selectedTab == .settings)
+        #expect(second.selectedTab == .today)
     }
 
     @Test func aWindowOpenedWithoutARequestKeepsItsSection() {
         let window = MacOSDestinationState()
-        window.selectedTab = .tasks
+        window.selectedTab = .mountains
         window.adoptRequestedSection(from: MacOSSectionRequests())
-        #expect(window.selectedTab == .tasks)
+        #expect(window.selectedTab == .mountains)
     }
 }
 
@@ -55,20 +55,20 @@ struct MacOSSectionNavigationTests {
 struct MacOSSectionRequestAdoptionTests {
     @Test func theSectionViewTakesTheRequestWhenItAppears() async {
         let requests = MacOSSectionRequests()
-        requests.request(.history)
+        requests.request(.mountains)
         let destination = MacOSDestinationState()
         let window = OffscreenSectionWindow(destination: destination, requests: requests)
         await window.waitUntilAppeared()
-        #expect(destination.selectedTab == .history)
+        #expect(destination.selectedTab == .mountains)
         #expect(requests.pendingSection == nil)
     }
 
     @Test func aSectionViewWithoutTheRequestStoreKeepsItsSection() async {
         let destination = MacOSDestinationState()
-        destination.selectedTab = .tasks
+        destination.selectedTab = .mountains
         let window = OffscreenSectionWindow(destination: destination, requests: nil)
         await window.waitUntilAppeared()
-        #expect(destination.selectedTab == .tasks)
+        #expect(destination.selectedTab == .mountains)
     }
 }
 

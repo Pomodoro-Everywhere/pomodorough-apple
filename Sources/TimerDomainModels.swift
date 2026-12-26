@@ -4,6 +4,7 @@ import OSLog
 struct DurationValues: Codable, Equatable, Sendable {
     static let wireUnitMs: Int64 = 60_000
     static let validRange: ClosedRange<Int64> = 60_000...10_800_000
+    static let sessionRange: ClosedRange<Int64> = 60_000...14_400_000
     static let minuteRange = Int(validRange.lowerBound / wireUnitMs)...Int(validRange.upperBound / wireUnitMs)
 
     static func canReduce(minutes: Int) -> Bool { minutes > minuteRange.lowerBound }
@@ -26,6 +27,10 @@ struct DurationValues: Codable, Equatable, Sendable {
 
     static func isValidWireDuration(_ durationMs: Int64) -> Bool {
         validRange.contains(durationMs) && durationMs.isMultiple(of: wireUnitMs)
+    }
+
+    static func isValidSessionDuration(_ durationMs: Int64) -> Bool {
+        sessionRange.contains(durationMs) && durationMs.isMultiple(of: wireUnitMs)
     }
 
     func durationMs(for phase: TimerPhase) -> Int64 {

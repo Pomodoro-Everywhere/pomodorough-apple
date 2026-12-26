@@ -19,9 +19,11 @@ enum IrohSnapshotValidation {
     private static func isValidTimer(_ timer: CanonicalTimer) -> Bool {
         IrohProtocolV1.isValidIdentifier(timer.id)
             && (timer.taskId.map(IrohProtocolV1.isValidTaskID) ?? true)
+            && (timer.openEnded == nil || (timer.openEnded == true && timer.phase == .focus))
             && (60_000...14_400_000).contains(timer.plannedDurationMs)
-            && (0...timer.plannedDurationMs).contains(timer.elapsedAtAnchorMs)
+            && (0...timer.elapsedLimitMs).contains(timer.elapsedAtAnchorMs)
             && WireBounds.physicalMilliseconds(for: timer.anchorAt) != nil
+            && (timer.startedAt == nil || timer.startedAt.flatMap(WireBounds.physicalMilliseconds(for:)) != nil)
             && (timer.startedByDeviceId.map(IrohProtocolV1.isValidIdentifier) ?? true)
             && (timer.lastIntent?.isValid ?? true)
     }
@@ -41,10 +43,12 @@ enum IrohSnapshotValidation {
             && IrohProtocolV1.isValidIdentifier(item.timerId)
             && (item.commandId.map(IrohProtocolV1.isValidIdentifier) ?? true)
             && (item.taskId.map(IrohProtocolV1.isValidTaskID) ?? true)
+            && (item.openEnded == nil || (item.openEnded == true && item.phase == .focus))
             && (60_000...14_400_000).contains(item.plannedDurationMs)
             && item.hasElapsedWithinPlan
             && hasValidTerminalDate
             && item.date.flatMap(WireBounds.physicalMilliseconds(for:)) != nil
             && (item.endedAt == nil || item.endedAt.flatMap(WireBounds.physicalMilliseconds(for:)) != nil)
+            && (item.startedAt == nil || item.startedAt.flatMap(WireBounds.physicalMilliseconds(for:)) != nil)
     }
 }

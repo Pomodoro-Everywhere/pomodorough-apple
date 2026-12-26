@@ -16,7 +16,7 @@ struct IrohProtocolNegativeCompatibilityTests {
             == "invalidInvite:payload has missing or unknown fields")
 
         let invalidTypes = IrohProtocolV1.invitePrefix + Base64URL.encode(Data(
-            #"{"endpointTicket":"bad","roomId":false,"roomSecret":"not+base64","v":1}"#.utf8
+            #"{"endpointTicket":"bad","roomId":false,"roomSecret":"not+base64","v":2}"#.utf8
         ))
         #expect(protocolErrorSignature { _ = try IrohRoomInvite.decode(invalidTypes) }
             == "invalidInvite:payload field types are invalid")
@@ -52,7 +52,7 @@ struct IrohProtocolNegativeCompatibilityTests {
         let requestID = try IrohProtocolV1.makeRequestID(at: Date(timeIntervalSince1970: 1_000))
         let missingSelectedTaskID = Data("""
         {
-          "protocolVersion": 1,
+          "protocolVersion": 2,
           "roomId": "\(roomID)",
           "requestId": "\(requestID)",
           "kind": "operationsResult",

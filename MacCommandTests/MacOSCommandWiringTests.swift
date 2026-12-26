@@ -45,7 +45,7 @@ struct TimerMenuTitleTests {
 struct MacOSSectionTitleTests {
     @Test func sectionsUseTheToolbarNames() {
         let titles = MacOSSectionCommands.sections.map(MacOSSectionTitle.title(for:))
-        #expect(titles == ["Timer", "Tasks", "Settings", "History", "Sync"])
+        #expect(titles == ["Today", "Mountains", "Settings"])
     }
 
     @Test func settingsKeepsTheStandardTitle() {

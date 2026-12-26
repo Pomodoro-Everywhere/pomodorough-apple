@@ -12,17 +12,15 @@ struct MacOSTests {
         state.taskDraft = "Preserve this task"
         state.networkRoomName = "Design room"
         state.isCreatingRoom = true
-        state.showsCompletedFocusBreakdown = true
 
-        state.selectedTab = .tasks
-        state.selectedTab = .timer
-        state.selectedTab = .network
-        state.selectedTab = .history
+        state.selectedTab = .mountains
+        state.selectedTab = .today
+        state.selectedTab = .settings
+        state.selectedTab = .mountains
 
         #expect(state.taskDraft == "Preserve this task")
         #expect(state.networkRoomName == "Design room")
         #expect(state.isCreatingRoom)
-        #expect(state.showsCompletedFocusBreakdown)
     }
 
     @Test func googleOAuthAuthorizationURLUsesPKCEStateNonceAndExactRedirect() throws {

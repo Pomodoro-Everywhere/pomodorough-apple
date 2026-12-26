@@ -273,7 +273,10 @@ extension PersistedTimerState {
             elapsedAtAnchorMs: timer.elapsedAtAnchorMs,
             anchorAt: try physicalDate(forTrustedDate: timer.anchorAt),
             startedByDeviceId: timer.startedByDeviceId,
-            lastIntent: timer.lastIntent
+            lastIntent: timer.lastIntent,
+            openEnded: timer.openEnded,
+            startedAt: timer.startedAt,
+            startEstimated: timer.startEstimated
         )
     }
 

@@ -41,8 +41,20 @@ struct DialSkyFrame: Equatable {
     let night: Double
     let breakPhase: TimerPhase
     let longBreakShare: Double
+    let isDusk: Bool
     private let destination: TimerPhase
     private let sunset: Bool
+
+    static let dusk = Self(dusk: true)
+
+    private init(dusk: Bool) {
+        self.night = 0
+        self.breakPhase = .shortBreak
+        self.longBreakShare = 0
+        self.isDusk = dusk
+        self.destination = .focus
+        self.sunset = false
+    }
 
     init(phase: TimerPhase) {
         self.init(weights: Self.weights(for: phase), destination: phase)
@@ -51,6 +63,7 @@ struct DialSkyFrame: Equatable {
     init(weights: AnimatablePair<Double, Double>, destination: TimerPhase, sunset: Bool? = nil) {
         self.destination = destination
         self.sunset = sunset ?? destination.isBreak
+        self.isDusk = false
         night = min(1, max(0, weights.first + weights.second))
         longBreakShare = night > 0 ? min(1, max(0, weights.second / night)) : 0
         breakPhase = longBreakShare > 0.5 ? .longBreak : .shortBreak
@@ -80,10 +93,11 @@ struct DialSkyFrame: Equatable {
         }
     }
 
-    /// A theme colour of this frame: day blends into the break's night, and the
-    /// two breaks blend by their share.
+    /// A theme colour of this frame: dusk during flow overtime, otherwise day
+    /// blends into the break's night and the two breaks blend by their share.
     func color(_ key: KeyPath<DialTheme, DialColor>) -> Color {
-        Self.mix(DialSpec.focus[keyPath: key], nightColor(key), by: night)
+        if isDusk { return DialSpec.dusk[keyPath: key].color }
+        return Self.mix(DialSpec.focus[keyPath: key], nightColor(key), by: night)
     }
 
     /// A theme colour of the break night alone, for the moon and night land.
@@ -98,6 +112,7 @@ struct DialSkyFrame: Equatable {
 
     /// Text ink switches once at twilight and gains contrast while the sky changes.
     func ink(_ key: KeyPath<DialTheme, DialColor>, night nightKey: KeyPath<DialTheme, DialColor>? = nil) -> Color {
+        if isDusk { return DialSpec.dusk[keyPath: key].color }
         let contrast = twilight * twilight
         let day = DialSpec.focus[keyPath: key].color
         return dark
@@ -115,10 +130,14 @@ struct DialSkyFrame: Equatable {
 
     var background: some View {
         ZStack {
-            TimerPhase.shortBreak.dialSky
-            TimerPhase.longBreak.dialSky.opacity(longBreakShare)
-            TimerPhase.focus.dialSky.opacity(1 - night)
-            LinearGradient.dialSky(DialSpec.transitionTwilightSky).opacity(twilight * twilight)
+            if isDusk {
+                LinearGradient.dialSky(DialSpec.dusk.sky)
+            } else {
+                TimerPhase.shortBreak.dialSky
+                TimerPhase.longBreak.dialSky.opacity(longBreakShare)
+                TimerPhase.focus.dialSky.opacity(1 - night)
+                LinearGradient.dialSky(DialSpec.transitionTwilightSky).opacity(twilight * twilight)
+            }
         }
         .accessibilityHidden(true)
     }

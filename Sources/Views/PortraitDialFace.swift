@@ -19,9 +19,13 @@ struct PortraitDialFace: View {
     var minutes: Int = 60
     var completedFocusCount = 0
     var isIdle = false
+    var isFlowOvertime = false
 
     @Environment(\.dialSkyFrame) private var skyFrame
-    private var sky: DialSkyFrame { skyFrame ?? DialSkyFrame(phase: phase) }
+    private var sky: DialSkyFrame {
+        if isFlowOvertime { return .dusk }
+        return skyFrame ?? DialSkyFrame(phase: phase)
+    }
     @Environment(\.isPortraitTimerFocused) private var immersive
     @Environment(\.departingDial) private var departure
 
@@ -36,7 +40,7 @@ struct PortraitDialFace: View {
         let labelSize = max(captionSize, diameter * 0.035)
         let labelFont = Font.system(size: labelSize, weight: .bold, design: .rounded)
         return ZStack {
-            AlpineSky(phase: phase, progress: isIdle ? nil : progress)
+            AlpineSky(phase: phase, progress: isIdle ? nil : progress, isDusk: isFlowOvertime)
                 // The web dial's glow; its blur is not in the dial spec.
                 .shadow(color: sky.halo.opacity(DialSpec.lightHaloOpacity), radius: diameter * 0.04)
             rim(diameter: diameter)
@@ -142,7 +146,7 @@ struct PortraitDialFace: View {
 
     private func readout(diameter: CGFloat, labelFont: Font, spacing: CGFloat) -> some View {
         VStack(spacing: spacing) {
-            Text(status.dialTitle(phase))
+            Text(status.dialTitle(phase, isFlowOvertime: isFlowOvertime))
                 .font(labelFont)
                 .foregroundStyle(sky.labelInk)
                 .lineLimit(1)
@@ -177,12 +181,13 @@ struct PortraitDialFace: View {
 struct AlpineSky: View {
     let phase: TimerPhase
     let progress: Double?
+    var isDusk = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.departingDial) private var departure
     @Environment(\.dialSkyFrame) private var skyFrame
     @State private var lastProgress = 0.5
 
-    private var frame: DialSkyFrame { skyFrame ?? DialSkyFrame(phase: phase) }
+    private var frame: DialSkyFrame { isDusk ? .dusk : (skyFrame ?? DialSkyFrame(phase: phase)) }
     private var isActive: Bool { progress != nil }
     private var activeProgress: Double { Self.clamped(progress ?? lastProgress) }
 
@@ -244,6 +249,10 @@ private struct AlpineSkyCanvas: View, Animatable {
     var body: some View {
         Canvas { context, size in
             context.scaleBy(x: size.width / 100, y: size.height / 100)
+            if frame.isDusk {
+                drawLand(in: context, theme: DialLand(theme: DialSpec.dusk))
+                return
+            }
             drawSky(in: context)
             if frame.night < 1 { drawLand(in: context, theme: DialLand(theme: DialSpec.focus)) }
             if frame.night > 0 {

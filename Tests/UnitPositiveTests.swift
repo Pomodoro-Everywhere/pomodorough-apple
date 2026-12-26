@@ -14,12 +14,12 @@ struct UnitPositiveTests {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = try #require(TimeZone(identifier: "America/New_York"))
         let midnight = try #require(calendar.date(from: DateComponents(year: 2026, month: month, day: day)))
-        let next = TasksScreen.nextMidnight(after: midnight, calendar: calendar)
+        let next = TaskBoardDayRefresh.nextMidnight(after: midnight, calendar: calendar)
 
         #expect(next.timeIntervalSince(midnight) == TimeInterval(hours * 3_600))
         #expect(calendar.component(.hour, from: next) == 0)
         #expect(calendar.component(.day, from: next) == day + 1)
-        #expect(TasksScreen.nextMidnight(after: next.addingTimeInterval(-1), calendar: calendar) == next)
+        #expect(TaskBoardDayRefresh.nextMidnight(after: next.addingTimeInterval(-1), calendar: calendar) == next)
     }
 
 #if os(iOS)

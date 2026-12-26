@@ -12,6 +12,7 @@ final class SynchronizedWorkspaceMutationController {
         let localDate: Date
         let trustedClockUptime: TimeInterval
         let isWorkspaceMutationBlocked: Bool
+        var history: [HistoryItem] = []
     }
 
     struct Requirements: Equatable, Sendable {
@@ -59,6 +60,7 @@ final class SynchronizedWorkspaceMutationController {
         case setAutoStartBreaks(Bool)
         case setDurationMinutes(Int, for: TimerPhase)
         case startTimer
+        case startTimerWithOptions(plannedDurationMs: Int64?, openEnded: Bool)
         case pauseTimer(at: Date)
         case resumeTimer(at: Date)
         case cancelTimer(at: Date)
@@ -105,7 +107,9 @@ final class SynchronizedWorkspaceMutationController {
         case .setDurationMinutes(let minutes, for: let phase):
             return try planDuration(minutes, phase: phase, snapshot: snapshot)
         case .startTimer:
-            return try planStart(snapshot)
+            return try planStart(snapshot, plannedDurationMs: nil, openEnded: false)
+        case .startTimerWithOptions(let plannedDurationMs, let openEnded):
+            return try planStart(snapshot, plannedDurationMs: plannedDurationMs, openEnded: openEnded)
         case .pauseTimer(let date):
             return try planPause(at: date, snapshot: snapshot)
         case .resumeTimer(let date):
@@ -341,10 +345,20 @@ private extension SynchronizedWorkspaceMutationController {
         state.retireNeverSentProof(commands: [], taskOperations: [], durationOperations: discarded.map(\.id), autoStartOperations: [], selectedTaskOperations: [])
     }
 
-    func planStart(_ snapshot: Snapshot) throws -> Transition? {
+    func planStart(
+        _ snapshot: Snapshot,
+        plannedDurationMs: Int64? = nil,
+        openEnded: Bool = false
+    ) throws -> Transition? {
         guard snapshot.canonicalTimer.map(isActive) != true else { return nil }
         let phase = snapshot.state.settings.selectedPhase
-        let duration = startDuration(for: phase, snapshot: snapshot)
+        let isOpenEnded = phase == .focus && openEnded
+        let duration: TimeInterval
+        if let plannedDurationMs {
+            duration = TimeInterval(plannedDurationMs) / 1_000
+        } else {
+            duration = startDuration(for: phase, snapshot: snapshot)
+        }
         let taskID = selectedTaskID(for: phase, snapshot: snapshot)
         let timerID = timerIDProvider()
         let command = try makeCommand(
@@ -354,6 +368,7 @@ private extension SynchronizedWorkspaceMutationController {
             phase: phase,
             duration: duration,
             elapsed: 0,
+            openEnded: isOpenEnded,
             snapshot: snapshot
         )
         let alarm = timerSessionController.alarmPlan(for: .schedule(
@@ -370,7 +385,7 @@ private extension SynchronizedWorkspaceMutationController {
                 .persist,
                 .alarm(alarm)
             ],
-            kind: .start,
+            kind: .start(plannedDurationMs: plannedDurationMs, openEnded: isOpenEnded),
             category: .timerStart
         )
     }
@@ -405,11 +420,11 @@ private extension SynchronizedWorkspaceMutationController {
             occurredAt: try occurrenceDate(snapshot),
             snapshot: snapshot
         )
-        let alarm = timerSessionController.alarmPlan(for: .resume(
-            timerID: timer.id,
-            phase: timer.phase,
-            duration: max(1, timer.remaining(at: date))
-        ))
+        let remaining = timer.remaining(at: date)
+        let alarmAction: TimerSessionController.AlarmAction = timer.isOpenEnded && remaining <= 0
+            ? .cancel(timerID: timer.id)
+            : .resume(timerID: timer.id, phase: timer.phase, duration: max(1, remaining))
+        let alarm = timerSessionController.alarmPlan(for: alarmAction)
         return try synchronized(
             command.state,
             Requirements(timerCommandIDs: [command.command.id]),
@@ -577,6 +592,14 @@ private extension SynchronizedWorkspaceMutationController {
 
     func startDuration(for phase: TimerPhase, snapshot: Snapshot) -> TimeInterval {
         let state = snapshot.state
+        if phase.isBreak {
+            let breakMs = timerSessionController.breakDurationMs(
+                for: phase,
+                state: state,
+                history: snapshot.history.isEmpty ? state.history : snapshot.history
+            )
+            return TimeInterval(breakMs) / 1_000
+        }
         let durationMs = state.effectiveDurationMs(for: phase)
         if state.isDurationDomainSuppressed() {
             _ = DurationBaseDiagnostics.log(
@@ -628,6 +651,7 @@ private extension SynchronizedWorkspaceMutationController {
         phase: TimerPhase,
         duration: TimeInterval,
         elapsed: TimeInterval,
+        openEnded: Bool = false,
         snapshot: Snapshot,
         state: PersistedTimerState? = nil
     ) throws -> TimerSessionController.CommandTransition {
@@ -640,7 +664,8 @@ private extension SynchronizedWorkspaceMutationController {
                 duration: duration,
                 elapsed: elapsed,
                 occurredAt: try occurrenceDate(snapshot),
-                localDate: snapshot.localDate
+                localDate: snapshot.localDate,
+                openEnded: openEnded
             ),
             state: state ?? snapshot.state
         )
@@ -727,7 +752,7 @@ extension SynchronizedWorkspaceMutationController.Intent {
     /// automatic breaks, so Finish reports its use in `AppModel.finish(at:)`.
     var isTimerControl: Bool {
         switch self {
-        case .startTimer, .pauseTimer, .resumeTimer, .cancelTimer, .clearTimer:
+        case .startTimer, .startTimerWithOptions, .pauseTimer, .resumeTimer, .cancelTimer, .clearTimer:
             return true
         case .selectPhase, .selectTask, .assignFocus, .setAutoStartBreaks, .setDurationMinutes,
              .task, .renameTask, .command, .commit:

@@ -82,7 +82,7 @@ struct WorkspaceIntentNeverSent: Encodable, Sendable {
 }
 
 enum WorkspaceIntentKind: Encodable, Sendable {
-    case start
+    case start(plannedDurationMs: Int64? = nil, openEnded: Bool = false)
     case pause
     case resume
     case cancel
@@ -103,13 +103,19 @@ enum WorkspaceIntentKind: Encodable, Sendable {
         case taskId
         case minutes
         case enabled
+        case plannedDurationMs
+        case openEnded
     }
 
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         switch self {
-        case .start:
+        case .start(let plannedDurationMs, let openEnded):
             try container.encode("start", forKey: .kind)
+            try container.encodeIfPresent(plannedDurationMs, forKey: .plannedDurationMs)
+            if openEnded {
+                try container.encode(true, forKey: .openEnded)
+            }
         case .pause:
             try container.encode("pause", forKey: .kind)
         case .resume:

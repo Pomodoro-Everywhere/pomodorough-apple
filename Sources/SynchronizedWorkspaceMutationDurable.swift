@@ -98,7 +98,9 @@ extension SynchronizedWorkspaceMutationController {
         case .setDurationMinutes(let minutes, for: let phase):
             return (.setDuration(phase, minutes), .setDuration)
         case .startTimer:
-            return (.start, .timerStart)
+            return (.start(), .timerStart)
+        case .startTimerWithOptions(let plannedDurationMs, let openEnded):
+            return (.start(plannedDurationMs: plannedDurationMs, openEnded: openEnded), .timerStart)
         case .pauseTimer:
             return (.pause, .timerPause)
         case .resumeTimer:
@@ -138,7 +140,7 @@ extension SynchronizedWorkspaceMutationController {
     ) -> (WorkspaceIntentKind?, WorkspaceIntentCategory?) {
         switch command.type {
         case .start:
-            return (.start, .timerStart)
+            return (.start(), .timerStart)
         case .pause:
             return (.pause, .timerPause)
         case .resume:
