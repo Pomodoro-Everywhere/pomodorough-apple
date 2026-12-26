@@ -428,10 +428,11 @@ final class PomodoroughRoomJoinSafetyUITests: XCTestCase {
     }
 
     private func openJoinSheet(_ app: XCUIApplication) {
-        app.buttons["Account"].tap()
-        XCTAssertTrue(app.buttons["Sync"].waitQuickly(timeout: 5))
-        app.buttons["Sync"].tap()
-        app.buttons["Join with invite"].tap()
+        app.openTodayNetwork()
+        let join = app.buttons["Join with invite"]
+        XCTAssertTrue(join.waitQuickly(timeout: 5))
+        XCTAssertTrue(revealWholly(join, in: app))
+        join.tap()
         XCTAssertTrue(app.navigationBars["Join room"].waitQuickly(timeout: 5))
     }
 

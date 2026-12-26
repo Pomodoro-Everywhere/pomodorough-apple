@@ -197,6 +197,33 @@ func isElementHittable(_ element: XCUIElement) -> Bool {
     return element.isHittable
 }
 
+@MainActor
+extension XCUIApplication {
+    func openTodaySettings() {
+        let settings = buttons["today.settings-button"]
+        XCTAssertTrue(waitUntilHittable(settings))
+        settings.tap()
+        XCTAssertTrue(navigationBars["Settings"].waitQuickly(timeout: 5))
+    }
+
+    func openTodayAccount() {
+        openSettingsLink("Account & notifications", title: "Account")
+    }
+
+    func openTodayNetwork() {
+        openSettingsLink("Sync & rooms", title: "Sync")
+    }
+
+    private func openSettingsLink(_ label: String, title: String) {
+        openTodaySettings()
+        let link = buttons.matching(NSPredicate(format: "label == %@", label)).firstMatch
+        for _ in 0..<10 where !isElementHittable(link) { swipeUp() }
+        XCTAssertTrue(waitUntilHittable(link), "Missing Settings link: \(label)")
+        link.tap()
+        XCTAssertTrue(navigationBars[title].waitQuickly(timeout: 5))
+    }
+}
+
 /// Scrolls until the element is hittable and its whole frame lies inside
 /// the window, so taps and screenshot reads near its edges land on screen.
 @MainActor

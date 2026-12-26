@@ -47,12 +47,7 @@ final class PomodoroughNetworkFormUITests: XCTestCase {
 
     private func launchNetworkScreen() -> XCUIApplication {
         let app = launchResetTestApplication(contentSize: "UICTContentSizeCategoryL")
-        let account = app.buttons["Account"]
-        XCTAssertTrue(waitUntilHittable(account))
-        account.tap()
-        let network = app.buttons["Sync"]
-        XCTAssertTrue(network.waitQuickly(timeout: 10))
-        network.tap()
+        app.openTodayNetwork()
         XCTAssertTrue(app.buttons["Pomodorough Cloud"].waitQuickly(timeout: 10))
         return app
     }
