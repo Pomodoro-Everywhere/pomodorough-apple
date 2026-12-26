@@ -701,6 +701,7 @@ struct IrohReplicationTests {
         #expect(projected.canonicalTimer?.id == "timer-clear-pause")
         #expect(projected.canonicalTimer?.status == .paused)
         #expect(projected.canonicalTimer?.startedByDeviceId == "device-a-start")
+        #expect(projected.canonicalTimer?.startedAt == Date(timeIntervalSince1970: 1_000))
         let projectedLastIntentDeviceID = projected.canonicalTimer?.lastIntent?.deviceId
         #expect(projectedLastIntentDeviceID == "device-c-pause")
 
@@ -751,7 +752,10 @@ struct IrohReplicationTests {
                         occurredAt: $0.occurredAt,
                         deviceId: nil
                     )
-                }
+                },
+                openEnded: timer.openEnded,
+                startedAt: timer.startedAt,
+                startEstimated: timer.startEstimated
             )
         }
         #expect(coreProjection.canonicalTimer == projectedForCore)

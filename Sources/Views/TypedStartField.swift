@@ -43,6 +43,15 @@ struct TypedStartField: View {
         }
     }
 
+    private var canSubmit: Bool {
+        Self.canSubmit(parsed: parsed, isBlocked: model.isWorkspaceMutationBlocked)
+    }
+
+    static func canSubmit(parsed: CoreStartParseOutput?, isBlocked: Bool) -> Bool {
+        guard !isBlocked, let parsed else { return false }
+        return parsed.action != .none
+    }
+
     private var inputRow: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
@@ -68,7 +77,7 @@ struct TypedStartField: View {
                             .frame(minWidth: 44, minHeight: 44)
                     }
                     .buttonStyle(.plain)
-                    .disabled(parsed == nil || parsed?.action == .none || model.isWorkspaceMutationBlocked)
+                    .disabled(!canSubmit)
                     .accessibilityLabel("Run typed command")
                 }
             }

@@ -102,6 +102,18 @@ struct TypedStartTests {
         }
     }
 
+    @Test func typedStartFieldSubmitDisablesBlankAndNoOpParses() {
+        let (model, cleanup) = makeModel()
+        defer { cleanup() }
+        let blank = model.parseTypedStart("   ")
+        #expect(blank?.action == CoreStartParseAction.none)
+        #expect(!TypedStartField.canSubmit(parsed: blank, isBlocked: false))
+        #expect(!TypedStartField.canSubmit(parsed: nil, isBlocked: false))
+        let valid = model.parseTypedStart(" a ")
+        #expect(TypedStartField.canSubmit(parsed: valid, isBlocked: false))
+        #expect(!TypedStartField.canSubmit(parsed: valid, isBlocked: true))
+    }
+
     private func makeModel() -> (AppModel, () -> Void) {
         let suite = "typed-start-\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!

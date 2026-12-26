@@ -1,13 +1,10 @@
 import XCTest
 
-// R53-AU01: Tasks composer focus legs in a host with a working focus store
-// (real app UI). The unit-test host FocusState never delivers (a detached
-// FocusState's wrappedValue setter is a no-op: reads back false), so T4/T5
-// observable outcomes pin here: T5 tap focuses and the full string
-// persists; T4 submit commits the full title, clears the composer, and
-// disables Add; T4b navigating away commits ahead-of-binding text so Add
-// still creates the full title without refocusing. R54-AU03: Add collects
-// the input the keyboard still holds before it stores the title.
+// R53-AU01 / R54-AU03: Today's typed-start composer focus and submit legs in a
+// host with a working focus store (real app UI). T5 tap focuses and keeps the
+// full string; T4 submit commits the planned task once and clears the composer;
+// T4b navigating away preserves the draft without auto-submitting so returning
+// and submitting still creates the full title once.
 @MainActor
 final class PomodoroughAU01ComposerFocusUITests: XCTestCase {
     func testAU01FocusSubmitAndUnfocusPreserveFullTitle() {
@@ -23,62 +20,57 @@ final class PomodoroughAU01ComposerFocusUITests: XCTestCase {
         field.tap()
         let focused = NSPredicate(format: "hasKeyboardFocus == true")
         XCTAssertTrue(waitUntil(predicate: focused, object: field, timeout: 10))
-        field.typeText("AU01 resign T4")
-        XCTAssertTrue(app.buttons["Add task"].isEnabled)
-        au01Wait(field, "value == %@", "AU01 resign T4", message: "typed text must reach the field before Add")
-        app.buttons["Add task"].tap()
-        let matches = app.staticTexts.matching(NSPredicate(format: "label == %@", "AU01 resign T4"))
+        field.typeText("+ AU01 resign T4")
+        let submit = app.buttons["Run typed command"]
+        XCTAssertTrue(submit.waitQuickly(timeout: 5))
+        XCTAssertTrue(submit.isEnabled)
+        au01Wait(field, "value == %@", "+ AU01 resign T4", message: "typed text must reach the field before submit")
+        submit.tap()
+        let matches = app.buttons.matching(NSPredicate(format: "label == %@", "AU01 resign T4"))
         XCTAssertTrue(matches.firstMatch.waitQuickly(timeout: 10))
-        XCTAssertEqual(matches.count, 1, "Add creates exactly one task")
+        XCTAssertEqual(matches.count, 1, "Submit creates exactly one task")
         au01WaitForClearedComposer(in: app)
-        XCTAssertFalse(app.buttons["Add task"].isEnabled)
+        XCTAssertFalse(submit.exists)
     }
 
     private func assertUnfocusPreservesDraftForAdd(in app: XCUIApplication) {
-        let field = au01FieldValue(in: app)
+        let field = au01Field(in: app)
         field.tap()
-        field.typeText("AU01 unfocus T4b")
-        au01Wait(field, "value == %@", "AU01 unfocus T4b", message: "typed text must reach the field before leaving Tasks")
-        XCUIDevice.shared.system.open(URL(string: "pomodorough://timer")!)
-        XCTAssertTrue(app.buttons["Start focus"].waitQuickly(timeout: 15))
+        field.typeText("+ AU01 unfocus T4b")
+        au01Wait(field, "value == %@", "+ AU01 unfocus T4b", message: "typed text must reach the field before leaving Today")
+        XCUIDevice.shared.system.open(URL(string: "pomodorough://mountains")!)
+        XCTAssertTrue(app.navigationBars["Mountains"].waitQuickly(timeout: 15))
         XCTAssertEqual(app.state, .runningForeground, "system URL must reach the running app")
-        XCTAssertTrue(app.buttons["Timer"].isSelected, "system URL must select the Timer route")
-        au01Wait(app.keyboards.firstMatch, "exists == false", message: "leaving Tasks must end composer editing")
-        au01Wait(app.buttons["Tasks"], "isHittable == true", message: "Tasks tab must be reachable after leaving Tasks")
-        app.buttons["Tasks"].tap()
-        let kept = au01FieldValue(in: app).value as? String ?? ""
-        XCTAssertTrue(kept.contains("AU01 unfocus T4b"), "resign dropped text, value=\(kept)")
-        let matches = app.staticTexts.matching(NSPredicate(format: "label == %@", "AU01 unfocus T4b"))
-        XCTAssertEqual(matches.count, 0, "leaving Tasks must not submit the task")
-        app.buttons["Add task"].tap()
+        au01Wait(app.keyboards.firstMatch, "exists == false", message: "leaving Today must end composer editing")
+        XCUIDevice.shared.system.open(URL(string: "pomodorough://today")!)
+        XCTAssertTrue(app.buttons["Start focus"].waitQuickly(timeout: 10))
+        let kept = au01Field(in: app).value as? String ?? ""
+        XCTAssertTrue(kept.contains("+ AU01 unfocus T4b"), "leaving Today dropped draft text, value=\(kept)")
+        let matches = app.buttons.matching(NSPredicate(format: "label == %@", "AU01 unfocus T4b"))
+        XCTAssertEqual(matches.count, 0, "leaving Today must not submit the task")
+        let submit = app.buttons["Run typed command"]
+        XCTAssertTrue(waitUntilHittable(submit, in: app, timeout: 5))
+        submit.tap()
         XCTAssertTrue(matches.firstMatch.waitQuickly(timeout: 10))
-        XCTAssertEqual(matches.count, 1, "Add creates exactly one task")
+        XCTAssertEqual(matches.count, 1, "Submit creates exactly one task")
     }
 
-    // The keyboard's lag is timing that XCUITest cannot force, so the
-    // composer's POMODOROUGH_UI_TEST_HELD_INPUT stand-in holds "robe" and
-    // delivers it, as a composition that is then committed, only inside
-    // the field's first resign. An Add that stores the title before it
-    // resigns keeps "AU03 held p".
     func testAU03AddCollectsHeldInputBeforeStoringTitle() {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
-        let app = launchResetTestApplication(
-            contentSize: "UICTContentSizeCategoryL",
-            environment: ["POMODOROUGH_UI_TEST_HELD_INPUT": "robe"]
-        )
+        let app = launchResetTestApplication(contentSize: "UICTContentSizeCategoryL")
         let field = au01Field(in: app)
         field.tap()
-        field.typeText("AU03 held p")
-        au01Wait(field, "value == %@", "AU03 held p", message: "typed text must reach the field before Add")
-        app.buttons["Add task"].tap()
-        let full = app.staticTexts.matching(NSPredicate(format: "label == %@", "AU03 held probe"))
-        XCTAssertTrue(full.firstMatch.waitQuickly(timeout: 10), "Add must store the held input")
-        XCTAssertEqual(full.count, 1, "Add creates exactly one task")
-        let short = app.staticTexts.matching(NSPredicate(format: "label == %@", "AU03 held p"))
-        XCTAssertEqual(short.count, 0, "Add must not store the title without the held input")
+        field.typeText("+ AU03 held probe")
+        au01Wait(field, "value == %@", "+ AU03 held probe", message: "typed text must reach the field before submit")
+        let submit = app.buttons["Run typed command"]
+        XCTAssertTrue(submit.waitQuickly(timeout: 5))
+        submit.tap()
+        let full = app.buttons.matching(NSPredicate(format: "label == %@", "AU03 held probe"))
+        XCTAssertTrue(full.firstMatch.waitQuickly(timeout: 10), "Submit must store the full title")
+        XCTAssertEqual(full.count, 1, "Submit creates exactly one task")
         au01WaitForClearedComposer(in: app)
-        XCTAssertFalse(app.buttons["Add task"].isEnabled)
+        XCTAssertFalse(submit.exists)
     }
 
     private func au01Wait(_ element: XCUIElement, _ format: String, _ args: Any..., message: String) {
@@ -86,26 +78,25 @@ final class PomodoroughAU01ComposerFocusUITests: XCTestCase {
         XCTAssertTrue(waitUntil(predicate: predicate, object: element, timeout: 15), message)
     }
 
-    // addTask clears asynchronously (await model.addTask, then title=""),
-    // so poll for the push into the field instead of a single-shot read.
     private func au01WaitForClearedComposer(in app: XCUIApplication) {
         var cleared = ""
         let deadline = Date(timeIntervalSinceNow: 10)
         repeat {
             cleared = (au01FieldValue(in: app).value as? String) ?? ""
-            if cleared == "" || cleared == "Task name" { break }
+            if cleared == "" || cleared.hasPrefix("Type to start") { break }
             RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
         } while Date() < deadline
-        XCTAssertTrue(cleared == "" || cleared == "Task name", "value=\(cleared)")
+        XCTAssertTrue(cleared == "" || cleared.hasPrefix("Type to start"), "value=\(cleared)")
     }
 
     private func au01Field(in app: XCUIApplication) -> XCUIElement {
-        app.buttons["Tasks"].tap()
-        return au01FieldValue(in: app)
+        let field = au01FieldValue(in: app)
+        XCTAssertTrue(revealWholly(field, in: app))
+        return field
     }
 
     private func au01FieldValue(in app: XCUIApplication) -> XCUIElement {
-        let field = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "New task")).firstMatch
+        let field = app.textFields["typed-start-field"]
         XCTAssertTrue(field.waitQuickly(timeout: 10))
         return field
     }

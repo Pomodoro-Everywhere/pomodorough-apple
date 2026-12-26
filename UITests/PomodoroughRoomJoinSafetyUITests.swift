@@ -29,6 +29,10 @@ final class PomodoroughRoomJoinSafetyUITests: XCTestCase {
         assertFailedJoinKeepsSheet(prefilled)
 
         // Workspace untouched: back on the idle local timer.
+        XCTAssertTrue(prefilled.navigationBars["Sync"].waitQuickly(timeout: 5))
+        prefilled.navigationBars["Sync"].buttons.firstMatch.tap()
+        XCTAssertTrue(prefilled.navigationBars["Settings"].waitQuickly(timeout: 5))
+        prefilled.buttons["Done"].tap()
         XCTAssertTrue(prefilled.buttons["Start focus"].waitQuickly(timeout: 5))
     }
 
@@ -193,6 +197,7 @@ final class PomodoroughRoomJoinSafetyUITests: XCTestCase {
         defer { XCUIDevice.shared.orientation = .portrait }
         openJoinSheet(app)
         let field = roomInviteField(in: app)
+        XCTAssertTrue(revealInviteFieldForTap(field, in: app))
         field.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitQuickly(timeout: 10))
         field.typeText(Self.malformedInvite)
@@ -217,6 +222,36 @@ final class PomodoroughRoomJoinSafetyUITests: XCTestCase {
     private func rotate(to orientation: UIDeviceOrientation) {
         guard XCUIDevice.shared.orientation != orientation else { return }
         XCUIDevice.shared.orientation = orientation
+    }
+
+    /// Scrolls the sheet content inside the region between the navigation bar
+    /// and the docked actions so drags never start on the dock at AX5.
+    private func revealInviteFieldForTap(_ field: XCUIElement, in app: XCUIApplication) -> Bool {
+        for _ in 0..<8 {
+            guard let snap = UITestSnapshot.capture(app) else { continue }
+            let region = unobscuredRegion(in: snap, app: app, hasKeyboard: false)
+            let frame = roomInviteSnapshot(in: snap)?.frame ?? field.frame
+            if !frame.isEmpty, region.height > 0,
+               region.contains(CGPoint(x: frame.midX, y: frame.midY)),
+               field.isHittable {
+                return true
+            }
+            guard region.height > 24 else { continue }
+            let dragUp = frame.isEmpty || frame.midY > region.midY
+            let inset = min(16, region.height * 0.15)
+            let startY = dragUp ? region.maxY - inset : region.minY + inset
+            let travel = min(region.height * 0.65, max(24, abs(frame.midY - region.midY)))
+            let endY = startY + (dragUp ? -travel : travel)
+            let origin = app.coordinate(withNormalizedOffset: .zero)
+            origin.withOffset(CGVector(dx: region.midX, dy: startY)).press(
+                forDuration: 0.05,
+                thenDragTo: origin.withOffset(CGVector(dx: region.midX, dy: endY)),
+                withVelocity: .slow,
+                thenHoldForDuration: 0.08
+            )
+            waitUntilFrameSettles(field)
+        }
+        return field.isHittable
     }
 
     /// Waits for the sheet to finish scrolling, then asserts that the field
@@ -428,10 +463,11 @@ final class PomodoroughRoomJoinSafetyUITests: XCTestCase {
     }
 
     private func openJoinSheet(_ app: XCUIApplication) {
-        app.buttons["Account"].tap()
-        XCTAssertTrue(app.buttons["Sync"].waitQuickly(timeout: 5))
-        app.buttons["Sync"].tap()
-        app.buttons["Join with invite"].tap()
+        app.openTodayNetwork()
+        let join = app.buttons["Join with invite"]
+        XCTAssertTrue(join.waitQuickly(timeout: 5))
+        XCTAssertTrue(revealWholly(join, in: app))
+        join.tap()
         XCTAssertTrue(app.navigationBars["Join room"].waitQuickly(timeout: 5))
     }
 
