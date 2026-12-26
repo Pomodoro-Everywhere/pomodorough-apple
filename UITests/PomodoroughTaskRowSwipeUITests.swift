@@ -123,7 +123,7 @@ final class PomodoroughTaskRowSwipeUITests: XCTestCase {
             }
         }
         XCTAssertTrue(more.waitQuickly(timeout: 5), "tapping \(title) must reveal More actions")
-        for _ in 0..<4 where !isElementHittable(more) { app.scrollViews.firstMatch.swipeUp() }
+        revealAboveUndoBanner(more, matching: "More actions, \(title)", in: app)
         XCTAssertTrue(waitUntilHittable(more, in: app, timeout: 5))
         let deleteItem = app.buttons["Delete"]
         more.tap()
@@ -147,15 +147,22 @@ final class PomodoroughTaskRowSwipeUITests: XCTestCase {
 
     private func revealRow(named title: String, in app: XCUIApplication) -> XCUIElement {
         let row = app.buttons[title]
+        revealAboveUndoBanner(row, matching: title, in: app)
+        return row
+    }
+
+    private func revealAboveUndoBanner(_ element: XCUIElement, matching key: String, in app: XCUIApplication) {
         let scroll = app.scrollViews.firstMatch
         for _ in 0..<8 {
             if let snap = UITestSnapshot.capture(app) {
                 let top = scroll.exists ? scroll.frame.minY : snap.windowFrame.minY
                 let undoTop = snap.button(matching: "task-deletion.undo")?.frame.minY ?? snap.windowFrame.maxY
-                let bottom = min(snap.windowFrame.maxY, undoTop - 16)
-                if let frame = snap.button(matching: title)?.frame,
-                   !frame.isEmpty, frame.minY >= top, frame.maxY <= bottom, row.isHittable {
-                    return row
+                let bannerTextTop = snap.first(type: .staticText) { $0.label.hasPrefix("Deleted “") }?.frame.minY
+                    ?? snap.windowFrame.maxY
+                let bottom = min(snap.windowFrame.maxY, min(undoTop, bannerTextTop) - 24)
+                if let frame = snap.button(matching: key)?.frame,
+                   !frame.isEmpty, frame.minY >= top, frame.maxY <= bottom, element.isHittable {
+                    return
                 }
             }
             if scroll.exists {
@@ -170,8 +177,7 @@ final class PomodoroughTaskRowSwipeUITests: XCTestCase {
                 app.swipeUp()
             }
         }
-        XCTAssertTrue(revealWholly(row, in: app), "task row must be reachable: \(title)")
-        return row
+        XCTAssertTrue(revealWholly(element, in: app), "control must be reachable: \(key)")
     }
 
     private func activeTaskLabel(in app: XCUIApplication) -> String {
