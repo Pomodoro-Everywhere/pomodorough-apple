@@ -80,11 +80,13 @@ final class EventLogSyncEngine {
 
     func applySyncResponse(_ response: [String: Any]) -> ApplyOutcome {
         let reset = (response["reset"] as? Bool) ?? false
-        if reset { nextOriginSeq = 1 }
+        let hasMore = response["hasMore"] as? Bool ?? false
+        if reset && !hasMore { nextOriginSeq = 1 }
         let incomingSnapshot = response["snapshot"] as? [String: Any]
         if reset || incomingSnapshot != nil {
             snapshot = incomingSnapshot
             syncedEvents.removeAll()
+            pruneCoveredEvents()
             logEpoch = Self.int64(response["logEpoch"], fallback: logEpoch)
             lastSeq = Self.int64(response["baseSeq"])
             let compactedAt = Self.int64(incomingSnapshot?["compactedAtMs"])
@@ -93,26 +95,25 @@ final class EventLogSyncEngine {
         for ev in (response["events"] as? [[String: Any]]) ?? [] {
             guard let id = ev["id"] as? String else { continue }
             syncedEvents[id] = ev
+            if let pending = pendingEvents[id],
+               ev["deviceId"] as? String == deviceID,
+               Self.int64(ev["originSeq"]) == Self.int64(pending["originSeq"]) {
+                pendingEvents.removeValue(forKey: id)
+            }
             lastSeq = max(lastSeq, Self.int64(ev["seq"]))
             maxAtMs = max(maxAtMs, Self.int64(ev["atMs"]))
         }
         var rejectedIDs: [String] = []
         for ack in (response["acks"] as? [[String: Any]]) ?? [] {
             guard let id = ack["id"] as? String else { continue }
-            switch ack["status"] as? String {
-            case "accepted", "duplicate":
-                guard Self.int64(ack["seq"]) <= lastSeq else { continue }
-            case "rejected":
-                rejectedIDs.append(id)
-            default:
-                continue
-            }
+            guard ack["status"] as? String == "rejected" else { continue }
+            rejectedIDs.append(id)
             pendingEvents.removeValue(forKey: id)
         }
         advanceNextOriginSeq()
         return ApplyOutcome(
             rejectedIDs: rejectedIDs,
-            hasMore: (response["hasMore"] as? Bool) ?? false,
+            hasMore: hasMore,
             headSeq: Self.int64(response["headSeq"], fallback: lastSeq)
         )
     }
