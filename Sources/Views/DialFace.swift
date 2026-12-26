@@ -47,15 +47,16 @@ struct DialFace: View {
     var completedFocusCount = 0
     var isIdle = false
     var isFlowOvertime = false
+    var taskTitle: String? = nil
 
     @ViewBuilder
     var body: some View {
         if dynamicTypeSize.isAccessibilitySize {
-            AccessibleDialFace(progress: progress, phase: phase, status: status, timeText: timeText, completedFocusCount: completedFocusCount, isFlowOvertime: isFlowOvertime)
+            AccessibleDialFace(progress: progress, phase: phase, status: status, timeText: timeText, completedFocusCount: completedFocusCount, isFlowOvertime: isFlowOvertime, taskTitle: taskTitle)
         } else if layout == .landscape {
-            LandscapeDialFace(progress: progress, phase: phase, status: status, timeText: timeText, completedFocusCount: completedFocusCount, isIdle: isIdle, isFlowOvertime: isFlowOvertime)
+            LandscapeDialFace(progress: progress, phase: phase, status: status, timeText: timeText, completedFocusCount: completedFocusCount, isIdle: isIdle, isFlowOvertime: isFlowOvertime, taskTitle: taskTitle)
         } else {
-            PortraitDialFace(progress: progress, phase: phase, status: status, timeText: timeText, minutes: minutes, completedFocusCount: completedFocusCount, isIdle: isIdle, isFlowOvertime: isFlowOvertime)
+            PortraitDialFace(progress: progress, phase: phase, status: status, timeText: timeText, minutes: minutes, completedFocusCount: completedFocusCount, isIdle: isIdle, isFlowOvertime: isFlowOvertime, taskTitle: taskTitle)
         }
     }
 }

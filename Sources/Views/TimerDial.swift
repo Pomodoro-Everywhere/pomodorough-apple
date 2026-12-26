@@ -6,6 +6,7 @@ struct TimerDial: View {
     let model: AppModel
     let layout: TimerLayout
     let completedFocusCount: Int
+    var taskTitle: String? = nil
 
     var body: some View {
         // Keep one TimelineView and DialFace identity across idle, running, and
@@ -34,7 +35,8 @@ struct TimerDial: View {
                 layout: layout,
                 minutes: Self.minutes(timer),
                 completedFocusCount: completedFocusCount,
-                isFlowOvertime: isFlowOvertime
+                isFlowOvertime: isFlowOvertime,
+                taskTitle: taskTitle
             )
         }
         let phase = model.selectedPhase
@@ -47,7 +49,8 @@ struct TimerDial: View {
             layout: layout,
             minutes: minutes,
             completedFocusCount: completedFocusCount,
-            isIdle: true
+            isIdle: true,
+            taskTitle: taskTitle
         )
     }
 

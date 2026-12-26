@@ -48,6 +48,7 @@ struct TimerControls: View {
     let model: AppModel
     let layout: TimerLayout
     var compact = false
+    var preferVerticalStack = false
     var group = ControlGroup.all
     var finishCancelArrangement = FinishCancelArrangement.fitted
     var hinge = TimerHingeLayout(containerSize: .zero, divisions: [])
@@ -165,6 +166,7 @@ struct TimerControls: View {
     /// first row across idle and active states so toggling never tears down
     /// the primary button's structural container or squeezes Finish/Cancel.
     private var singleRow: Bool {
+        if preferVerticalStack { return false }
 #if os(macOS)
         return true
 #else

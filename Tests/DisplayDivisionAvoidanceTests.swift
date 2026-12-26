@@ -108,7 +108,7 @@ struct DisplayDivisionAvoidanceTests {
     @MainActor
     @Test(arguments: [DynamicTypeSize.large, .accessibility5])
     func todayAndNetworkScreensRenderCleanly(size: DynamicTypeSize) {
-        let today = TodayScreen(model: AppModel.preview(.populated), openMountains: {}, openSettings: {})
+        let today = TodayScreen(model: AppModel.preview(.populated), openSettings: {})
             .environment(PendingTaskDeletion())
             .environment(\.dynamicTypeSize, size)
             .frame(width: 393, height: 852)

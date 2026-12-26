@@ -52,7 +52,7 @@ struct PhaseBScreenshotsTests {
     }
 
     private func todayView(_ model: AppModel) -> some View {
-        TodayScreen(model: model, openMountains: {}, openSettings: {})
+        TodayScreen(model: model, openSettings: {})
             .environment(PendingTaskDeletion())
     }
 

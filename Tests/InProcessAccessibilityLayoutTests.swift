@@ -152,7 +152,7 @@ struct InProcessAccessibilityLayoutTests {
         #expect(!TodayScreen.isWideLayout(for: 390))
         let model = try InProcessUIHost.makeModel(tasks: ["Deep work"])
         let snapshot = try InProcessUIHost.render(
-            TodayScreen(model: model, openMountains: {}, openSettings: {})
+            TodayScreen(model: model, openSettings: {})
                 .environment(PendingTaskDeletion()),
             size: CGSize(width: 960, height: 680),
             dynamicType: .large

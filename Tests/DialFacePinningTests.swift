@@ -74,6 +74,16 @@ struct DialFacePinningTests {
         #expect(DialFace(progress: 0.5, phase: .focus, status: .running, timeText: "17:00", layout: .portrait).completedFocusCount == 0)
     }
 
+    @Test func dialTaskTitleTrimsBlankValuesAndScalesProportionally() {
+        #expect(PortraitDialFace.displayTaskTitle(nil) == nil)
+        #expect(PortraitDialFace.displayTaskTitle("") == nil)
+        #expect(PortraitDialFace.displayTaskTitle("   \n  ") == nil)
+        #expect(PortraitDialFace.displayTaskTitle("  Quarterly taxes  ") == "Quarterly taxes")
+        #expect(PortraitDialFace.taskMaxWidth(for: 300) > PortraitDialFace.taskMaxWidth(for: 200))
+        #expect(PortraitDialFace.taskMaxWidth(for: 300) < 300)
+        #expect(PortraitDialFace.taskFontSize(for: 400, captionSize: 12) > PortraitDialFace.taskFontSize(for: 200, captionSize: 12))
+    }
+
     @Test func longBreakIndicatorDefaultsToTicketAndAcceptsCustomColor() {
         #expect(LongBreakProgressIndicator(completedToday: 5).color == PomodoroughTheme.ticket)
         #expect(LongBreakProgressIndicator(completedToday: 5, color: PomodoroughTheme.platform).color == PomodoroughTheme.platform)
