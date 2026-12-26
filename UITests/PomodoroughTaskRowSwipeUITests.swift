@@ -147,7 +147,29 @@ final class PomodoroughTaskRowSwipeUITests: XCTestCase {
 
     private func revealRow(named title: String, in app: XCUIApplication) -> XCUIElement {
         let row = app.buttons[title]
-        for _ in 0..<6 where !isElementHittable(row) { app.swipeUp() }
+        let scroll = app.scrollViews.firstMatch
+        for _ in 0..<8 {
+            if let snap = UITestSnapshot.capture(app) {
+                let top = scroll.exists ? scroll.frame.minY : snap.windowFrame.minY
+                let undoTop = snap.button(matching: "task-deletion.undo")?.frame.minY ?? snap.windowFrame.maxY
+                let bottom = min(snap.windowFrame.maxY, undoTop - 16)
+                if let frame = snap.button(matching: title)?.frame,
+                   !frame.isEmpty, frame.minY >= top, frame.maxY <= bottom, row.isHittable {
+                    return row
+                }
+            }
+            if scroll.exists {
+                let start = scroll.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.55))
+                start.press(
+                    forDuration: 0.02,
+                    thenDragTo: scroll.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.2)),
+                    withVelocity: .fast,
+                    thenHoldForDuration: 0.05
+                )
+            } else {
+                app.swipeUp()
+            }
+        }
         XCTAssertTrue(revealWholly(row, in: app), "task row must be reachable: \(title)")
         return row
     }
