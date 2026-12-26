@@ -206,10 +206,11 @@ struct InFlightTimerControlDeferralTests {
         let restore = Task { await restored.restore() }
         let retry = try await fixture.waitForSync(index: 1)
         #expect(retry.commands.map(\.id) == original.commands.map(\.id))
-        try retry.respond(canonicalStatus: .running, elapsedMs: 10_000)
+        try retry.respond(canonicalStatus: .running, elapsedMs: 10_000, serverTime: fixture.clock.now)
         let pause = try await fixture.waitForSync(index: 2)
         #expect(pause.commands.map(\.type) == [.pause])
         #expect(pause.commands.first?.occurredAt == date)
+        #expect(pause.commands.first?.observedElapsedMs == 12_000)
         try pause.respond(canonicalStatus: .paused, elapsedMs: 12_000)
         await restore.value
         try await fixture.waitUntilIdle(restored)
