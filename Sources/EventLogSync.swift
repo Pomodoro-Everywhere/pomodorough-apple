@@ -86,7 +86,6 @@ final class EventLogSyncEngine {
         let displaced = pendingEvents.filter { !accepted.contains($0.key) }
         for id in displaced.keys { pendingEvents.removeValue(forKey: id) }
         peerCursors.removeAll()
-        nextOriginSeq = 1
         return displaced.mapValues { $0 as NSDictionary }
     }
 
@@ -94,9 +93,9 @@ final class EventLogSyncEngine {
         let reset = (response["reset"] as? Bool) ?? false
         let hasMore = response["hasMore"] as? Bool ?? false
         let acks = (response["acks"] as? [[String: Any]]) ?? []
-        let replaced = reset && Self.int64(response["logEpoch"]) > logEpoch
+        let replaced = reset && Self.int64(response["logEpoch"], fallback: logEpoch) != logEpoch
         let displaced = replaced ? replaceEpoch(acks) : [:]
-        if reset && !hasMore { nextOriginSeq = 1 }
+        if reset && (!hasMore || replaced) { nextOriginSeq = Self.int64(response["originHead"]) + 1 }
         let incomingSnapshot = response["snapshot"] as? [String: Any]
         if reset || incomingSnapshot != nil {
             snapshot = incomingSnapshot
