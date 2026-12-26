@@ -3,6 +3,22 @@ import XCTest
 @testable import Pomodorough
 
 final class EventLogSyncTests: XCTestCase {
+    func testDeliveryEvidenceSurvivesMissingAckSequencesAndResetPages() {
+        let peer = EventLogSyncEngine(deviceID: "apple", coreCall: coreCall)
+        let action: [String: Any] = ["type": "pref.autoStart", "enabled": true]
+        var event = peer.recordLocalAction(action, wallNowMs: 1_766_728_800_000, eventID: "local")
+        _ = peer.applySyncResponse(["acks": [["id": "local", "status": "accepted"]]])
+        XCTAssertEqual(peer.pendingEventCount, 1)
+        event["seq"] = 1
+        _ = peer.applySyncResponse(["events": [event]])
+        XCTAssertEqual(peer.pendingEventCount, 0)
+        _ = peer.applySyncResponse(["reset": true, "hasMore": true, "headSeq": 2])
+        let next = peer.recordLocalAction(action, wallNowMs: 1_766_728_800_001, eventID: "next")
+        XCTAssertEqual(next["originSeq"] as? Int64, 2)
+        _ = peer.applySyncResponse(["snapshot": ["vectorClock": ["apple": 2]], "baseSeq": 2])
+        XCTAssertEqual(peer.pendingEventCount, 0)
+    }
+
     func testPushLimitPreservesOverflow() {
         let peer = EventLogSyncEngine(deviceID: "apple", coreCall: coreCall)
         for index in 1...501 {
