@@ -128,7 +128,8 @@ struct TodayScreenTests {
         }, "Dial primary control must be visible above the fold at 390x844")
         #expect(snapshot.bounds.contains(startControl.insetBy(dx: 1, dy: 1)))
         let width = snapshot.bounds.width
-        let middle = CGRect(x: 0, y: startControl.minY - width * 0.6, width: width, height: width * 0.2)
+        // The sun inside the dial also matches the button color. Anchor at the button's bottom.
+        let middle = CGRect(x: 0, y: startControl.maxY - width * 0.75, width: width, height: width * 0.3)
         let dial = try #require(RenderedImagePixels.bounds(in: middle, of: snapshot) { r, g, b in
             r < 90 && g < 130 && b > r + 30
         })
