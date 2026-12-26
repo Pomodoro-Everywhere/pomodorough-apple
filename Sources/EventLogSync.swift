@@ -86,7 +86,7 @@ final class EventLogSyncEngine {
         if reset || incomingSnapshot != nil {
             snapshot = incomingSnapshot
             syncedEvents.removeAll()
-            pruneCoveredEvents()
+            pruneCoveredEvents(serverConfirmed: true)
             logEpoch = Self.int64(response["logEpoch"], fallback: logEpoch)
             lastSeq = Self.int64(response["baseSeq"])
             let compactedAt = Self.int64(incomingSnapshot?["compactedAtMs"])
@@ -239,12 +239,13 @@ final class EventLogSyncEngine {
         return safe
     }
 
-    private func pruneCoveredEvents() {
+    private func pruneCoveredEvents(serverConfirmed: Bool = false) {
         let compacted = snapshotVectorClock()
         syncedEvents = syncedEvents.filter { _, ev in
             guard let dev = ev["deviceId"] as? String else { return true }
             return Self.int64(ev["originSeq"]) > (compacted[dev] ?? 0)
         }
+        guard serverConfirmed else { return }
         pendingEvents = pendingEvents.filter { _, ev in
             guard let dev = ev["deviceId"] as? String else { return true }
             return Self.int64(ev["originSeq"]) > (compacted[dev] ?? 0)
