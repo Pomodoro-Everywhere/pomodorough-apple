@@ -44,6 +44,7 @@ struct TasksScreen: View {
 
     @Bindable var model: AppModel
     @Environment(\.coreCapabilities) private var coreCapabilities
+    @Environment(\.breakNight) private var breakNight
     @Environment(PendingTaskDeletion.self) private var pendingDeletion
     @State private var today = Date.now
     @State private var renameDraft: TaskRenameDraft?
@@ -93,6 +94,7 @@ struct TasksScreen: View {
             }
         }
         .avoidsDisplayDivisions()
+        .dimmedDuringBreak(breakNight)
         .background(TimerBackdrop())
         .taskDeletionUndoWindow()
         .focusAssignmentDialog(model: model, choice: $choice)

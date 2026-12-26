@@ -87,41 +87,6 @@ struct InProcessContrastAndStatusTests {
         #expect(withReason.height > buttonOnly.height + 10)
     }
 
-    @Test(arguments: [DynamicTypeSize.large, .accessibility5])
-    func syncStatusKeepsItsToolbarSizeAcrossStates(size: DynamicTypeSize) {
-        func measure(_ scenario: AppModel.PreviewScenario) -> CGSize {
-            InProcessUIHost.fittingSize(SyncToolbarStatus(model: .preview(scenario)), dynamicType: size)
-        }
-        let signedIn = measure(.signedIn)
-        #expect(measure(.resolving) == signedIn)
-        #expect(measure(.local) == signedIn)
-    }
-
-    @Test(arguments: [DynamicTypeSize.large, .accessibility5])
-    func signedOutStatusChipClearsAAAndDrawsWholeLabel(size: DynamicTypeSize) throws {
-        let model = try InProcessUIHost.makeModel(replicationMode: .centralized)
-        let chipView = SyncToolbarStatus(model: model)
-            .padding(16)
-            .background(Color.white)
-        let snapshot = try InProcessUIHost.render(
-            chipView,
-            size: CGSize(width: 393, height: 180),
-            dynamicType: size,
-            style: .light,
-            scale: 2
-        )
-        let measured = try RenderedImagePixels.measureContrast(
-            in: snapshot.bounds, of: snapshot, inset: 0.05, minimumPixels: 10
-        )
-        #expect(measured.ratio >= Self.minimumContrast, Comment(rawValue: measured.receipt))
-        let runs = try RenderedImagePixels.columnRuns(in: snapshot.bounds, of: snapshot) { red, green, blue in
-            max(red, green, blue) <= 120 && max(red, green, blue) - min(red, green, blue) <= 24
-        }
-        let tallest = runs.map(\.height).max() ?? 0
-        let letters = runs.filter { $0.height * 10 >= tallest * 6 }
-        #expect(letters.count == "SIGNEDOUT".count)
-    }
-
     @Test func joinSheetPlaceholderAndLightTabAccentClearAA() throws {
         let model = try InProcessUIHost.makeModel()
         let joinSnap = try InProcessUIHost.render(

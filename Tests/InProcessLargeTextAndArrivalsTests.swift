@@ -147,7 +147,7 @@ struct InProcessLargeTextAndArrivalsTests {
         })
         #expect(card.width >= 320, "Totals card fills content width: \(card)")
         let bands = try RenderedImagePixels.rowBands(in: card, of: snapshot) { r, g, b in
-            abs(r - 220) <= 8 && abs(g - 234) <= 8 && abs(b - 241) <= 8
+            abs(r - 215) <= 8 && abs(g - 239) <= 8 && abs(b - 255) <= 8
         }
         let tallest = bands.map { $0.upperBound - $0.lowerBound }.max() ?? 0
         let labelBands = bands.filter { ($0.upperBound - $0.lowerBound) * 10 >= tallest * 6 }

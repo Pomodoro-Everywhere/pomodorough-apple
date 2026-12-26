@@ -8,13 +8,21 @@ struct SyncToolbarBottomPreferenceKey: PreferenceKey {
     }
 }
 
-/// Leading navigation-bar slot on mobile primary routes. While the portrait
-/// Timer hides its tab bar, the leading `.navigation` slot swaps to the compact
-/// icon-only "Show tabs" button so `.primaryAction` / `.topBarTrailing` keeps
-/// only Account and 375pt phones never crowd at large text (R56-AP08).
+/// Leading navigation-bar slot on mobile primary routes. Sync is quiet, so
+/// the slot is empty unless the portrait Timer hides its tab bar; then it
+/// holds the compact icon-only "Show tabs" button so `.primaryAction` /
+/// `.topBarTrailing` keeps only Account and 375pt phones never crowd at
+/// large text (R56-AP08).
 enum PrimaryRouteLeadingToolbarKind: Equatable, Sendable {
-    case syncStatus
+    case empty
     case showTabs
+}
+
+/// Where a primary route shows the sync attention banner. The Timer places
+/// it inside its own layout so the dial makes room for it.
+enum SyncAttentionPlacement: Equatable, Sendable {
+    case belowTopBar
+    case insideScreen
 }
 
 struct PrimaryRouteShowTabsAction: Sendable {
@@ -29,7 +37,13 @@ struct PrimaryRouteShowTabsAction: Sendable {
 
 enum PrimaryRouteToolbarLayout {
     static func leadingItem(hasShowTabsAction: Bool) -> PrimaryRouteLeadingToolbarKind {
-        hasShowTabsAction ? .showTabs : .syncStatus
+        hasShowTabsAction ? .showTabs : .empty
+    }
+
+    /// The Account button carries a badge for a sync attention and nothing
+    /// else.
+    static func accountSymbol(needsAttention: Bool) -> String {
+        needsAttention ? "person.crop.circle.badge.exclamationmark" : "person.crop.circle"
     }
 }
 
@@ -46,19 +60,30 @@ extension EnvironmentValues {
 
 private struct PrimaryRouteAccountToolbar: ViewModifier {
     let model: AppModel
+    let attentionPlacement: SyncAttentionPlacement
     @Environment(\.primaryRouteShowTabsAction) private var showTabsAction
     @State private var showsAccount = false
+    @AppStorage(DeviceRole.storageKey, store: DefaultStorageLocation.defaults)
+    private var role = DeviceRole.full
 
     func body(content: Content) -> some View {
 #if os(iOS)
-        content
+        pageWithAttention(content)
+            .environment(\.openAccount, OpenAccountAction { showsAccount = true })
             .toolbar {
-                ToolbarItem(placement: .navigation) {
-                    leadingItem
+                if PrimaryRouteToolbarLayout.leadingItem(hasShowTabsAction: showTabsAction != nil) == .showTabs {
+                    ToolbarItem(placement: .navigation) {
+                        showTabsButton
+                    }
                 }
                 ToolbarItem(placement: .primaryAction) {
-                    accountButton
-                        .background { bottomMeasurement }
+                    HStack {
+                        if DeviceRole.offersClock(role: role, startedElsewhere: model.activeTimerStartedElsewhere) {
+                            ShowAsClockButton()
+                        }
+                        accountButton
+                    }
+                    .background { bottomMeasurement }
                 }
             }
             .sheet(isPresented: $showsAccount) {
@@ -69,28 +94,36 @@ private struct PrimaryRouteAccountToolbar: ViewModifier {
                 if isShown { model.pendingTaskDeletion.flush() }
             }
 #else
-        content
+        pageWithAttention(content)
 #endif
     }
 
-    @ViewBuilder
-    private var leadingItem: some View {
-        switch PrimaryRouteToolbarLayout.leadingItem(hasShowTabsAction: showTabsAction != nil) {
-        case .showTabs:
-            if let showTabsAction {
-                Button {
-                    showTabsAction.perform()
-                } label: {
-                    Label(
-                        PrimaryRouteShowTabsAction.accessibilityLabel,
-                        systemImage: PrimaryRouteShowTabsAction.symbolName
-                    )
-                    .labelStyle(.iconOnly)
-                }
-                .accessibilityIdentifier(PrimaryRouteShowTabsAction.accessibilityIdentifier)
+    /// The banner sits in the page flow below the top bar, never over the
+    /// page's own content.
+    private func pageWithAttention(_ content: Content) -> some View {
+        VStack(spacing: 0) {
+            if attentionPlacement == .belowTopBar, model.syncAttention != nil {
+                SyncAttentionBanner(model: model)
+                    .padding([.horizontal, .top])
             }
-        case .syncStatus:
-            SyncToolbarStatus(model: model)
+            content
+        }
+        .animateChange(of: model.syncAttention)
+    }
+
+    @ViewBuilder
+    private var showTabsButton: some View {
+        if let showTabsAction {
+            Button {
+                showTabsAction.perform()
+            } label: {
+                Label(
+                    PrimaryRouteShowTabsAction.accessibilityLabel,
+                    systemImage: PrimaryRouteShowTabsAction.symbolName
+                )
+                .labelStyle(.iconOnly)
+            }
+            .accessibilityIdentifier(PrimaryRouteShowTabsAction.accessibilityIdentifier)
         }
     }
 
@@ -105,7 +138,10 @@ private struct PrimaryRouteAccountToolbar: ViewModifier {
     }
 
     private var accountButton: some View {
-        Button("Account", systemImage: "person.crop.circle") {
+        Button(
+            "Account",
+            systemImage: PrimaryRouteToolbarLayout.accountSymbol(needsAttention: model.syncAttention != nil)
+        ) {
             showsAccount = true
         }
         .accessibilityValue("\(model.syncLabel); Iroh \(model.irohStatusLabel)")
@@ -126,7 +162,10 @@ private struct PrimaryRouteAccountToolbar: ViewModifier {
 }
 
 extension View {
-    func primaryRouteAccountToolbar(model: AppModel) -> some View {
-        modifier(PrimaryRouteAccountToolbar(model: model))
+    func primaryRouteAccountToolbar(
+        model: AppModel,
+        attention: SyncAttentionPlacement = .belowTopBar
+    ) -> some View {
+        modifier(PrimaryRouteAccountToolbar(model: model, attentionPlacement: attention))
     }
 }

@@ -149,7 +149,7 @@ struct TimerPrimaryControlDockBackingTests {
     @Test func bottomDockExtendsBackingAcrossHorizontalAndBottomSafeAreas() throws {
         let dockSource = try sourceFile("Sources/Views/TimerPrimaryControlDock.swift")
         #expect(dockSource.contains("ignoresSafeAreaEdges: [.horizontal, .bottom]"))
-        #expect(dockSource.contains("Self.backingColor(for: colorScheme, placement: placement)"))
+        #expect(dockSource.contains("Self.backingColor(for: colorScheme, placement: placement, night: breakNight)"))
 
         let screenSource = try sourceFile("Sources/Views/TimerScreen.swift")
         #expect(screenSource.contains(".safeAreaInset(edge: .bottom, spacing: 0)"))

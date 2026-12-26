@@ -216,6 +216,9 @@ private struct TimerMachineDialSection: View {
                 catch { return } // Replaced by a later award or the dial left the screen.
                 dots.startedAt = nil
             }
+            if let suggestion = BreakSuggestion.current(for: model.activeTimer) {
+                BreakSuggestionText(suggestion: suggestion)
+            }
         }
         .contentShape(.rect)
         .gesture(

@@ -32,6 +32,7 @@ struct TimerTaskPicker: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @Environment(\.portraitTimerFocus) private var portraitTimerFocus
+    @Environment(\.backToItOffer) private var backToItOffer
     @Bindable var model: AppModel
     let layout: TimerLayout
     var showsRunningHint = true
@@ -54,6 +55,14 @@ struct TimerTaskPicker: View {
     }
 
     var body: some View {
+        // While a finished break asks "Back to it?", the question owns the
+        // task choice; a second task row would compete with it.
+        if TimerControlSet.resolve(offerPresent: backToItOffer != nil, isTimerActive: model.isTimerActive) == .timer {
+            pickerColumn
+        }
+    }
+
+    private var pickerColumn: some View {
         VStack {
             if showsRunningHint && !embedsHint { TimerRunningHint(model: model) }
             pickerBody(for: dynamicTypeSize)
@@ -104,7 +113,7 @@ struct TimerTaskPicker: View {
     private func portraitMorphingRow(for dynamicTypeSize: DynamicTypeSize) -> some View {
         PortraitTaskRowLayout(focused: focused, showsHint: showsRunningHint, minHeight: 48) {
             Label("Focus task", systemImage: "checklist")
-                .font(.caption.monospaced().bold())
+                .font(.caption.monospacedDigit().bold())
                 .foregroundStyle(PomodoroughTheme.panelDetail)
                 .labelStyle(.titleAndIcon)
                 .opacity(focused ? 0 : 1)
@@ -314,7 +323,7 @@ struct TimerTaskPicker: View {
     @ViewBuilder
     private func pickerContent(for dynamicTypeSize: DynamicTypeSize) -> some View {
         Label("Focus task", systemImage: "checklist")
-            .font(.caption.monospaced().bold())
+            .font(.caption.monospacedDigit().bold())
             .foregroundStyle(PomodoroughTheme.panelDetail)
             .labelStyle(.titleAndIcon)
             .accessibilityHidden(true)

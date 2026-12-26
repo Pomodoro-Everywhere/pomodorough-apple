@@ -19,6 +19,7 @@ private struct TimerLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: TimerActivityAttributes.self) { context in
             ActivityLockScreen(display: ActivityDisplay(context.state, stale: context.isStale))
+                .fontDesign(.rounded)
         } dynamicIsland: { context in
             timerIsland(ActivityDisplay(context.state, stale: context.isStale))
         }
@@ -30,6 +31,7 @@ private struct TimerAlarmLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: AlarmAttributes<TimerAlarmMetadata>.self) { context in
             ActivityLockScreen(display: ActivityDisplay(context))
+                .fontDesign(.rounded)
         } dynamicIsland: { context in
             timerIsland(ActivityDisplay(context))
         }
@@ -60,7 +62,7 @@ private struct ActivityDisplay {
     }
 
     var tint: Color {
-        phase == "focus" ? Color(red: 1, green: 0.38, blue: 0.31) : Color(red: 0.36, green: 0.8, blue: 0.68)
+        DialTheme.widget(phase: phase).ring.color
     }
 
     init(_ state: TimerActivityAttributes.ContentState, stale: Bool) {
@@ -176,7 +178,7 @@ private struct ActivityLockScreen: View {
             ActivityProgress(display: display)
         }
         .padding(16)
-        .activityBackgroundTint(Color(red: 0.08, green: 0.1, blue: 0.11))
+        .activityBackgroundTint(DialSpec.brandTrack.color)
         .activitySystemActionForegroundColor(.white)
         .foregroundStyle(.white)
         .widgetURL(timerURL)

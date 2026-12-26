@@ -21,9 +21,10 @@ struct LandscapeDialFace: View {
         .background { sky.background.clipShape(.rect(cornerRadius: 24)) }
         .overlay {
             RoundedRectangle(cornerRadius: 24)
-                .stroke(sky.track.opacity(0.22), lineWidth: 1.5)
+                .stroke(sky.rim, lineWidth: 1.5)
             GeometryReader { geometry in
                 let inset = min(geometry.size.width, geometry.size.height) * 0.04
+                track(inset: inset)
                 if let prior = departure?.progress, sky.arrival < 1 {
                     rim(prior, inset: inset).opacity(1 - sky.arrival)
                 }
@@ -32,6 +33,12 @@ struct LandscapeDialFace: View {
             .allowsHitTesting(false)
             .accessibilityHidden(true)
         }
+    }
+
+    private func track(inset: CGFloat) -> some View {
+        RoundedRectangle(cornerRadius: max(0, 24 - inset))
+            .stroke(sky.track, lineWidth: inset * 0.68)
+            .padding(inset)
     }
 
     private func rim(_ value: Double, inset: CGFloat) -> some View {
@@ -73,7 +80,7 @@ struct LandscapeDialFace: View {
             Label { Text(status.dialTitle(phase)) } icon: { DialSkySymbol(frame: sky) }
                 .labelStyle(.titleAndIcon)
                 .font(labelFont)
-                .foregroundStyle(sky.ink(day: PomodoroughTheme.platformDeep, night: sky.ringAccent))
+                .foregroundStyle(sky.titleInk)
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
 

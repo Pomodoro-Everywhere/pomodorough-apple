@@ -22,7 +22,7 @@ struct MiniTimer: View {
                 } label: {
                     Text(timer.status == .running ? String(localized: "Pause") : String(localized: "Resume"))
                 }
-                .buttonStyle(.borderedProminent)
+                .primaryActionButtonStyle()
                 .controlSize(.large)
                 .layoutPriority(1)
                 .disabled(model.isWorkspaceMutationBlocked)

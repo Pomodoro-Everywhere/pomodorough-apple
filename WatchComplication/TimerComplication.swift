@@ -81,6 +81,7 @@ struct TimerComplication: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: WatchTimerSnapshot.complicationKind, provider: TimerProvider()) { entry in
             TimerFace(entry: entry)
+                .fontDesign(.rounded)
         }
         .configurationDisplayName("Pomodorough")
         .description("See time remaining and the next break.")

@@ -35,7 +35,7 @@ struct HistoryRow: View {
             .overlay {
                 Text(item.phase.abbreviation)
             }
-            .font(.caption.monospaced().bold())
+            .font(.caption.monospacedDigit().bold())
             .lineLimit(1)
             .foregroundStyle(PomodoroughTheme.porcelain)
             .padding(phaseMarkPadding)
@@ -77,7 +77,7 @@ struct HistoryRow: View {
 
     private var durationPill: some View {
         Text(item.durationText)
-            .font(.caption.monospaced().bold())
+            .font(.caption.monospacedDigit().bold())
             .foregroundStyle(PomodoroughTheme.porcelain)
             .padding(8)
             .background(PomodoroughTheme.platform, in: .rect(cornerRadius: 7))

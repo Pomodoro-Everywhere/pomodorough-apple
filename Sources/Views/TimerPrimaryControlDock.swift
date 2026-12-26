@@ -21,6 +21,7 @@ struct TimerPrimaryControlDock: View {
     static let trailingWidthShare: CGFloat = 0.4
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.breakNight) private var breakNight
 
     let model: AppModel
     let placement: Placement
@@ -66,10 +67,11 @@ struct TimerPrimaryControlDock: View {
     /// rounded corners, or behind the translucent tab bar below.
     static func backingColor(
         for colorScheme: ColorScheme,
-        placement: Placement
+        placement: Placement,
+        night: DialTheme? = nil
     ) -> Color? {
         guard placement == .bottom else { return nil }
-        return TimerBackdrop.bottomEdgeColor(for: colorScheme)
+        return TimerBackdrop.bottomEdgeColor(for: colorScheme, night: night)
     }
 
     var body: some View {
@@ -82,7 +84,7 @@ struct TimerPrimaryControlDock: View {
             .padding(.bottom, placement == .bottom ? TimerPortraitSpacing.dockBottomGap : 0)
             .frame(maxWidth: placement == .bottom ? .infinity : nil)
             .background(
-                Self.backingColor(for: colorScheme, placement: placement) ?? .clear,
+                Self.backingColor(for: colorScheme, placement: placement, night: breakNight) ?? .clear,
                 ignoresSafeAreaEdges: [.horizontal, .bottom]
             )
             .accessibilityElement(children: .contain)
@@ -93,7 +95,7 @@ struct TimerPrimaryControlDock: View {
         TimerControls(model: model, layout: .portrait, group: .primaryOnly)
             .padding(TimerPortraitSpacing.controlInset)
             .foregroundStyle(PomodoroughTheme.panelInk)
-            .background(PomodoroughTheme.panel, in: .rect(cornerRadius: 24))
+            .background(PomodoroughTheme.panelRaised, in: .rect(cornerRadius: 24))
             .overlay {
                 RoundedRectangle(cornerRadius: 24)
                     .stroke(.white.opacity(0.18), lineWidth: 1)

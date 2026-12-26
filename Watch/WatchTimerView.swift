@@ -8,8 +8,10 @@ struct WatchTimerView: View {
     @Environment(\.isLuminanceReduced) private var isLuminanceReduced
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showingActions = false
+    @State private var showingTasks = false
+    @State private var crownIndex: Double = 0
 
-    private let timerYellow = Color(red: 245 / 255, green: 208 / 255, blue: 91 / 255)
+    private let timerYellow = DialSpec.brandTicket.color
 
     private var animation: Animation? {
         reduceMotion || isLuminanceReduced ? nil : .smooth(duration: 0.22)
@@ -28,6 +30,7 @@ struct WatchTimerView: View {
         .animation(animation, value: sync.snapshot?.status)
         .animation(animation, value: sync.snapshot?.phase)
         .animation(animation, value: sync.snapshot?.activeTaskTitle)
+        .animation(animation, value: sync.snapshot?.selectedTaskId)
         .animation(animation, value: sync.isReachable)
         .onAppear { sync.requestSync() }
         .onChange(of: sync.snapshot) { previous, current in
@@ -54,6 +57,7 @@ struct WatchTimerView: View {
 
     private func timer(_ snapshot: WatchTimerSnapshot) -> some View {
         let canFinish = (snapshot.isRunning || snapshot.isPaused) && !isLuminanceReduced
+        let hasTasks = !snapshot.tasks.isEmpty && !isLuminanceReduced
         return GeometryReader { geometry in
             let inset = geometry.size.width * 0.055
             liveDial(snapshot)
@@ -61,33 +65,74 @@ struct WatchTimerView: View {
                 .onLongPressGesture { showingActions = canFinish }
                 .accessibilityActions {
                     if canFinish { Button("Timer control") { showingActions = true } }
+                    if hasTasks { Button("Switch task") { showingTasks = true } }
                 }
-                .overlay(alignment: .topLeading) {
-                    Group {
-                        if !sync.isReachable { WatchConnectionNotice() }
-                    }
-                    .font(.caption.bold())
-                    .dynamicTypeSize(...DynamicTypeSize.large)
-                    .padding(.leading, inset * 1.35)
-                    .padding(.top, inset * 0.72)
+                .overlay(alignment: .topLeading) { connectionOverlay(inset: inset) }
+                .overlay(alignment: .bottomLeading) {
+                    if hasTasks { taskListButton.padding(inset) }
                 }
                 .overlay(alignment: .bottomTrailing) {
-                    if !isLuminanceReduced {
-                        primaryControl(snapshot).padding(inset)
-                    }
+                    if !isLuminanceReduced { primaryControl(snapshot).padding(inset) }
                 }
         }
         .ignoresSafeArea()
+        .modifier(WatchCrownTaskSwitcher(snapshot: snapshot, isEnabled: hasTasks, crownIndex: $crownIndex) { taskId in
+            selectTask(taskId, from: snapshot)
+        })
         .sheet(isPresented: $showingActions) { actions(snapshot) }
+        .sheet(isPresented: $showingTasks) { taskListSheet(snapshot) }
         .onChange(of: canFinish) { showingActions = false }
         .onChange(of: snapshot.timerRevision) { showingActions = false }
         .onChange(of: snapshot.timerId) { showingActions = false }
+    }
+
+    private func connectionOverlay(inset: CGFloat) -> some View {
+        Group {
+            if !sync.isReachable { WatchConnectionNotice() }
+        }
+        .font(.caption.bold())
+        .dynamicTypeSize(...DynamicTypeSize.large)
+        .padding(.leading, inset * 1.35)
+        .padding(.top, inset * 0.72)
+    }
+
+    private var taskListButton: some View {
+        Button { showingTasks = true } label: {
+            Label("Switch task", systemImage: "list.bullet")
+                .labelStyle(.iconOnly)
+                .font(.title3.weight(.semibold))
+                .dynamicTypeSize(...DynamicTypeSize.large)
+        }
+        .buttonStyle(WatchControlButtonStyle(shape: Circle(), fill: .white.opacity(0.18)))
+        .foregroundStyle(.white)
+    }
+
+    private func taskListSheet(_ snapshot: WatchTimerSnapshot) -> some View {
+        WatchTaskListView(tasks: snapshot.tasks, selectedTaskId: snapshot.selectedTaskId) { taskId in
+            selectTask(taskId, from: snapshot)
+        }
+    }
+
+    private func selectTask(_ taskId: String?, from snapshot: WatchTimerSnapshot) {
+        guard let command = WatchTaskSelection.commandForSelection(
+            targetTaskId: taskId,
+            currentTaskId: snapshot.selectedTaskId
+        ) else { return }
+        sync.send(command)
     }
 
     private func actions(_ snapshot: WatchTimerSnapshot) -> some View {
         ScrollView {
             if let title = snapshot.activeTaskTitle, !isLuminanceReduced {
                 Text(verbatim: title).font(.caption).privacySensitive()
+            }
+            if !snapshot.tasks.isEmpty, !isLuminanceReduced {
+                Button {
+                    showingActions = false
+                    showingTasks = true
+                } label: {
+                    Text("Switch task").frame(maxWidth: .infinity)
+                }
             }
             if snapshot.isRunning || snapshot.isPaused {
                 Text("Finish this timer?")
@@ -146,32 +191,28 @@ struct WatchTimerView: View {
         )
         let duration = Double(snapshot.plannedDurationMs) / 1_000
         let progress = duration > 0 ? min(1, max(0, 1 - remaining / duration)) : 0
-        let digits = isLuminanceReduced ? timerYellow : sky.ink(day: .black, night: timerYellow)
+        let digits = isLuminanceReduced ? timerYellow : sky.digitInk
         let completed = snapshot.focusProgress(at: date)
         let status = statusCaption(for: snapshot, at: date)
         let spoken = snapshot.isRunning && !status.isEmpty ? status : spokenStatus(for: snapshot)
+
+        let header = WatchTaskSelection.headerTitle(
+            for: snapshot,
+            phase: phase,
+            isLuminanceReduced: isLuminanceReduced
+        )
 
         return GeometryReader { geometry in
             let layout = WatchDialLayout(available: geometry.size)
             ZStack {
                 ring(progress: progress, sky: sky)
                 VStack(spacing: 0) {
-                    dialCaption(phase.title, sky: sky, snapshot: snapshot, font: .caption.weight(.medium), in: layout.caption)
-                    Text(readout.displayText)
-                        // The ring bounds the digits at every text size, so
-                        // their size comes from the ring, not from Dynamic
-                        // Type. Long countdowns shrink to stay whole.
-                        .font(.system(size: layout.countdown.height, weight: .bold, design: .rounded))
-                        .monospacedDigit()
-                        .foregroundStyle(digits)
-                        // WCH-03: an unreachable phone dims the cached countdown.
-                        .opacity(sync.isReachable ? 1 : 0.75)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.2)
-                        .frame(width: layout.countdown.width, height: layout.countdown.height)
+                    dialCaption(header.title, sky: sky, snapshot: snapshot, font: .caption.weight(.medium), in: layout.caption)
+                        .privacySensitive(header.isTaskTitle)
+                    countdownDigits(readout.displayText, color: digits, in: layout.countdown)
                     focusDots(completed, fallback: status, in: layout.caption)
                 }
-                .foregroundStyle(isLuminanceReduced ? Color.white : sky.ink(day: .black, night: .white))
+                .foregroundStyle(isLuminanceReduced ? Color.white : sky.labelInk)
             }
             .frame(width: layout.diameter, height: layout.diameter)
             .background {
@@ -182,6 +223,20 @@ struct WatchTimerView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(String(localized: "\(phase.title), \(spoken)"))
         .accessibilityValue(dialValue(readout.accessibilityValue, completed: completed))
+    }
+
+    private func countdownDigits(_ text: String, color: Color, in size: CGSize) -> some View {
+        Text(text)
+            // The ring bounds the digits at every text size, so their size
+            // comes from the ring, not from Dynamic Type. Long countdowns shrink to stay whole.
+            .font(.system(size: size.height, weight: .bold, design: .rounded))
+            .monospacedDigit()
+            .foregroundStyle(color)
+            // WCH-03: an unreachable phone dims the cached countdown.
+            .opacity(sync.isReachable ? 1 : 0.75)
+            .lineLimit(1)
+            .minimumScaleFactor(0.2)
+            .frame(width: size.width, height: size.height)
     }
 
     private func dialValue(_ countdown: String, completed count: Int?) -> String {
@@ -209,19 +264,14 @@ struct WatchTimerView: View {
     /// Both strokes sit inside the dial's frame, so WatchDialLayout's inner
     /// diameter is the space the text may use.
     private func ring(progress: Double, sky: DialSkyFrame) -> some View {
-        let accent = sky.tint(
-            day: Color(red: 0.88, green: 0.29, blue: 0.24),
-            shortBreak: Color(red: 0.66, green: 0.85, blue: 0.80),
-            longBreak: timerYellow, via: timerYellow
-        )
-        return ZStack {
+        ZStack {
             Circle()
                 .inset(by: WatchDialLayout.ringLineWidth / 2)
-                .stroke(accent.opacity(0.20), lineWidth: 4)
+                .stroke(sky.track, lineWidth: WatchDialLayout.ringLineWidth)
             Circle()
                 .inset(by: WatchDialLayout.ringLineWidth / 2)
                 .trim(from: 0, to: progress)
-                .stroke(accent.opacity(0.8),
+                .stroke(sky.ringAccent,
                         style: StrokeStyle(lineWidth: WatchDialLayout.ringLineWidth, lineCap: .round))
                 .rotationEffect(.degrees(-90))
         }
@@ -275,14 +325,50 @@ struct WatchTimerView: View {
                 .font(.title3.bold())
                 .dynamicTypeSize(...DynamicTypeSize.large)
         }
-        .buttonStyle(WatchControlButtonStyle(shape: Circle(), fill: timerYellow))
-        .foregroundStyle(.black)
-        .overlay { Circle().strokeBorder(.black, lineWidth: 2).allowsHitTesting(false) }
+        .buttonStyle(WatchControlButtonStyle(shape: Circle(), fill: PrimaryActionStyle.fill))
+        .foregroundStyle(PrimaryActionStyle.label)
+        .overlay { Circle().strokeBorder(PrimaryActionStyle.label, lineWidth: 2).allowsHitTesting(false) }
     }
 
     private func primaryActionTitle(for snapshot: WatchTimerSnapshot) -> String {
         if snapshot.isRunning { return String(localized: "Pause") }
         if snapshot.isPaused { return String(localized: "Resume") }
         return String(localized: "Start")
+    }
+}
+
+/// Digital Crown stepping over the phone's task list on watchOS.
+private struct WatchCrownTaskSwitcher: ViewModifier {
+    let snapshot: WatchTimerSnapshot
+    let isEnabled: Bool
+    @Binding var crownIndex: Double
+    let onSelect: (String?) -> Void
+
+    private var syncedIndex: Int {
+        WatchTaskSelection.index(for: snapshot.selectedTaskId, in: snapshot.tasks)
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .focusable(isEnabled)
+            .digitalCrownRotation(
+                $crownIndex,
+                from: 0,
+                through: Double(max(0, snapshot.tasks.count)),
+                by: 1,
+                sensitivity: .low,
+                isContinuous: false,
+                isHapticFeedbackEnabled: true
+            )
+            .onAppear { crownIndex = Double(syncedIndex) }
+            .onChange(of: syncedIndex) { _, updated in
+                if Int(crownIndex.rounded()) != updated {
+                    crownIndex = Double(updated)
+                }
+            }
+            .onChange(of: Int(crownIndex.rounded())) { _, step in
+                guard isEnabled, step != syncedIndex else { return }
+                onSelect(WatchTaskSelection.taskId(atCrownValue: Double(step), in: snapshot.tasks))
+            }
     }
 }

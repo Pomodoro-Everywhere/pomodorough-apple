@@ -107,7 +107,15 @@ struct WatchAlertContractTests {
         let root = repoRoot()
         let watchView = try String(contentsOf: root.appending(path: "Watch/WatchTimerView.swift"), encoding: .utf8)
         let phase = try String(contentsOf: root.appending(path: "Sources/TimerPhase.swift"), encoding: .utf8)
-        #expect(watchView.contains("dialCaption(phase.title, sky: sky"))
+        let taskSelection = try String(
+            contentsOf: root.appending(path: "Sources/WatchTaskSelection.swift"),
+            encoding: .utf8
+        )
+        // DESIGN.md §6: the caption shows the task first and falls back to the localized phase title.
+        #expect(watchView.contains("dialCaption(header.title, sky: sky"))
+        #expect(watchView.contains("WatchTaskSelection.headerTitle("))
+        #expect(taskSelection.contains("return (phase.title, false)"))
+        #expect(taskSelection.contains("String(localized: \"No task\")"))
         #expect(phase.contains("String(localized: \"Short break\")"))
         #expect(phase.contains("String(localized: \"Long break\")"))
         #expect(phase.contains("String(localized: \"Focus\")"))

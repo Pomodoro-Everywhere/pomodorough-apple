@@ -123,6 +123,8 @@ struct AccountView: View {
                     Text("Line status")
                         .accessibilityValue(lineStatusAccessibilityValue)
                 }
+            LabeledContent("Last sync") { lastSyncText }
+            LabeledContent("Waiting to sync", value: model.pendingChangeCount, format: .number)
             LabeledContent("Device", value: model.deviceMark)
                 .accessibilityHidden(true)
             LabeledContent("Completed focus runs", value: "\(model.completedFocusCount)")
@@ -144,6 +146,14 @@ struct AccountView: View {
             Text("Line status")
                 .foregroundStyle(PomodoroughTheme.secondaryText)
                 .accessibilityHidden(true)
+        }
+    }
+
+    @ViewBuilder private var lastSyncText: some View {
+        if let lastSync = model.lastAccountSync {
+            Text(lastSync, format: .relative(presentation: .named))
+        } else {
+            Text("Never")
         }
     }
 

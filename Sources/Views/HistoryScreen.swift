@@ -2,6 +2,7 @@ import SwiftUI
 
 struct HistoryScreen: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.breakNight) private var breakNight
 
     let model: AppModel
     private let showCompletedFocusBreakdown: (() -> Void)?
@@ -51,6 +52,7 @@ struct HistoryScreen: View {
         }
         .avoidsDisplayDivisions()
         .animateChange(of: model.history)
+        .dimmedDuringBreak(breakNight)
         .background(TimerBackdrop())
         .navigationTitle("History")
         .inlineNavigationTitleIfSupported()

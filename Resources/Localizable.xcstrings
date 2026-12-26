@@ -2650,6 +2650,16 @@
         }
       }
     },
+    "Last sync": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last sync"
+          }
+        }
+      }
+    },
     "Leave room": {
       "localizations": {
         "en": {
@@ -2916,6 +2926,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Network replication"
+          }
+        }
+      }
+    },
+    "Never": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Never"
           }
         }
       }
@@ -4834,6 +4854,16 @@
         }
       }
     },
+    "Sync needs attention. %@. %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sync needs attention. %1$@. %2$@"
+          }
+        }
+      }
+    },
     "Sync needs attention. %@. Dismiss": {
       "localizations": {
         "en": {
@@ -5592,6 +5622,16 @@
         }
       }
     },
+    "Waiting to sync": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waiting to sync"
+          }
+        }
+      }
+    },
     "Watch Finish not applied.": {
       "localizations": {
         "en": {
@@ -6088,6 +6128,76 @@
         }
       }
     },
+    "sync.attention.account-choice": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose which history this device keeps."
+          }
+        }
+      }
+    },
+    "sync.attention.action.choose": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose"
+          }
+        }
+      }
+    },
+    "sync.attention.action.details": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Details"
+          }
+        }
+      }
+    },
+    "sync.attention.action.sign-in": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign in"
+          }
+        }
+      }
+    },
+    "sync.attention.long-wait": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some changes have waited more than a day to sync."
+          }
+        }
+      }
+    },
+    "sync.attention.sign-in-expired": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your sign-in expired. Sign in again to keep syncing."
+          }
+        }
+      }
+    },
+    "sync.attention.storage-failed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This device could not save your data."
+          }
+        }
+      }
+    },
     "task-deletion.delete-now": {
       "localizations": {
         "en": {
@@ -6334,6 +6444,136 @@
           "stringUnit": {
             "state": "translated",
             "value": "Σ %arg"
+          }
+        }
+      }
+    },
+    "break.suggestion.stand": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stand up. Stretch."
+          }
+        }
+      }
+    },
+    "break.suggestion.drink": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drink some water."
+          }
+        }
+      }
+    },
+    "break.suggestion.look-far": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Look at something far away."
+          }
+        }
+      }
+    },
+    "Back to it?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Back to it?"
+          }
+        }
+      }
+    },
+    "Continue": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continue"
+          }
+        }
+      }
+    },
+    "Switch task": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switch task"
+          }
+        }
+      }
+    },
+    "Stop for now": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop for now"
+          }
+        }
+      }
+    },
+    "Choose a task": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a task"
+          }
+        }
+      }
+    },
+    "device.role.full": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Everything"
+          }
+        }
+      }
+    },
+    "device.role.dial": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A clock"
+          }
+        }
+      }
+    },
+    "device.role.remote": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A remote"
+          }
+        }
+      }
+    },
+    "Show as clock": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show as clock"
+          }
+        }
+      }
+    },
+    "This device is": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This device is"
           }
         }
       }

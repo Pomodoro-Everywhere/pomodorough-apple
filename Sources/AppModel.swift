@@ -330,6 +330,8 @@ final class AppModel {
     var taskBoardDone: Set<UUID> { taskBoardPlan.done }
     private(set) var lastAccountSync: Date?
     private(set) var completionSyncFailed = false
+    /// A 401 ended the session. Cleared by the next sign-in or a sign-out.
+    private(set) var signInExpired = false
     private var supportsTaskCompletionSync: Bool?
     /// IOS27-23: the person used a timer control in this process, from the
     /// Timer screen, the menu bar, a widget link or the Watch. A timer change
@@ -930,12 +932,33 @@ final class AppModel {
     var pendingDurationOperationCount: Int { timerState.pendingDurationOperations.count }
     var pendingAutoStartOperationCount: Int { timerState.pendingAutoStartOperations.count }
     var pendingSelectedTaskOperationCount: Int { timerState.pendingSelectedTaskOperations.count }
+    /// A current timer that a different device started.
+    var activeTimerStartedElsewhere: Bool {
+        guard let timer = activeTimer else { return false }
+        return timerState.startedElsewhere(timer)
+    }
+
     var pendingChangeCount: Int {
         pendingCommandCount
             + timerState.pendingTaskOperations.count
             + pendingDurationOperationCount
             + pendingAutoStartOperationCount
             + pendingSelectedTaskOperationCount
+    }
+
+    /// The one sync state that needs the person now, or nil when sync is
+    /// quiet.
+    var syncAttention: SyncAttention? {
+        let tracksQueueAge = (replicationMode == .centralized && isSignedIn)
+            || (replicationMode == .iroh && hasIrohRoom)
+        return SyncAttention.current(SyncAttention.Signals(
+            signInExpired: replicationMode == .centralized && signInExpired,
+            needsAccountChoice: isHistoryResolutionBlocking || activeRoom?.conflict != nil,
+            refusedChange: conflictMessage,
+            storageFailed: snapshotLoadFailure != nil,
+            oldestPendingChange: tracksQueueAge ? timerState.oldestPendingChange : nil,
+            now: now()
+        ))
     }
 
     private func hasPendingSyncWork(_ state: PersistedTimerState) -> Bool {
@@ -1176,9 +1199,15 @@ final class AppModel {
         let reference = effectivePhysicalNow() ?? now()
         snapshot.longBreakProgress = longBreakProgress(on: reference)
         snapshot.longBreakProgressDay = Calendar.current.dateInterval(of: .day, for: reference)
+        let displayedTaskID: UUID?
         if let timer = activeTimer, timer.phase == .focus {
             snapshot.activeTaskTitle = displayTask(for: timer)?.title
+            displayedTaskID = timer.taskId.flatMap(UUID.init(uuidString:))
+        } else {
+            displayedTaskID = selectedTaskID
         }
+        snapshot.selectedTaskId = displayedTaskID?.uuidString.lowercased()
+        snapshot.tasks = watchTaskSummaries(including: displayedTaskID)
         snapshot.commandRefusal = watchCommandRefusal?.refusal(for: snapshot)
         if let timer = activeTimer, timer.phase == .focus, selectedPhase == .focus,
            !timerState.hasExplicitPhaseSelection {
@@ -1261,10 +1290,32 @@ final class AppModel {
             guard let raw = command.phase, let phase = TimerPhase(rawValue: raw),
                   let minutes = command.minutes else { return false }
             return setDurationMinutes(minutes, for: phase)
+        case "selectTask":
+            return applyWatchSelectTaskCommand(command, isDeferred: isDeferred)
         default:
             reportWatchUnknownCommand(nameCount: command.name.count)
             return false
         }
+    }
+
+    private func watchTaskSummaries(including displayedTaskID: UUID?) -> [WatchTaskSummary] {
+        tasks.compactMap { task in
+            let open = !taskBoardDone.contains(task.id) && task.id != pendingTaskDeletion.entry?.id
+            guard open || task.id == displayedTaskID else { return nil }
+            return WatchTaskSummary(id: task.id.uuidString.lowercased(), title: task.title)
+        }
+    }
+
+    private func applyWatchSelectTaskCommand(_ command: WatchTimerCommand, isDeferred: Bool) -> Bool {
+        guard isWatchSettingsWorkspaceCurrent(command, isDeferred: isDeferred) else { return false }
+        let targetID: UUID?
+        if let raw = command.taskId {
+            guard let parsed = UUID(uuidString: raw) else { return false }
+            targetID = parsed
+        } else {
+            targetID = nil
+        }
+        return selectFocusTask(targetID, from: .timerControls)
     }
 
     private func reportWatchUnknownCommand(nameCount: Int) {
@@ -1980,6 +2031,7 @@ final class AppModel {
         // sign-out, so the person sees why the task is back.
         guard pendingTaskDeletion.flush() else { return }
         let preservesBootstrapResolution = timerState.cachedUser == nil && timerState.bootstrapUser != nil
+        signInExpired = false
         isWorking = true
         isSignOutTransitionActive = true
         roomReplicationController.revokeTransitions()
@@ -4742,6 +4794,7 @@ final class AppModel {
             pendingStrategy: timerState.pendingBootstrapResolution?.strategy
         ) else { return }
         applyAccountReset(transition)
+        signInExpired = true
         errorMessage = [AppError.unauthorized.localizedDescription, deletionRefusal]
             .compactMap { $0 }
             .joined(separator: " ")
@@ -4811,6 +4864,7 @@ final class AppModel {
         _ publication: CentralizedAccountSessionCoordinator.PublicationSnapshot
     ) {
         if sessionState != publication.sessionState { sessionState = publication.sessionState }
+        if signInExpired, case .signedIn = publication.sessionState { signInExpired = false }
         if isSyncing != publication.isSyncing { isSyncing = publication.isSyncing }
         if isOffline != publication.isOffline { isOffline = publication.isOffline }
         if historyResolutionState != publication.historyResolutionState {

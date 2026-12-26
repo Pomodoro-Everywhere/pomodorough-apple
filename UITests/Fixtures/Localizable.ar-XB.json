@@ -1376,6 +1376,12 @@
         "value": "‏⟦Auto-start breaks⟧"
       }
     },
+    "Back to it?": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Back to it?⟧"
+      }
+    },
     "Backlog (%lld)": {
       "stringUnit": {
         "state": "translated",
@@ -1476,6 +1482,12 @@
       "stringUnit": {
         "state": "translated",
         "value": "‏⟦Checkmarks waiting. Retry sync.⟧"
+      }
+    },
+    "Choose a task": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Choose a task⟧"
       }
     },
     "Choose a task for this focus or the next one.": {
@@ -1644,6 +1656,12 @@
       "stringUnit": {
         "state": "translated",
         "value": "‏⟦Connect to your iPhone to start a timer. Start was not queued.⟧"
+      }
+    },
+    "Continue": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Continue⟧"
       }
     },
     "Continue %@": {
@@ -2276,6 +2294,12 @@
         "value": "‏⟦Keychain %@ failed (OSStatus %d): %@⟧"
       }
     },
+    "Last sync": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Last sync⟧"
+      }
+    },
     "Leave room": {
       "stringUnit": {
         "state": "translated",
@@ -2436,6 +2460,12 @@
       "stringUnit": {
         "state": "translated",
         "value": "‏⟦Network replication⟧"
+      }
+    },
+    "Never": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Never⟧"
       }
     },
     "New task": {
@@ -3362,6 +3392,12 @@
         "value": "‏⟦Short break next⟧"
       }
     },
+    "Show as clock": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Show as clock⟧"
+      }
+    },
     "Shows completed focus time by task": {
       "stringUnit": {
         "state": "translated",
@@ -3500,6 +3536,12 @@
         "value": "‏⟦Starts the break after the current focus automatically. Short after focus. Long every fourth completed focus.⟧"
       }
     },
+    "Stop for now": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Stop for now⟧"
+      }
+    },
     "Stop sound": {
       "stringUnit": {
         "state": "translated",
@@ -3528,6 +3570,12 @@
       "stringUnit": {
         "state": "translated",
         "value": "‏⟦Switch current session⟧"
+      }
+    },
+    "Switch task": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Switch task⟧"
       }
     },
     "Switch to %@?": {
@@ -3582,6 +3630,12 @@
       "stringUnit": {
         "state": "translated",
         "value": "‏⟦Sync needs attention⟧"
+      }
+    },
+    "Sync needs attention. %@. %@": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Sync needs attention. %1$@. %2$@⟧"
       }
     },
     "Sync needs attention. %@. Dismiss": {
@@ -3804,6 +3858,12 @@
       "stringUnit": {
         "state": "translated",
         "value": "‏⟦This device has %@ completed entries. Your account has %@. Timers, tasks, or settings may also differ.⟧"
+      }
+    },
+    "This device is": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦This device is⟧"
       }
     },
     "This device keeps the timer on its own. Choose a network to sync.": {
@@ -4094,6 +4154,12 @@
         "value": "‏⟦Waiting for peers⟧"
       }
     },
+    "Waiting to sync": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Waiting to sync⟧"
+      }
+    },
     "Watch Finish not applied.": {
       "stringUnit": {
         "state": "translated",
@@ -4202,10 +4268,46 @@
         "value": "‏⟦applied=%arg ignoredRetarget=%arg ⟧"
       }
     },
+    "break.suggestion.drink": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Drink some water.⟧"
+      }
+    },
+    "break.suggestion.look-far": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Look at something far away.⟧"
+      }
+    },
+    "break.suggestion.stand": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Stand up. Stretch.⟧"
+      }
+    },
     "core=%arg": {
       "stringUnit": {
         "state": "translated",
         "value": "‏⟦core=%arg⟧"
+      }
+    },
+    "device.role.dial": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦A clock⟧"
+      }
+    },
+    "device.role.full": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Everything⟧"
+      }
+    },
+    "device.role.remote": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦A remote⟧"
       }
     },
     "duration.compact.hours": {
@@ -4446,6 +4548,48 @@
       "stringUnit": {
         "state": "translated",
         "value": "‏⟦suppressed=%arg core=%arg⟧"
+      }
+    },
+    "sync.attention.account-choice": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Choose which history this device keeps.⟧"
+      }
+    },
+    "sync.attention.action.choose": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Choose⟧"
+      }
+    },
+    "sync.attention.action.details": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Details⟧"
+      }
+    },
+    "sync.attention.action.sign-in": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Sign in⟧"
+      }
+    },
+    "sync.attention.long-wait": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Some changes have waited more than a day to sync.⟧"
+      }
+    },
+    "sync.attention.sign-in-expired": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Your sign-in expired. Sign in again to keep syncing.⟧"
+      }
+    },
+    "sync.attention.storage-failed": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦This device could not save your data.⟧"
       }
     },
     "task-deletion.delete-now": {
