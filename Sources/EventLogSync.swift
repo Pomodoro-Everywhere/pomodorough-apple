@@ -99,8 +99,15 @@ final class EventLogSyncEngine {
         var rejectedIDs: [String] = []
         for ack in (response["acks"] as? [[String: Any]]) ?? [] {
             guard let id = ack["id"] as? String else { continue }
+            switch ack["status"] as? String {
+            case "accepted", "duplicate":
+                guard Self.int64(ack["seq"]) <= lastSeq else { continue }
+            case "rejected":
+                rejectedIDs.append(id)
+            default:
+                continue
+            }
             pendingEvents.removeValue(forKey: id)
-            if (ack["status"] as? String) == "rejected" { rejectedIDs.append(id) }
         }
         advanceNextOriginSeq()
         return ApplyOutcome(
