@@ -1,0 +1,115 @@
+import Foundation
+import XCTest
+@testable import Pomodorough
+
+final class EventLogSyncTests: XCTestCase {
+    private func coreCall(_ operation: String, _ inputJSON: String) throws -> String {
+        try SharedCore.bundled().dispatchRawJSON(operation, inputJSON: inputJSON)
+    }
+
+    func testSyncV2AndIrohV3CompactionConvergeAcrossLongOfflinePeer() throws {
+        let baseMs: Int64 = 1_766_728_800_000
+        let alphaJSON = try coreCall("task.identity.v1", #"{"title":"Alpha"}"#)
+        let betaJSON = try coreCall("task.identity.v1", #"{"title":"Beta"}"#)
+        let alphaID = ((try JSONSerialization.jsonObject(with: Data(alphaJSON.utf8)) as? [String: Any])?["id"] as? String) ?? ""
+        let betaID = ((try JSONSerialization.jsonObject(with: Data(betaJSON.utf8)) as? [String: Any])?["id"] as? String) ?? ""
+        XCTAssertFalse(alphaID.isEmpty)
+        XCTAssertFalse(betaID.isEmpty)
+
+        let peerA = EventLogSyncEngine(deviceID: "apple-peer-a", coreCall: coreCall)
+        let peerB = EventLogSyncEngine(deviceID: "apple-peer-b", coreCall: coreCall)
+        let peerOffline = EventLogSyncEngine(deviceID: "apple-peer-off", coreCall: coreCall)
+
+        peerA.recordLocalAction(["type": "task.upsert", "taskId": alphaID, "title": "Alpha"], wallNowMs: baseMs + 1_000)
+        peerA.recordLocalAction(["type": "pref.autoStart", "enabled": true], wallNowMs: baseMs + 2_000)
+
+        for peer in [peerB, peerOffline] {
+            let delta = try peerA.buildIrohDelta(roomID: "room-1", remoteHello: peer.buildIrohHello(roomID: "room-1"))
+            try peer.applyIrohDelta(delta, nowMs: baseMs + 3_000)
+            let back = try peer.buildIrohDelta(roomID: "room-1", remoteHello: peerA.buildIrohHello(roomID: "room-1"))
+            try peerA.applyIrohDelta(back, nowMs: baseMs + 3_000)
+        }
+
+        let laterMs = baseMs + 45 * 24 * 60 * 60 * 1000
+        peerA.recordLocalAction(["type": "task.delete", "taskId": alphaID], wallNowMs: laterMs)
+        peerA.recordLocalAction(["type": "task.upsert", "taskId": betaID, "title": "Beta"], wallNowMs: laterMs + 1_000)
+        peerA.recordLocalAction([
+            "type": "timer.start", "timerId": "tm-a", "phase": "focus", "plannedDurationMs": 60_000, "taskId": betaID,
+        ], wallNowMs: laterMs + 2_000)
+        peerA.recordLocalAction(["type": "timer.finish", "timerId": "tm-a"], wallNowMs: laterMs + 50_000)
+
+        try peerB.applyIrohDelta(peerA.buildIrohDelta(roomID: "room-1", remoteHello: peerB.buildIrohHello(roomID: "room-1")), nowMs: laterMs + 60_000)
+        try peerA.applyIrohDelta(peerB.buildIrohDelta(roomID: "room-1", remoteHello: peerA.buildIrohHello(roomID: "room-1")), nowMs: laterMs + 60_000)
+
+        let compacted = try peerB.maybeCompactLocal(
+            nowMs: laterMs + 65_000,
+            policy: .init(triggerRowCount: 4, minTailEvents: 1, maxUncompactedRows: 100)
+        )
+        XCTAssertTrue(compacted)
+        XCTAssertEqual(peerB.syncedEventCount, 1)
+
+        let day10Ms = baseMs + 10 * 24 * 60 * 60 * 1000
+        peerOffline.recordLocalAction(["type": "task.upsert", "taskId": alphaID, "title": "Alpha"], wallNowMs: day10Ms)
+        peerOffline.recordLocalAction([
+            "type": "timer.start", "timerId": "tm-off", "phase": "focus", "plannedDurationMs": 60_000,
+        ], wallNowMs: day10Ms + 1_000)
+        peerOffline.recordLocalAction(["type": "timer.finish", "timerId": "tm-off"], wallNowMs: day10Ms + 40_000)
+
+        let deltaToOffline = try peerB.buildIrohDelta(roomID: "room-1", remoteHello: peerOffline.buildIrohHello(roomID: "room-1"))
+        XCTAssertNotNil(deltaToOffline["snapshot"])
+        try peerOffline.applyIrohDelta(deltaToOffline, nowMs: laterMs + 70_000)
+        try peerB.applyIrohDelta(peerOffline.buildIrohDelta(roomID: "room-1", remoteHello: peerB.buildIrohHello(roomID: "room-1")), nowMs: laterMs + 70_000)
+
+        let finalNow = laterMs + 80_000
+        let stateB = try peerB.reduce(nowMs: finalNow)
+        let stateOff = try peerOffline.reduce(nowMs: finalNow)
+        let tasksB = (stateB["tasks"] as? [[String: Any]]) ?? []
+        let tasksOff = (stateOff["tasks"] as? [[String: Any]]) ?? []
+        let histB = (stateB["history"] as? [[String: Any]]) ?? []
+        let histOff = (stateOff["history"] as? [[String: Any]]) ?? []
+
+        XCTAssertEqual(tasksB.count, 1)
+        XCTAssertEqual(tasksOff.count, 1)
+        XCTAssertEqual(tasksB[0]["id"] as? String, betaID)
+        XCTAssertEqual(tasksOff[0]["id"] as? String, betaID)
+        XCTAssertEqual(histB.count, 2)
+        XCTAssertEqual(histOff.count, 2)
+    }
+
+    func testHydrationAdvancesOriginSeqAndCompactedClockAndResetRestartsAtOne() throws {
+        let engine = EventLogSyncEngine(deviceID: "apple-rehyd", coreCall: coreCall)
+        let baseMs: Int64 = 1_766_728_800_000
+        try engine.applyIrohDelta([
+            "type": "event_log_delta",
+            "roomId": "r",
+            "deviceId": "peer-1",
+            "snapshot": [
+                "version": 1,
+                "compactedAtMs": baseMs + 100_000,
+                "vectorClock": ["apple-rehyd": 6],
+            ],
+            "events": [],
+            "vectorClock": ["apple-rehyd": 6],
+            "compactedClock": ["apple-rehyd": 6],
+        ], nowMs: baseMs + 100_000)
+        let ev1 = engine.recordLocalAction(["type": "pref.autoStart", "enabled": true], wallNowMs: baseMs + 50_000)
+        XCTAssertEqual(ev1["originSeq"] as? Int64, 7)
+        XCTAssertEqual(ev1["atMs"] as? Int64, baseMs + 100_001)
+
+        _ = engine.applySyncResponse([
+            "serverTimeMs": baseMs + 200_000,
+            "logEpoch": 2,
+            "reset": true,
+            "headSeq": 0,
+            "baseSeq": 0,
+            "acks": [["id": ev1["id"] as! String, "status": "accepted"]],
+            "events": [],
+        ])
+        let ev2 = engine.recordLocalAction(["type": "pref.autoStart", "enabled": false], wallNowMs: baseMs + 200_000)
+        XCTAssertEqual(ev2["originSeq"] as? Int64, 1)
+
+        // Verify dispatchRawJSON handles JSON primitive values without crashing.
+        let primitive = try coreCall("selectedTask.classify", "{}")
+        XCTAssertEqual(primitive, "\"omitted\"")
+    }
+}
