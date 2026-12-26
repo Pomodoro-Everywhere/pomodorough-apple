@@ -786,7 +786,7 @@ def main() -> int:
     require("https://pomodorough.egigoka.me/privacy" in account,
             "contractual privacy policy link missing", failures)
 
-    require("Self.dialDiameter(for:" in today_screen and "Self.stripHeight(for:" in today_screen,
+    require(".frame(maxWidth: .infinity)" in today_screen and "Self.stripHeight(for:" in today_screen,
             "Today screen must size dial and mountain strip proportionally from container geometry", failures)
 
     pbx = read("Pomodorough.xcodeproj/project.pbxproj")
