@@ -111,7 +111,8 @@ def macos_navigation_failures(main_container: str, app: str, commands: str) -> l
     require("setFrame(" not in main_container, "macOS navigation must not resize the window", failures)
     require(".focusedSceneValue(\\.macOSDestination" in main_container,
             "macOS window does not publish its sections to the menu commands", failures)
-    require(".commands { MacOSAppCommands(model: model, sectionRequests: sectionRequests) }" in app,
+    require(".commands { if let model = startup.model { "
+            "MacOSAppCommands(model: model, sectionRequests: sectionRequests) } }" in " ".join(app.split()),
             "macOS menu commands are not installed", failures)
     require("CommandGroup(replacing: .appSettings)" in commands, "macOS Settings command missing", failures)
     require("shortcut: MacOSSectionCommands.settingsShortcut" in commands,
