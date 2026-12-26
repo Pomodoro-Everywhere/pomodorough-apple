@@ -29,6 +29,15 @@ final class EventLogSyncTests: XCTestCase {
         XCTAssertEqual(push?.count, 500)
         XCTAssertEqual(push?.last?["id"] as? String, "500")
         XCTAssertEqual(peer.pendingEventCount, 501)
+        let outcome = peer.applySyncResponse([
+            "reset": true, "logEpoch": 2, "hasMore": true, "headSeq": 2,
+            "acks": (1...500).map { ["id": String($0), "status": "rejected"] },
+        ])
+        XCTAssertEqual(Set(outcome.rejectedIDs), Set((1...501).map(String.init)))
+        XCTAssertEqual(peer.pendingEventCount, 0)
+        _ = peer.applySyncResponse(["logEpoch": 2, "hasMore": false])
+        let first = peer.recordLocalAction(["type": "pref.autoStart", "enabled": true], wallNowMs: 1_766_728_802_000)
+        XCTAssertEqual(first["originSeq"] as? Int64, 1)
     }
 
     func testAcknowledgementBeforeDeltaKeepsPendingAction() {
