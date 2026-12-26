@@ -4,6 +4,18 @@ import Testing
 
 @Suite("Integration Positive")
 struct IntegrationPositiveTests {
+#if os(macOS)
+    @Test @MainActor
+    func macLaunchLoadsSavedRoomsOffMainThread() async {
+        let expected = TestFixtures.emptyIrohRoomStore()
+        let store = await PomodoroughApp.loadRooms {
+            #expect(!Thread.isMainThread)
+            return expected
+        }
+        #expect(store === expected)
+    }
+#endif
+
     @Test @MainActor
     func centralizedPullRefreshForcesSyncAndAwaitsResponse() async throws {
         let scenario = "sync-contract-revision-pull-refresh-\(UUID().uuidString)"
