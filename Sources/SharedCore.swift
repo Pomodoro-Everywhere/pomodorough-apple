@@ -263,8 +263,15 @@ final class SharedCore: @unchecked Sendable {
         guard let value = envelope["value"] else {
             throw SharedCoreError.invalidResponse("successful envelope is missing value")
         }
-        let encoded = try JSONSerialization.data(withJSONObject: value, options: [])
-        return String(decoding: encoded, as: UTF8.self)
+        if JSONSerialization.isValidJSONObject(value) {
+            let encoded = try JSONSerialization.data(withJSONObject: value, options: [])
+            return String(decoding: encoded, as: UTF8.self)
+        }
+        if value is String || value is NSNumber || value is NSNull {
+            let encoded = try JSONSerialization.data(withJSONObject: value, options: [.fragmentsAllowed])
+            return String(decoding: encoded, as: UTF8.self)
+        }
+        throw SharedCoreError.invalidResponse("envelope value is not valid JSON")
     }
 
     func applyProjection(_ input: CoreProjectionInput) throws -> CoreProjectionOutput {

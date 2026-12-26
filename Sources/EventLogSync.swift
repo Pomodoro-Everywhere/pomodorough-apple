@@ -80,6 +80,7 @@ final class EventLogSyncEngine {
 
     func applySyncResponse(_ response: [String: Any]) -> ApplyOutcome {
         let reset = (response["reset"] as? Bool) ?? false
+        if reset { nextOriginSeq = 1 }
         let incomingSnapshot = response["snapshot"] as? [String: Any]
         if reset || incomingSnapshot != nil {
             snapshot = incomingSnapshot
@@ -101,6 +102,7 @@ final class EventLogSyncEngine {
             pendingEvents.removeValue(forKey: id)
             if (ack["status"] as? String) == "rejected" { rejectedIDs.append(id) }
         }
+        advanceNextOriginSeq()
         return ApplyOutcome(
             rejectedIDs: rejectedIDs,
             hasMore: (response["hasMore"] as? Bool) ?? false,
@@ -168,6 +170,7 @@ final class EventLogSyncEngine {
             } else {
                 snapshot = incoming
             }
+            maxAtMs = max(maxAtMs, Self.int64(snapshot?["compactedAtMs"]))
             pruneCoveredEvents()
         }
         let compacted = snapshotVectorClock()
@@ -183,6 +186,7 @@ final class EventLogSyncEngine {
                 lastSeenAtMs: nowMs
             )
         }
+        advanceNextOriginSeq()
     }
 
     @discardableResult
@@ -235,6 +239,17 @@ final class EventLogSyncEngine {
             guard let dev = ev["deviceId"] as? String else { return true }
             return Self.int64(ev["originSeq"]) > (compacted[dev] ?? 0)
         }
+    }
+
+    private func advanceNextOriginSeq() {
+        var maxOwn = snapshotVectorClock()[deviceID] ?? 0
+        for ev in syncedEvents.values where (ev["deviceId"] as? String) == deviceID {
+            maxOwn = max(maxOwn, Self.int64(ev["originSeq"]))
+        }
+        for ev in pendingEvents.values where (ev["deviceId"] as? String) == deviceID {
+            maxOwn = max(maxOwn, Self.int64(ev["originSeq"]))
+        }
+        if maxOwn + 1 > nextOriginSeq { nextOriginSeq = maxOwn + 1 }
     }
 
     private func snapshotVectorClock() -> [String: Int64] {

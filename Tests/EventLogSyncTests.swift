@@ -75,4 +75,41 @@ final class EventLogSyncTests: XCTestCase {
         XCTAssertEqual(histB.count, 2)
         XCTAssertEqual(histOff.count, 2)
     }
+
+    func testHydrationAdvancesOriginSeqAndCompactedClockAndResetRestartsAtOne() throws {
+        let engine = EventLogSyncEngine(deviceID: "apple-rehyd", coreCall: coreCall)
+        let baseMs: Int64 = 1_766_728_800_000
+        try engine.applyIrohDelta([
+            "type": "event_log_delta",
+            "roomId": "r",
+            "deviceId": "peer-1",
+            "snapshot": [
+                "version": 1,
+                "compactedAtMs": baseMs + 100_000,
+                "vectorClock": ["apple-rehyd": 6],
+            ],
+            "events": [],
+            "vectorClock": ["apple-rehyd": 6],
+            "compactedClock": ["apple-rehyd": 6],
+        ], nowMs: baseMs + 100_000)
+        let ev1 = engine.recordLocalAction(["type": "pref.autoStart", "enabled": true], wallNowMs: baseMs + 50_000)
+        XCTAssertEqual(ev1["originSeq"] as? Int64, 7)
+        XCTAssertEqual(ev1["atMs"] as? Int64, baseMs + 100_001)
+
+        _ = engine.applySyncResponse([
+            "serverTimeMs": baseMs + 200_000,
+            "logEpoch": 2,
+            "reset": true,
+            "headSeq": 0,
+            "baseSeq": 0,
+            "acks": [["id": ev1["id"] as! String, "status": "accepted"]],
+            "events": [],
+        ])
+        let ev2 = engine.recordLocalAction(["type": "pref.autoStart", "enabled": false], wallNowMs: baseMs + 200_000)
+        XCTAssertEqual(ev2["originSeq"] as? Int64, 1)
+
+        // Verify dispatchRawJSON handles JSON primitive values without crashing.
+        let primitive = try coreCall("selectedTask.classify", "{}")
+        XCTAssertEqual(primitive, "\"omitted\"")
+    }
 }
