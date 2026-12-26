@@ -347,7 +347,7 @@ final class AccountSynchronization {
                                     response: canonicalResponse, to: &updated)
         // Core represents terminal timers in history only. Retain server duplicate
         // terminal object strictly as Apple presentation state.
-        updated.canonicalTimer = response.canonicalTimer
+        updated.canonicalTimer = Self.preservingLegacyOpenEnded(response.canonicalTimer, supportsOpenEnded: sampledResponse.supportsOpenEnded, previous: state, sentCommands: plan.batch.commands)
         try resolveProvisionalPhaseAdvances(
             in: &updated,
             acknowledgements: response.acknowledgements,
@@ -616,7 +616,35 @@ private extension AccountSynchronization {
         )
         try applyCoreReconciliation(reconciliation, dependencies: dependencies,
                                     response: canonicalResponse, to: &resolved)
+        if request.strategy != .keepRemote {
+            resolved.canonicalTimer = Self.preservingLegacyOpenEnded(
+                resolved.canonicalTimer, supportsOpenEnded: sampledResponse.supportsOpenEnded,
+                previous: state, sentCommands: sent.commands
+            )
+        }
         return resolved
+    }
+
+    /// Preserves local Flow (`openEnded`) metadata when a pre-0.64.0 server
+    /// acknowledges an `openEnded`-stripped start and returns a bounded timer.
+    private static func preservingLegacyOpenEnded(
+        _ timer: CanonicalTimer?,
+        supportsOpenEnded: Bool,
+        previous state: PersistedTimerState,
+        sentCommands: [TimerCommand]
+    ) -> CanonicalTimer? {
+        guard !supportsOpenEnded,
+              var timer,
+              timer.phase == .focus,
+              timer.openEnded != true else { return timer }
+        let matchesOpenEndedPrevious = state.canonicalTimer?.id == timer.id
+            && state.canonicalTimer?.isOpenEnded == true
+        let matchesOpenEndedCommand = (sentCommands + state.pendingCommands).contains {
+            $0.timerId == timer.id && $0.type == .start && $0.phase == .focus && $0.openEnded == true
+        }
+        guard matchesOpenEndedPrevious || matchesOpenEndedCommand else { return timer }
+        timer.openEnded = true
+        return timer
     }
 
     private func assembleBootstrapResolutionTransition(

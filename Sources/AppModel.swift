@@ -3892,10 +3892,21 @@ final class AppModel {
         }
         replicationMode = .iroh
         defaults.set(ReplicationMode.iroh.rawValue, forKey: Self.replicationModeKey)
+        var uncapturedPreRoomPlans: [TaskPlan] = []
         if !preRoomPlans.isEmpty {
-            try? roomStore.captureTaskPlanEdits(preRoomPlans, deviceID: state.deviceId)
+            do {
+                try roomStore.captureTaskPlanEdits(preRoomPlans, deviceID: state.deviceId)
+            } catch {
+                uncapturedPreRoomPlans = preRoomPlans
+            }
         }
         adoptRoomWorkspace(state)
+        if !uncapturedPreRoomPlans.isEmpty {
+            for edit in uncapturedPreRoomPlans {
+                dayPlanState.pendingEdits[edit.taskId.lowercased()] = edit
+            }
+            mergeIrohRoomTaskPlans()
+        }
         roomInvite = invite
         irohStatus = status
         errorMessage = nil
@@ -3908,9 +3919,13 @@ final class AppModel {
     }
 
     func captureIrohDayPlanEdits(_ edits: [TaskPlan]) {
-        guard replicationMode == .iroh, !edits.isEmpty else { return }
+        guard replicationMode == .iroh else { return }
+        let toCapture = pendingIrohEditsToCapture(including: edits)
+        guard !toCapture.isEmpty else { return }
         do {
-            try roomStore.captureTaskPlanEdits(edits, deviceID: timerState.deviceId)
+            try roomStore.captureTaskPlanEdits(toCapture, deviceID: timerState.deviceId)
+            dayPlanState.markIrohEditsCaptured(toCapture)
+            saveDayPlanState()
             Task { [roomReplicationController, roomReplicationEnvironment] in
                 await roomReplicationController.syncIroh(environment: roomReplicationEnvironment)
             }
@@ -3921,10 +3936,19 @@ final class AppModel {
         }
     }
 
+    private func pendingIrohEditsToCapture(including edits: [TaskPlan]) -> [TaskPlan] {
+        var byKey: [String: TaskPlan] = dayPlanState.pendingEdits
+        for edit in edits {
+            byKey[edit.taskId.lowercased()] = edit
+        }
+        return byKey.keys.sorted().compactMap { byKey[$0] }
+    }
+
     func mergeIrohRoomTaskPlans() {
         guard replicationMode == .iroh else { return }
+        retryPendingIrohDayPlanCapture()
         let operations = roomStore.taskPlanOperations()
-        guard !operations.isEmpty else { return }
+        guard !operations.isEmpty || !dayPlanState.pendingEdits.isEmpty else { return }
         do {
             let core = try SharedCore.bundled()
             let nowMs = WireBounds.physicalMilliseconds(for: currentLocalDate) ?? 0
@@ -3939,6 +3963,16 @@ final class AppModel {
         } catch {
             Self.logger.error("mergeIrohRoomTaskPlans failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
         }
+    }
+
+    private func retryPendingIrohDayPlanCapture() {
+        let pending = pendingIrohEditsToCapture(including: [])
+        guard !pending.isEmpty else { return }
+        guard (try? roomStore.captureTaskPlanEdits(pending, deviceID: timerState.deviceId)) != nil else {
+            return
+        }
+        dayPlanState.markIrohEditsCaptured(pending)
+        saveDayPlanState()
     }
 
     private func irohGenesis() -> IrohGenesis {

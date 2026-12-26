@@ -98,15 +98,29 @@ struct DayPlanState: Codable, Equatable, Sendable {
         plans = merged
     }
 
+    mutating func markIrohEditsCaptured(_ captured: [TaskPlan]) {
+        for edit in captured {
+            let key = edit.taskId.lowercased()
+            if pendingEdits[key] == edit {
+                pendingEdits.removeValue(forKey: key)
+            }
+        }
+    }
+
     mutating func mergeIrohPlans(
         _ remoteEdits: [TaskPlan],
         liveTaskIDs: Set<String>,
         nowMs: Int64,
         core: SharedCore
     ) throws {
-        let sortedLive = Set(liveTaskIDs.map { $0.lowercased() }).sorted()
+        let live = Set(liveTaskIDs.map { $0.lowercased() })
+        let sortedLive = live.sorted()
+        let uncaptured = pendingEdits
+            .filter { live.contains($0.key.lowercased()) }
+            .sorted { $0.key < $1.key }
+            .map(\.value)
         var current: [TaskPlan] = []
-        for round in Self.distinctTaskRounds(from: remoteEdits) {
+        for round in Self.distinctTaskRounds(from: remoteEdits + uncaptured) {
             current = try Self.mergeInChunks(
                 serverPlans: current,
                 remaining: round,
@@ -116,7 +130,6 @@ struct DayPlanState: Codable, Equatable, Sendable {
             )
         }
         plans = current
-        pendingEdits = [:]
     }
 
     private static func distinctTaskRounds(from edits: [TaskPlan]) -> [[TaskPlan]] {

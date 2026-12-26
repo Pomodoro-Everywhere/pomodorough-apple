@@ -95,6 +95,7 @@ actor APIClient: LogoutRevoking, LogoutSessionDetaching {
         _ request: SyncRequest,
         omitOpenEnded: Bool = false
     ) async throws -> TimedHTTPResponse<SyncResponse> {
+        let generation = tokenGeneration
         do {
             return try await sendTimed(
                 "/api/v1/sync",
@@ -105,6 +106,7 @@ actor APIClient: LogoutRevoking, LogoutSessionDetaching {
                     && request.commands.contains(where: { $0.openEnded == true })
             )
         } catch is LegacyOpenEndedRejectedError {
+            guard generation == tokenGeneration else { throw AppError.unauthorized }
             return try await sync(request, omitOpenEnded: true)
         } catch is DecodingError {
             throw AppError.invalidResponse
@@ -158,6 +160,7 @@ actor APIClient: LogoutRevoking, LogoutSessionDetaching {
         _ request: BootstrapResolveRequest,
         omitOpenEnded: Bool = false
     ) async throws -> TimedHTTPResponse<BootstrapResponse> {
+        let generation = tokenGeneration
         do {
             return try await sendTimed(
                 "/api/v1/bootstrap/resolve",
@@ -169,6 +172,7 @@ actor APIClient: LogoutRevoking, LogoutSessionDetaching {
                     && request.commands.contains(where: { $0.openEnded == true })
             )
         } catch is LegacyOpenEndedRejectedError {
+            guard generation == tokenGeneration else { throw AppError.unauthorized }
             return try await resolveBootstrap(request, omitOpenEnded: true)
         } catch is MissingRouteError {
             throw AppError.historyReplacementUnavailable

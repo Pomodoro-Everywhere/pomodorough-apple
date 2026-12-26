@@ -73,6 +73,7 @@ actor IrohReplicationService {
     private var endpoint: Endpoint?
     private var context: IrohServiceContext?
     private var endpointTicket: String?
+    private var publishedTicket: String?
     private var acceptTask: Task<Void, Never>?
     private var syncTask: Task<Void, Never>?
     private var relayWatchTask: Task<Void, Never>?
@@ -166,6 +167,7 @@ actor IrohReplicationService {
         self.endpoint = endpoint
         self.context = context
         endpointTicket = ticket
+        publishedTicket = ticket
         acceptTask = Task { [weak self, endpoint] in
             await self?.acceptLoop(endpoint: endpoint, generation: owner)
         }
@@ -220,9 +222,17 @@ actor IrohReplicationService {
         guard owns(owner, roomID: roomID), !endpoint.isClosed(),
               endpoint.addr().relayUrl() != nil,
               let ticket = try? EndpointTicket.fromAddr(addr: endpoint.addr()).description,
-              ticket != endpointTicket else { return }
+              Self.shouldPublishRelayTicket(ticket, lastPublished: publishedTicket) else { return }
         endpointTicket = ticket
+        publishedTicket = ticket
         await ticketHandler?(roomID, ticket)
+    }
+
+    nonisolated static func shouldPublishRelayTicket(
+        _ discoveredTicket: String,
+        lastPublished: String?
+    ) -> Bool {
+        discoveredTicket != lastPublished
     }
 
     /// Waits up to `timeout` for a home relay URL without blocking on an
@@ -283,6 +293,7 @@ actor IrohReplicationService {
         let closing = endpoint
         endpoint = nil
         endpointTicket = nil
+        publishedTicket = nil
         context = nil
         if let closing, !closing.isClosed() {
             do {
@@ -338,21 +349,18 @@ actor IrohReplicationService {
         }
         let ticket = try validatedInviteTicket(invite)
         try saveInvitedPeer(invite)
-        let connection = try await connect(
+        let (connection, supportsTaskPlans) = try await connectAndPerformHello(
             endpoint: endpoint,
             ticket: ticket,
-            generation: owner,
-            roomID: context.roomID
+            expectedEndpointID: invite.endpointID,
+            context: context,
+            generation: owner
         )
-        guard owns(owner, roomID: context.roomID),
-              connection.remoteId().description == invite.endpointID else {
-            try? connection.close(errorCode: 1, reason: Data("ticket identity mismatch".utf8))
-            throw IrohProtocolError.invalidInvite("connected endpoint does not match ticket")
-        }
         try await synchronizeJoinedConnection(
             connection,
             invite: invite,
             context: context,
+            supportsTaskPlans: supportsTaskPlans,
             generation: owner
         )
     }
@@ -392,13 +400,9 @@ actor IrohReplicationService {
         _ connection: Connection,
         invite: IrohRoomInvite,
         context: IrohServiceContext,
+        supportsTaskPlans: Bool,
         generation owner: Int
     ) async throws {
-        let supportsTaskPlans = try await performHello(
-            connection: connection,
-            context: context,
-            generation: owner
-        )
         let serving = serveAuthenticatedDial(
             connection,
             context: context,
@@ -541,7 +545,11 @@ actor IrohReplicationService {
             roomID: context.roomID
         )
         try await writeMessage(
-            .hello(try localHello(context: context, requestID: hello.requestId)),
+            .hello(try localHello(
+                context: context,
+                requestID: hello.requestId,
+                includeCapabilities: Self.shouldAdvertiseCapabilitiesInReply(to: hello)
+            )),
             to: helloStream.send(),
             secret: context.roomSecret
         )
@@ -797,17 +805,10 @@ actor IrohReplicationService {
             throw IrohProtocolError.invalidMessage("saved peer ticket identity changed")
         }
         await statusHandler(.syncing(peerMark: ticket.endpointAddr().id().fmtShort()))
-        let connection = try await connect(
+        let (connection, supportsTaskPlans) = try await connectAndPerformHello(
             endpoint: endpoint,
             ticket: ticket,
-            generation: owner,
-            roomID: context.roomID
-        )
-        guard connection.remoteId().description == peer.endpointID else {
-            throw IrohProtocolError.authenticationFailed
-        }
-        let supportsTaskPlans = try await performHello(
-            connection: connection,
+            expectedEndpointID: peer.endpointID,
             context: context,
             generation: owner
         )
@@ -825,14 +826,97 @@ actor IrohReplicationService {
         guard owns(owner, roomID: context.roomID) else { throw CancellationError() }
     }
 
+    /// Connects and sends hello with capabilities first; if a pre-fix Apple v2
+    /// peer rejects the `capabilities` field (invalidRequest or abrupt hello
+    /// close), retries once on a fresh connection without `capabilities`.
+    private func connectAndPerformHello(
+        endpoint: Endpoint,
+        ticket: EndpointTicket,
+        expectedEndpointID: String,
+        context: IrohServiceContext,
+        generation owner: Int
+    ) async throws -> (Connection, Bool) {
+        let connection = try await verifiedConnection(
+            endpoint: endpoint, ticket: ticket, expectedEndpointID: expectedEndpointID,
+            context: context, generation: owner
+        )
+        do {
+            let supportsTaskPlans = try await performHello(
+                connection: connection, context: context, generation: owner, includeCapabilities: true
+            )
+            return (connection, supportsTaskPlans)
+        } catch {
+            try? connection.close(errorCode: 0, reason: Data("retry legacy hello".utf8))
+            guard owns(owner, roomID: context.roomID), Self.shouldRetryLegacyHello(after: error) else {
+                throw error
+            }
+            let retry = try await verifiedConnection(
+                endpoint: endpoint, ticket: ticket, expectedEndpointID: expectedEndpointID,
+                context: context, generation: owner
+            )
+            do {
+                let supportsTaskPlans = try await performHello(
+                    connection: retry, context: context, generation: owner, includeCapabilities: false
+                )
+                return (retry, supportsTaskPlans)
+            } catch {
+                try? retry.close(errorCode: 0, reason: Data("hello failed".utf8))
+                throw error
+            }
+        }
+    }
+
+    private func verifiedConnection(
+        endpoint: Endpoint,
+        ticket: EndpointTicket,
+        expectedEndpointID: String,
+        context: IrohServiceContext,
+        generation owner: Int
+    ) async throws -> Connection {
+        let connection = try await connect(
+            endpoint: endpoint,
+            ticket: ticket,
+            generation: owner,
+            roomID: context.roomID
+        )
+        guard owns(owner, roomID: context.roomID),
+              connection.remoteId().description == expectedEndpointID else {
+            try? connection.close(errorCode: 1, reason: Data("ticket identity mismatch".utf8))
+            throw IrohProtocolError.authenticationFailed
+        }
+        return connection
+    }
+
+    nonisolated static func shouldAdvertiseCapabilitiesInReply(to remoteHello: IrohHello) -> Bool {
+        remoteHello.capabilities != nil
+    }
+
+    nonisolated static func shouldRetryLegacyHello(after error: Error) -> Bool {
+        if error is CancellationError { return false }
+        if let proto = error as? IrohProtocolError {
+            switch proto {
+            case .invalidMessage: return true
+            case .authenticationFailed, .wrongRoom, .immutableConflict, .invalidInvite,
+                 .outdatedInvite, .limit, .notFound, .roomAlreadyActive, .invalidFrame, .unavailable:
+                return false
+            }
+        }
+        return true
+    }
+
     private func performHello(
         connection: Connection,
         context: IrohServiceContext,
-        generation owner: Int
+        generation owner: Int,
+        includeCapabilities: Bool = true
     ) async throws -> Bool {
         let requestID = try IrohProtocolV1.makeRequestID()
         let response = try await request(
-            .hello(try localHello(context: context, requestID: requestID)),
+            .hello(try localHello(
+                context: context,
+                requestID: requestID,
+                includeCapabilities: includeCapabilities
+            )),
             on: connection,
             secret: context.roomSecret
         )
@@ -1058,6 +1142,7 @@ actor IrohReplicationService {
         let closing = endpoint
         endpoint = nil
         endpointTicket = nil
+        publishedTicket = nil
         context = nil
         if let closing, !closing.isClosed() {
             do {
@@ -1111,7 +1196,11 @@ actor IrohReplicationService {
         try await stream.finish()
     }
 
-    private func localHello(context: IrohServiceContext, requestID: String) throws -> IrohHello {
+    private func localHello(
+        context: IrohServiceContext,
+        requestID: String,
+        includeCapabilities: Bool = true
+    ) throws -> IrohHello {
         let endpointTicket = try currentEndpointTicket()
         return IrohHello(
             protocolVersion: IrohProtocolV1.version,
@@ -1122,7 +1211,7 @@ actor IrohReplicationService {
             endpointTicket: endpointTicket,
             platform: context.platform,
             displayName: context.displayName,
-            capabilities: IrohCapabilities.advertised
+            capabilities: includeCapabilities ? IrohCapabilities.advertised : nil
         )
     }
 

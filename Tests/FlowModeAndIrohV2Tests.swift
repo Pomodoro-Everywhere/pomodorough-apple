@@ -458,8 +458,9 @@ struct FlowModeAndIrohV2Tests {
         )
         await model.restore()
         #expect(model.start() == true)
+        let startedID = try #require(model.activeTimer?.id)
         #expect(model.activeTimer?.isOpenEnded == true)
-        _ = await model.sync(force: true)
+        #expect(await model.sync(force: true) == true)
         await model.stopCentralizedReplicationForTesting()
 
         let payloads = LegacyOpenEndedStub.recordedSyncCommands()
@@ -467,6 +468,150 @@ struct FlowModeAndIrohV2Tests {
         let lastBatch = try #require(payloads.last)
         let startCommand = try #require(lastBatch.first { ($0["type"] as? String) == "start" })
         #expect(startCommand["openEnded"] == nil)
+        #expect(model.activeTimer?.id == startedID)
+        #expect(model.activeTimer?.status == .running)
+        #expect(model.activeTimer?.isOpenEnded == true)
+    }
+
+    @Test func legacyOpenEndedRetryRejectsCrossAccountTokenGenerationSwitch() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [TokenSwitchOpenEndedStub.self]
+        let session = URLSession(configuration: config)
+        defer { session.cancelRequestsKeepingSessionValid() }
+        let anchor = Date(timeIntervalSince1970: 1_800_000_000)
+        let api = APIClient(
+            baseURL: try #require(URL(string: "https://token-switch.invalid")),
+            session: session,
+            keychain: StaticTokenStore(),
+            wallNow: { anchor },
+            uptime: { 100 }
+        )
+        _ = try await api.restoreTokens()
+        TokenSwitchOpenEndedStub.reset {
+            Task { try? await api.clearTokens() }
+        }
+        let openStart = TimerCommand(
+            id: "cmd-open-switch-1",
+            deviceSequence: 1,
+            timerId: "timer-open-switch-1",
+            taskId: nil,
+            type: .start,
+            phase: .focus,
+            plannedDurationMs: 1_500_000,
+            occurredAt: anchor,
+            hlcWallMs: 1_800_000_000_000,
+            hlcCounter: 0,
+            observedElapsedMs: 0,
+            openEnded: true
+        )
+        let request = SyncRequest(
+            deviceId: "device-switch-1",
+            lastRevision: 0,
+            commands: [openStart],
+            taskOperations: [],
+            durationOperations: [],
+            autoStartOperations: [],
+            selectedTaskOperations: []
+        )
+        do {
+            _ = try await api.sync(request)
+            Issue.record("Expected unauthorized when tokenGeneration changed before legacy retry")
+        } catch AppError.unauthorized {
+            #expect(TokenSwitchOpenEndedStub.requestCount() == 1)
+        }
+    }
+
+    @Test func uncapturedIrohDayPlanEditsSurviveMergeUntilCaptureSucceeds() throws {
+        let core = try SharedCore.bundled()
+        let taskA = try #require(FocusTask(title: "Alpha"))
+        let taskB = try #require(FocusTask(title: "Beta"))
+        let idA = taskA.id.uuidString.lowercased()
+        let idB = taskB.id.uuidString.lowercased()
+
+        let localEdit = TaskPlan(
+            taskId: idA, day: "2026-12-26", rank: 0, estimate: 4,
+            editId: "01a0219e-0800-4101-8000-000000000011", updatedAtMs: 1_800_000_000_010
+        )
+        let remoteEdit = TaskPlan(
+            taskId: idB, day: "2026-12-26", rank: 1024, estimate: 2,
+            editId: "01a0219e-0800-4101-8000-000000000012", updatedAtMs: 1_800_000_000_012
+        )
+        var state = DayPlanState(plans: [localEdit], pendingEdits: [idA: localEdit])
+        try state.mergeIrohPlans([remoteEdit], liveTaskIDs: [idA, idB], nowMs: 1_800_000_000_020, core: core)
+        #expect(state.pendingEdits[idA] == localEdit)
+        #expect(state.plans.first { $0.taskId == idA }?.estimate == 4)
+        #expect(state.plans.first { $0.taskId == idB }?.estimate == 2)
+
+        state.markIrohEditsCaptured([localEdit])
+        #expect(state.pendingEdits.isEmpty)
+    }
+
+    @Test @MainActor func irohHelloFallbackRelayPublishAndCreateRoomTicketRetention() async throws {
+        let roomID = try IrohProtocolV1.roomID(for: Data(0...31))
+        let requestID = try IrohProtocolV1.makeRequestID(at: Date(timeIntervalSince1970: 1_000))
+        let legacyHello = IrohHello(
+            protocolVersion: 2, roomId: roomID, requestId: requestID, kind: "hello",
+            deviceId: "device-old00001", endpointTicket: "ticket", platform: "ios", displayName: nil
+        )
+        let modernHello = IrohHello(
+            protocolVersion: 2, roomId: roomID, requestId: requestID, kind: "hello",
+            deviceId: "device-new00001", endpointTicket: "ticket", platform: "ios",
+            displayName: nil, capabilities: ["retarget-v1"]
+        )
+        #expect(IrohReplicationService.shouldAdvertiseCapabilitiesInReply(to: legacyHello) == false)
+        #expect(IrohReplicationService.shouldAdvertiseCapabilitiesInReply(to: modernHello) == true)
+        #expect(IrohReplicationService.shouldRetryLegacyHello(after: IrohProtocolError.invalidMessage("unknown")) == true)
+        #expect(IrohReplicationService.shouldRetryLegacyHello(after: IrohProtocolError.authenticationFailed) == false)
+        #expect(IrohReplicationService.shouldRetryLegacyHello(after: CancellationError()) == false)
+        #expect(IrohReplicationService.shouldPublishRelayTicket("ticket-with-relay", lastPublished: "ticket-initial") == true)
+        #expect(IrohReplicationService.shouldPublishRelayTicket("ticket-with-relay", lastPublished: "ticket-with-relay") == false)
+
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ctrl-ticket-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = IrohRoomStore(
+            fileURL: dir.appendingPathComponent("rooms.json"),
+            secretStore: MemoryIrohRoomSecretStore()
+        )
+        let controller = RoomReplicationController(
+            mode: .offline,
+            dependencies: RoomReplicationController.Dependencies(
+                roomStore: store,
+                retryDelay: .seconds(1),
+                centralizedState: {
+                    RoomReplicationCentralizedState(
+                        sessionGeneration: 0, isSignedIn: false, isWorkspaceMutationBlocked: false,
+                        isSessionVerified: false, localRevision: 0, isSyncing: false,
+                        isTimerActive: false, isHistoryResolutionBlocking: false
+                    )
+                },
+                workspaceSnapshot: {
+                    let s = PersistedTimerState.fresh()
+                    return RoomReplicationWorkspaceSnapshot(
+                        state: s,
+                        genesis: IrohGenesis(
+                            canonicalTimer: nil, history: [], tasks: [], durationsMs: .defaults,
+                            autoStartBreaks: false, selectedTaskId: nil, hlcWallMs: 0, hlcCounter: 0
+                        )
+                    )
+                },
+                revisionEvents: { AsyncThrowingStream { $0.finish() } },
+                sleep: { _ in },
+                secureRandomBytes: { count in Data(repeating: 7, count: count) },
+                encodeInvite: { _, _, ticket, _ in "invite:\(ticket)" },
+                makeService: { handlers in EarlyRelayTicketRoomService(ticketUpdated: handlers.ticketUpdated) }
+            ),
+            eventHandler: { _ in },
+            operationHandler: { _ in }
+        )
+        let transition = await controller.createRoom(
+            name: "Relay Room",
+            environment: RoomReplicationEnvironment(deviceID: "device-test0001", displayName: nil, platform: "macos")
+        )
+        guard case .roomCreated(_, let invite, _) = transition else {
+            Issue.record("Expected roomCreated, got \(transition)")
+            return
+        }
+        #expect(invite == "invite:ticket-with-relay")
     }
 
     @Test(.exclusiveScenarios("unauthorized"))
@@ -562,14 +707,36 @@ private final class LegacyOpenEndedStub: URLProtocol, @unchecked Sendable {
                 guard let id = cmd["id"] as? String else { return nil }
                 return ["commandId": id, "outcome": "applied", "reason": "applied"]
             }
+            let canonicalTimer: Any
+            if let start = commands.last(where: { ($0["type"] as? String) == "start" }),
+               let timerID = start["timerId"] as? String,
+               let commandID = start["id"] as? String,
+               let occurredAt = start["occurredAt"] as? String {
+                canonicalTimer = [
+                    "id": timerID,
+                    "taskId": NSNull(),
+                    "phase": "focus",
+                    "status": "running",
+                    "plannedDurationMs": start["plannedDurationMs"] ?? 1_500_000,
+                    "elapsedAtAnchorMs": 0,
+                    "anchorAt": occurredAt,
+                    "lastIntent": [
+                        "type": "start",
+                        "commandId": commandID,
+                        "occurredAt": occurredAt
+                    ]
+                ] as [String: Any]
+            } else {
+                canonicalTimer = NSNull()
+            }
             let body = try! JSONSerialization.data(withJSONObject: [
                 "serverTime": "2027-01-15T08:00:00.000Z",
                 "serverHlcWallMs": 1_800_000_000_000,
                 "serverHlcCounter": 1,
                 "canonicalHlcWallMs": 1_800_000_000_000,
                 "canonicalHlcCounter": 1,
-                "revision": 1,
-                "canonicalTimer": NSNull(),
+                "revision": commands.isEmpty ? 1 : 2,
+                "canonicalTimer": canonicalTimer,
                 "tasks": [],
                 "history": [],
                 "durationsMs": ["focus": 1_500_000, "short_break": 300_000, "long_break": 900_000],
@@ -619,4 +786,69 @@ private final class LegacyOpenEndedStub: URLProtocol, @unchecked Sendable {
         client?.urlProtocol(self, didLoad: body)
         client?.urlProtocolDidFinishLoading(self)
     }
+}
+
+private final class TokenSwitchOpenEndedStub: URLProtocol, @unchecked Sendable {
+    private static let lock = NSLock()
+    private nonisolated(unsafe) static var count = 0
+    private nonisolated(unsafe) static var onFirstRequest: (@Sendable () -> Void)?
+
+    static func reset(onFirstRequest: @escaping @Sendable () -> Void) {
+        lock.withLock {
+            count = 0
+            self.onFirstRequest = onFirstRequest
+        }
+    }
+
+    static func requestCount() -> Int {
+        lock.withLock { count }
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        guard let url = request.url else { return }
+        let hook: (@Sendable () -> Void)? = Self.lock.withLock {
+            Self.count += 1
+            let current = Self.count == 1 ? Self.onFirstRequest : nil
+            if Self.count == 1 { Self.onFirstRequest = nil }
+            return current
+        }
+        if let hook {
+            let group = DispatchGroup()
+            group.enter()
+            Task {
+                hook()
+                try? await Task.sleep(for: .milliseconds(30))
+                group.leave()
+            }
+            group.wait()
+        }
+        guard let response = HTTPURLResponse(url: url, statusCode: 400, httpVersion: nil, headerFields: [:]) else { return }
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(#"{"error":"unknown field openEnded"}"#.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
+}
+
+private actor EarlyRelayTicketRoomService: RoomReplicationServing {
+    let ticketUpdated: IrohReplicationService.TicketHandler
+
+    init(ticketUpdated: @escaping IrohReplicationService.TicketHandler) {
+        self.ticketUpdated = ticketUpdated
+    }
+
+    func start(_ context: IrohServiceContext) async throws -> String {
+        await ticketUpdated(context.roomID, "ticket-with-relay")
+        return "ticket-without-relay"
+    }
+
+    func stop() async {}
+    func currentEndpointTicket() async throws -> String { "ticket-with-relay" }
+    func syncNow() async {}
+    func markConflict(roomID: String?) async {}
+    func join(invite: IrohRoomInvite) async throws {}
 }
