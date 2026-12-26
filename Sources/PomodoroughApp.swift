@@ -8,10 +8,9 @@ import UIKit
 @MainActor
 private final class MacStartup: ObservableObject {
     @Published private(set) var model: AppModel?
-    var pendingURLs: [URL] = []
 
     init() {
-        Task {
+        let startup = Task {
             let store = await PomodoroughApp.loadRooms {
 #if DEBUG
                 UITestUnavailableRoomSecretStore.roomStore(environment: ProcessInfo.processInfo.environment)
@@ -26,10 +25,13 @@ private final class MacStartup: ObservableObject {
             appModel.observeApplicationTermination()
             appModel.registerStartFocusIntent()
             model = appModel
-            for url in pendingURLs {
-                PomodoroughApp.handleGoogleSignInURL(url, model: appModel)
+            return StartFocusAppIntent.execute
+        }
+        StartFocusAppIntent.execute = { text in
+            guard let execute = await startup.value, !Task.isCancelled else {
+                return .rejected(String(localized: "Pomodorough is not ready yet."))
             }
-            pendingURLs.removeAll()
+            return await execute(text)
         }
     }
 }
@@ -82,7 +84,7 @@ struct PomodoroughApp: App {
             if let model = startup.model {
                 rootContent(model)
             } else {
-                ProgressView().onOpenURL { startup.pendingURLs.append($0) }
+                ProgressView()
             }
 #else
             rootContent(model)
