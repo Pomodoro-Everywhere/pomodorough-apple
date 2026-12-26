@@ -202,6 +202,9 @@ struct InFlightTimerControlDeferralTests {
         let tapDate = fixture.clock.now
         #expect(model.pause(at: tapDate))
         #expect(model.errorMessage == nil)
+        let saved = try #require(try fixture.store.read())
+        let snapshot = try #require(JSONSerialization.jsonObject(with: saved) as? [String: Any])
+        #expect(snapshot["deferredTimerControl"] != nil)
 
         fixture.clock.advance(by: 3)
         #expect(model.pause()) // A repeated tap must keep the first timestamp.
@@ -217,6 +220,9 @@ struct InFlightTimerControlDeferralTests {
         try await fixture.waitUntilIdle(model)
         #expect(model.canonicalTimer?.status == .paused)
         #expect(model.errorMessage == nil)
+        let drained = try #require(try fixture.store.read())
+        let finalSnapshot = try #require(JSONSerialization.jsonObject(with: drained) as? [String: Any])
+        #expect(finalSnapshot["deferredTimerControl"] == nil)
     }
 
     @Test @MainActor
