@@ -60,10 +60,6 @@ struct TodayScreenTests {
         let wide = CGSize(width: 1180, height: 820)
         #expect(!TodayScreen.isWideLayout(for: phone.width))
         #expect(TodayScreen.isWideLayout(for: wide.width))
-        let phoneDial = TodayScreen.dialDiameter(for: phone, wide: false)
-        let wideDial = TodayScreen.dialDiameter(for: wide, wide: true)
-        #expect(phoneDial > 180 && phoneDial < 230)
-        #expect(wideDial > phoneDial)
         #expect(TodayScreen.stripHeight(for: phone, wide: false) >= 44)
         #expect(TodayScreen.stripHeight(for: wide, wide: true) > TodayScreen.stripHeight(for: phone, wide: false))
     }
@@ -131,6 +127,7 @@ struct TodayScreenTests {
             abs(r - 245) <= 20 && abs(g - 208) <= 20 && abs(b - 91) <= 24
         }, "Dial primary control must be visible above the fold at 390x844")
         #expect(snapshot.bounds.contains(startControl.insetBy(dx: 1, dy: 1)))
+        #expect(startControl.width > snapshot.bounds.width * 0.85)
     }
 #endif
 }

@@ -6,7 +6,6 @@ struct TodayScreen: View {
     let openSettings: () -> Void
 
     @Environment(\.breakNight) private var breakNight
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(PendingTaskDeletion.self) private var pendingDeletion
     @AppStorage(DeviceRole.storageKey, store: DefaultStorageLocation.defaults)
     private var role = DeviceRole.full
@@ -33,14 +32,6 @@ struct TodayScreen: View {
 
     static func isWideLayout(for width: CGFloat) -> Bool {
         width >= wideLayoutThreshold
-    }
-
-    static func dialDiameter(for size: CGSize, wide: Bool) -> CGFloat {
-        guard size.width > 0, size.height > 0 else { return 0 }
-        if wide {
-            return max(0, min(size.width * 0.34, size.height * 0.42))
-        }
-        return max(0, min(size.width * 0.54, size.height * 0.25))
     }
 
     static func stripHeight(for size: CGSize, wide: Bool) -> CGFloat {
@@ -70,7 +61,7 @@ struct TodayScreen: View {
                 if wide {
                     wideBody(size: proxy.size)
                 } else {
-                    phoneBody(size: proxy.size)
+                    phoneBody
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -133,11 +124,11 @@ struct TodayScreen: View {
         needsAttention ? "gearshape.fill" : "gearshape"
     }
 
-    private func phoneBody(size: CGSize) -> some View {
+    private var phoneBody: some View {
         ScrollView {
             VStack(spacing: 12) {
                 TodayFinishedSection(model: model, today: today)
-                dialColumn(diameter: Self.dialDiameter(for: size, wide: false))
+                dialColumn
                 TypedStartField(model: model, text: $typedText, focus: $typedFieldFocused)
                 planLists
             }
@@ -152,7 +143,7 @@ struct TodayScreen: View {
         HStack(alignment: .top, spacing: 24) {
             ScrollView {
                 VStack(spacing: 14) {
-                    dialColumn(diameter: Self.dialDiameter(for: size, wide: true))
+                    dialColumn
                     TypedStartField(model: model, text: $typedText, focus: $typedFieldFocused)
                 }
                 .padding(.vertical, 12)
@@ -174,7 +165,7 @@ struct TodayScreen: View {
         .padding(.horizontal, 20)
     }
 
-    private func dialColumn(diameter: CGFloat) -> some View {
+    private var dialColumn: some View {
         VStack(spacing: 10) {
             TimerDial(
                 timer: model.activeTimer,
@@ -182,7 +173,7 @@ struct TodayScreen: View {
                 layout: .portrait,
                 completedFocusCount: model.completedFocusCountToday
             )
-            .frame(maxWidth: dynamicTypeSize.isAccessibilitySize ? .infinity : diameter)
+            .frame(maxWidth: .infinity)
             activeCaption
             TimerControls(model: model, layout: .portrait, compact: true)
         }
