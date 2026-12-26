@@ -10,21 +10,45 @@ import SwiftUI
 /// (`TimerHingeLayout.usablePanels`). Without an active division every
 /// inset is zero and the layout is unchanged.
 struct DisplayDivisionAvoidance: ViewModifier {
+    private struct MeasuredHinge: Equatable {
+        var hinge = TimerHingeLayout(containerSize: .zero, divisions: [])
+        var globalOrigin = CGPoint.zero
+    }
+
     @Environment(\.layoutDirection) private var layoutDirection
-    @State private var hinge = TimerHingeLayout(containerSize: .zero, divisions: [])
+    @State private var measured = MeasuredHinge()
 
     func body(content: Content) -> some View {
         content
             // Padding, not safe-area padding: list row backgrounds extend
             // into the safe area and would still cross the fold.
-            .padding(Self.contentInsets(for: hinge, layoutDirection: layoutDirection))
+            .padding(Self.contentInsets(for: measured.hinge, layoutDirection: layoutDirection))
             // Measured outside the padding, so the insets never feed back
             // into the geometry they come from.
-            .onGeometryChange(for: TimerHingeLayout.self) { proxy in
-                TimerHingeLayout.measured(in: proxy)
-            } action: { measured in
-                hinge = measured
+            .onGeometryChange(for: MeasuredHinge.self) { proxy in
+                MeasuredHinge(
+                    hinge: TimerHingeLayout.measured(in: proxy),
+                    globalOrigin: proxy.frame(in: .global).origin
+                )
+            } action: { next in
+                measured = next
             }
+            .overlay(alignment: .topLeading) { hingeTestProbe }
+    }
+
+    @ViewBuilder
+    private var hingeTestProbe: some View {
+        if ProcessInfo.processInfo.environment["POMODOROUGH_UI_TEST_HINGE"] == "1" {
+            Text(verbatim: "AP07")
+                .font(.caption2)
+                .accessibilityIdentifier("AP07-divisions")
+                .accessibilityValue(Text(verbatim: measured.hinge.divisions.map {
+                    let frame = $0.offsetBy(dx: measured.globalOrigin.x, dy: measured.globalOrigin.y)
+                    return [frame.minX, frame.minY, frame.width, frame.height]
+                        .map { String(Double($0)) }.joined(separator: ",")
+                }.joined(separator: "|")))
+                .allowsHitTesting(false)
+        }
     }
 
     /// Insets that confine content to one usable panel. Division frames

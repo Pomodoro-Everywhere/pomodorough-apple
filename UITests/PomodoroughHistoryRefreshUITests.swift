@@ -5,20 +5,24 @@ final class PomodoroughHistoryRefreshUITests: XCTestCase {
     func testEmptyHistoryExposesRefreshableScrollAndSurvivesPull() {
         continueAfterFailure = false
         let app = launchResetTestApplication()
-        app.buttons["History"].tap()
 
-        let emptyLabel = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "No sessions yet")).firstMatch
+        // Pull-to-refresh on Today's scroll view must not crash and leaves the
+        // empty workspace intact (on-device sync finds nothing new).
+        let todayScroll = app.scrollViews.firstMatch
+        XCTAssertTrue(todayScroll.waitQuickly(timeout: 5))
+        todayScroll.swipeDown()
+        XCTAssertTrue(app.buttons["Start focus"].waitQuickly(timeout: 5))
+        XCTAssertFalse(app.otherElements["today.finished-section"].exists)
+
+        // Mountains shows the empty span state and returns cleanly to Today.
+        let strip = app.buttons["today.mountains-strip"]
+        XCTAssertTrue(waitUntilHittable(strip, in: app, timeout: 5))
+        strip.tap()
+        XCTAssertTrue(app.navigationBars["Mountains"].waitQuickly(timeout: 5))
+        let emptyLabel = app.staticTexts["Flat land — no completed focus in this span."]
         XCTAssertTrue(emptyLabel.waitQuickly(timeout: 5))
 
-        // Keep the refresh host accessible, not replaced by static text.
-        let emptyScroll = app.scrollViews["history.empty-scroll"].firstMatch
-        XCTAssertTrue(emptyScroll.waitQuickly(timeout: 5))
-
-        // Real pull-to-refresh gesture through the UI: must not crash and
-        // must leave the empty state (on-device sync finds nothing new).
-        emptyScroll.swipeDown()
-
-        XCTAssertTrue(emptyLabel.waitQuickly(timeout: 5))
-        XCTAssertTrue(app.buttons["Timer"].exists)
+        app.navigationBars["Mountains"].buttons.firstMatch.tap()
+        XCTAssertTrue(app.buttons["Start focus"].waitQuickly(timeout: 5))
     }
 }
