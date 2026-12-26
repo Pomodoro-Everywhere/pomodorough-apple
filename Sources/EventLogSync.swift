@@ -104,10 +104,12 @@ final class EventLogSyncEngine {
             maxAtMs = max(maxAtMs, Self.int64(ev["atMs"]))
         }
         var rejectedIDs: [String] = []
+        let emptyReset = reset && !hasMore && Self.int64(response["headSeq"], fallback: -1) == 0
         for ack in (response["acks"] as? [[String: Any]]) ?? [] {
             guard let id = ack["id"] as? String else { continue }
-            guard ack["status"] as? String == "rejected" else { continue }
-            rejectedIDs.append(id)
+            let status = ack["status"] as? String
+            guard status == "rejected" || (emptyReset && status == "accepted") else { continue }
+            if status == "rejected" { rejectedIDs.append(id) }
             pendingEvents.removeValue(forKey: id)
         }
         advanceNextOriginSeq()
