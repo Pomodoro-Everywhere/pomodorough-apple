@@ -4482,6 +4482,12 @@
         "value": "‏⟦Type above or drag a task here to plan today.⟧"
       }
     },
+    "Type to start": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Type to start⟧"
+      }
+    },
     "Type to start or drag a task here to plan your day.": {
       "stringUnit": {
         "state": "translated",

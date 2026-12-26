@@ -104,11 +104,89 @@ struct TodayScreenTests {
 
     @Test func layoutHelpersScaleProportionallyWithoutFixedSizes() {
         let phone = CGSize(width: 390, height: 844)
+        let portraitHalfScreen = CGSize(width: 640, height: 760)
+        let landscapePhone = CGSize(width: 667, height: 375)
         let wide = CGSize(width: 1180, height: 820)
         #expect(!TodayScreen.isWideLayout(for: phone.width))
         #expect(TodayScreen.isWideLayout(for: wide.width))
-        #expect(TodayScreen.stripHeight(for: phone, wide: false) >= 44)
-        #expect(TodayScreen.stripHeight(for: wide, wide: true) > TodayScreen.stripHeight(for: phone, wide: false))
+        #expect(!TodayScreen.usesSideControls(for: phone))
+        #expect(!TodayScreen.usesSideControls(for: portraitHalfScreen))
+        #expect(TodayScreen.usesSideControls(for: landscapePhone))
+        #expect(TodayScreen.usesSideControls(for: wide))
+        #expect(!TodayScreen.usesSideControls(for: wide, isAccessibilitySize: true))
+        let landscapeDial = TodayScreen.sideDialMaxWidth(for: landscapePhone, wide: false)
+        let wideDial = TodayScreen.sideDialMaxWidth(for: wide, wide: true)
+        #expect(landscapeDial > 0 && landscapeDial <= landscapePhone.height * 0.62)
+        #expect(wideDial > landscapeDial)
+        #expect(TodayScreen.sideDialMaxWidth(for: .zero, wide: false) == 0)
+    }
+
+    @Test func iOSNavigationStateKeepsTwoTabsAndRoutesSettingsSheet() {
+        var nav = IOSNavigationState()
+        #expect(nav.selectedTab == .today)
+        #expect(!nav.showingSettings)
+        #expect(nav.activeTab == .today)
+
+        nav.open(.mountains)
+        #expect(nav.selectedTab == .mountains)
+        #expect(!nav.showingSettings)
+        #expect(nav.activeTab == .mountains)
+
+        nav.open(.settings)
+        #expect(nav.selectedTab == .mountains)
+        #expect(nav.showingSettings)
+        #expect(nav.activeTab == .settings)
+
+        nav.dismissSettings()
+        #expect(nav.selectedTab == .mountains)
+        #expect(!nav.showingSettings)
+        #expect(nav.activeTab == .mountains)
+
+        nav.open(.settings)
+        nav.open(.today)
+        #expect(nav.selectedTab == .today)
+        #expect(!nav.showingSettings)
+        #expect(nav.activeTab == .today)
+    }
+
+    @Test func typedStartDisclosureStartsCollapsedAndCollapsesOnCancelOrExecution() throws {
+        var state = TypedStartDisclosure()
+        #expect(!state.isExpanded)
+        #expect(state.text.isEmpty)
+
+        state.expand()
+        state.text = "50 taxes"
+        #expect(state.isExpanded)
+
+        state.handleExecuted(nil)
+        #expect(state.isExpanded)
+        #expect(state.text == "50 taxes")
+
+        let model = AppModel.preview(.populated)
+        let parsed = try #require(model.parseTypedStart("25 focus"))
+        state.handleExecuted(parsed)
+        #expect(!state.isExpanded)
+        #expect(state.text.isEmpty)
+
+        state.expand()
+        state.text = "draft"
+        state.collapse()
+        #expect(!state.isExpanded)
+        #expect(state.text.isEmpty)
+    }
+
+    @Test func todayScreenSourceOmitsMountainsStripAndActiveCaptionRow() throws {
+        let views = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appending(path: "Sources/Views")
+        let todaySource = try String(contentsOf: views.appending(path: "TodayScreen.swift"), encoding: .utf8)
+        let mainSource = try String(contentsOf: views.appending(path: "MainContainer.swift"), encoding: .utf8)
+        #expect(!todaySource.contains("TodayMountainsStrip"))
+        #expect(!todaySource.contains("today.mountains-strip"))
+        #expect(!todaySource.contains("today.active-task"))
+        #expect(todaySource.contains("taskTitle: model.roleTaskTitle"))
+        #expect(mainSource.contains("TabView(selection:"))
     }
 
     @Test func startOrQueueDoesNotRetargetActiveFocusTimer() async throws {
@@ -158,7 +236,7 @@ struct TodayScreenTests {
         let taskID = try #require(model.tasks.first?.id)
         #expect(model.planTask(taskID, position: .first))
 
-        let view = TodayScreen(model: model, openMountains: {}, openSettings: {})
+        let view = TodayScreen(model: model, openSettings: {})
             .environment(PendingTaskDeletion())
         let snapshot = try InProcessUIHost.render(
             view,
@@ -181,6 +259,42 @@ struct TodayScreenTests {
             r < 90 && g < 130 && b > r + 30
         })
         #expect(dial.width > width * 0.85)
+    }
+
+    @Test func portraitDialRendersActiveTaskInsideDialAndOmitsWhenNil() throws {
+        let taskTitle = "Quarterly tax filing"
+        let withTask = try InProcessUIHost.render(
+            PortraitDialFace(progress: 0.4, phase: .focus, status: .running, timeText: "15:00", taskTitle: taskTitle),
+            size: CGSize(width: 300, height: 300)
+        )
+        let withoutTask = try InProcessUIHost.render(
+            PortraitDialFace(progress: 0.4, phase: .focus, status: .running, timeText: "15:00", taskTitle: nil),
+            size: CGSize(width: 300, height: 300)
+        )
+        let token = "len:\(taskTitle.count)"
+        #expect(withTask.drawnTexts.contains(token), "Expected task title inside dial; got \(withTask.drawnTexts)")
+        #expect(!withoutTask.drawnTexts.contains(token), "Expected nil task title omitted; got \(withoutTask.drawnTexts)")
+    }
+
+    @Test func todayScreenCollapsesTypedStartAndPlacesControlsBesideDialAtWideWidths() throws {
+        let model = try InProcessUIHost.makeModel(tasks: ["Quarterly tax filing"], selectedTaskIndex: 0)
+        let view = TodayScreen(model: model, openSettings: {})
+            .environment(PendingTaskDeletion())
+        let snapshot = try InProcessUIHost.render(
+            view,
+            size: CGSize(width: 600, height: 600),
+            dynamicType: .large
+        )
+        let buttonToken = "len:\("Type to start".count)"
+        let promptToken = "len:\("Type to start, for example 50 taxes".count)"
+        #expect(snapshot.drawnTexts.contains(buttonToken), "Expected collapsed Type to start button; got \(snapshot.drawnTexts)")
+        #expect(!snapshot.drawnTexts.contains(promptToken), "TypedStartField prompt must stay hidden while collapsed")
+        // Controls sit to the right half of the 600pt container beside the dial.
+        let rightHalf = CGRect(x: snapshot.bounds.midX, y: 0, width: snapshot.bounds.width / 2, height: snapshot.bounds.height)
+        let sideStart = try #require(RenderedImagePixels.bounds(in: rightHalf, of: snapshot) { r, g, b in
+            abs(r - 245) <= 20 && abs(g - 208) <= 20 && abs(b - 91) <= 24
+        }, "Start control should sit beside the dial in the right half at 600pt width")
+        #expect(sideStart.minX >= snapshot.bounds.midX)
     }
 #endif
 }

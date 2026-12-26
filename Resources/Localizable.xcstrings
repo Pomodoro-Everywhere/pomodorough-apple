@@ -6088,6 +6088,16 @@
         }
       }
     },
+    "Type to start": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Type to start"
+          }
+        }
+      }
+    },
     "Type to start or drag a task here to plan your day.": {
       "localizations": {
         "en": {

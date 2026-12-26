@@ -14,7 +14,7 @@ struct InProcessTimerAndPolishLayoutTests {
     func primaryControlStaysVisibleOnTodayScreen(size: DynamicTypeSize) throws {
         let model = try InProcessUIHost.makeModel(tasks: [Self.longTitle], selectedTaskIndex: 0)
         let snapshot = try InProcessUIHost.render(
-            TodayScreen(model: model, openMountains: {}, openSettings: {})
+            TodayScreen(model: model, openSettings: {})
                 .environment(PendingTaskDeletion()),
             size: InProcessUIHost.portraitPhone,
             dynamicType: size
@@ -39,7 +39,7 @@ struct InProcessTimerAndPolishLayoutTests {
         let bounds = landscape ? InProcessUIHost.landscapePhone : InProcessUIHost.portraitPhone
         let model = try InProcessUIHost.makeModel(runningFocus: running)
         let snapshot = try InProcessUIHost.render(
-            TodayScreen(model: model, openMountains: {}, openSettings: {})
+            TodayScreen(model: model, openSettings: {})
                 .environment(PendingTaskDeletion()),
             size: bounds,
             dynamicType: size

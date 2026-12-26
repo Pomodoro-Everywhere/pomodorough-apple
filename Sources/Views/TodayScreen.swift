@@ -1,17 +1,36 @@
 import SwiftUI
 
+struct TypedStartDisclosure: Equatable, Sendable {
+    var isExpanded = false
+    var text = ""
+
+    mutating func expand() {
+        isExpanded = true
+    }
+
+    mutating func collapse() {
+        isExpanded = false
+        text = ""
+    }
+
+    mutating func handleExecuted(_ output: CoreStartParseOutput?) {
+        guard output != nil else { return }
+        collapse()
+    }
+}
+
 struct TodayScreen: View {
     @Bindable var model: AppModel
-    let openMountains: () -> Void
     let openSettings: () -> Void
 
     @Environment(\.breakNight) private var breakNight
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(PendingTaskDeletion.self) private var pendingDeletion
     @AppStorage(DeviceRole.storageKey, store: DefaultStorageLocation.defaults)
     private var role = DeviceRole.full
 
     @State private var today: Date
-    @State private var typedText = ""
+    @State private var typedStart = TypedStartDisclosure()
     @State private var selectedTaskID: UUID?
     @State private var renameDraft: TaskRenameDraft?
     @State private var estimateTask: FocusTask?
@@ -19,11 +38,9 @@ struct TodayScreen: View {
 
     init(
         model: AppModel,
-        openMountains: @escaping () -> Void,
         openSettings: @escaping () -> Void
     ) {
         self.model = model
-        self.openMountains = openMountains
         self.openSettings = openSettings
         _today = State(initialValue: model.currentLocalDate)
     }
@@ -53,12 +70,14 @@ struct TodayScreen: View {
         return latest.map { max(now, $0) } ?? now
     }
 
-    static func stripHeight(for size: CGSize, wide: Bool) -> CGFloat {
-        guard size.height > 0 else { return 44 }
-        if wide {
-            return max(64, min(112, size.height * 0.13))
-        }
-        return max(44, min(60, size.height * 0.062))
+    static func usesSideControls(for size: CGSize, isAccessibilitySize: Bool = false) -> Bool {
+        !isAccessibilitySize && size.width > size.height
+    }
+
+    static func sideDialMaxWidth(for containerSize: CGSize, wide: Bool) -> CGFloat {
+        guard containerSize.width > 0, containerSize.height > 0 else { return 0 }
+        let columnWidth = wide ? containerSize.width * 0.50 : containerSize.width
+        return min(columnWidth * 0.68, containerSize.height * (wide ? 0.74 : 0.62))
     }
 
     var body: some View {
@@ -87,23 +106,21 @@ struct TodayScreen: View {
     private var layoutBody: some View {
         GeometryReader { proxy in
             let wide = Self.isWideLayout(for: proxy.size.width)
+            let sideControls = Self.usesSideControls(
+                for: proxy.size,
+                isAccessibilitySize: dynamicTypeSize.isAccessibilitySize
+            )
             VStack(spacing: 0) {
                 if Self.showsInlineHeader { topBar }
-                TodayMountainsStrip(
-                    model: model,
-                    today: today,
-                    height: Self.stripHeight(for: proxy.size, wide: wide),
-                    openMountains: openMountains
-                )
                 if model.syncAttention != nil {
                     SyncAttentionBanner(model: model)
                         .padding(.horizontal)
                         .padding(.top, 8)
                 }
                 if wide {
-                    wideBody(size: proxy.size)
+                    wideBody(size: proxy.size, sideControls: sideControls)
                 } else {
-                    phoneBody
+                    phoneBody(size: proxy.size, sideControls: sideControls)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -169,12 +186,11 @@ struct TodayScreen: View {
         needsAttention ? "gearshape.fill" : "gearshape"
     }
 
-    private var phoneBody: some View {
+    private func phoneBody(size: CGSize, sideControls: Bool) -> some View {
         ScrollView {
             VStack(spacing: 12) {
                 TodayFinishedSection(model: model, today: today)
-                dialColumn
-                TypedStartField(model: model, text: $typedText, focus: $typedFieldFocused)
+                dialSection(size: size, wide: false, sideControls: sideControls)
                 planLists(wide: false)
             }
             .padding(.horizontal)
@@ -184,16 +200,13 @@ struct TodayScreen: View {
         .refreshable { await model.refreshForPull() }
     }
 
-    private func wideBody(size: CGSize) -> some View {
+    private func wideBody(size: CGSize, sideControls: Bool) -> some View {
         HStack(alignment: .top, spacing: 24) {
             ScrollView {
-                VStack(spacing: 14) {
-                    dialColumn
-                    TypedStartField(model: model, text: $typedText, focus: $typedFieldFocused)
-                }
-                .padding(.vertical, 12)
+                dialSection(size: size, wide: true, sideControls: sideControls)
+                    .padding(.vertical, 12)
             }
-            .frame(maxWidth: size.width * 0.44)
+            .frame(maxWidth: size.width * 0.48)
 
             Divider()
 
@@ -210,32 +223,91 @@ struct TodayScreen: View {
         .padding(.horizontal, 20)
     }
 
-    private var dialColumn: some View {
+    private func dialSection(size: CGSize, wide: Bool, sideControls: Bool) -> some View {
         VStack(spacing: 10) {
-            TimerDial(
-                timer: model.activeTimer,
-                model: model,
-                layout: .portrait,
-                completedFocusCount: model.completedFocusCountToday
-            )
-            .frame(maxWidth: .infinity)
-            activeCaption
-            TimerControls(model: model, layout: .portrait, compact: true)
+            if sideControls {
+                let dialMaxWidth = Self.sideDialMaxWidth(for: size, wide: wide)
+                HStack(alignment: .center, spacing: 14) {
+                    timerDial
+                        .frame(maxWidth: dialMaxWidth > 0 ? dialMaxWidth : nil)
+                        .layoutPriority(1)
+                    controlsStack(sideBySide: true)
+                        .frame(maxWidth: .infinity)
+                }
+            } else {
+                timerDial
+                    .frame(maxWidth: .infinity)
+                controlsStack(sideBySide: false)
+            }
+            if typedStart.isExpanded {
+                expandedTypedStart
+            }
         }
         .frame(maxWidth: .infinity)
     }
 
-    @ViewBuilder
-    private var activeCaption: some View {
-        if let suggestion = BreakSuggestion.current(for: model.activeTimer) {
-            BreakSuggestionText(suggestion: suggestion)
-        } else if let title = model.roleTaskTitle {
-            Text(title)
-                .font(.headline)
-                .lineLimit(2)
-                .multilineTextAlignment(.center)
-                .accessibilityIdentifier("today.active-task")
+    private var timerDial: some View {
+        TimerDial(
+            timer: model.activeTimer,
+            model: model,
+            layout: .portrait,
+            completedFocusCount: model.completedFocusCountToday,
+            taskTitle: model.roleTaskTitle
+        )
+    }
+
+    private func controlsStack(sideBySide: Bool) -> some View {
+        VStack(spacing: 10) {
+            if let suggestion = BreakSuggestion.current(for: model.activeTimer) {
+                BreakSuggestionText(suggestion: suggestion)
+            }
+            TimerControls(
+                model: model,
+                layout: .portrait,
+                compact: true,
+                preferVerticalStack: sideBySide
+            )
+            if !typedStart.isExpanded {
+                typedStartTriggerButton
+            }
         }
+    }
+
+    private var typedStartTriggerButton: some View {
+        Button(action: openTypedStart) {
+            Label(String(localized: "Type to start"), systemImage: "keyboard")
+                .font(.subheadline.weight(.medium))
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .frame(maxWidth: .infinity, minHeight: 44)
+        }
+        .buttonStyle(.bordered)
+        .buttonBorderShape(.capsule)
+        .accessibilityIdentifier("today.typed-start-button")
+    }
+
+    private var expandedTypedStart: some View {
+        TypedStartField(
+            model: model,
+            text: $typedStart.text,
+            focus: $typedFieldFocused,
+            onExecuted: { output in
+                typedStart.handleExecuted(output)
+                typedFieldFocused = false
+            },
+            onClose: closeTypedStart
+        )
+        .onAppear { typedFieldFocused = true }
+    }
+
+    private func openTypedStart() {
+        typedStart.expand()
+        typedFieldFocused = true
+    }
+
+    private func closeTypedStart() {
+        typedStart.collapse()
+        typedFieldFocused = false
     }
 
     private var nowLine: some View {
@@ -269,36 +341,5 @@ struct TodayScreen: View {
     private func commitRename(id: UUID, title: String) {
         pendingDeletion.flush()
         Task { await model.renameTask(id: id, title: title) }
-    }
-}
-
-struct TodayMountainsStrip: View {
-    let model: AppModel
-    let today: Date
-    let height: CGFloat
-    let openMountains: () -> Void
-
-    var body: some View {
-        let spans = MountainsSpans.build(range: .day, anchor: today)
-        let landscape = model.landscape(for: spans)
-        return Button(action: openMountains) {
-            Group {
-                if let landscape {
-                    MountainsRidgeView(
-                        landscape: landscape,
-                        nowFraction: MountainsSpans.nowFraction(in: landscape.window, now: today),
-                        interactive: false
-                    )
-                } else {
-                    Rectangle().fill(DialSpec.focus.peaks.color.opacity(0.18))
-                }
-            }
-            .frame(maxWidth: .infinity, minHeight: 44, maxHeight: height)
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Today's mountains")
-        .accessibilityHint("Opens Mountains")
-        .accessibilityIdentifier("today.mountains-strip")
     }
 }

@@ -16,6 +16,7 @@ struct LandscapeDialFace: View {
     var completedFocusCount = 0
     var isIdle = false
     var isFlowOvertime = false
+    var taskTitle: String? = nil
 
     var body: some View {
         GeometryReader { geometry in
@@ -71,6 +72,15 @@ struct LandscapeDialFace: View {
                         .accessibilityHidden(true)
                 }
                 LongBreakProgressIndicator(completedToday: completedFocusCount, color: sky.digitInk, font: labelFont)
+            }
+            if let task = PortraitDialFace.displayTaskTitle(taskTitle) {
+                Text(verbatim: task)
+                    .font(labelFont)
+                    .foregroundStyle(sky.labelInk)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: size.width * 0.78)
+                    .accessibilityIdentifier("dial.task-title")
             }
 
             Spacer(minLength: 0)

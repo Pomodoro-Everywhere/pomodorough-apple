@@ -786,8 +786,12 @@ def main() -> int:
     require("https://pomodorough.egigoka.me/privacy" in account,
             "contractual privacy policy link missing", failures)
 
-    require(".frame(maxWidth: .infinity)" in today_screen and "Self.stripHeight(for:" in today_screen,
-            "Today screen must size dial and mountain strip proportionally from container geometry", failures)
+    require("TodayMountainsStrip" not in today_screen and "today.mountains-strip" not in today_screen,
+            "Today screen must not include the removed TodayMountainsStrip", failures)
+    require(".frame(maxWidth: .infinity)" in today_screen and "Self.usesSideControls(" in today_screen and "Self.sideDialMaxWidth(" in today_screen,
+            "Today screen must size dial proportionally from container geometry", failures)
+    require("TabView(selection:" in main_container,
+            "iOS MainContainer must provide a bottom TabView for Today and Mountains", failures)
 
     pbx = read("Pomodorough.xcodeproj/project.pbxproj")
     project_yml = read("project.yml")
