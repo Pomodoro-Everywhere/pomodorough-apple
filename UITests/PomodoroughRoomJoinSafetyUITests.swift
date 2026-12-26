@@ -29,6 +29,10 @@ final class PomodoroughRoomJoinSafetyUITests: XCTestCase {
         assertFailedJoinKeepsSheet(prefilled)
 
         // Workspace untouched: back on the idle local timer.
+        XCTAssertTrue(prefilled.navigationBars["Sync"].waitQuickly(timeout: 5))
+        prefilled.navigationBars["Sync"].buttons.firstMatch.tap()
+        XCTAssertTrue(prefilled.navigationBars["Settings"].waitQuickly(timeout: 5))
+        prefilled.buttons["Done"].tap()
         XCTAssertTrue(prefilled.buttons["Start focus"].waitQuickly(timeout: 5))
     }
 
