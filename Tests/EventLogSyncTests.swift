@@ -3,6 +3,22 @@ import XCTest
 @testable import Pomodorough
 
 final class EventLogSyncTests: XCTestCase {
+    func testAcknowledgementBeforeDeltaKeepsPendingAction() {
+        let peer = EventLogSyncEngine(deviceID: "apple", coreCall: coreCall)
+        var event = peer.recordLocalAction(["type": "pref.autoStart", "enabled": true],
+                                           wallNowMs: 1_766_728_800_000, eventID: "local")
+        _ = peer.applySyncResponse([
+            "acks": [["id": "local", "status": "accepted", "seq": 2]],
+            "hasMore": true, "headSeq": 2, "events": [["id": "remote", "seq": 1]],
+        ])
+        XCTAssertEqual(peer.pendingEventCount, 1)
+        event["seq"] = 2
+        _ = peer.applySyncResponse([
+            "acks": [["id": "local", "status": "duplicate", "seq": 2]], "events": [event],
+        ])
+        XCTAssertEqual(peer.pendingEventCount, 0)
+    }
+
     private func coreCall(_ operation: String, _ inputJSON: String) throws -> String {
         try SharedCore.bundled().dispatchRawJSON(operation, inputJSON: inputJSON)
     }
