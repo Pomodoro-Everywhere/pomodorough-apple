@@ -203,9 +203,10 @@ actor IrohReplicationService {
         context: IrohServiceContext,
         owner: Int
     ) {
-        guard network == .n0, endpoint.addr().relayUrl() == nil else { return }
+        guard network == .n0 else { return }
+        let needsWait = endpoint.addr().relayUrl() == nil
         relayWatchTask = Task { [weak self, endpoint] in
-            await endpoint.online()
+            if needsWait { await endpoint.online() }
             await self?.publishDiscoveredRelayTicket(
                 endpoint: endpoint,
                 roomID: context.roomID,

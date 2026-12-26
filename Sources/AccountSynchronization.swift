@@ -347,7 +347,7 @@ final class AccountSynchronization {
                                     response: canonicalResponse, to: &updated)
         // Core represents terminal timers in history only. Retain server duplicate
         // terminal object strictly as Apple presentation state.
-        updated.canonicalTimer = Self.preservingLegacyOpenEnded(response.canonicalTimer, supportsOpenEnded: sampledResponse.supportsOpenEnded, previous: state, sentCommands: plan.batch.commands)
+        updated.canonicalTimer = Self.preservingLegacyOpenEnded(response.canonicalTimer, previous: state, sentCommands: plan.batch.commands)
         try resolveProvisionalPhaseAdvances(
             in: &updated,
             acknowledgements: response.acknowledgements,
@@ -618,23 +618,23 @@ private extension AccountSynchronization {
                                     response: canonicalResponse, to: &resolved)
         if request.strategy != .keepRemote {
             resolved.canonicalTimer = Self.preservingLegacyOpenEnded(
-                resolved.canonicalTimer, supportsOpenEnded: sampledResponse.supportsOpenEnded,
-                previous: state, sentCommands: sent.commands
+                resolved.canonicalTimer,
+                previous: state,
+                sentCommands: sent.commands
             )
         }
         return resolved
     }
 
-    /// Preserves local Flow (`openEnded`) metadata when a pre-0.64.0 server
-    /// acknowledges an `openEnded`-stripped start and returns a bounded timer.
+    /// Preserves local Flow (`openEnded`) metadata when a legacy server (or an
+    /// upgraded server still holding a timer started before upgrade) returns a
+    /// bounded timer matching a locally open-ended timer or start command.
     private static func preservingLegacyOpenEnded(
         _ timer: CanonicalTimer?,
-        supportsOpenEnded: Bool,
         previous state: PersistedTimerState,
         sentCommands: [TimerCommand]
     ) -> CanonicalTimer? {
-        guard !supportsOpenEnded,
-              var timer,
+        guard var timer,
               timer.phase == .focus,
               timer.openEnded != true else { return timer }
         let matchesOpenEndedPrevious = state.canonicalTimer?.id == timer.id

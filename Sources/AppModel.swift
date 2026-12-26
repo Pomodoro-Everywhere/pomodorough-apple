@@ -3879,7 +3879,6 @@ final class AppModel {
         guard snapshotLoadFailure == nil else { return false }
         guard accountDeletionPurgeState == nil else { return false }
         guard admitsWorkspaceOwnershipChange() else { return false }
-        let preRoomPlans = liveDayPlansForRoomSeed()
         suspendTimerCompletion()
         let transition = await roomReplicationController.createRoom(
             name: rawName,
@@ -3890,6 +3889,7 @@ final class AppModel {
             presentFailedRoomTransition(transition)
             return false
         }
+        let preRoomPlans = liveDayPlansForRoomSeed()
         replicationMode = .iroh
         defaults.set(ReplicationMode.iroh.rawValue, forKey: Self.replicationModeKey)
         var uncapturedPreRoomPlans: [TaskPlan] = []
