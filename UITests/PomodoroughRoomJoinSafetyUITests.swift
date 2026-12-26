@@ -197,6 +197,7 @@ final class PomodoroughRoomJoinSafetyUITests: XCTestCase {
         defer { XCUIDevice.shared.orientation = .portrait }
         openJoinSheet(app)
         let field = roomInviteField(in: app)
+        XCTAssertTrue(revealWholly(field, in: app))
         field.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitQuickly(timeout: 10))
         field.typeText(Self.malformedInvite)
