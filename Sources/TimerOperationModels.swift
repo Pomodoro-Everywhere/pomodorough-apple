@@ -50,6 +50,24 @@ struct TimerCommand: Identifiable, Equatable, Sendable {
         phase == .focus ? max(plannedDurationMs, FlowModePreference.maxOpenEndedDurationMs) : plannedDurationMs
     }
 
+    var withoutOpenEnded: TimerCommand {
+        guard openEnded != nil else { return self }
+        return TimerCommand(
+            id: id,
+            deviceSequence: deviceSequence,
+            timerId: timerId,
+            taskId: taskId,
+            type: type,
+            phase: phase,
+            plannedDurationMs: plannedDurationMs,
+            occurredAt: occurredAt,
+            hlcWallMs: hlcWallMs,
+            hlcCounter: hlcCounter,
+            observedElapsedMs: observedElapsedMs,
+            openEnded: nil
+        )
+    }
+
     var isValid: Bool {
         !id.isEmpty
             && !timerId.isEmpty

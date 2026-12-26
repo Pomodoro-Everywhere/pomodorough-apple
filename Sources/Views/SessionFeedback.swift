@@ -4,6 +4,7 @@ struct SessionFeedback: ViewModifier {
     let model: AppModel
     let selectedTab: MainTab
     var role: DeviceRole = .full
+    var backToItBreakPhase: Binding<TimerPhase?>? = nil
     @Environment(\.scenePhase) private var scene
     @AppStorage(FocusRain.storageKey, store: DefaultStorageLocation.defaults) private var rain = false
     @State private var audio: FocusRain?
@@ -23,6 +24,9 @@ struct SessionFeedback: ViewModifier {
             }
             .onChange(of: selectedTab) { _, tab in
                 if Self.visibleSummary(for: completedID, in: model.history, on: tab) == nil { completedID = nil }
+            }
+            .onChange(of: currentBackToItBreakPhase, initial: true) { _, phase in
+                backToItBreakPhase?.wrappedValue = phase
             }
             .environment(\.backToItOffer, offer(at: .timerControls))
             // An inset, not an overlay: the page content moves down under it.
@@ -45,6 +49,11 @@ struct SessionFeedback: ViewModifier {
 
     private var visibleItem: HistoryItem? {
         Self.visibleSummary(for: completedID, in: model.history, on: selectedTab)
+    }
+
+    private var currentBackToItBreakPhase: TimerPhase? {
+        guard let item = visibleItem, item.phase.isBreak, !model.isTimerActive else { return nil }
+        return item.phase
     }
 
     /// The finished break's question, when it shows at `placement`.

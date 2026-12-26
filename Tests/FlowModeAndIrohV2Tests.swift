@@ -298,4 +298,325 @@ struct FlowModeAndIrohV2Tests {
         ]
         try IrohRPCMessageValidation.validateEnvelope(validHello)
     }
+
+    @Test func helloCapabilitiesInteroperateAcrossFamiliesAndIgnoreUnknownNames() throws {
+        #expect(IrohCapabilities.advertised == ["retarget-v1", "task-plans-v1"])
+        let roomID = try IrohProtocolV1.roomID(for: Data(0...31))
+        let requestID = try IrohProtocolV1.makeRequestID(at: Date(timeIntervalSince1970: 1_000))
+
+        let desktopData = try JSONSerialization.data(withJSONObject: [
+            "protocolVersion": 2, "roomId": roomID, "requestId": requestID, "kind": "hello",
+            "deviceId": "device-desktop01", "endpointTicket": "ticket", "platform": "linux",
+            "capabilities": ["retarget-v1", "future-cap-v9"]
+        ])
+        guard case .hello(let desktopHello) = try IrohRPCMessageCodec.decode(desktopData) else {
+            Issue.record("Expected hello")
+            return
+        }
+        #expect(desktopHello.supportsRetarget == true)
+        #expect(desktopHello.supportsTaskPlans == false)
+        #expect(desktopHello.capabilities == ["retarget-v1", "future-cap-v9"])
+
+        let androidData = try JSONSerialization.data(withJSONObject: [
+            "protocolVersion": 2, "roomId": roomID, "requestId": requestID, "kind": "hello",
+            "deviceId": "device-android01", "endpointTicket": "ticket", "platform": "android",
+            "capabilities": ["timer-retarget-v1", "task-plans-v1"]
+        ])
+        guard case .hello(let androidHello) = try IrohRPCMessageCodec.decode(androidData) else {
+            Issue.record("Expected hello")
+            return
+        }
+        #expect(androidHello.supportsRetarget == true)
+        #expect(androidHello.supportsTaskPlans == true)
+
+        for invalidCaps in [
+            ["retarget-v1", "retarget-v1"],
+            [""],
+            [String(repeating: "a", count: 65)],
+            ["café"],
+            (0..<17).map { "cap-\($0)" }
+        ] as [Any] {
+            let bad = try JSONSerialization.data(withJSONObject: [
+                "protocolVersion": 2, "roomId": roomID, "requestId": requestID, "kind": "hello",
+                "deviceId": "device-bad00001", "endpointTicket": "ticket", "platform": "ios",
+                "capabilities": invalidCaps
+            ])
+            #expect(throws: IrohProtocolError.self) { _ = try IrohRPCMessageCodec.decode(bad) }
+        }
+    }
+
+    @Test func irohTaskPlanRecordsSyncWithWireCompatGateAndMergeIntoDayPlan() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("iroh-tp-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = IrohRoomStore(
+            fileURL: dir.appendingPathComponent("rooms.json"),
+            secretStore: MemoryIrohRoomSecretStore()
+        )
+        let secret = Data(0...31)
+        let roomID = try IrohProtocolV1.roomID(for: secret)
+        let task = try #require(FocusTask(title: "Plan taxes"))
+        var state = PersistedTimerState.fresh()
+        state.tasks = [task]
+        state.knownTasks = [task]
+        _ = try store.createRoom(
+            roomID: roomID, roomSecret: secret, name: "Sync Room", returnState: state,
+            genesis: IrohGenesis(
+                canonicalTimer: nil, history: [], tasks: [task], durationsMs: .defaults,
+                autoStartBreaks: false, selectedTaskId: nil, hlcWallMs: 0, hlcCounter: 0
+            )
+        )
+        let plan = TaskPlan(
+            taskId: task.id.uuidString.lowercased(), day: "2026-12-26", rank: 1024, estimate: 3,
+            editId: "01a0219e-0800-4101-8000-000000000001", updatedAtMs: 1_800_000_000_001
+        )
+        try store.captureTaskPlanEdits([plan], deviceID: state.deviceId)
+
+        let legacyInventory = try store.inventory(roomID: roomID, after: nil, limit: 100, includeTaskPlans: false)
+        #expect(!legacyInventory.entries.contains { $0.domain == .taskPlan })
+        let modernInventory = try store.inventory(roomID: roomID, after: nil, limit: 100, includeTaskPlans: true)
+        let planEntry = try #require(modernInventory.entries.first { $0.domain == .taskPlan })
+        #expect(throws: IrohProtocolError.self) {
+            _ = try store.operations(roomID: roomID, references: [planEntry.reference], includeTaskPlans: false)
+        }
+        let fetched = try store.operations(roomID: roomID, references: [planEntry.reference], includeTaskPlans: true)
+        #expect(fetched.count == 1)
+        #expect(store.taskPlanOperations(roomID: roomID).map(\.taskPlan) == [plan])
+
+        let remoteEdit = IrohOperationRecord(
+            domain: .taskPlan,
+            deviceId: "device-peer0001",
+            payload: .taskPlan(IrohTaskPlanOperation(
+                id: "01a0219e-0800-4101-8000-000000000002",
+                taskId: task.id.uuidString.lowercased(),
+                day: "2026-12-26",
+                rank: 2048,
+                estimate: 5,
+                updatedAtMs: 1_800_000_000_010
+            ))
+        )
+        let encodedRemote = try remoteEdit.canonicalBytes()
+        let decodedRemote = try JSONDecoder.api.decode(IrohOperationRecord.self, from: encodedRemote)
+        #expect(decodedRemote == remoteEdit)
+        _ = try store.insertRemoteRecords([remoteEdit], roomID: roomID)
+
+        var merged = DayPlanState()
+        try merged.mergeIrohPlans(
+            store.taskPlanOperations(roomID: roomID).map(\.taskPlan),
+            liveTaskIDs: [task.id.uuidString.lowercased()],
+            nowMs: 1_800_000_000_020,
+            core: try SharedCore.bundled()
+        )
+        #expect(merged.plans.first?.estimate == 5)
+        #expect(merged.plans.first?.rank == 2048)
+    }
+
+    @Test func onlineWaitRespectsBoundedTimeoutAndImmediateResolution() async {
+        let immediate = await IrohReplicationService.awaitOnline(
+            hasRelayURL: { true },
+            online: { try? await Task.sleep(for: .seconds(10)) },
+            timeout: .milliseconds(50)
+        )
+        #expect(immediate == true)
+
+        let timedOut = await IrohReplicationService.awaitOnline(
+            hasRelayURL: { false },
+            online: { try? await Task.sleep(for: .seconds(10)) },
+            timeout: .milliseconds(40)
+        )
+        #expect(timedOut == false)
+    }
+
+    @Test @MainActor func cloudSyncOmitsOpenEndedAgainstLegacyServerWithoutMutatingLocalState() async throws {
+        let suite = "open-ended-gating-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        FlowModePreference.setEnabled(true, in: defaults)
+
+        var seeded = PersistedTimerState.fresh()
+        seeded.cachedUser = TestFixtures.user
+        defaults.set(try JSONEncoder.api.encode(seeded), forKey: PersistedStateLoader.storageKey)
+
+        LegacyOpenEndedStub.reset()
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [LegacyOpenEndedStub.self]
+        let session = URLSession(configuration: config)
+        defer { session.cancelRequestsKeepingSessionValid() }
+        let anchor = Date(timeIntervalSince1970: 1_800_000_000)
+        let api = APIClient(
+            baseURL: try #require(URL(string: "https://legacy-openended.invalid")),
+            session: session,
+            keychain: StaticTokenStore(),
+            wallNow: { anchor },
+            uptime: { 100 }
+        )
+        let model = AppModel(
+            api: api,
+            defaults: defaults,
+            alarmScheduler: RecordingAlarmScheduler(),
+            now: { anchor },
+            uptime: { 100 }
+        )
+        await model.restore()
+        #expect(model.start() == true)
+        #expect(model.activeTimer?.isOpenEnded == true)
+        _ = await model.sync(force: true)
+        await model.stopCentralizedReplicationForTesting()
+
+        let payloads = LegacyOpenEndedStub.recordedSyncCommands()
+        #expect(!payloads.isEmpty)
+        let lastBatch = try #require(payloads.last)
+        let startCommand = try #require(lastBatch.first { ($0["type"] as? String) == "start" })
+        #expect(startCommand["openEnded"] == nil)
+    }
+
+    @Test(.exclusiveScenarios("unauthorized"))
+    @MainActor func expiredCloudSessionDoesNotLockOutFinishOrShowDuplicateModalAlert() async throws {
+        let suite = "expired-finish-unlock-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let anchor = Date(timeIntervalSince1970: 1_784_620_800)
+        var current = anchor
+
+        var seeded = TestFixtures.syncContractState(includesPendingOperations: false)
+        seeded.history = []
+        seeded.canonicalTimer = CanonicalTimer(
+            id: "expired-session-timer", taskId: nil, phase: .focus,
+            status: .running, plannedDurationMs: 60_000,
+            elapsedAtAnchorMs: 10_000, anchorAt: anchor, lastIntent: nil
+        )
+        seeded.localTimerOwners["expired-session-timer"] = seeded.deviceId
+        defaults.set(try JSONEncoder.api.encode(seeded), forKey: PersistedStateLoader.storageKey)
+        defaults.set(ReplicationMode.centralized.rawValue, forKey: "replication-mode-v1")
+
+        let session = TestFixtures.session(for: "unauthorized", resetsRecorder: false)
+        let model = AppModel(
+            api: APIClient(session: session, keychain: StaticTokenStore()),
+            defaults: defaults,
+            alarmScheduler: RecordingAlarmScheduler(),
+            now: { current },
+            uptime: { current.timeIntervalSince(anchor) + 100 }
+        )
+        model.setSceneActive(false)
+        current = anchor.addingTimeInterval(20)
+        model.setSceneActive(true)
+        await model.restore()
+
+        #expect(!model.isSignedIn)
+        #expect(model.syncAttention == .signInExpired)
+        #expect(model.errorMessage == nil, "Red banner already communicates expired session; avoid blocking modal alert")
+        #expect(model.testNeedsForegroundSync == false)
+        #expect(model.testForegroundSyncPending == false)
+        #expect(model.finish(at: current) == true)
+        #expect(model.completedFocusCount == 1)
+    }
+
+    @Test func settingsSyncAndPrivacyCopyAvoidStaleV1AndDuplicateIrohRows() throws {
+        let room = IrohRoomSnapshot(roomID: "room", roomName: "Desk", peerCount: 1, operationCount: 3, conflict: nil)
+        #expect(SettingsSyncCard.showsActiveRoomRow(mode: .iroh, activeRoom: room) == true)
+        #expect(SettingsSyncCard.showsSavedIrohRow(mode: .iroh, preferredRoom: room) == false)
+        #expect(SettingsSyncCard.showsSavedIrohRow(mode: .centralized, preferredRoom: room) == true)
+        #expect(SettingsSyncCard.showsSavedIrohRow(mode: .centralized, preferredRoom: nil) == false)
+
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let networkSource = try String(contentsOf: root.appendingPathComponent("Sources/Views/NetworkSectionView.swift"), encoding: .utf8)
+        #expect(!networkSource.contains("v1 has no member revocation"))
+        #expect(networkSource.contains("rooms have no member revocation"))
+
+        let settingsSource = try String(contentsOf: root.appendingPathComponent("Sources/Views/SettingsSyncSection.swift"), encoding: .utf8)
+        #expect(settingsSource.contains(".labelsHidden()"))
+    }
+}
+
+private final class LegacyOpenEndedStub: URLProtocol, @unchecked Sendable {
+    private static let lock = NSLock()
+    private nonisolated(unsafe) static var syncCommandBatches: [[[String: Any]]] = []
+
+    static func reset() {
+        lock.withLock { syncCommandBatches = [] }
+    }
+
+    static func recordedSyncCommands() -> [[[String: Any]]] {
+        lock.withLock { syncCommandBatches }
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        guard let url = request.url else { return }
+        if url.path == "/api/v1/me" {
+            let body = Data("""
+            {"user":{"id":"\(TestFixtures.user.id)","email":"\(TestFixtures.user.email)","name":"\(TestFixtures.user.name)","avatarUrl":"\(TestFixtures.user.avatarUrl)"},"csrfToken":"csrf"}
+            """.utf8)
+            respond(url: url, status: 200, headers: [:], body: body)
+            return
+        }
+        if url.path == "/api/v1/sync" {
+            let commands = decodedCommands()
+            Self.lock.withLock { Self.syncCommandBatches.append(commands) }
+            if commands.contains(where: { $0["openEnded"] != nil }) {
+                respond(url: url, status: 400, headers: [:], body: Data(#"{"error":"unknown field openEnded"}"#.utf8))
+                return
+            }
+            let acks: [[String: Any]] = commands.compactMap { cmd in
+                guard let id = cmd["id"] as? String else { return nil }
+                return ["commandId": id, "outcome": "applied", "reason": "applied"]
+            }
+            let body = try! JSONSerialization.data(withJSONObject: [
+                "serverTime": "2027-01-15T08:00:00.000Z",
+                "serverHlcWallMs": 1_800_000_000_000,
+                "serverHlcCounter": 1,
+                "canonicalHlcWallMs": 1_800_000_000_000,
+                "canonicalHlcCounter": 1,
+                "revision": 1,
+                "canonicalTimer": NSNull(),
+                "tasks": [],
+                "history": [],
+                "durationsMs": ["focus": 1_500_000, "short_break": 300_000, "long_break": 900_000],
+                "autoStartBreaks": false,
+                "selectedTaskId": NSNull(),
+                "acknowledgements": acks,
+                "taskAcknowledgements": [],
+                "durationAcknowledgements": [],
+                "autoStartAcknowledgements": [],
+                "selectedTaskAcknowledgements": []
+            ])
+            respond(url: url, status: 200, headers: [:], body: body)
+            return
+        }
+        respond(url: url, status: 200, headers: [:], body: Data("{}".utf8))
+    }
+
+    override func stopLoading() {}
+
+    private func decodedCommands() -> [[String: Any]] {
+        let data: Data?
+        if let body = request.httpBody {
+            data = body
+        } else if let stream = request.httpBodyStream {
+            stream.open()
+            defer { stream.close() }
+            var buffer = [UInt8](repeating: 0, count: 4_096)
+            var result = Data()
+            while true {
+                let count = stream.read(&buffer, maxLength: buffer.count)
+                if count <= 0 { break }
+                result.append(contentsOf: buffer.prefix(count))
+            }
+            data = result
+        } else {
+            data = nil
+        }
+        guard let data,
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let commands = json["commands"] as? [[String: Any]] else { return [] }
+        return commands
+    }
+
+    private func respond(url: URL, status: Int, headers: [String: String], body: Data) {
+        guard let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: headers) else { return }
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: body)
+        client?.urlProtocolDidFinishLoading(self)
+    }
 }

@@ -111,6 +111,10 @@ extension AppModel {
     private func executeTypedStartFocus(_ output: CoreStartParseOutput) async -> Bool {
         if let target = output.task {
             guard let taskID = await ensureOpenTask(for: target) else { return false }
+            let todayString = DayPlanState.localDayString(for: currentLocalDate)
+            if !dayPlanState.isPlannedToday(taskID, today: todayString) {
+                _ = planTask(taskID, position: .last)
+            }
             if selectedTaskID != taskID {
                 _ = selectFocusTask(taskID, from: .timerControls)
             }

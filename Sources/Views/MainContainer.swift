@@ -7,6 +7,7 @@ extension EnvironmentValues {
 struct MainContainer: View {
     let model: AppModel
     @State private var focusedTimer = false
+    @State private var backToItBreakPhase: TimerPhase?
     @AppStorage(DeviceRole.storageKey, store: DefaultStorageLocation.defaults)
     private var role = DeviceRole.full
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -34,8 +35,19 @@ struct MainContainer: View {
                     openSection(route)
                 }
             }
-            .modifier(SessionFeedback(model: model, selectedTab: activeTab, role: role))
-            .modifier(BreakNightScheme(model: model))
+            .modifier(SessionFeedback(
+                model: model,
+                selectedTab: activeTab,
+                role: role,
+                backToItBreakPhase: $backToItBreakPhase
+            ))
+            .modifier(BreakNightScheme(model: model, backToItBreakPhase: backToItBreakPhase))
+            .onChange(of: role) { previous, current in
+                if previous != .full, current == .full {
+                    let next = Self.tabAfterExitingDeviceRole(currentTab: activeTab)
+                    if next != activeTab { openSection(next) }
+                }
+            }
             .disabled(model.isHistoryResolutionBlocking)
             .confirmationDialog(
                 "Switch to \(model.pendingAccountSwitchUser?.email ?? "this account")?",
@@ -107,13 +119,23 @@ struct MainContainer: View {
 #endif
     }
 
+    static func tabAfterExitingDeviceRole(currentTab: MainTab) -> MainTab {
+        currentTab == .settings ? .today : currentTab
+    }
+
+    private func returnToEverything() {
+        let next = Self.tabAfterExitingDeviceRole(currentTab: activeTab)
+        if next != activeTab { openSection(next) }
+        role = .full
+    }
+
     /// The role only changes what this device shows; it never sends a command.
     @ViewBuilder
     private var roleContent: some View {
         switch role {
         case .full: platformContent
-        case .dial: DeviceClockScreen(model: model) { role = .full }
-        case .remote: DeviceRemoteScreen(model: model) { role = .full }
+        case .dial: DeviceClockScreen(model: model, leave: returnToEverything)
+        case .remote: DeviceRemoteScreen(model: model, leave: returnToEverything)
         }
     }
 

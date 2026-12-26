@@ -3909,12 +3909,12 @@
         }
       }
     },
-    "Peers may see each other's IP addresses. Relays keep content encrypted but can observe endpoint IDs, addresses, timing, and traffic volume. Anyone with an invite has full room access; v1 has no member revocation.": {
+    "Peers may see each other's IP addresses. Relays keep content encrypted but can observe endpoint IDs, addresses, timing, and traffic volume. Anyone with an invite has full room access; rooms have no member revocation.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Peers may see each other's IP addresses. Relays keep content encrypted but can observe endpoint IDs, addresses, timing, and traffic volume. Anyone with an invite has full room access; v1 has no member revocation."
+            "value": "Peers may see each other's IP addresses. Relays keep content encrypted but can observe endpoint IDs, addresses, timing, and traffic volume. Anyone with an invite has full room access; rooms have no member revocation."
           }
         }
       }
@@ -6084,6 +6084,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Type above or drag a task here to plan today."
+          }
+        }
+      }
+    },
+    "Type to start or drag a task here to plan your day.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Type to start or drag a task here to plan your day."
           }
         }
       }

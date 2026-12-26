@@ -525,7 +525,16 @@ struct TimerControls: View {
         glass: Bool,
         glassID: GlassControlID
     ) -> some View {
-        if #available(iOS 26, macOS 26, *), glass {
+#if os(macOS)
+        if prominent {
+            button
+                .buttonStyle(MacOSPrimaryActionButtonStyle())
+                .controlSize(compact ? .regular : .large)
+        } else {
+            styledSecondaryButton(button, glass: glass, glassID: glassID)
+        }
+#else
+        if #available(iOS 26, *), glass {
             if prominent {
                 // Keep the prominent button out of GlassEffectContainer's
                 // matched-geometry pool: it stays mounted across every state
@@ -536,20 +545,40 @@ struct TimerControls: View {
                     .foregroundStyle(prominentText)
                     .controlSize(compact ? .regular : .large)
             } else {
-                let morphID = Self.morphID(for: glassID)
-                button
-                    .buttonStyle(.glass)
-                    .tint(PomodoroughTheme.porcelain.opacity(0.16))
-                    .foregroundStyle(glassSecondaryText)
-                    .controlSize(compact ? .regular : .large)
-                    .glassEffectID(morphID, in: glassNamespace)
-                    .glassEffectTransition(reduceMotion ? .identity : .matchedGeometry)
+                styledSecondaryButton(button, glass: glass, glassID: glassID)
             }
+        } else if prominent {
+            button
+                .buttonStyle(.borderedProminent)
+                .tint(PrimaryActionStyle.fill)
+                .foregroundStyle(prominentText)
+                .controlSize(compact ? .regular : .large)
+        } else {
+            styledSecondaryButton(button, glass: false, glassID: glassID)
+        }
+#endif
+    }
+
+    @ViewBuilder
+    private func styledSecondaryButton<Content: View>(
+        _ button: Content,
+        glass: Bool,
+        glassID: GlassControlID
+    ) -> some View {
+        if #available(iOS 26, macOS 26, *), glass {
+            let morphID = Self.morphID(for: glassID)
+            button
+                .buttonStyle(.glass)
+                .tint(PomodoroughTheme.porcelain.opacity(0.16))
+                .foregroundStyle(glassSecondaryText)
+                .controlSize(compact ? .regular : .large)
+                .glassEffectID(morphID, in: glassNamespace)
+                .glassEffectTransition(reduceMotion ? .identity : .matchedGeometry)
         } else {
             button
                 .buttonStyle(.borderedProminent)
-                .tint(prominent ? PrimaryActionStyle.fill : PomodoroughTheme.sky)
-                .foregroundStyle(prominent ? prominentText : secondaryFallbackText)
+                .tint(PomodoroughTheme.sky)
+                .foregroundStyle(secondaryFallbackText)
                 .controlSize(compact ? .regular : .large)
         }
     }

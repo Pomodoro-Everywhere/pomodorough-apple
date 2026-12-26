@@ -289,6 +289,7 @@ final class AccountSynchronization {
 
     func sendSync(
         _ plan: SyncPlan, state: PersistedTimerState,
+        omitOpenEnded: Bool = false,
         willSend: @MainActor () -> Void = {}
     ) async throws -> TimedHTTPResponse<SyncResponse> {
         guard !plan.legacyDependencyReviewRequired else { throw LegacyTimerDependencyReview.required }
@@ -297,7 +298,7 @@ final class AccountSynchronization {
         try validateSyncRequest(plan.request, state: state)
         // From this point, actor suspension or transport failure cannot prove non-delivery.
         willSend()
-        return try await api.sync(plan.request)
+        return try await api.sync(plan.request, omitOpenEnded: omitOpenEnded)
     }
 
     private func validateSyncRequest(_ request: SyncRequest, state: PersistedTimerState) throws {
@@ -507,10 +508,11 @@ extension AccountSynchronization {
     }
 
     func sendBootstrapResolution(
-        _ request: BootstrapResolveRequest, state: PersistedTimerState
+        _ request: BootstrapResolveRequest, state: PersistedTimerState,
+        omitOpenEnded: Bool = false
     ) async throws -> TimedHTTPResponse<BootstrapResponse> {
         try validateBootstrapRequest(request, state: state)
-        return try await api.resolveBootstrap(request)
+        return try await api.resolveBootstrap(request, omitOpenEnded: omitOpenEnded)
     }
 
     func reconcileBootstrapResolution(

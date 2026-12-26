@@ -93,6 +93,111 @@ enum IrohOperationPayload: Equatable, Sendable {
     case duration(DurationOperation)
     case autoStart(IrohAutoStartOperation)
     case selectedTask(IrohSelectedTaskOperation)
+    case taskPlan(IrohTaskPlanOperation)
+}
+
+struct IrohTaskPlanOperation: Codable, Equatable, Sendable {
+    let id: String
+    let taskId: String
+    let day: String?
+    let rank: Int64?
+    let estimate: Int?
+    let updatedAtMs: Int64
+
+    init(
+        id: String,
+        taskId: String,
+        day: String?,
+        rank: Int64?,
+        estimate: Int?,
+        updatedAtMs: Int64
+    ) {
+        self.id = id
+        self.taskId = taskId
+        self.day = day
+        self.rank = rank
+        self.estimate = estimate
+        self.updatedAtMs = updatedAtMs
+    }
+
+    init(_ plan: TaskPlan) {
+        id = plan.editId
+        taskId = plan.taskId
+        day = plan.day
+        rank = plan.day == nil ? nil : plan.rank
+        estimate = plan.estimate
+        updatedAtMs = plan.updatedAtMs
+    }
+
+    var taskPlan: TaskPlan {
+        TaskPlan(
+            taskId: taskId,
+            day: day,
+            rank: rank ?? 0,
+            estimate: estimate,
+            editId: id,
+            updatedAtMs: updatedAtMs
+        )
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, taskId, day, rank, estimate, updatedAtMs
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        guard values.contains(.day), values.contains(.rank), values.contains(.estimate) else {
+            throw DecodingError.keyNotFound(
+                CodingKeys.day,
+                .init(codingPath: values.codingPath, debugDescription: "Task plan requires day, rank, and estimate.")
+            )
+        }
+        id = try values.decode(String.self, forKey: .id)
+        taskId = try values.decode(String.self, forKey: .taskId)
+        day = try values.decodeIfPresent(String.self, forKey: .day)
+        rank = try values.decodeIfPresent(Int64.self, forKey: .rank)
+        estimate = try values.decodeIfPresent(Int.self, forKey: .estimate)
+        updatedAtMs = try values.decode(Int64.self, forKey: .updatedAtMs)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(id, forKey: .id)
+        try values.encode(taskId, forKey: .taskId)
+        if let day { try values.encode(day, forKey: .day) } else { try values.encodeNil(forKey: .day) }
+        if let rank { try values.encode(rank, forKey: .rank) } else { try values.encodeNil(forKey: .rank) }
+        if let estimate {
+            try values.encode(estimate, forKey: .estimate)
+        } else {
+            try values.encodeNil(forKey: .estimate)
+        }
+        try values.encode(updatedAtMs, forKey: .updatedAtMs)
+    }
+
+    var isValid: Bool {
+        IrohProtocolV1.isValidIdentifier(id)
+            && IrohProtocolV1.isValidTaskID(taskId)
+            && Self.isValidDay(day)
+            && (rank.map { (-WireBounds.maxSafeInteger...WireBounds.maxSafeInteger).contains($0) } ?? true)
+            && (estimate.map { (1...12).contains($0) } ?? true)
+            && WireBounds.containsUnsigned(updatedAtMs)
+    }
+
+    static func isValidDay(_ value: String?) -> Bool {
+        guard let value else { return true }
+        let bytes = Array(value.utf8)
+        guard bytes.count == 10, bytes[4] == 45, bytes[7] == 45 else { return false }
+        let digitIndices = [0, 1, 2, 3, 5, 6, 8, 9]
+        guard digitIndices.allSatisfy({ (48...57).contains(bytes[$0]) }) else { return false }
+        let parts = value.split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3, (1...12).contains(parts[1]), (1...31).contains(parts[2]) else { return false }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0) ?? .gmt
+        let components = DateComponents(year: parts[0], month: parts[1], day: parts[2])
+        guard let date = calendar.date(from: components) else { return false }
+        let roundTrip = calendar.dateComponents([.year, .month, .day], from: date)
+        return roundTrip.year == parts[0] && roundTrip.month == parts[1] && roundTrip.day == parts[2]
+    }
 }
 
 struct IrohAutoStartOperation: Codable, Equatable, Sendable {
@@ -204,6 +309,7 @@ struct IrohOperationRecord: Codable, Equatable, Sendable {
         case .duration(let value): value.id
         case .autoStart(let value): value.id
         case .selectedTask(let value): value.id
+        case .taskPlan(let value): value.id
         }
     }
 
@@ -215,6 +321,7 @@ struct IrohOperationRecord: Codable, Equatable, Sendable {
         case .duration(let value): (value.hlcWallMs, value.hlcCounter)
         case .autoStart(let value): (value.hlcWallMs, value.hlcCounter)
         case .selectedTask(let value): (value.hlcWallMs, value.hlcCounter)
+        case .taskPlan(let value): (value.updatedAtMs, 0)
         }
     }
 
@@ -246,6 +353,8 @@ struct IrohOperationRecord: Codable, Equatable, Sendable {
         case (.autoStart, .autoStart(let value)):
             return value.isValid
         case (.selectedTask, .selectedTask(let value)):
+            return value.isValid
+        case (.taskPlan, .taskPlan(let value)):
             return value.isValid
         default:
             return false
@@ -317,6 +426,8 @@ struct IrohOperationRecord: Codable, Equatable, Sendable {
             payload = .autoStart(try values.decode(IrohAutoStartOperation.self, forKey: .operation))
         case .selectedTask:
             payload = .selectedTask(try values.decode(IrohSelectedTaskOperation.self, forKey: .operation))
+        case .taskPlan:
+            payload = .taskPlan(try values.decode(IrohTaskPlanOperation.self, forKey: .operation))
         }
     }
 
@@ -331,6 +442,7 @@ struct IrohOperationRecord: Codable, Equatable, Sendable {
         case .duration(let value): try values.encode(value, forKey: .operation)
         case .autoStart(let value): try values.encode(value, forKey: .operation)
         case .selectedTask(let value): try values.encode(value, forKey: .operation)
+        case .taskPlan(let value): try values.encode(value, forKey: .operation)
         }
     }
 

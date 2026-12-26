@@ -98,6 +98,42 @@ struct DayPlanState: Codable, Equatable, Sendable {
         plans = merged
     }
 
+    mutating func mergeIrohPlans(
+        _ remoteEdits: [TaskPlan],
+        liveTaskIDs: Set<String>,
+        nowMs: Int64,
+        core: SharedCore
+    ) throws {
+        let sortedLive = Set(liveTaskIDs.map { $0.lowercased() }).sorted()
+        var current: [TaskPlan] = []
+        for round in Self.distinctTaskRounds(from: remoteEdits) {
+            current = try Self.mergeInChunks(
+                serverPlans: current,
+                remaining: round,
+                liveTaskIDs: sortedLive,
+                nowMs: nowMs,
+                core: core
+            )
+        }
+        plans = current
+        pendingEdits = [:]
+    }
+
+    private static func distinctTaskRounds(from edits: [TaskPlan]) -> [[TaskPlan]] {
+        var grouped: [String: [TaskPlan]] = [:]
+        for edit in edits {
+            grouped[edit.taskId.lowercased(), default: []].append(edit)
+        }
+        let keys = grouped.keys.sorted()
+        let maxDepth = grouped.values.map(\.count).max() ?? 0
+        return (0..<maxDepth).map { depth in
+            keys.compactMap { key in
+                let list = grouped[key] ?? []
+                return depth < list.count ? list[depth] : nil
+            }
+        }
+    }
+
     private static func mergeInChunks(
         serverPlans: [TaskPlan],
         remaining: [TaskPlan],

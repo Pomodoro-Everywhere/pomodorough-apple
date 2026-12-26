@@ -104,6 +104,38 @@ enum IrohDomain: String, Codable, CaseIterable, Sendable {
     case duration
     case autoStart
     case selectedTask
+    case taskPlan
+}
+
+enum IrohCapabilities {
+    static let retargetV1 = "retarget-v1"
+    static let timerRetargetV1 = "timer-retarget-v1"
+    static let taskPlansV1 = "task-plans-v1"
+    static let advertised = [retargetV1, taskPlansV1]
+    static let maxCount = 16
+    static let maxBytes = 64
+
+    static func isValidCapability(_ value: String) -> Bool {
+        let bytes = Array(value.utf8)
+        guard (1...maxBytes).contains(bytes.count) else { return false }
+        return bytes.allSatisfy { (0x20...0x7E).contains($0) }
+    }
+
+    static func isValidList(_ values: [String]?) -> Bool {
+        guard let values else { return true }
+        return values.count <= maxCount
+            && Set(values).count == values.count
+            && values.allSatisfy(isValidCapability)
+    }
+
+    static func supportsRetarget(_ capabilities: [String]?) -> Bool {
+        guard let capabilities else { return false }
+        return capabilities.contains(retargetV1) || capabilities.contains(timerRetargetV1)
+    }
+
+    static func supportsTaskPlans(_ capabilities: [String]?) -> Bool {
+        capabilities?.contains(taskPlansV1) == true
+    }
 }
 
 struct IrohInventoryReference: Codable, Equatable, Hashable, Sendable {
@@ -128,6 +160,32 @@ struct IrohHello: Codable, Equatable, Sendable {
     let endpointTicket: String
     let platform: String
     let displayName: String?
+    let capabilities: [String]?
+
+    init(
+        protocolVersion: Int,
+        roomId: String,
+        requestId: String,
+        kind: String,
+        deviceId: String,
+        endpointTicket: String,
+        platform: String,
+        displayName: String?,
+        capabilities: [String]? = nil
+    ) {
+        self.protocolVersion = protocolVersion
+        self.roomId = roomId
+        self.requestId = requestId
+        self.kind = kind
+        self.deviceId = deviceId
+        self.endpointTicket = endpointTicket
+        self.platform = platform
+        self.displayName = displayName
+        self.capabilities = capabilities
+    }
+
+    var supportsRetarget: Bool { IrohCapabilities.supportsRetarget(capabilities) }
+    var supportsTaskPlans: Bool { IrohCapabilities.supportsTaskPlans(capabilities) }
 }
 
 struct IrohInventoryRequest: Codable, Equatable, Sendable {

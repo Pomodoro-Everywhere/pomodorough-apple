@@ -55,6 +55,53 @@ struct TodayScreenTests {
         #expect(TodayFinishedSessions.timeLabel(for: lateEstimated) == lateEnd.formatted(date: .omitted, time: .shortened))
     }
 
+    @Test func finishedSessionsExcludeCancelledAndSupersededMatchingMountains() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "UTC"))
+        let day = try #require(calendar.date(from: DateComponents(year: 2026, month: 12, day: 26, hour: 12)))
+        let completed = HistoryItem(
+            id: "done-1", timerId: "t1", commandId: nil, taskId: nil, phase: .focus,
+            status: "completed", plannedDurationMs: 1_500_000,
+            completedAt: day, endedAt: day, elapsedMs: 1_500_000
+        )
+        let cancelled = HistoryItem(
+            id: "cancel-1", timerId: "t2", commandId: nil, taskId: nil, phase: .focus,
+            status: "cancelled", plannedDurationMs: 1_500_000,
+            completedAt: nil, endedAt: day, elapsedMs: 60_000
+        )
+        let superseded = HistoryItem(
+            id: "sup-1", timerId: "t3", commandId: nil, taskId: nil, phase: .focus,
+            status: "superseded", plannedDurationMs: 1_500_000,
+            completedAt: nil, endedAt: day, elapsedMs: 60_000
+        )
+        let visible = TodayFinishedSessions.items(from: [completed, cancelled, superseded], on: day, calendar: calendar)
+        #expect(visible.map(\.id) == ["done-1"])
+    }
+
+    @Test func wideLayoutCopyInlineHeaderNowLineAndExitDeviceRoleRules() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "UTC"))
+        let staleNow = try #require(calendar.date(from: DateComponents(year: 2026, month: 12, day: 26, hour: 10, minute: 5)))
+        let finishedAt = try #require(calendar.date(from: DateComponents(year: 2026, month: 12, day: 26, hour: 10, minute: 6)))
+        let finished = HistoryItem(
+            id: "f1", timerId: "t1", commandId: nil, taskId: nil, phase: .focus,
+            status: "completed", plannedDurationMs: 1_500_000,
+            completedAt: finishedAt, endedAt: finishedAt, elapsedMs: 1_500_000
+        )
+        #expect(TodayScreen.nowLineDate(now: staleNow, history: [finished], calendar: calendar) == finishedAt)
+
+        #expect(TodayTaskListSection.emptyPlanPrompt(wide: true) == "Type to start or drag a task here to plan your day.")
+        #expect(TodayTaskListSection.emptyPlanPrompt(wide: false) == "Type above or drag a task here to plan today.")
+#if os(macOS)
+        #expect(TodayScreen.showsInlineHeader == false)
+#else
+        #expect(TodayScreen.showsInlineHeader == true)
+#endif
+        #expect(MainContainer.tabAfterExitingDeviceRole(currentTab: .settings) == .today)
+        #expect(MainContainer.tabAfterExitingDeviceRole(currentTab: .today) == .today)
+        #expect(MainContainer.tabAfterExitingDeviceRole(currentTab: .mountains) == .mountains)
+    }
+
     @Test func layoutHelpersScaleProportionallyWithoutFixedSizes() {
         let phone = CGSize(width: 390, height: 844)
         let wide = CGSize(width: 1180, height: 820)

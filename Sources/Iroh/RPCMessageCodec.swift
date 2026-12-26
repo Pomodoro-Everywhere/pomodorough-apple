@@ -25,13 +25,15 @@ enum IrohRPCMessageCodec {
         try IrohRPCMessageValidation.exactKeys(object, required: [
             "protocolVersion", "roomId", "requestId", "kind", "deviceId",
             "endpointTicket", "platform"
-        ], optional: ["displayName"])
+        ], optional: ["displayName", "capabilities"])
+        try IrohRPCMessageValidation.validateCapabilities(object["capabilities"])
         let value = try JSONDecoder.api.decode(IrohHello.self, from: data)
         guard value.kind == "hello",
               IrohProtocolV1.isValidIdentifier(value.deviceId),
               value.endpointTicket.utf8.count <= IrohProtocolV1.maxEndpointTicketBytes,
               ["ios", "macos", "android", "linux", "windows"].contains(value.platform),
-              IrohProtocolV1.isValidDisplayName(value.displayName) else {
+              IrohProtocolV1.isValidDisplayName(value.displayName),
+              IrohCapabilities.isValidList(value.capabilities) else {
             throw IrohProtocolError.invalidMessage("hello fields are invalid")
         }
         return .hello(value)

@@ -59,13 +59,31 @@ struct DeviceRolePicker: View {
     private var role = DeviceRole.full
 
     var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack {
+                Text("This device is")
+                    .font(.headline)
+                Spacer(minLength: 12)
+                rolePicker
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                Text("This device is")
+                    .font(.headline)
+                rolePicker
+            }
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.background, in: .rect(cornerRadius: 22))
+    }
+
+    private var rolePicker: some View {
         Picker("This device is", selection: $role) {
             ForEach(DeviceRole.allCases) { Text($0.title).tag($0) }
         }
+        .labelsHidden()
+        .accessibilityLabel("This device is")
         .accessibilityIdentifier("device-role")
-        .padding()
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.background, in: .rect(cornerRadius: 22))
     }
 }
 

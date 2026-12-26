@@ -151,13 +151,21 @@ extension AppModel {
             dayPlanState.applyLocalOutput(output)
             if markAdopted { dayPlanState.adoptedLegacyBoard = true }
             saveDayPlanState()
-            if replicationMode == .centralized, isSignedIn, !output.edits.isEmpty {
-                Task { await sync(force: true) }
+            if !output.edits.isEmpty {
+                propagateDayPlanEdits(output.edits)
             }
             return true
         } catch {
             Self.dayPlanLogger.error("planDay failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
             return false
+        }
+    }
+
+    private func propagateDayPlanEdits(_ edits: [TaskPlan]) {
+        if replicationMode == .centralized, isSignedIn {
+            Task { await sync(force: true) }
+        } else if replicationMode == .iroh {
+            captureIrohDayPlanEdits(edits)
         }
     }
 

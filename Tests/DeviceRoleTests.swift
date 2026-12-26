@@ -79,5 +79,7 @@ struct DeviceRoleTests {
         #expect(screenSource.contains(".neutralGlassButtonStyle()"))
         #expect(!screenSource.contains(".buttonStyle(.bordered)"))
         #expect(screenSource.contains(".idleDisplaySleepDisabled"))
+        #expect(roleSource.contains(#"Text("This device is")"#))
+        #expect(roleSource.contains(".labelsHidden()"))
     }
 }

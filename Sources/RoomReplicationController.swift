@@ -38,6 +38,17 @@ final class RoomReplicationController {
     struct ServiceHandlers: Sendable {
         let status: IrohReplicationService.StatusHandler
         let projection: IrohReplicationService.ProjectionHandler
+        let ticketUpdated: IrohReplicationService.TicketHandler
+
+        init(
+            status: @escaping IrohReplicationService.StatusHandler,
+            projection: @escaping IrohReplicationService.ProjectionHandler,
+            ticketUpdated: @escaping IrohReplicationService.TicketHandler = { _, _ in }
+        ) {
+            self.status = status
+            self.projection = projection
+            self.ticketUpdated = ticketUpdated
+        }
     }
 
     struct Dependencies {
@@ -76,8 +87,23 @@ final class RoomReplicationController {
         status: { [weak self] status in self?.eventHandler(.statusChanged(status)) },
         projection: { [weak self] roomID, state in
             self?.eventHandler(.projectionReceived(.init(roomID: roomID, state: state)))
+        },
+        ticketUpdated: { [weak self] roomID, ticket in
+            self?.handleDiscoveredTicket(roomID: roomID, ticket: ticket)
         }
     ))
+
+    private func handleDiscoveredTicket(roomID: String, ticket: String) {
+        guard mode == .iroh,
+              let room = dependencies.roomStore.activeSnapshot,
+              room.roomID == roomID,
+              room.conflict == nil,
+              let secret = dependencies.roomStore.activeRoomSecret,
+              let invite = try? dependencies.encodeInvite(room.roomID, room.roomName, ticket, secret) else {
+            return
+        }
+        eventHandler(.inviteRefreshed(roomID: roomID, invite: invite))
+    }
 
     init(
         mode: ReplicationMode,

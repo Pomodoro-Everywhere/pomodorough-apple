@@ -38,6 +38,11 @@ struct RealBreakTests {
         #expect(TimerBackdrop.bottomEdgeColor(for: .dark, night: short) == DialSpec.shortBreak.page.color)
         #expect(TimerBackdrop.bottomEdgeColor(for: .light, night: long) == DialSpec.longBreak.page.color)
         #expect(TimerBackdrop.nightColors(short) == [short.page.color, short.surface.color, short.page.color])
+        #expect(BreakNight.effectivePhase(activeTimer: nil, backToItBreakPhase: .shortBreak) == .shortBreak)
+        #expect(BreakNight.effectivePhase(activeTimer: nil, backToItBreakPhase: .longBreak) == .longBreak)
+        #expect(BreakNight.effectivePhase(activeTimer: nil, backToItBreakPhase: .focus) == nil)
+        let runningFocus = TestFixtures.timer(status: .running, elapsed: 0, phase: .focus, timerID: "f")
+        #expect(BreakNight.effectivePhase(activeTimer: runningFocus, backToItBreakPhase: .shortBreak) == .focus)
     }
 
     @Test func nightFollowsTheDialTransitionUnlessMotionIsReduced() {

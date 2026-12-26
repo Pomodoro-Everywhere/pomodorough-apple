@@ -536,10 +536,48 @@ final class IrohRoomStore: @unchecked Sendable {
         }
     }
 
+    func captureTaskPlanEdits(_ edits: [TaskPlan], deviceID: String) throws {
+        guard !edits.isEmpty else { return }
+        try lock.withLock {
+            try ensureAvailableLocked()
+            guard let roomID = state.activeRoomID, let index = roomIndexLocked(roomID) else {
+                throw IrohProtocolError.unavailable("No Iroh room is active.")
+            }
+            guard state.rooms[index].conflict == nil else { throw IrohProtocolError.immutableConflict }
+            let records = edits.map {
+                IrohOperationRecord(
+                    domain: .taskPlan,
+                    deviceId: deviceID,
+                    payload: .taskPlan(IrohTaskPlanOperation($0))
+                )
+            }
+            let existing = state.rooms[index]
+            try detectCapturedConflict(records, existing: existing, index: index)
+            let updated = try inserting(records, into: existing)
+            try committingLocked { state.rooms[index] = updated }
+        }
+    }
+
+    func taskPlanOperations(roomID: String? = nil) -> [IrohTaskPlanOperation] {
+        lock.withLock {
+            let targetID = roomID ?? state.activeRoomID
+            guard let targetID,
+                  let room = state.rooms.first(where: { $0.roomID == targetID }) else { return [] }
+            return room.records
+                .compactMap { stored -> (IrohOperationRecord, IrohTaskPlanOperation)? in
+                    guard case .taskPlan(let operation) = stored.record.payload else { return nil }
+                    return (stored.record, operation)
+                }
+                .sorted { IrohRoomProjection.precedes($0.0, $1.0) }
+                .map(\.1)
+        }
+    }
+
     func inventory(
         roomID: String,
         after: String?,
-        limit: Int
+        limit: Int,
+        includeTaskPlans: Bool = true
     ) throws -> (entries: [IrohInventoryEntry], next: String?) {
         try lock.withLock {
             try ensureAvailableLocked()
@@ -547,23 +585,11 @@ final class IrohRoomStore: @unchecked Sendable {
                   let room = state.rooms.first(where: { $0.roomID == roomID }) else {
                 throw IrohProtocolError.invalidMessage("inventory request is invalid")
             }
-            let ordered = room.records.map {
-                IrohInventoryEntry(domain: $0.record.domain, id: $0.record.id, digest: $0.digest)
-            }.sorted(by: Self.inventoryPrecedes)
-            let start: Int
-            if let after {
-                guard let separator = after.firstIndex(of: "\0"),
-                      let domain = IrohDomain(rawValue: String(after[..<separator])) else {
-                    throw IrohProtocolError.invalidMessage("inventory cursor is invalid")
-                }
-                let id = String(after[after.index(after: separator)...])
-                let cursor = IrohInventoryReference(domain: domain, id: id)
-                start = ordered.firstIndex { entry in
-                    Self.referencePrecedes(cursor, entry.reference)
-                } ?? ordered.endIndex
-            } else {
-                start = ordered.startIndex
-            }
+            let ordered = room.records
+                .filter { includeTaskPlans || $0.record.domain != .taskPlan }
+                .map { IrohInventoryEntry(domain: $0.record.domain, id: $0.record.id, digest: $0.digest) }
+                .sorted(by: Self.inventoryPrecedes)
+            let start = try inventoryStartIndex(in: ordered, after: after)
             let end = min(ordered.endIndex, start + limit)
             let page = Array(ordered[start..<end])
             let next = end < ordered.endIndex ? page.last.map(Self.cursor) : nil
@@ -571,9 +597,26 @@ final class IrohRoomStore: @unchecked Sendable {
         }
     }
 
+    private func inventoryStartIndex(
+        in ordered: [IrohInventoryEntry],
+        after: String?
+    ) throws -> Int {
+        guard let after else { return ordered.startIndex }
+        guard let separator = after.firstIndex(of: "\0"),
+              let domain = IrohDomain(rawValue: String(after[..<separator])) else {
+            throw IrohProtocolError.invalidMessage("inventory cursor is invalid")
+        }
+        let cursor = IrohInventoryReference(
+            domain: domain,
+            id: String(after[after.index(after: separator)...])
+        )
+        return ordered.firstIndex { Self.referencePrecedes(cursor, $0.reference) } ?? ordered.endIndex
+    }
+
     func operations(
         roomID: String,
-        references: [IrohInventoryReference]
+        references: [IrohInventoryReference],
+        includeTaskPlans: Bool = true
     ) throws -> [IrohOperationRecord] {
         try lock.withLock {
             try ensureAvailableLocked()
@@ -585,6 +628,9 @@ final class IrohRoomStore: @unchecked Sendable {
             }
             let byReference = recordLookup(for: room.records)
             let records = try references.map { reference in
+                guard includeTaskPlans || reference.domain != .taskPlan else {
+                    throw IrohProtocolError.notFound
+                }
                 guard let stored = byReference[reference] else { throw IrohProtocolError.notFound }
                 return stored.record
             }
@@ -637,6 +683,7 @@ final class IrohRoomStore: @unchecked Sendable {
             try ensureAvailableLocked()
             guard peer.endpointTicket.utf8.count <= IrohProtocolV1.maxEndpointTicketBytes,
                   IrohProtocolV1.isValidDisplayName(peer.displayName),
+                  IrohCapabilities.isValidList(peer.capabilities),
                   let index = roomIndexLocked(roomID) else {
                 throw IrohProtocolError.invalidMessage("peer metadata is invalid")
             }
@@ -648,6 +695,7 @@ final class IrohRoomStore: @unchecked Sendable {
                 if existing.endpointTicket == peer.endpointTicket,
                    existing.deviceID == peer.deviceID,
                    existing.displayName == peer.displayName,
+                   existing.capabilities == peer.capabilities,
                    let persistedSeen = persistedPeerLastSeen[key],
                    let updatedSeen = peer.lastSeenAt,
                    abs(updatedSeen.timeIntervalSince(persistedSeen)) < Self.peerLastSeenPersistInterval {
