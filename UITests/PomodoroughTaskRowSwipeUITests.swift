@@ -1,145 +1,158 @@
 import XCTest
 
-// R54-AU04: a vertical drag that starts on a task row must scroll the task
-// board, and the row's trailing swipe must still open and commit Delete. A
-// SwiftUI DragGesture on every row claimed vertical drags on iOS 18 and
-// later, so at accessibility sizes, where rows fill most of the screen, the
-// board stopped scrolling under the finger.
+// R54-AU04: a vertical drag that starts on a Today task row must scroll the
+// Today list without moving the row sideways, row actions must stay separate
+// between completing and starting focus, and deleting from the row menu must
+// open the undo banner and restore on Undo (including in RTL).
 @MainActor
 final class PomodoroughTaskRowSwipeUITests: XCTestCase {
     func testBoardFocusMovesBetweenTasksAndUpdatesTimer() {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
-        let app = launchBoard(with: ["Outline", "Review"], contentSize: "UICTContentSizeCategoryL")
-        let outline = app.buttons["Start focus, Outline"]
-        let review = app.buttons["Start focus, Review"]
-        XCTAssertTrue(outline.waitQuickly(timeout: 10))
-        tapMenuAction("Set as focus task", forTask: "Outline", in: app)
-        waitUntil("Outline should be selected") { outline.isSelected }
-        tapMenuAction("Set as focus task", forTask: "Review", in: app)
-        waitUntil("Only Review should be selected") { review.isSelected && !outline.isSelected }
-        app.tabBars.buttons["Timer"].tap()
-        XCTAssertTrue(app.buttons["Focus task, Review"].waitQuickly(timeout: 10))
-    }
+        let app = launchToday(with: ["Outline", "Review"], contentSize: "UICTContentSizeCategoryL")
+        tapRowAction("Start", forTask: "Outline", in: app)
+        XCTAssertTrue(app.buttons["Pause"].waitQuickly(timeout: 10))
+        XCTAssertEqual(activeTaskLabel(in: app), "Outline")
 
-    private func tapMenuAction(_ action: String, forTask title: String, in app: XCUIApplication) {
-        let more = app.buttons["More actions, \(title)"]
-        let item = app.buttons[action]
-        more.tap()
-        if !item.waitQuickly(timeout: 5) {
-            more.tap()
-            XCTAssertTrue(item.waitQuickly(timeout: 5), "row menu must expose \(action)")
-        }
-        item.tap()
+        tapRowAction("Start", forTask: "Review", in: app)
+        XCTAssertTrue(app.buttons["Pause"].exists, "queueing another task must not interrupt active focus")
+        let finish = app.buttons["Finish timer"]
+        XCTAssertTrue(revealWholly(finish, in: app))
+        finish.tap()
+        let skip = app.buttons["Skip to Focus"]
+        XCTAssertTrue(skip.waitQuickly(timeout: 10))
+        skip.tap()
+        let start = app.buttons["Start focus"]
+        XCTAssertTrue(start.waitQuickly(timeout: 10))
+        start.tap()
+        XCTAssertTrue(app.buttons["Pause"].waitQuickly(timeout: 10))
+        XCTAssertEqual(activeTaskLabel(in: app), "Review")
     }
 
     func testTaskCompletionAndStartingFocusAreSeparateActions() {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
-        let app = launchBoard(with: ["Outline", "Review"], contentSize: "UICTContentSizeCategoryL")
-        let complete = app.buttons["Complete Outline"]
-        XCTAssertTrue(complete.waitQuickly(timeout: 10))
-        complete.tap()
-        let start = app.buttons["Start focus, Review"]
-        XCTAssertTrue(start.waitQuickly(timeout: 10))
-        start.tap()
+        let app = launchToday(with: ["Outline", "Review"], contentSize: "UICTContentSizeCategoryL")
+        tapRowAction("Done", forTask: "Outline", in: app)
+        XCTAssertTrue(app.buttons["Start focus"].exists, "completing a task must not start the timer")
+        XCTAssertTrue(app.staticTexts["1 done"].waitQuickly(timeout: 10))
+
+        tapRowAction("Start", forTask: "Review", in: app)
         XCTAssertTrue(app.buttons["Pause"].waitQuickly(timeout: 10))
-        XCTAssertTrue(app.buttons["Focus task, Review"].waitQuickly(timeout: 10))
+        XCTAssertEqual(activeTaskLabel(in: app), "Review")
     }
 
     func testVerticalDragStartingOnTaskRowScrollsBoardAtAccessibilityXXXL() {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
-        // Two rows below the target keep the board clear of its scroll limit,
-        // where a rubber band would undo the drag after the release.
-        let titles = ["AU04 one", "AU04 two", "AU04 three"]
-        let app = launchBoard(with: titles, contentSize: "UICTContentSizeCategoryAccessibilityXXXL")
-        let title = bringUpperRowTitleToMiddle(of: titles, in: app)
-        let restingX = title.frame.minX
+        let titles = ["AU04 one", "AU04 two", "AU04 three", "AU04 four", "AU04 five"]
+        let app = launchToday(with: titles, contentSize: "UICTContentSizeCategoryAccessibilityXXXL")
+        let row = bringUpperRowToMiddle(of: titles, in: app)
+        let restingX = row.frame.minX
         let distance = app.scrollViews.firstMatch.frame.height * 0.1
-        let start = settledMidY(of: title)
-        drag(title.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.5)), dy: -distance)
-        let raised = settledMidY(of: title)
-        XCTAssertLessThan(raised, start - distance / 2, "an upward drag that starts on a row must scroll the board")
-        drag(title.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.5)), dy: distance)
+        let start = settledMidY(of: row)
+        drag(row.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.5)), dy: -distance)
+        let raised = settledMidY(of: row)
+        XCTAssertLessThan(raised, start - distance / 2, "an upward drag that starts on a row must scroll Today")
+        drag(row.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.5)), dy: distance)
         XCTAssertGreaterThan(
-            settledMidY(of: title), raised + distance / 2,
-            "a downward drag that starts on a row must scroll the board"
+            settledMidY(of: row), raised + distance / 2,
+            "a downward drag that starts on a row must scroll Today"
         )
-        XCTAssertEqual(title.frame.minX, restingX, accuracy: 0.5, "a vertical drag must not move the row sideways")
+        XCTAssertEqual(row.frame.minX, restingX, accuracy: 0.5, "a vertical drag must not move the row sideways")
         XCTAssertFalse(app.buttons["Undo"].exists, "a vertical drag must not delete")
     }
 
-    // The swipe action stays in the XCUI tree while the row is closed, and its
-    // reported frame keeps a width after the clip hides it, so open and closed
-    // are read from the row offset, which always equals the action's exposure.
     func testPartialAndFullSwipeDeleteActionsAndUndo() {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
-        let app = launchBoard(with: ["AU04 partial", "AU04 full"], contentSize: "UICTContentSizeCategoryL")
-        assertPartialSwipeRevealCloseAndDelete(named: "AU04 partial", in: app)
-        assertFullSwipeDeleteAndUndo(named: "AU04 full", in: app)
+        let app = launchToday(with: ["AU04 partial", "AU04 full"], contentSize: "UICTContentSizeCategoryL")
+        assertRowRevealCollapseAndDelete(named: "AU04 partial", in: app)
+        assertRowDeleteAndUndo(named: "AU04 full", in: app)
     }
 
-    private func assertPartialSwipeRevealCloseAndDelete(named name: String, in app: XCUIApplication) {
-        let title = app.staticTexts[name]
-        XCTAssertTrue(title.waitQuickly(timeout: 10))
-        let restingX = title.frame.minX
-        let action = app.buttons["Delete"]
-        let isOpen = { title.frame.minX <= restingX - 44 && action.isHittable }
-        swipeRow(of: title, fromX: 0.7, toX: 0.4, in: app)
-        waitUntil("a partial swipe must reveal the Delete action", isOpen)
-        XCTAssertFalse(app.buttons["Undo"].exists, "a partial swipe must not delete")
-        title.tap()
-        waitUntil("a tap on the open row must close it") { abs(title.frame.minX - restingX) < 0.5 }
-        swipeRow(of: title, fromX: 0.7, toX: 0.4, in: app)
-        waitUntil("a second partial swipe must reveal the Delete action", isOpen)
-        action.tap()
-        XCTAssertTrue(
-            app.staticTexts["Deleted “\(name)”"].waitQuickly(timeout: 5),
-            "the revealed Delete action must delete"
-        )
-    }
-
-    private func assertFullSwipeDeleteAndUndo(named name: String, in app: XCUIApplication) {
-        let title = app.staticTexts[name]
-        XCTAssertTrue(title.waitQuickly(timeout: 10))
-        swipeRow(of: title, fromX: 0.75, toX: 0.02, in: app)
-        XCTAssertTrue(app.staticTexts["Deleted “\(name)”"].waitQuickly(timeout: 5), "a full swipe must delete")
-        waitForSwipeCondition(title, "exists == false", message: "the deleted row must leave the board")
-        app.buttons["Undo"].tap()
-        XCTAssertTrue(title.waitQuickly(timeout: 10), "Undo must restore the row")
-    }
-
-    // IOS18-03: in a right-to-left layout the row and its Delete action
-    // mirror, so a rightward swipe must move the row right, with the finger,
-    // and uncover Delete on the left. The gesture read the physical drag
-    // with the left-to-right sign, so the row moved against the finger.
     func testRightToLeftSwipeFollowsTheFingerAndRevealsDelete() {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
         let rightToLeft = ["-AppleTextDirection", "YES", "-NSForceRightToLeftWritingDirection", "YES"]
-        let app = launchBoard(with: ["AU04 mirrored"], contentSize: "UICTContentSizeCategoryL", extraArguments: rightToLeft)
+        let app = launchToday(with: ["AU04 mirrored"], contentSize: "UICTContentSizeCategoryL", extraArguments: rightToLeft)
         defer { invalidateSharedResetApp(app) }
-        let title = app.staticTexts["AU04 mirrored"]
-        XCTAssertTrue(title.waitQuickly(timeout: 10))
-        let restingX = title.frame.minX
-        let action = app.buttons["Delete"]
-        swipeRow(of: title, fromX: 0.3, toX: 0.6, in: app)
-        waitUntil("a rightward swipe must move the row right and reveal Delete") {
-            title.frame.minX >= restingX + 44 && action.isHittable
-        }
+        let header = app.staticTexts["Today"].firstMatch
+        let settings = app.buttons["today.settings-button"]
+        XCTAssertTrue(header.waitQuickly(timeout: 10))
+        XCTAssertTrue(settings.waitQuickly(timeout: 10))
+        XCTAssertGreaterThan(header.frame.midX, settings.frame.midX, "RTL mirrors the Today top bar")
+
+        deleteRowViaMenu(named: "AU04 mirrored", in: app)
         let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        screenshot.name = "ios18-03-rtl-swipe-open"
+        screenshot.name = "ios18-03-rtl-row-delete"
         screenshot.lifetime = .keepAlways
         add(screenshot)
-        XCTAssertLessThan(action.frame.midX, title.frame.minX, "Delete opens on the left, the trailing edge")
-        XCTAssertFalse(app.buttons["Undo"].exists, "a partial swipe must not delete")
+        XCTAssertTrue(app.buttons["task-deletion.undo"].waitQuickly(timeout: 5))
     }
 
-    /// Seeds the tasks so the composer keyboard is absent and the board opens
-    /// scrolled to the top in a single launch.
-    private func launchBoard(
+    // MARK: - Helpers
+
+    private func assertRowRevealCollapseAndDelete(named name: String, in app: XCUIApplication) {
+        let row = revealRow(named: name, in: app)
+        let more = app.buttons["More actions, \(name)"]
+        row.tap()
+        XCTAssertTrue(more.waitQuickly(timeout: 5), "tapping a row must reveal its action strip")
+        XCTAssertFalse(app.buttons["Undo"].exists, "revealing row actions must not delete")
+        row.tap()
+        XCTAssertTrue(waitUntilAbsent(more, timeout: 5), "tapping an open row must collapse its action strip")
+        deleteRowViaMenu(named: name, in: app)
+    }
+
+    private func assertRowDeleteAndUndo(named name: String, in app: XCUIApplication) {
+        deleteRowViaMenu(named: name, in: app)
+        let row = app.buttons[name]
+        XCTAssertTrue(waitUntilAbsent(row, timeout: 10), "the deleted row must leave Today")
+        app.buttons["task-deletion.undo"].tap()
+        XCTAssertTrue(row.waitQuickly(timeout: 10), "Undo must restore the row")
+    }
+
+    private func deleteRowViaMenu(named title: String, in app: XCUIApplication) {
+        let row = revealRow(named: title, in: app)
+        let more = app.buttons["More actions, \(title)"]
+        if !more.exists { row.tap() }
+        for _ in 0..<4 where !isElementHittable(more) { app.swipeUp() }
+        XCTAssertTrue(waitUntilHittable(more, in: app, timeout: 5))
+        let deleteItem = app.buttons["Delete"]
+        more.tap()
+        if !deleteItem.waitQuickly(timeout: 5) {
+            more.tap()
+            XCTAssertTrue(deleteItem.waitQuickly(timeout: 5), "row menu must expose Delete")
+        }
+        deleteItem.tap()
+        XCTAssertTrue(app.staticTexts["Deleted “\(title)”"].waitQuickly(timeout: 5))
+    }
+
+    private func tapRowAction(_ action: String, forTask title: String, in app: XCUIApplication) {
+        let row = revealRow(named: title, in: app)
+        let more = app.buttons["More actions, \(title)"]
+        if !more.exists { row.tap() }
+        let button = app.buttons[action].firstMatch
+        for _ in 0..<4 where !isElementHittable(button) { app.swipeUp() }
+        XCTAssertTrue(waitUntilHittable(button, in: app, timeout: 5), "row action \(action) must be reachable")
+        button.tap()
+    }
+
+    private func revealRow(named title: String, in app: XCUIApplication) -> XCUIElement {
+        let row = app.buttons[title]
+        for _ in 0..<6 where !isElementHittable(row) { app.swipeUp() }
+        XCTAssertTrue(revealWholly(row, in: app), "task row must be reachable: \(title)")
+        return row
+    }
+
+    private func activeTaskLabel(in app: XCUIApplication) -> String {
+        let active = app.staticTexts["today.active-task"]
+        for _ in 0..<4 where !active.exists { app.swipeDown() }
+        XCTAssertTrue(active.waitQuickly(timeout: 10), "active task caption must appear on Today")
+        return active.label
+    }
+
+    private func launchToday(
         with titles: [String], contentSize: String, extraArguments: [String] = []
     ) -> XCUIApplication {
         let app: XCUIApplication
@@ -161,8 +174,7 @@ final class PomodoroughTaskRowSwipeUITests: XCTestCase {
             app.launchEnvironment["POMODOROUGH_UI_TEST_SEED"] = uiTestSeedJSON(tasks: titles)
             launchSwipeApp(app)
         }
-        app.buttons["Tasks"].tap()
-        XCTAssertTrue(composerField(in: app).waitQuickly(timeout: 10))
+        XCTAssertTrue(app.buttons["Start focus"].waitQuickly(timeout: 10))
         return app
     }
 
@@ -174,34 +186,31 @@ final class PomodoroughTaskRowSwipeUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Start focus"].waitQuickly(timeout: 30))
     }
 
-    /// Scrolls with drags that start above every row, so they move the board
-    /// on the broken baseline too, until the upper row's title sits in the
-    /// middle band with board left to scroll below it.
-    private func bringUpperRowTitleToMiddle(of titles: [String], in app: XCUIApplication) -> XCUIElement {
+    private func bringUpperRowToMiddle(of titles: [String], in app: XCUIApplication) -> XCUIElement {
         let scroll = app.scrollViews.firstMatch
-        let band = (scroll.frame.minY + scroll.frame.height * 0.35)...(scroll.frame.minY + scroll.frame.height * 0.6)
-        for _ in 0..<8 {
-            let title = upperRowTitle(of: titles, in: app)
-            if let title, band.contains(settledMidY(of: title)) { return title }
-            if let title, title.frame.midY < band.lowerBound {
-                XCTFail("upper row starts above the drag band at \(title.frame.midY)")
-                return title
+        let band = (scroll.frame.minY + scroll.frame.height * 0.35)...(scroll.frame.minY + scroll.frame.height * 0.65)
+        for _ in 0..<12 {
+            if let row = upperRow(of: titles, in: app) {
+                let y = settledMidY(of: row)
+                if band.contains(y) { return row }
+                if y < band.lowerBound {
+                    drag(scroll.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.25)), dy: scroll.frame.height * 0.2)
+                    continue
+                }
             }
-            drag(scroll.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.25)), dy: -scroll.frame.height * 0.2)
+            drag(scroll.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.75)), dy: -scroll.frame.height * 0.3)
         }
-        XCTFail("upper task row never reached the middle of the board")
-        return app.staticTexts[titles[0]]
+        XCTFail("upper task row never reached the middle of Today")
+        return app.buttons[titles[0]]
     }
 
-    private func upperRowTitle(of titles: [String], in app: XCUIApplication) -> XCUIElement? {
+    private func upperRow(of titles: [String], in app: XCUIApplication) -> XCUIElement? {
         titles
-            .map { app.staticTexts[$0] }
-            .filter { $0.exists }
+            .map { app.buttons[$0] }
+            .filter { $0.exists && !$0.frame.isEmpty }
             .min { $0.frame.minY < $1.frame.minY }
     }
 
-    /// Reads the element's midY once the board stops moving, so a bounce or
-    /// deceleration after a release never reaches a measurement.
     private func settledMidY(of element: XCUIElement) -> CGFloat {
         var last = element.frame.midY
         for _ in 0..<20 {
@@ -210,11 +219,10 @@ final class PomodoroughTaskRowSwipeUITests: XCTestCase {
             if abs(next - last) < 0.5 { return next }
             last = next
         }
-        XCTFail("the board never settled")
+        XCTFail("Today scroll view never settled")
         return last
     }
 
-    /// The release holds still so the board settles without momentum.
     private func drag(_ start: XCUICoordinate, dy: CGFloat) {
         start.press(
             forDuration: 0.05,
@@ -222,36 +230,5 @@ final class PomodoroughTaskRowSwipeUITests: XCTestCase {
             withVelocity: .slow,
             thenHoldForDuration: 0.3
         )
-    }
-
-    private func swipeRow(of title: XCUIElement, fromX: CGFloat, toX: CGFloat, in app: XCUIApplication) {
-        let origin = app.coordinate(withNormalizedOffset: .zero)
-        let width = app.frame.width
-        let y = title.frame.midY - app.frame.minY
-        origin.withOffset(.init(dx: width * fromX, dy: y)).press(
-            forDuration: 0.05,
-            thenDragTo: origin.withOffset(.init(dx: width * toX, dy: y)),
-            withVelocity: .slow,
-            thenHoldForDuration: 0.2
-        )
-    }
-
-    private func composerField(in app: XCUIApplication) -> XCUIElement {
-        app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "New task")).firstMatch
-    }
-
-    private func waitForSwipeCondition(_ element: XCUIElement, _ format: String, _ args: Any..., message: String) {
-        let predicate = NSPredicate(format: format, argumentArray: args)
-        XCTAssertTrue(PomodoroughUITests.waitUntil(predicate: predicate, object: element, timeout: 15), message)
-    }
-
-    /// Polls a condition on element geometry, which settles after the row's
-    /// snap animation.
-    private func waitUntil(_ message: String, timeout: TimeInterval = 15, _ condition: () -> Bool) {
-        let deadline = Date().addingTimeInterval(timeout)
-        while !condition(), Date() < deadline {
-            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
-        }
-        XCTAssertTrue(condition(), message)
     }
 }

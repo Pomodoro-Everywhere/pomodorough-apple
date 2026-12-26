@@ -165,55 +165,46 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
     func testPhoneLandscapeTimerChromeRestoresNavigationOnPortrait() throws {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
-        // IOS18-01 specifically exercises animated tab transitions in landscape.
         let app = launchResetTestApplication(
             contentSize: "UICTContentSizeCategoryL",
-            environment: ["POMODOROUGH_UI_TEST_LAYOUT": "1"],
             disableAnimations: false
         )
         defer { XCUIDevice.shared.orientation = .portrait }
         app.buttons["Start focus"].tap()
         XCTAssertTrue(app.buttons["Pause"].waitQuickly(timeout: 5))
         XCUIDevice.shared.orientation = .landscapeLeft
-        let compactLandscape = try waitForLandscapeEligibility(in: app)
-        try XCTSkipUnless(compactLandscape, "Measured regular x regular landscape keeps native chrome; phone-only assertion is ineligible")
-        waitForHittable(app.buttons["Pause"], in: app, timeout: 5)
-        XCTAssertFalse(isElementHittable(app.buttons["Tasks"]))
-        XCTAssertFalse(isElementHittable(app.buttons["Account"]))
+        XCTAssertTrue(waitUntil(timeout: 10) {
+            app.frame.width > app.frame.height && app.buttons["today.settings-button"].isHittable
+        })
+        XCTAssertTrue(revealWholly(app.buttons["Pause"], in: app))
         _ = toggleTimerPrimaryControl(expectedCurrent: "Pause", in: app)
         attachNavigationEvidence("AP01-phone-landscape", in: app)
         XCUIDevice.shared.orientation = .portrait
+        XCTAssertTrue(waitUntil(timeout: 10) { app.frame.height > app.frame.width })
         assertPrimaryNavigationReachable(in: app)
         XCTAssertTrue(app.buttons["Resume"].exists)
     }
 
-    // IOS18-01: iOS 18 animates a newly selected tab from its stale
-    // portrait frame to the rotated size. A layout decision that moved
-    // with bar visibility flipped chrome without end when one animation
-    // frame landed on a near-square size, and the main thread never came
-    // back. Only some frames land there, so every other tab takes two turns.
     func testPhoneLandscapeTimerTabSelectionShowsResponsiveCard() throws {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
-        // IOS18-01 specifically exercises animated tab transitions in landscape.
         let app = launchResetTestApplication(
             contentSize: "UICTContentSizeCategoryL",
-            environment: ["POMODOROUGH_UI_TEST_LAYOUT": "1"],
             disableAnimations: false
         )
         defer { XCUIDevice.shared.orientation = .portrait }
         var expectedControl = "Start focus"
-        for route in ["Tasks", "Settings", "History", "Tasks", "Settings", "History"] {
-            app.buttons[route].tap()
+        for route in ["Mountains", "Settings", "Mountains", "Settings"] {
+            openTodayRoute(route, in: app)
             XCUIDevice.shared.orientation = .landscapeLeft
-            expectedControl = try selectTimerTabInPhoneLandscape(
-                from: route, expectedControl: expectedControl, in: app
-            )
+            XCTAssertTrue(waitUntil(timeout: 10) { app.frame.width > app.frame.height })
+            returnToToday(from: route, in: app)
+            expectedControl = toggleTimerPrimaryControl(expectedCurrent: expectedControl, in: app)
             XCUIDevice.shared.orientation = .portrait
             let portraitReady = waitForSnapshot(timeout: 10, in: app) { snap in
                 snap.frame.height > snap.frame.width
-                    && snap.button(matching: "Tasks").map({ !$0.frame.isEmpty }) == true
-                    && snap.button(matching: "Account").map({ !$0.frame.isEmpty }) == true
+                    && snap.button(matching: "today.settings-button") != nil
+                    && snap.button(matching: "today.mountains-strip") != nil
                     ? true : nil
             }
             XCTAssertEqual(portraitReady, true, "Portrait chrome must return after \(route)")
@@ -221,38 +212,32 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
         attachNavigationEvidence("IOS18-01-portrait-after-landscape-tab-selection", in: app)
     }
 
-    private func selectTimerTabInPhoneLandscape(
-        from route: String, expectedControl: String, in app: XCUIApplication
-    ) throws -> String {
-        let timerTab = app.tabBars.buttons["Timer"]
-        let landscapeReady = waitForSnapshot(timeout: 10, in: app) { snap -> Bool? in
-            guard snap.frame.width > snap.frame.height,
-                  let tabBar = snap.first(type: .tabBar),
-                  let timer = UITestSnapshot(root: tabBar).button(matching: "Timer"),
-                  !timer.frame.isEmpty, snap.windowFrame.intersects(timer.frame) else { return nil }
-            return true
+    private func openTodayRoute(_ route: String, in app: XCUIApplication) {
+        if route == "Settings" {
+            app.openTodaySettings()
+            return
         }
-        XCTAssertEqual(landscapeReady, true, "Rotation must reach landscape with Timer tab before tapping")
-        timerTab.tap()
-        let (compactLandscape, snap) = try waitForLandscapeEligibilitySnapshot(in: app)
-        try XCTSkipUnless(compactLandscape, "Measured regular x regular landscape keeps native chrome; phone-only assertion is ineligible")
-        assertLandscapeChromeHidden(in: snap, app: app, after: route)
-        return toggleTimerPrimaryControl(expectedCurrent: expectedControl, in: app, snapshot: snap)
+        let strip = app.buttons["today.mountains-strip"]
+        XCTAssertTrue(waitUntilHittable(strip, in: app, timeout: 10))
+        strip.tap()
+        XCTAssertTrue(app.navigationBars["Mountains"].waitQuickly(timeout: 10))
     }
 
-    private func assertLandscapeChromeHidden(in snap: UITestSnapshot, app: XCUIApplication, after route: String) {
-        if snap.button(matching: "Tasks") != nil {
-            XCTAssertFalse(isElementHittable(app.buttons["Tasks"]), "Phone landscape Timer hides the tab bar after \(route)")
+    private func returnToToday(from route: String, in app: XCUIApplication) {
+        if route == "Settings" {
+            let done = app.buttons["Done"]
+            XCTAssertTrue(waitUntilHittable(done, in: app, timeout: 10))
+            done.tap()
+        } else {
+            let back = app.navigationBars["Mountains"].buttons.firstMatch
+            XCTAssertTrue(waitUntilHittable(back, in: app, timeout: 10))
+            back.tap()
         }
-        if snap.button(matching: "Account") != nil {
-            XCTAssertFalse(isElementHittable(app.buttons["Account"]), "Phone landscape Timer hides the toolbar after \(route)")
-        }
+        XCTAssertTrue(app.buttons["today.settings-button"].waitQuickly(timeout: 10))
     }
 
     /// Proves the main thread still serves input: the tapped control must
-    /// turn into its successor. A synthesized tap sometimes reaches UIKit
-    /// without firing the button action, so the control gets a second tap;
-    /// a blocked main thread fails both.
+    /// turn into its successor.
     private func toggleTimerPrimaryControl(
         expectedCurrent: String, in app: XCUIApplication, snapshot: UITestSnapshot? = nil
     ) -> String {
@@ -263,62 +248,39 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
             ?? successors.first(where: { $0.0 != expectedCurrent && (snap?.button(matching: $0.0) != nil) })
             ?? successors.first(where: { app.buttons[$0.0].exists })
         guard let (current, successor) = pair else {
-            XCTFail("Landscape Timer shows no primary control")
+            XCTFail("Today shows no primary control")
             return expectedCurrent
         }
         for _ in 0..<2 {
-            app.buttons[current].tap()
+            let control = app.buttons[current]
+            _ = revealWholly(control, in: app)
+            control.tap()
             if app.buttons[successor].waitQuickly(timeout: 5) { return successor }
         }
         XCTFail("\(current) must become \(successor)")
         return successor
     }
 
-    private func waitForLandscapeEligibility(in app: XCUIApplication) throws -> Bool {
-        try waitForLandscapeEligibilitySnapshot(in: app).0
-    }
-
-    private func waitForLandscapeEligibilitySnapshot(in app: XCUIApplication) throws -> (Bool, UITestSnapshot) {
-        let measured = waitForSnapshot(timeout: 10, in: app) { snap -> (String, UITestSnapshot)? in
-            guard snap.frame.width > snap.frame.height,
-                  let inputs = snap.staticText(matching: "AP01-layout")?.value as? String else { return nil }
-            let fields = inputs.split(separator: "|")
-            guard fields.count == 5, let width = Double(fields[0]),
-                  let height = Double(fields[1]), width > height, height > 0 else { return nil }
-            return (inputs, snap)
-        }
-        guard let (inputs, snap) = measured else {
-            XCTFail("Rotation must reach measured landscape before eligibility is checked")
-            throw NSError(domain: "AP01-layout", code: 1)
-        }
-        let fields = inputs.split(separator: "|").map(String.init)
-        XCTAssertTrue(["compact", "regular"].contains(fields[2]))
-        XCTAssertTrue(["compact", "regular"].contains(fields[3]))
-        XCTAssertEqual(fields[4], "false", "Compatibility run must use standard Dynamic Type")
-        let compact = fields[2] == "compact" || fields[3] == "compact"
-        print("AP01_ELIGIBILITY compact=\(compact) inputs=\(inputs)")
-        return (compact, snap)
-    }
-
     private func assertPrimaryNavigationReachable(in app: XCUIApplication) {
-        let destinations = [("Tasks", "Task board"), ("Settings", "Focus duration"),
-                            ("History", "No sessions yet"), ("Timer", "Focus timer")]
-        for (route, content) in destinations {
-            app.buttons[route].tap()
-            let routeReady = waitForSnapshot(timeout: 5, in: app) { snap in
-                snap.first { $0.label == content } != nil
-                    && snap.button(matching: "Account") != nil ? true : nil
-            }
-            XCTAssertEqual(routeReady, true, "Missing \(content) or Account on \(route)")
-            app.buttons["Account"].tap()
-            let accountReady = waitForSnapshot(timeout: 5, in: app) { snap in
-                snap.navigationBar(matching: "Account") != nil
-                    && snap.button(matching: "Sync") != nil ? true : nil
-            }
-            XCTAssertEqual(accountReady, true, "Missing Account sheet or Network on \(route)")
-            app.buttons["Done"].tap()
-            waitForDisappearance(of: app.navigationBars["Account"], timeout: 5)
-        }
+        XCTAssertTrue(app.buttons["today.settings-button"].waitQuickly(timeout: 5))
+        XCTAssertTrue(app.buttons["today.mountains-strip"].waitQuickly(timeout: 5))
+        app.buttons["today.mountains-strip"].tap()
+        XCTAssertTrue(app.navigationBars["Mountains"].waitQuickly(timeout: 5))
+        app.navigationBars["Mountains"].buttons.firstMatch.tap()
+        XCTAssertTrue(app.buttons["today.settings-button"].waitQuickly(timeout: 5))
+
+        app.openTodayAccount()
+        app.navigationBars["Account"].buttons.firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitQuickly(timeout: 5))
+        let syncLink = app.buttons["Sync & rooms"].firstMatch
+        for _ in 0..<6 where !isElementHittable(syncLink) { app.swipeUp() }
+        XCTAssertTrue(waitUntilHittable(syncLink, in: app, timeout: 5))
+        syncLink.tap()
+        XCTAssertTrue(app.navigationBars["Sync"].waitQuickly(timeout: 5))
+        app.navigationBars["Sync"].buttons.firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitQuickly(timeout: 5))
+        app.buttons["Done"].tap()
+        waitForDisappearance(of: app.navigationBars["Settings"], timeout: 5)
     }
 
     private func attachNavigationEvidence(
@@ -339,56 +301,55 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
     func testCreatingFocusTaskReturnsToIdleTimer() {
         continueAfterFailure = false
         let app = launchResetTestApplication()
-        createFocusTask(in: app)
+        planTodayTask(named: "Prepare slides", in: app)
         XCTAssertTrue(app.buttons["Start focus"].exists)
     }
 
     func testMiniTimerFollowsActiveFocusAcrossTabs() {
         continueAfterFailure = false
         let app = launchResetTestApplication()
-        createFocusTask(in: app)
-        app.buttons["Start focus"].tap()
+        startTypedFocus(named: "Prepare slides", in: app)
         XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5))
         attachNavigationEvidence("focus-deadline", in: app, includeHierarchy: false, force: true)
         let clock = app.buttons["miniTimer.clock"]
         XCTAssertFalse(clock.exists)
-        revealTimerTabsIfHidden(in: app)
-        waitForHittable(app.buttons["Tasks"], in: app, timeout: 5)
-        app.buttons["Tasks"].tap()
+        let strip = app.buttons["today.mountains-strip"]
+        waitForHittable(strip, in: app, timeout: 5)
+        strip.tap()
+        XCTAssertTrue(app.navigationBars["Mountains"].waitQuickly(timeout: 5))
         XCTAssertTrue(clock.waitForExistence(timeout: 5))
         XCTAssertTrue(clock.label.contains("Prepare slides"))
         attachNavigationEvidence("mini-focus", in: app, includeHierarchy: false, force: true)
         app.buttons["miniTimer.toggle"].tap()
-        app.buttons["Settings"].tap()
-        XCTAssertEqual(app.buttons["miniTimer.toggle"].label, "Resume")
+        XCTAssertTrue(waitUntil(timeout: 5) { app.buttons["miniTimer.toggle"].label == "Resume" })
         app.buttons["miniTimer.toggle"].tap()
-        app.buttons["History"].tap()
-        XCTAssertEqual(app.buttons["miniTimer.toggle"].label, "Pause")
+        XCTAssertTrue(waitUntil(timeout: 5) { app.buttons["miniTimer.toggle"].label == "Pause" })
         clock.tap()
         XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5))
         XCTAssertFalse(clock.exists)
     }
 
-    private func revealTimerTabsIfHidden(in app: XCUIApplication) {
-        let showTabs = app.buttons["timer.show-tabs"]
-        if showTabs.exists { showTabs.tap() }
+    private func planTodayTask(named title: String, in app: XCUIApplication) {
+        let field = app.textFields["typed-start-field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        XCTAssertTrue(revealWholly(field, in: app))
+        field.tap()
+        field.typeText("+ \(title)")
+        let submit = app.buttons["Run typed command"]
+        XCTAssertTrue(submit.waitQuickly(timeout: 5))
+        submit.tap()
+        XCTAssertTrue(app.buttons[title].waitQuickly(timeout: 5))
     }
 
-    private func createFocusTask(in app: XCUIApplication) {
-        let picker = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Focus task,")).firstMatch
-        XCTAssertTrue(picker.waitForExistence(timeout: 10))
-        picker.tap()
-        let newTask = app.buttons["New task"]
-        XCTAssertTrue(newTask.waitForExistence(timeout: 5))
-        newTask.tap()
-        let field = app.textFields["Task name"]
-        XCTAssertTrue(field.waitForExistence(timeout: 5))
-        let create = app.buttons["Create"]
-        XCTAssertFalse(create.isEnabled)
+    private func startTypedFocus(named title: String, in app: XCUIApplication) {
+        let field = app.textFields["typed-start-field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        XCTAssertTrue(revealWholly(field, in: app))
         field.tap()
-        field.typeText("Prepare slides")
-        create.tap()
-        XCTAssertTrue(app.buttons["Focus task, Prepare slides"].waitForExistence(timeout: 5))
+        field.typeText(title)
+        let submit = app.buttons["Run typed command"]
+        XCTAssertTrue(submit.waitQuickly(timeout: 5))
+        submit.tap()
     }
 
     func testVoiceOverUsesOneElementPerTimerTaskAndPhaseControl() {
@@ -398,30 +359,23 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
         if let snap = UITestSnapshot.capture(app) {
             XCTAssertEqual(snap.all { $0.label == "Focus timer" }.count, 1)
             XCTAssertNotNil(snap.button(matching: "Start focus"))
-            XCTAssertEqual(snap.all(type: .button) { $0.label.hasPrefix("Focus task") }.count, 1)
-            for label in ["Timer", "Tasks", "Settings", "History"] {
-                XCTAssertEqual(snap.all(type: .button) { $0.label == label }.count, 1, "Expected one accessibility action for \(label)")
-            }
+            XCTAssertEqual(snap.all(type: .button) { $0.identifier == "today.settings-button" }.count, 1)
+            XCTAssertEqual(snap.all(type: .button) { $0.identifier == "today.mountains-strip" }.count, 1)
+            XCTAssertEqual(snap.all { $0.identifier == "typed-start-field" }.count, 1)
         } else {
-            XCTFail("Missing Timer snapshot")
+            XCTFail("Missing Today snapshot")
         }
 
-        app.buttons["Tasks"].tap()
-        let tasksSnap = waitForSnapshot(timeout: 5, in: app) { snap in
-            snap.first { $0.label == "Task board" } != nil ? snap : nil
-        }
-        XCTAssertEqual(tasksSnap?.all { $0.label == "Task board" }.count, 1)
-        XCTAssertEqual(tasksSnap?.all { $0.label == "New task" }.count, 1)
-        XCTAssertEqual(tasksSnap?.all { $0.label == "No tasks yet" }.count, 1)
-
-        app.buttons["Settings"].tap()
+        app.openTodaySettings()
         let patternSnap = waitForSnapshot(timeout: 5, in: app) { snap in
             snap.button(matching: "Focus") != nil ? snap : nil
         }
-        guard let patternSnap else { return XCTFail("Missing Pattern snapshot") }
+        guard let patternSnap else { return XCTFail("Missing Settings pattern snapshot") }
         assertPhaseControls(label: "Focus", value: "25 minutes", in: patternSnap)
         assertPhaseControls(label: "Short break", value: "5 minutes", in: patternSnap)
         assertPhaseControls(label: "Long break", value: "15 minutes", in: patternSnap)
+        app.buttons["Done"].tap()
+        waitForDisappearance(of: app.navigationBars["Settings"], timeout: 5)
     }
 
     // R55-AU03: an unselected phase row has a clear fill; its frame reaches
@@ -486,66 +440,50 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
         let app = launchResetTestApplication(contentSize: "UICTContentSizeCategoryL")
         defer { XCUIDevice.shared.orientation = .portrait }
         guard let initial = waitForSnapshot(timeout: 5, in: app, { snap in
-            snap.button(matching: "Timer") != nil ? snap : nil
+            snap.button(matching: "Start focus") != nil ? snap : nil
         }) else {
-            return XCTFail("Missing Timer tab")
+            return XCTFail("Missing Today screen")
         }
-        let portraitAppFrame = initial.frame
-        let portraitTabs: [(String, CGRect)] = ["Timer", "Tasks", "Settings", "History"].compactMap { route in
-            initial.button(matching: route).map { (route, $0.frame) }
-        }
+        let portraitAppFrame = initial.windowFrame
 
-        assertButtonsFit(["Start focus", "Skip to Short break"], portraitAppFrame: portraitAppFrame, portraitTabs: portraitTabs, in: app)
+        assertButtonsFit(["Start focus", "Skip to Short break"], portraitAppFrame: portraitAppFrame, in: app)
         app.buttons["Skip to Short break"].tap()
-        assertButtonsFit(["Start short break", "Skip to Focus"], portraitAppFrame: portraitAppFrame, portraitTabs: portraitTabs, in: app)
+        assertButtonsFit(["Start short break", "Skip to Focus"], portraitAppFrame: portraitAppFrame, in: app)
         app.buttons["Skip to Focus"].tap()
-        assertButtonsFit(["Start focus"], portraitAppFrame: portraitAppFrame, portraitTabs: portraitTabs, in: app)
-        // Breaks return to focus: long break is selectable from Pattern.
-        app.buttons["Settings"].tap()
-        // Slow simulators can swallow a tab tap; retapping is idempotent.
-        if !app.buttons["Long break"].waitQuickly(timeout: 10) {
-            app.buttons["Settings"].tap()
-        }
+        assertButtonsFit(["Start focus"], portraitAppFrame: portraitAppFrame, in: app)
+        app.openTodaySettings()
         XCTAssertTrue(app.buttons["Long break"].waitQuickly(timeout: 10))
         app.buttons["Long break"].tap()
-        app.buttons["Timer"].tap()
-        assertButtonsFit(["Start long break", "Skip to Focus"], portraitAppFrame: portraitAppFrame, portraitTabs: portraitTabs, in: app)
+        app.buttons["Done"].tap()
+        assertButtonsFit(["Start long break", "Skip to Focus"], portraitAppFrame: portraitAppFrame, in: app)
         app.buttons["Skip to Focus"].tap()
-        assertButtonsFit(["Start focus", "Skip to Short break"], portraitAppFrame: portraitAppFrame, portraitTabs: portraitTabs, in: app)
+        assertButtonsFit(["Start focus", "Skip to Short break"], portraitAppFrame: portraitAppFrame, in: app)
         app.buttons["Start focus"].tap()
-        assertButtonsFit(["Pause", "Finish timer", "Cancel timer"], allowHiddenTabs: true, portraitAppFrame: portraitAppFrame, portraitTabs: portraitTabs, in: app)
-        // Immersive focus mode hides the interactive task picker alongside the
-        // tab bar on eligible phones; revealing chrome restores it while running.
-        revealTimerTabsIfHidden(in: app)
-        let focusTaskPicker = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Focus task")).firstMatch
-        XCTAssertTrue(focusTaskPicker.waitQuickly(timeout: 5))
-        XCTAssertTrue(focusTaskPicker.isHittable)
+        assertButtonsFit(["Pause", "Finish timer", "Cancel timer"], portraitAppFrame: portraitAppFrame, in: app)
         app.buttons["Pause"].tap()
-        assertButtonsFit(["Resume", "Finish timer", "Cancel timer"], portraitAppFrame: portraitAppFrame, portraitTabs: portraitTabs, in: app)
+        assertButtonsFit(["Resume", "Finish timer", "Cancel timer"], portraitAppFrame: portraitAppFrame, in: app)
 
         XCUIDevice.shared.orientation = .landscapeLeft
         let landscapeReady = waitForSnapshot(timeout: 5, in: app) { snap -> CGRect? in
             guard snap.frame.width > snap.frame.height,
                   let resume = snap.button(matching: "Resume"),
-                  resume.frame.height > 0, snap.frame.contains(resume.frame) else { return nil }
-            return snap.frame
+                  resume.frame.height > 0 else { return nil }
+            return snap.windowFrame
         }
         XCTAssertNotNil(landscapeReady)
-        waitForHittable(app.buttons["Resume"], in: app, timeout: 5)
-        assertButtonsFit(["Resume", "Finish timer", "Cancel timer"], aboveTabs: false, portraitAppFrame: portraitAppFrame, portraitTabs: portraitTabs, in: app)
+        XCTAssertTrue(revealWholly(app.buttons["Finish timer"], in: app))
+        assertButtonsFit(["Resume", "Finish timer", "Cancel timer"], usePortraitFrame: false, portraitAppFrame: portraitAppFrame, in: app)
         XCUIDevice.shared.orientation = .portrait
         XCTAssertNotNil(waitForSnapshot(timeout: 5, in: app) { snap in
-            snap.frame.height > snap.frame.width && snap.button(matching: "Timer") != nil ? true : nil
+            snap.frame.height > snap.frame.width && snap.button(matching: "Resume") != nil ? true : nil
         })
-        assertButtonsFit(["Resume"], portraitAppFrame: portraitAppFrame, portraitTabs: portraitTabs, in: app)
+        assertButtonsFit(["Resume"], portraitAppFrame: portraitAppFrame, in: app)
     }
 
     private func assertButtonsFit(
         _ labels: [String],
-        aboveTabs: Bool = true,
-        allowHiddenTabs: Bool = false,
+        usePortraitFrame: Bool = true,
         portraitAppFrame: CGRect,
-        portraitTabs: [(String, CGRect)],
         in app: XCUIApplication
     ) {
         let minHeight: CGFloat = {
@@ -553,35 +491,26 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
             if #available(iOS 26, *) { return 18 }
             return 43.5
         }()
-        let matched = waitForSnapshot(timeout: 10, in: app) { snap -> (CGRect, [(String, CGRect)], Bool)? in
+        let matched = waitForSnapshot(timeout: 10, in: app) { snap -> (CGRect, [(String, CGRect)])? in
             var pairs: [(String, CGRect)] = []
             for label in labels {
-                // CONTAINS, not ==: the iOS 26 glass container can expose the
-                // control under a decorated label variant while also leaking
-                // the inner text as a second small element. Measure the tallest match.
                 let candidates = snap.all(type: .button) { $0.label.contains(label) }
                 guard let best = candidates.max(by: { $0.frame.height < $1.frame.height }),
                       best.frame.width > 0, best.frame.height >= minHeight else { return nil }
                 pairs.append((label, best.frame))
             }
-            let tabsHidden = allowHiddenTabs && snap.button(matching: "timer.show-tabs") != nil
-            return (snap.frame, pairs, tabsHidden)
+            return (snap.windowFrame, pairs)
         }
-        guard let (bounds, pairs, tabsHidden) = matched else {
+        guard let (bounds, pairs) = matched else {
             attachNavigationEvidence("short-buttons-\(labels.joined(separator: "-"))", in: app, includeHierarchy: false, force: true)
             return XCTFail("Buttons did not settle with height >= \(minHeight): \(labels)")
         }
-        let frameBounds = aboveTabs ? portraitAppFrame : bounds
+        let frameBounds = usePortraitFrame ? portraitAppFrame : bounds
         for (label, buttonFrame) in pairs {
             XCTAssertGreaterThanOrEqual(buttonFrame.height, minHeight, "\(label) height \(buttonFrame)")
             XCTAssertGreaterThanOrEqual(buttonFrame.minX, 0)
             XCTAssertLessThanOrEqual(buttonFrame.maxX, frameBounds.width)
             XCTAssertTrue(frameBounds.contains(buttonFrame), "\(label) escapes app frame: \(buttonFrame) in \(frameBounds)")
-            if aboveTabs && !tabsHidden {
-                for (route, tabFrame) in portraitTabs {
-                    XCTAssertFalse(buttonFrame.intersects(tabFrame), "\(label) overlaps \(route): \(buttonFrame) vs \(tabFrame)")
-                }
-            }
         }
     }
 
@@ -590,20 +519,16 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
         let app = launchResetTestApplication(contentSize: "UICTContentSizeCategoryAccessibilityXXXL")
 
-        XCTAssertTrue(app.navigationBars["Timer"].exists)
+        XCTAssertTrue(app.staticTexts["Today"].exists)
         attachNavigationEvidence("AP10-XXXL-before-scroll", in: app)
         _ = revealAccessibleTimerControl("Start focus", in: app)
         XCTAssertTrue(app.buttons["Start focus"].isHittable)
         exerciseAccessibleTimer(in: app)
 
-        app.buttons["Tasks"].tap()
-        let tasksOK = waitForSnapshot(timeout: 5, in: app) { snap in
-            snap.first { $0.label == "Task board" } != nil
-                && snap.first { $0.label == "New task" } != nil ? true : nil
-        }
-        XCTAssertEqual(tasksOK, true)
+        let field = app.textFields["typed-start-field"]
+        XCTAssertTrue(field.waitQuickly(timeout: 5))
 
-        app.buttons["Settings"].tap()
+        app.openTodaySettings()
         let patternSnap = waitForSnapshot(timeout: 5, in: app) { snap in
             snap.first { $0.label == "Focus duration" } != nil ? snap : nil
         }
@@ -611,6 +536,8 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
         XCTAssertEqual(focusDuration?.value as? String, "25 minutes")
         XCTAssertNotNil(patternSnap?.button(matching: "Reduce Focus duration"))
         XCTAssertNotNil(patternSnap?.button(matching: "Increase Focus duration"))
+        app.buttons["Done"].tap()
+        waitForDisappearance(of: app.navigationBars["Settings"], timeout: 5)
     }
 
     private func exerciseAccessibleTimer(in app: XCUIApplication) {
@@ -655,52 +582,14 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
         attachNavigationEvidence("AP10-XXXL-cancelled", in: app)
     }
 
-    // R48-AP10: derive the Timer content viewport from measured chrome.
-    // Phones arrange the routes in a bottom tab bar (wide X spread);
-    // unfolded Duo arranges them in a right-side vertical rail (tall Y
-    // spread). The old helper used the rail's minY as a bottom edge and
-    // truncated the usable scroll viewport.
     private func accessibleTimerViewport(in app: XCUIApplication, from existing: UITestSnapshot? = nil) -> CGRect {
         guard let snap = existing ?? UITestSnapshot.capture(app),
               let scroll = snap.first(type: .scrollView) else {
-            XCTFail("Missing Timer scroll view")
+            XCTFail("Missing Today scroll view")
             return .zero
         }
-        let scrollFrame = scroll.frame
-        let navMaxY = snap.first(type: .navigationBar)?.frame.maxY ?? scrollFrame.minY
-        var bottom = scrollFrame.maxY
-        var right = scrollFrame.maxX
-        var chrome = ""
-        var seen: [CGRect] = []
-        for route in ["Timer", "Tasks", "Settings", "History"] {
-            guard let frame = snap.button(matching: route)?.frame,
-                  frame.width > 0, frame.height > 0 else { continue }
-            seen.append(frame)
-            chrome += "\(route)=\(frame) "
-        }
-        if seen.count >= 2 {
-            var minX = seen[0].minX, maxX = seen[0].minX
-            var minY = seen[0].minY, maxY = seen[0].minY
-            for frame in seen.dropFirst() {
-                minX = min(minX, frame.minX); maxX = max(maxX, frame.minX)
-                minY = min(minY, frame.minY); maxY = max(maxY, frame.minY)
-            }
-            if maxX - minX > maxY - minY {
-                bottom = min(bottom, minY)
-                chrome += "[bottom-bar] "
-            } else {
-                right = min(right, minX)
-                chrome += "[side-rail] "
-            }
-        }
-        if let dock = snap.other(matching: "timer-primary-control-dock") {
-            bottom = min(bottom, dock.frame.minY)
-            chrome += "dock=\(dock.frame) "
-        }
-        let top = max(scrollFrame.minY, navMaxY)
-        let viewport = CGRect(x: scrollFrame.minX, y: top,
-                              width: right - scrollFrame.minX, height: bottom - top)
-        print("AP10_VIEWPORT scroll=\(scrollFrame) chrome=[\(chrome)] viewport=\(viewport)")
+        let viewport = scroll.frame.intersection(snap.windowFrame)
+        print("AP10_VIEWPORT scroll=\(scroll.frame) window=\(snap.windowFrame) viewport=\(viewport)")
         return viewport
     }
 
@@ -794,23 +683,29 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
         continueAfterFailure = false
         let app = launchResetTestApplication()
 
-        for route in ["Timer", "Tasks", "Settings", "History"] {
-            app.buttons[route].tap()
-            XCTAssertTrue(app.buttons["Account"].waitQuickly(timeout: 5), "Missing Account on \(route)")
-            app.buttons["Account"].tap()
-            let sheetSnap = waitForSnapshot(timeout: 5, in: app) { snap in
-                snap.navigationBar(matching: "Account") != nil ? snap : nil
-            }
-            XCTAssertNotNil(sheetSnap, "Missing Account sheet on \(route)")
-            XCTAssertNotNil(sheetSnap?.button(matching: "Sync"))
-            if sheetSnap?.first(where: { $0.identifier == "account.timer-alert-limits" }) == nil {
-                let timerAlertLimits = app.descendants(matching: .any)["account.timer-alert-limits"]
-                scrollIntoHierarchy(timerAlertLimits, in: app)
-                XCTAssertTrue(timerAlertLimits.exists, "Missing timer alert limits on \(route)")
-            }
-            app.buttons["Done"].tap()
-            waitForDisappearance(of: app.navigationBars["Account"], timeout: 5)
-        }
+        app.openTodayAccount()
+        let timerAlertLimits = app.descendants(matching: .any)["account.timer-alert-limits"]
+        scrollIntoHierarchy(timerAlertLimits, in: app)
+        XCTAssertTrue(timerAlertLimits.exists, "Missing timer alert limits in Account")
+        app.navigationBars["Account"].buttons.firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitQuickly(timeout: 5))
+
+        let syncLink = app.buttons["Sync & rooms"].firstMatch
+        for _ in 0..<8 where !isElementHittable(syncLink) { app.swipeUp() }
+        XCTAssertTrue(waitUntilHittable(syncLink, in: app, timeout: 5))
+        syncLink.tap()
+        XCTAssertTrue(app.navigationBars["Sync"].waitQuickly(timeout: 5))
+        app.navigationBars["Sync"].buttons.firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitQuickly(timeout: 5))
+        app.buttons["Done"].tap()
+        waitForDisappearance(of: app.navigationBars["Settings"], timeout: 5)
+
+        let strip = app.buttons["today.mountains-strip"]
+        XCTAssertTrue(waitUntilHittable(strip, in: app, timeout: 5))
+        strip.tap()
+        XCTAssertTrue(app.navigationBars["Mountains"].waitQuickly(timeout: 5))
+        app.navigationBars["Mountains"].buttons.firstMatch.tap()
+        XCTAssertTrue(app.buttons["today.settings-button"].waitQuickly(timeout: 5))
     }
 
     func testForcedRTLTestConfigurationMirrorsAndKeepsEnglishRoutesReachable() {
@@ -824,11 +719,12 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
         ]
         app.launch()
 
-        XCTAssertTrue(app.buttons["Account"].waitQuickly(timeout: 10))
-        for route in ["Timer", "Tasks", "Settings", "History"] {
-            XCTAssertTrue(app.buttons[route].exists, "Missing RTL route \(route)")
-        }
-        XCTAssertGreaterThan(app.buttons["Timer"].frame.midX, app.buttons["History"].frame.midX)
+        XCTAssertTrue(app.buttons["today.settings-button"].waitQuickly(timeout: 10))
+        XCTAssertTrue(app.buttons["today.mountains-strip"].exists)
+        XCTAssertTrue(app.buttons["Start focus"].exists)
+        let header = app.staticTexts["Today"].firstMatch
+        XCTAssertTrue(header.waitQuickly(timeout: 5))
+        XCTAssertGreaterThan(header.frame.midX, app.buttons["today.settings-button"].frame.midX)
     }
 
     func testTaskDeleteTargetEdgesAndCorners() {
@@ -847,23 +743,20 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
             contentSize: contentSize,
             environment: ["POMODOROUGH_UI_TEST_SEED": uiTestSeedJSON(tasks: titles)]
         )
-        app.buttons["Tasks"].tap()
         let perimeter: [CGVector] = [
             .init(dx: 0.05, dy: 0.05), .init(dx: 0.5, dy: 0.05),
             .init(dx: 0.95, dy: 0.05), .init(dx: 0.95, dy: 0.5),
             .init(dx: 0.95, dy: 0.95), .init(dx: 0.5, dy: 0.95),
             .init(dx: 0.05, dy: 0.95), .init(dx: 0.05, dy: 0.5),
         ]
-        // Group taps by row so accessibility text sizes scroll once between
-        // rows instead of toggling back and forth on every point.
-        guard let tasksSnap = waitForSnapshot(timeout: 5, in: app, { snap in
-            snap.first(type: .scrollView) != nil && snap.button(matching: "Tasks") != nil ? snap : nil
-        }) else {
-            return XCTFail("Tasks screen did not settle")
+        guard let todaySnap = waitForSnapshot(timeout: 5, in: app, { snap in
+            snap.first(type: .scrollView) != nil ? snap : nil
+        }), let scrollFrame = todaySnap.first(type: .scrollView)?.frame else {
+            return XCTFail("Today screen did not settle")
         }
-        let visibleBottom = tasksSnap.button(matching: "Tasks")?.frame.minY ?? tasksSnap.frame.maxY
-        let visibleTop = tasksSnap.first(type: .navigationBar)?.frame.maxY ?? tasksSnap.frame.minY
-        let scrollHeight = tasksSnap.first(type: .scrollView)?.frame.height ?? tasksSnap.frame.height
+        let visibleTop = scrollFrame.minY
+        let visibleBottom = min(scrollFrame.maxY, todaySnap.windowFrame.maxY)
+        let scrollHeight = scrollFrame.height
         let half = perimeter.count / 2
         for (titleIndex, title) in titles.enumerated() {
             let slice = titleIndex == 0 ? perimeter[..<half] : perimeter[half...]
@@ -884,7 +777,6 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
                 )
             }
         }
-        // Check persisted cancellation, not just an unchanged row snapshot.
         app.terminate()
         app.launchArguments = [
             "-AppleLanguages", "(en)",
@@ -894,18 +786,12 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
         app.launchEnvironment["POMODOROUGH_UI_TEST_RESET"] = nil
         app.launchEnvironment["POMODOROUGH_UI_TEST_SEED"] = nil
         launchAndWaitForTimer(app)
-        app.buttons["Tasks"].tap()
-        let persistedSnap = waitForSnapshot(timeout: 5, in: app) { snap in
-            snap.first(type: .scrollView) != nil ? snap : nil
-        }
         for title in titles {
-            if persistedSnap?.staticText(matching: title) == nil {
-                _ = revealTaskDeleteButton(
-                    named: title, visibleTop: visibleTop, visibleBottom: visibleBottom,
-                    scrollHeight: scrollHeight, in: app
-                )
-                XCTAssertTrue(app.staticTexts[title].exists)
-            }
+            _ = revealTaskDeleteButton(
+                named: title, visibleTop: visibleTop, visibleBottom: visibleBottom,
+                scrollHeight: scrollHeight, in: app
+            )
+            XCTAssertTrue(app.buttons[title].exists)
         }
     }
 
@@ -917,11 +803,16 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
         scrollHeight: CGFloat,
         in app: XCUIApplication
     ) -> CGRect {
+        let row = app.buttons[title]
         let deleteID = "More actions, \(title)"
         let button = app.buttons[deleteID]
         let scroll = app.scrollViews.firstMatch
         let midVisibleY = (visibleTop + visibleBottom) / 2
-        for _ in 0..<12 {
+        for _ in 0..<14 {
+            if !button.exists, row.exists, row.isHittable {
+                row.tap()
+                RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1))
+            }
             let matches = UITestSnapshot.capture(app)?.all(type: .button) {
                 $0.identifier == deleteID || $0.label == deleteID
             } ?? []
@@ -930,8 +821,11 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
                 XCTAssertEqual(matches.count, 1)
                 return frame
             }
-            let scrollUp = frame == .zero || frame.minY > visibleTop
-            let distance = frame == .zero ? scrollHeight * 0.55 : min(scrollHeight * 0.55, max(scrollHeight * 0.25, abs(frame.midY - midVisibleY)))
+            let targetFrame = frame != .zero ? frame : (row.exists ? row.frame : .zero)
+            let scrollUp = targetFrame == .zero || targetFrame.minY > visibleTop
+            let distance = targetFrame == .zero
+                ? scrollHeight * 0.55
+                : min(scrollHeight * 0.55, max(scrollHeight * 0.25, abs(targetFrame.midY - midVisibleY)))
             let start = scroll.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: scrollUp ? 0.72 : 0.28))
             start.press(
                 forDuration: 0.02,
@@ -947,17 +841,15 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
     private func assertTaskDeleteTap(
         _ point: CGVector, named title: String, frame: CGRect, in app: XCUIApplication, attachEvidence: Bool = false
     ) -> CGRect {
-        // Derive the intended minimum target around the measured control, even
-        // when the broken baseline exposes only the 19x21-point icon.
         let width = max(44, frame.width)
         let height = max(44, frame.height)
         let location = CGVector(dx: frame.midX + (point.dx - 0.5) * width,
                                 dy: frame.midY + (point.dy - 0.5) * height)
         print("AP03 title=\(title) frame=\(frame) tap=\(location)")
         app.coordinate(withNormalizedOffset: .zero).withOffset(location).tap()
-        let deleteTask = app.buttons["Delete task"]
-        XCTAssertTrue(deleteTask.waitQuickly(timeout: 5), "Perimeter tap missed \(title) menu at \(point)")
-        deleteTask.tap()
+        let deleteAction = app.buttons["Delete"]
+        XCTAssertTrue(deleteAction.waitQuickly(timeout: 5), "Perimeter tap missed \(title) menu at \(point)")
+        deleteAction.tap()
         let deleted = waitForSnapshot(timeout: 5, in: app) { snap in
             snap.button(matching: "Undo") != nil
                 && snap.staticText(matching: "Deleted “\(title)”") != nil ? true : nil
@@ -971,14 +863,19 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
         }
         app.buttons["Undo"].tap()
         let deleteID = "More actions, \(title)"
-        let restoredFrame = waitForSnapshot(timeout: 5, in: app) { snap -> CGRect? in
-            guard snap.button(matching: "Undo") == nil,
-                  snap.staticText(matching: title) != nil,
-                  let button = snap.button(matching: deleteID) else { return nil }
-            return button.frame
+        let restored = waitForSnapshot(timeout: 5, in: app) { snap in
+            snap.button(matching: "Undo") == nil && snap.button(matching: title) != nil ? snap : nil
         }
-        XCTAssertNotNil(restoredFrame, "Undo must restore \(title) and its delete button")
-        return restoredFrame ?? frame
+        XCTAssertNotNil(restored, "Undo must restore \(title)")
+        if let existing = restored?.button(matching: deleteID) {
+            return existing.frame
+        }
+        app.buttons[title].tap()
+        let reopenedFrame = waitForSnapshot(timeout: 5, in: app) { snap in
+            snap.button(matching: deleteID)?.frame
+        }
+        XCTAssertNotNil(reopenedFrame, "Reopening \(title) must restore its delete button")
+        return reopenedFrame ?? frame
     }
 
     private func createTaskForDeletionTest(named title: String, in app: XCUIApplication) {
