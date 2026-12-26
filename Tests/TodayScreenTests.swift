@@ -60,10 +60,6 @@ struct TodayScreenTests {
         let wide = CGSize(width: 1180, height: 820)
         #expect(!TodayScreen.isWideLayout(for: phone.width))
         #expect(TodayScreen.isWideLayout(for: wide.width))
-        let phoneDial = TodayScreen.dialDiameter(for: phone, wide: false)
-        let wideDial = TodayScreen.dialDiameter(for: wide, wide: true)
-        #expect(phoneDial > 180 && phoneDial < 230)
-        #expect(wideDial > phoneDial)
         #expect(TodayScreen.stripHeight(for: phone, wide: false) >= 44)
         #expect(TodayScreen.stripHeight(for: wide, wide: true) > TodayScreen.stripHeight(for: phone, wide: false))
     }
@@ -131,6 +127,13 @@ struct TodayScreenTests {
             abs(r - 245) <= 20 && abs(g - 208) <= 20 && abs(b - 91) <= 24
         }, "Dial primary control must be visible above the fold at 390x844")
         #expect(snapshot.bounds.contains(startControl.insetBy(dx: 1, dy: 1)))
+        let width = snapshot.bounds.width
+        // The sun inside the dial also matches the button color. Anchor at the button's bottom.
+        let middle = CGRect(x: 0, y: startControl.maxY - width * 0.75, width: width, height: width * 0.3)
+        let dial = try #require(RenderedImagePixels.bounds(in: middle, of: snapshot) { r, g, b in
+            r < 90 && g < 130 && b > r + 30
+        })
+        #expect(dial.width > width * 0.85)
     }
 #endif
 }
