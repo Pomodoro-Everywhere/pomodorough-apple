@@ -189,6 +189,35 @@ struct R48AP01DurableAdmissionTests {
 @Suite("In-flight timer control deferral")
 struct InFlightTimerControlDeferralTests {
     @Test @MainActor
+    func relaunchReplaysClaimBeforeDeferredPause() async throws {
+        let fixture = try InFlightControlFixture()
+        defer { fixture.cleanUp() }
+        let model = try await fixture.signedInModel(initialStatus: .paused)
+        try #require(model.resume())
+        let original = try await fixture.waitForSync(index: 0)
+        fixture.clock.advance(by: 2)
+        let date = fixture.clock.now
+        try #require(model.pause(at: date))
+        let bytes = try #require(try fixture.store.read())
+        await model.stopCentralizedReplicationForTesting()
+        try fixture.store.write(bytes)
+        fixture.clock.advance(by: 3)
+        let restored = fixture.makeModel()
+        let restore = Task { await restored.restore() }
+        let retry = try await fixture.waitForSync(index: 1)
+        #expect(retry.commands.map(\.id) == original.commands.map(\.id))
+        try retry.respond(canonicalStatus: .running, elapsedMs: 10_000)
+        let pause = try await fixture.waitForSync(index: 2)
+        #expect(pause.commands.map(\.type) == [.pause])
+        #expect(pause.commands.first?.occurredAt == date)
+        try pause.respond(canonicalStatus: .paused, elapsedMs: 12_000)
+        await restore.value
+        try await fixture.waitUntilIdle(restored)
+        #expect(restored.canonicalTimer?.status == .paused)
+        await restored.stopCentralizedReplicationForTesting()
+    }
+
+    @Test @MainActor
     func pauseDuringInFlightResumeSyncDefersAndAppliesWithTapTime() async throws {
         let fixture = try InFlightControlFixture()
         defer { fixture.cleanUp() }
@@ -469,7 +498,14 @@ private final class InFlightControlFixture {
         }
         InFlightControlProtocol.setInitialStatus(initialStatus, for: scenario)
         try store.write(JSONEncoder.api.encode(state))
-        let model = AppModel(
+        let model = makeModel()
+        await model.restore()
+        #expect(model.isSignedIn)
+        return model
+    }
+
+    func makeModel() -> AppModel {
+        AppModel(
             api: APIClient(session: session, keychain: StaticTokenStore(),
                            wallNow: { [clock] in clock.now }, uptime: { [clock] in clock.uptime }),
             defaults: defaults,
@@ -480,9 +516,6 @@ private final class InFlightControlFixture {
             now: { [clock] in clock.now },
             uptime: { [clock] in clock.uptime }
         )
-        await model.restore()
-        #expect(model.isSignedIn)
-        return model
     }
 
     func waitForSync(index: Int) async throws -> InFlightControlProtocol {

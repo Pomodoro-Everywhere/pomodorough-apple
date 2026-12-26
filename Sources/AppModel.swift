@@ -693,6 +693,8 @@ final class AppModel {
         snapshotLoadFailure = initialState.transition.snapshotLoadFailure
         guard snapshotLoadFailure == nil else { return }
         timerState = initialState.transition.state
+        // An interrupted replacement can expose an unconfirmed acknowledgement.
+        timerState.deferredTimerControl = nil
         replicationMode = initialState.replicationMode
         physicalAnchor = initialState.physicalAnchor
         accountSessionCoordinator = Self.makeAccountSessionCoordinator(
