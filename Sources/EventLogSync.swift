@@ -74,7 +74,7 @@ final class EventLogSyncEngine {
             "afterSeq": lastSeq,
             "expectedLogEpoch": logEpoch,
             "limit": limit,
-            "push": orderedPending,
+            "push": Array(orderedPending.prefix(500)),
         ]
     }
 
