@@ -347,6 +347,7 @@ final class AppModel {
     private(set) var signInExpired = false
     private var supportsTaskCompletionSync: Bool?
     private var supportsTaskPlanSync: Bool?
+    private var supportsOpenEndedSync: Bool?
     /// IOS27-23: the person used a timer control in this process, from the
     /// Timer screen, the menu bar, a widget link or the Watch. A timer change
     /// that sync or automatic completion delivers leaves it false. It never
@@ -677,6 +678,7 @@ final class AppModel {
             for: transition,
             projectionSucceeded: projectionSucceeded
         ))
+        if replicationMode == .iroh { mergeIrohRoomTaskPlans() }
     }
 
     func retrySnapshotLoad() async {
@@ -776,7 +778,8 @@ final class AppModel {
             store: roomStore,
             keyStore: endpointKeyStore,
             statusHandler: { handlers.status($0) },
-            projectionHandler: { handlers.projection($0, $1) }
+            projectionHandler: { handlers.projection($0, $1) },
+            ticketHandler: { handlers.ticketUpdated($0, $1) }
         )
     }
 
@@ -815,6 +818,10 @@ final class AppModel {
             irohStatus = status
         case .projectionReceived(let projection):
             applyRoomProjection(projection)
+        case .inviteRefreshed(let roomID, let invite):
+            if replicationMode == .iroh, roomStore.activeRoomID == roomID, roomInvite != nil {
+                roomInvite = invite
+            }
         case .roomSynchronized(let roomID, let modeGeneration):
             releaseRetainedIrohForegroundGate(roomID: roomID, modeGeneration: modeGeneration)
         }
@@ -865,7 +872,15 @@ final class AppModel {
         guard !isWorkspaceMutationBlocked else { return false }
         if replicationMode == .offline { return false }
         if replicationMode == .iroh { return roomStore.activeSnapshot != nil }
-        return isSignedIn || timerState.cachedUser != nil || timerState.bootstrapUser != nil
+        guard !signInExpired else { return false }
+        switch sessionState {
+        case .signedIn:
+            return true
+        case .restoring:
+            return timerState.cachedUser != nil || timerState.bootstrapUser != nil
+        case .localOnly:
+            return false
+        }
     }
 
     // Test seam for background stale-alarm regressions. DEBUG-only so the
@@ -1223,6 +1238,7 @@ final class AppModel {
         lastAccountSync = nil
         supportsTaskCompletionSync = nil
         supportsTaskPlanSync = nil
+        supportsOpenEndedSync = nil
         completionSyncFailed = false
         planSyncFailed = false
         defaults.removeObject(forKey: TaskBoardPlan.storageKey)
@@ -1971,7 +1987,13 @@ final class AppModel {
             cachedUser: timerState.cachedUser ?? timerState.bootstrapUser
         )
         switch applyCoordinatorTransition(transition) {
-        case .ignored, .localOnly:
+        case .ignored:
+            return
+        case .localOnly:
+            if !needsForegroundSync {
+                clearForegroundSyncGate()
+                reconcileTimerCompletion()
+            }
             return
         case .verify(let operation):
             await verifyRestoredSession(operation: operation)
@@ -3448,12 +3470,17 @@ final class AppModel {
     ) async throws -> Bool {
         let previousTimer = activeTimer
         let retiredProjection = try selectedTaskProjectionAfterRetirement()
-        let sampledResponse = try await accountSessionCoordinator.sendSync(plan, state: timerState) {
+        let sampledResponse = try await accountSessionCoordinator.sendSync(
+            plan,
+            state: timerState,
+            omitOpenEnded: supportsOpenEndedSync == false
+        ) {
             attempt.stage = .possibleDelivery
             if let retiredProjection {
                 projectedSelectedTaskID = retiredProjection.selectedTaskId.flatMap(UUID.init(uuidString:))
             }
         }
+        supportsOpenEndedSync = sampledResponse.supportsOpenEnded
         let receivedAt = effectivePhysicalNow() ?? now()
         guard accountSessionCoordinator.ownsCentralizedReplication(
             lease.operation,
@@ -3862,13 +3889,90 @@ final class AppModel {
             presentFailedRoomTransition(transition)
             return false
         }
+        let preRoomPlans = liveDayPlansForRoomSeed()
         replicationMode = .iroh
         defaults.set(ReplicationMode.iroh.rawValue, forKey: Self.replicationModeKey)
+        var uncapturedPreRoomPlans: [TaskPlan] = []
+        if !preRoomPlans.isEmpty {
+            do {
+                try roomStore.captureTaskPlanEdits(preRoomPlans, deviceID: state.deviceId)
+            } catch {
+                uncapturedPreRoomPlans = preRoomPlans
+            }
+        }
         adoptRoomWorkspace(state)
+        if !uncapturedPreRoomPlans.isEmpty {
+            for edit in uncapturedPreRoomPlans {
+                dayPlanState.pendingEdits[edit.taskId.lowercased()] = edit
+            }
+            mergeIrohRoomTaskPlans()
+        }
         roomInvite = invite
         irohStatus = status
         errorMessage = nil
         return true
+    }
+
+    private func liveDayPlansForRoomSeed() -> [TaskPlan] {
+        let liveIDs = Set(tasks.map { $0.id.uuidString.lowercased() })
+        return dayPlanState.plans.filter { liveIDs.contains($0.taskId.lowercased()) }
+    }
+
+    func captureIrohDayPlanEdits(_ edits: [TaskPlan]) {
+        guard replicationMode == .iroh else { return }
+        let toCapture = pendingIrohEditsToCapture(including: edits)
+        guard !toCapture.isEmpty else { return }
+        do {
+            try roomStore.captureTaskPlanEdits(toCapture, deviceID: timerState.deviceId)
+            dayPlanState.markIrohEditsCaptured(toCapture)
+            saveDayPlanState()
+            Task { [roomReplicationController, roomReplicationEnvironment] in
+                await roomReplicationController.syncIroh(environment: roomReplicationEnvironment)
+            }
+        } catch {
+            Self.logger.error("captureIrohDayPlanEdits failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
+            SentryCapture.capture(error, operation: .room)
+            errorMessage = UserFacingFailure.sentence(for: error, during: .changeWorkspace)
+        }
+    }
+
+    private func pendingIrohEditsToCapture(including edits: [TaskPlan]) -> [TaskPlan] {
+        var byKey: [String: TaskPlan] = dayPlanState.pendingEdits
+        for edit in edits {
+            byKey[edit.taskId.lowercased()] = edit
+        }
+        return byKey.keys.sorted().compactMap { byKey[$0] }
+    }
+
+    func mergeIrohRoomTaskPlans() {
+        guard replicationMode == .iroh else { return }
+        retryPendingIrohDayPlanCapture()
+        let operations = roomStore.taskPlanOperations()
+        guard !operations.isEmpty || !dayPlanState.pendingEdits.isEmpty else { return }
+        do {
+            let core = try SharedCore.bundled()
+            let nowMs = WireBounds.physicalMilliseconds(for: currentLocalDate) ?? 0
+            let live = Set(tasks.map { $0.id.uuidString.lowercased() })
+            try dayPlanState.mergeIrohPlans(
+                operations.map(\.taskPlan),
+                liveTaskIDs: live,
+                nowMs: nowMs,
+                core: core
+            )
+            saveDayPlanState()
+        } catch {
+            Self.logger.error("mergeIrohRoomTaskPlans failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
+        }
+    }
+
+    private func retryPendingIrohDayPlanCapture() {
+        let pending = pendingIrohEditsToCapture(including: [])
+        guard !pending.isEmpty else { return }
+        guard (try? roomStore.captureTaskPlanEdits(pending, deviceID: timerState.deviceId)) != nil else {
+            return
+        }
+        dayPlanState.markIrohEditsCaptured(pending)
+        saveDayPlanState()
     }
 
     private func irohGenesis() -> IrohGenesis {
@@ -4404,6 +4508,7 @@ final class AppModel {
         // R52-AP03: room ownership changed, so deferred Watch settings from
         // the previous workspace are rejected as stale from here on.
         rotateWatchWorkspaceGeneration()
+        if replicationMode == .iroh { mergeIrohRoomTaskPlans() }
         reconcileAlarm(
             from: previousTimer,
             to: canonicalTimer,
@@ -4730,6 +4835,7 @@ final class AppModel {
         let sampledResponse = try await accountSessionCoordinator.sendBootstrapPreflight(
             state: timerState
         )
+        supportsOpenEndedSync = sampledResponse.supportsOpenEnded
         guard accountSessionCoordinator.ownsCentralizedReplication(
             operation,
             modeGeneration: modeGeneration,
@@ -4858,7 +4964,12 @@ final class AppModel {
         operation: CentralizedAccountSessionCoordinator.Operation,
         modeGeneration: Int
     ) async throws {
-        let sampledResponse = try await accountSessionCoordinator.sendBootstrapResolution(request, state: timerState)
+        let sampledResponse = try await accountSessionCoordinator.sendBootstrapResolution(
+            request,
+            state: timerState,
+            omitOpenEnded: supportsOpenEndedSync == false
+        )
+        supportsOpenEndedSync = sampledResponse.supportsOpenEnded
         let receivedAt = effectivePhysicalNow() ?? now()
         guard accountSessionCoordinator.ownsCentralizedReplication(
             operation,
@@ -5026,9 +5137,14 @@ final class AppModel {
         ) else { return }
         applyAccountReset(transition)
         signInExpired = true
-        errorMessage = [AppError.unauthorized.localizedDescription, deletionRefusal]
-            .compactMap { $0 }
-            .joined(separator: " ")
+        clearForegroundSyncGate()
+        let showsExpiredBanner = syncAttention == .signInExpired
+        let messages = [
+            showsExpiredBanner ? nil : AppError.unauthorized.localizedDescription,
+            deletionRefusal
+        ].compactMap { $0 }
+        errorMessage = messages.isEmpty ? nil : messages.joined(separator: " ")
+        if sceneIsActive { reconcileTimerCompletion() }
         _ = await accountSessionCoordinator.clearTokens()
     }
 
@@ -5158,6 +5274,7 @@ final class AppModel {
         timerState = state
         if let message { errorMessage = message }
         rebuildOptimisticState()
+        mergeIrohRoomTaskPlans()
         reconcileAlarm(from: previous, to: activeTimer, at: effectivePhysicalNow() ?? now())
     }
 

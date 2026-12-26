@@ -13,7 +13,8 @@ enum TodayFinishedSessions {
             ?? dayStart.addingTimeInterval(24 * 60 * 60)
         return history
             .filter { item in
-                guard let ended = item.date else { return false }
+                guard item.status == CanonicalTimer.Status.completed.rawValue,
+                      let ended = item.date else { return false }
                 return ended >= dayStart && ended < dayEnd
             }
             .sorted { ($0.date ?? .distantPast) < ($1.date ?? .distantPast) }

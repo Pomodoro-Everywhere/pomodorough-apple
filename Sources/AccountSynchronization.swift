@@ -289,6 +289,7 @@ final class AccountSynchronization {
 
     func sendSync(
         _ plan: SyncPlan, state: PersistedTimerState,
+        omitOpenEnded: Bool = false,
         willSend: @MainActor () -> Void = {}
     ) async throws -> TimedHTTPResponse<SyncResponse> {
         guard !plan.legacyDependencyReviewRequired else { throw LegacyTimerDependencyReview.required }
@@ -297,7 +298,7 @@ final class AccountSynchronization {
         try validateSyncRequest(plan.request, state: state)
         // From this point, actor suspension or transport failure cannot prove non-delivery.
         willSend()
-        return try await api.sync(plan.request)
+        return try await api.sync(plan.request, omitOpenEnded: omitOpenEnded)
     }
 
     private func validateSyncRequest(_ request: SyncRequest, state: PersistedTimerState) throws {
@@ -346,7 +347,7 @@ final class AccountSynchronization {
                                     response: canonicalResponse, to: &updated)
         // Core represents terminal timers in history only. Retain server duplicate
         // terminal object strictly as Apple presentation state.
-        updated.canonicalTimer = response.canonicalTimer
+        updated.canonicalTimer = Self.preservingLegacyOpenEnded(response.canonicalTimer, previous: state, sentCommands: plan.batch.commands)
         try resolveProvisionalPhaseAdvances(
             in: &updated,
             acknowledgements: response.acknowledgements,
@@ -507,10 +508,11 @@ extension AccountSynchronization {
     }
 
     func sendBootstrapResolution(
-        _ request: BootstrapResolveRequest, state: PersistedTimerState
+        _ request: BootstrapResolveRequest, state: PersistedTimerState,
+        omitOpenEnded: Bool = false
     ) async throws -> TimedHTTPResponse<BootstrapResponse> {
         try validateBootstrapRequest(request, state: state)
-        return try await api.resolveBootstrap(request)
+        return try await api.resolveBootstrap(request, omitOpenEnded: omitOpenEnded)
     }
 
     func reconcileBootstrapResolution(
@@ -614,7 +616,35 @@ private extension AccountSynchronization {
         )
         try applyCoreReconciliation(reconciliation, dependencies: dependencies,
                                     response: canonicalResponse, to: &resolved)
+        if request.strategy != .keepRemote {
+            resolved.canonicalTimer = Self.preservingLegacyOpenEnded(
+                resolved.canonicalTimer,
+                previous: state,
+                sentCommands: sent.commands
+            )
+        }
         return resolved
+    }
+
+    /// Preserves local Flow (`openEnded`) metadata when a legacy server (or an
+    /// upgraded server still holding a timer started before upgrade) returns a
+    /// bounded timer matching a locally open-ended timer or start command.
+    private static func preservingLegacyOpenEnded(
+        _ timer: CanonicalTimer?,
+        previous state: PersistedTimerState,
+        sentCommands: [TimerCommand]
+    ) -> CanonicalTimer? {
+        guard var timer,
+              timer.phase == .focus,
+              timer.openEnded != true else { return timer }
+        let matchesOpenEndedPrevious = state.canonicalTimer?.id == timer.id
+            && state.canonicalTimer?.isOpenEnded == true
+        let matchesOpenEndedCommand = (sentCommands + state.pendingCommands).contains {
+            $0.timerId == timer.id && $0.type == .start && $0.phase == .focus && $0.openEnded == true
+        }
+        guard matchesOpenEndedPrevious || matchesOpenEndedCommand else { return timer }
+        timer.openEnded = true
+        return timer
     }
 
     private func assembleBootstrapResolutionTransition(

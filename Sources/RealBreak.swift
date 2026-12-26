@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 
 /// The one thing a break asks for, shown large under the dial.
 enum BreakSuggestion: CaseIterable, Equatable, Sendable {
@@ -38,6 +41,16 @@ enum BreakNight {
         }
     }
 
+    /// Keeps Break Night Mode active both during a running break and while
+    /// the finished break's "Back to it?" prompt is shown.
+    static func effectivePhase(
+        activeTimer: CanonicalTimer?,
+        backToItBreakPhase: TimerPhase?
+    ) -> TimerPhase? {
+        if let activeTimer { return activeTimer.phase }
+        return backToItBreakPhase?.isBreak == true ? backToItBreakPhase : nil
+    }
+
     /// The dial's own transition time and easing; none with Reduce Motion.
     static func animation(reduceMotion: Bool) -> Animation? {
         guard !reduceMotion else { return nil }
@@ -53,17 +66,61 @@ extension EnvironmentValues {
 
 struct BreakNightScheme: ViewModifier {
     let model: AppModel
+    var backToItBreakPhase: TimerPhase? = nil
     @Environment(\.colorSchemeContrast) private var contrast
     @AppStorage(AppAppearancePreference.storageKey, store: DefaultStorageLocation.defaults)
     private var appearance = AppAppearancePreference.system
 
     func body(content: Content) -> some View {
-        let night = BreakNight.theme(for: model.activeTimer?.phase, contrast: contrast)
+        let phase = BreakNight.effectivePhase(
+            activeTimer: model.activeTimer,
+            backToItBreakPhase: backToItBreakPhase
+        )
+        let night = BreakNight.theme(for: phase, contrast: contrast)
+        let scheme: ColorScheme? = night != nil ? .dark : appearance.colorScheme
+#if os(macOS)
         content
             .environment(\.breakNight, night)
-            .preferredColorScheme(night != nil ? .dark : appearance.colorScheme)
+            .preferredColorScheme(scheme)
+            .toolbarColorScheme(scheme, for: .windowToolbar)
+            .toolbarBackground(night?.page.color ?? .clear, for: .windowToolbar)
+            .toolbarBackgroundVisibility(night != nil ? .visible : .automatic, for: .windowToolbar)
+            .background(MacOSWindowAppearanceSync(nightActive: night != nil, appearance: appearance))
+#else
+        content
+            .environment(\.breakNight, night)
+            .preferredColorScheme(scheme)
+#endif
     }
 }
+
+#if os(macOS)
+private struct MacOSWindowAppearanceSync: NSViewRepresentable {
+    let nightActive: Bool
+    let appearance: AppAppearancePreference
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        DispatchQueue.main.async { apply(to: view.window) }
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        DispatchQueue.main.async { apply(to: nsView.window) }
+    }
+
+    private func apply(to window: NSWindow?) {
+        guard let window else { return }
+        if nightActive || appearance == .dark {
+            window.appearance = NSAppearance(named: .darkAqua)
+        } else if appearance == .light {
+            window.appearance = NSAppearance(named: .aqua)
+        } else {
+            window.appearance = nil
+        }
+    }
+}
+#endif
 
 extension View {
     /// Lists stay usable during a break but step back to secondary emphasis.

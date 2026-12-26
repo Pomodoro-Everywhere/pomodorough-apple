@@ -39,6 +39,8 @@ enum IrohRoomProjection {
                 autoStartOperations.append(CoreAutoStartOperation(operation, deviceId: record.deviceId))
             case .selectedTask(let operation):
                 selectedTaskOperations.append(CoreSelectedTaskOperation(operation, deviceId: record.deviceId))
+            case .taskPlan:
+                break
             }
         }
 
@@ -263,7 +265,7 @@ enum IrohRoomProjection {
         let maximum = ([
             (genesis.hlcWallMs, genesis.hlcCounter),
             (state.hlcWallMs, state.hlcCounter),
-        ] + operations.map(\.order)).max { $0 < $1 } ?? (0, 0)
+        ] + operations.filter { $0.domain != .taskPlan }.map(\.order)).max { $0 < $1 } ?? (0, 0)
         state.hlcWallMs = maximum.0
         state.hlcCounter = maximum.1
         return state

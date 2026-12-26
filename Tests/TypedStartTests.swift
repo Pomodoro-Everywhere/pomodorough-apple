@@ -21,6 +21,22 @@ struct TypedStartTests {
         #expect(timer.phase == .focus)
         #expect(timer.plannedDurationMs == 3_000_000)
         #expect(model.displayTask(for: timer)?.title == "Taxes")
+        let taxesID = try #require(model.tasks.first { $0.title == "Taxes" }?.id)
+        let lists = model.dayPlanLists()
+        #expect(lists.today.contains { $0.taskId == taxesID.uuidString.lowercased() })
+        #expect(!lists.later.contains { $0.taskId == taxesID.uuidString.lowercased() })
+    }
+
+    @Test func startFocusWithNewTaskPlacesItInTodayNotLater() async throws {
+        let (model, cleanup) = makeModel()
+        defer { cleanup() }
+
+        let executed = await model.executeTypedStart("25 Write changelog")
+        #expect(executed?.action == .startFocus)
+        let taskID = try #require(model.tasks.first { $0.title == "Write changelog" }?.id)
+        let lists = model.dayPlanLists()
+        #expect(lists.today.map(\.taskId) == [taskID.uuidString.lowercased()])
+        #expect(lists.later.isEmpty)
     }
 
     @Test func runningTimerQueuesNewFocusFirstWithoutInterrupting() async throws {

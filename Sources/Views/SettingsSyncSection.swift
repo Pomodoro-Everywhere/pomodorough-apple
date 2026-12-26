@@ -14,6 +14,8 @@ struct SettingsAppearanceCard: View {
                 }
             }
             .pickerStyle(.segmented)
+            .labelsHidden()
+            .accessibilityLabel("Appearance")
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -71,8 +73,31 @@ struct SettingsSyncCard: View {
         } else {
             GoogleSignInPrompt(isOpening: model.isWorking, signIn: model.signIn)
         }
-        Text("Iroh: \(model.irohStatusLabel)")
+        irohSummaryRow
+    }
+
+    @ViewBuilder
+    private var irohSummaryRow: some View {
+        if model.replicationMode == .iroh, let room = model.activeRoom {
+            HStack(spacing: 6) {
+                Text(room.roomName ?? String(localized: "Unnamed room"))
+                Text(verbatim: "·")
+                Text("\(room.peerCount) peers")
+            }
             .font(.caption)
             .foregroundStyle(PomodoroughTheme.secondaryText)
+        } else if model.replicationMode != .iroh, model.preferredRoom != nil {
+            Text("Iroh: \(String(localized: "Saved"))")
+                .font(.caption)
+                .foregroundStyle(PomodoroughTheme.secondaryText)
+        }
+    }
+
+    static func showsSavedIrohRow(mode: ReplicationMode, preferredRoom: IrohRoomSnapshot?) -> Bool {
+        mode != .iroh && preferredRoom != nil
+    }
+
+    static func showsActiveRoomRow(mode: ReplicationMode, activeRoom: IrohRoomSnapshot?) -> Bool {
+        mode == .iroh && activeRoom != nil
     }
 }

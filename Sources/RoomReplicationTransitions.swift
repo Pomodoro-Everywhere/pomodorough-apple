@@ -36,6 +36,7 @@ enum RoomReplicationEvent: Equatable, Sendable {
     case centralizedQuiesced
     case statusChanged(IrohConnectionStatus)
     case projectionReceived(RoomReplicationProjection)
+    case inviteRefreshed(roomID: String, invite: String)
     /// A room sync ended in an outcome that releases the foreground gate.
     case roomSynchronized(roomID: String, modeGeneration: Int)
 }

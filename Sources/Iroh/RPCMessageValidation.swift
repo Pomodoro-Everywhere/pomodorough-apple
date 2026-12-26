@@ -69,6 +69,24 @@ enum IrohRPCMessageValidation {
         }
     }
 
+    static func validateCapabilities(_ raw: Any?) throws {
+        guard let raw else { return }
+        guard let array = raw as? [Any] else {
+            throw IrohProtocolError.invalidMessage("hello capabilities must be an array of strings")
+        }
+        var strings: [String] = []
+        strings.reserveCapacity(array.count)
+        for element in array {
+            guard let text = element as? String else {
+                throw IrohProtocolError.invalidMessage("hello capabilities must be strings")
+            }
+            strings.append(text)
+        }
+        guard IrohCapabilities.isValidList(strings) else {
+            throw IrohProtocolError.invalidMessage("hello capabilities are invalid")
+        }
+    }
+
     static func validateOperation(_ operation: [String: Any], domain: IrohDomain) throws {
         switch domain {
         case .genesis: try validateGenesisOperation(operation)
@@ -77,6 +95,7 @@ enum IrohRPCMessageValidation {
         case .duration: try validateDurationOperation(operation)
         case .autoStart: try validateAutoStartOperation(operation)
         case .selectedTask: try validateSelectedTaskOperation(operation)
+        case .taskPlan: try validateTaskPlanOperation(operation)
         }
     }
 
@@ -148,6 +167,34 @@ enum IrohRPCMessageValidation {
             throw IrohProtocolError.invalidMessage("selected task ID is invalid")
         }
         try validateRawClock(operation, allowsEpochSentinel: false)
+    }
+
+    static func validateTaskPlanOperation(_ operation: [String: Any]) throws {
+        try exactKeys(operation, required: [
+            "id", "taskId", "day", "rank", "estimate", "updatedAtMs"
+        ])
+        guard let id = operation["id"] as? String,
+              IrohProtocolV1.isValidIdentifier(id),
+              let taskID = operation["taskId"] as? String,
+              IrohProtocolV1.isValidTaskID(taskID),
+              operation["day"] is NSNull
+                || (operation["day"] as? String).map(IrohTaskPlanOperation.isValidDay) == true,
+              operation["rank"] is NSNull || integer64(operation["rank"]) != nil,
+              operation["estimate"] is NSNull || integer(operation["estimate"]) != nil,
+              let updatedAtMs = integer64(operation["updatedAtMs"]),
+              WireBounds.containsUnsigned(updatedAtMs) else {
+            throw IrohProtocolError.invalidMessage("task plan operation is invalid")
+        }
+    }
+
+    static func integer64(_ raw: Any?) -> Int64? {
+        guard let number = raw as? NSNumber,
+              CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
+        let double = number.doubleValue
+        guard double.isFinite,
+              double.rounded(.towardZero) == double,
+              abs(double) <= Double(WireBounds.maxSafeInteger) else { return nil }
+        return number.int64Value
     }
 
     static func validateCanonicalTimer(_ raw: Any?) throws {

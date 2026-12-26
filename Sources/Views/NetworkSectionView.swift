@@ -384,7 +384,7 @@ struct NetworkSectionView: View {
 
     private var privacyNote: some View {
         Label {
-            Text("Peers may see each other's IP addresses. Relays keep content encrypted but can observe endpoint IDs, addresses, timing, and traffic volume. Anyone with an invite has full room access; v1 has no member revocation.")
+            Text("Peers may see each other's IP addresses. Relays keep content encrypted but can observe endpoint IDs, addresses, timing, and traffic volume. Anyone with an invite has full room access; rooms have no member revocation.")
                 .font(.caption)
                 .fixedSize(horizontal: false, vertical: true)
         } icon: {

@@ -980,9 +980,15 @@ extension CentralizedAccountSessionCoordinator {
 
     func sendSync(
         _ plan: AccountSynchronization.SyncPlan, state: PersistedTimerState,
+        omitOpenEnded: Bool = false,
         willSend: @MainActor () -> Void = {}
     ) async throws -> TimedHTTPResponse<SyncResponse> {
-        try await synchronization.sendSync(plan, state: state, willSend: willSend)
+        try await synchronization.sendSync(
+            plan,
+            state: state,
+            omitOpenEnded: omitOpenEnded,
+            willSend: willSend
+        )
     }
 
     func reconcileSync(
@@ -1034,9 +1040,14 @@ extension CentralizedAccountSessionCoordinator {
     }
 
     func sendBootstrapResolution(
-        _ request: BootstrapResolveRequest, state: PersistedTimerState
+        _ request: BootstrapResolveRequest, state: PersistedTimerState,
+        omitOpenEnded: Bool = false
     ) async throws -> TimedHTTPResponse<BootstrapResponse> {
-        try await synchronization.sendBootstrapResolution(request, state: state)
+        try await synchronization.sendBootstrapResolution(
+            request,
+            state: state,
+            omitOpenEnded: omitOpenEnded
+        )
     }
 
     func reconcileBootstrapResolution(

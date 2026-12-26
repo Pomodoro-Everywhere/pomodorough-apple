@@ -3,9 +3,17 @@ import SwiftUI
 struct TodayTaskListSection: View {
     let model: AppModel
     let today: Date
+    var isWideLayout = false
     @Binding var selectedTaskID: UUID?
     let onRename: (FocusTask) -> Void
     let onEstimate: (FocusTask) -> Void
+
+    static func emptyPlanPrompt(wide: Bool) -> String {
+        if wide {
+            return String(localized: "Type to start or drag a task here to plan your day.")
+        }
+        return String(localized: "Type above or drag a task here to plan today.")
+    }
 
     @Environment(\.coreCapabilities) private var coreCapabilities
     @Environment(PendingTaskDeletion.self) private var pendingDeletion
@@ -59,7 +67,7 @@ struct TodayTaskListSection: View {
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("today.planned-header")
             if rows.isEmpty {
-                Text("Type above or drag a task here to plan today.")
+                Text(Self.emptyPlanPrompt(wide: isWideLayout))
                     .font(.subheadline)
                     .foregroundStyle(PomodoroughTheme.secondaryText)
                     .padding(.vertical, 6)

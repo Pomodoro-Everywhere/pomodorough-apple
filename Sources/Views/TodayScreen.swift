@@ -47,8 +47,27 @@ struct TodayScreen: View {
 
     static let wideLayoutThreshold: CGFloat = 840
 
+    static var showsInlineHeader: Bool {
+#if os(macOS)
+        false
+#else
+        true
+#endif
+    }
+
     static func isWideLayout(for width: CGFloat) -> Bool {
         width >= wideLayoutThreshold
+    }
+
+    static func nowLineDate(
+        now: Date,
+        history: [HistoryItem],
+        calendar: Calendar = .autoupdatingCurrent
+    ) -> Date {
+        let latest = TodayFinishedSessions.items(from: history, on: now, calendar: calendar)
+            .compactMap { $0.knownStartedAt ?? $0.date }
+            .max()
+        return latest.map { max(now, $0) } ?? now
     }
 
     static func usesSideControls(for size: CGSize, isAccessibilitySize: Bool = false) -> Bool {
@@ -62,6 +81,29 @@ struct TodayScreen: View {
     }
 
     var body: some View {
+        layoutBody
+            .avoidsDisplayDivisions()
+            .background {
+                DialSkyTransition(phase: model.activeTimer?.phase ?? model.selectedPhase) { sky in
+                    TimerBackdrop(sky: sky)
+                }
+            }
+            .taskDeletionUndoWindow()
+            .sheet(item: $estimateTask) { task in TodayEstimateSheet(model: model, task: task) }
+            .taskRenameDialog(draft: $renameDraft, rename: commitRename)
+            .modifier(TaskBoardDayRefresh(today: $today, now: { model.currentLocalDate }))
+            .onAppear { refreshTodayClock(); model.adoptLegacyDayPlanIfNeeded(on: today) }
+            .onChange(of: model.tasks) { model.adoptLegacyDayPlanIfNeeded(on: today) }
+            .onChange(of: model.history.count) { refreshTodayClock() }
+            .onChange(of: model.history.first?.id) { refreshTodayClock() }
+            .onChange(of: model.activeTimer?.id) { refreshTodayClock() }
+#if os(macOS)
+            .navigationSubtitle(today.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
+            .toolbar { macOSToolbar }
+#endif
+    }
+
+    private var layoutBody: some View {
         GeometryReader { proxy in
             let wide = Self.isWideLayout(for: proxy.size.width)
             let sideControls = Self.usesSideControls(
@@ -69,7 +111,7 @@ struct TodayScreen: View {
                 isAccessibilitySize: dynamicTypeSize.isAccessibilitySize
             )
             VStack(spacing: 0) {
-                topBar
+                if Self.showsInlineHeader { topBar }
                 if model.syncAttention != nil {
                     SyncAttentionBanner(model: model)
                         .padding(.horizontal)
@@ -83,19 +125,22 @@ struct TodayScreen: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
-        .avoidsDisplayDivisions()
-        .background {
-            DialSkyTransition(phase: model.activeTimer?.phase ?? model.selectedPhase) { sky in
-                TimerBackdrop(sky: sky)
+    }
+
+    private func refreshTodayClock() {
+        today = model.currentLocalDate
+    }
+
+#if os(macOS)
+    @ToolbarContentBuilder
+    private var macOSToolbar: some ToolbarContent {
+        if DeviceRole.offersClock(role: role, startedElsewhere: model.activeTimerStartedElsewhere) {
+            ToolbarItem(placement: .automatic) {
+                ShowAsClockButton()
             }
         }
-        .taskDeletionUndoWindow()
-        .sheet(item: $estimateTask) { task in TodayEstimateSheet(model: model, task: task) }
-        .taskRenameDialog(draft: $renameDraft, rename: commitRename)
-        .modifier(TaskBoardDayRefresh(today: $today, now: { model.currentLocalDate }))
-        .onAppear { model.adoptLegacyDayPlanIfNeeded(on: today) }
-        .onChange(of: model.tasks) { model.adoptLegacyDayPlanIfNeeded(on: today) }
     }
+#endif
 
     private var topBar: some View {
         HStack(alignment: .center, spacing: 10) {
@@ -146,7 +191,7 @@ struct TodayScreen: View {
             VStack(spacing: 12) {
                 TodayFinishedSection(model: model, today: today)
                 dialSection(size: size, wide: false, sideControls: sideControls)
-                planLists
+                planLists(wide: false)
             }
             .padding(.horizontal)
             .padding(.top, 6)
@@ -169,7 +214,7 @@ struct TodayScreen: View {
                 VStack(alignment: .leading, spacing: 14) {
                     TodayFinishedSection(model: model, today: today)
                     nowLine
-                    planLists
+                    planLists(wide: true)
                 }
                 .padding(.vertical, 12)
             }
@@ -266,22 +311,26 @@ struct TodayScreen: View {
     }
 
     private var nowLine: some View {
-        HStack(spacing: 8) {
-            Text(today, format: .dateTime.hour().minute())
-                .font(.caption.weight(.semibold).monospacedDigit())
-                .foregroundStyle(PomodoroughTheme.signalText)
-            Rectangle()
-                .fill(PomodoroughTheme.signalText.opacity(0.45))
-                .frame(height: 1.5)
+        TimelineView(.everyMinute) { _ in
+            let current = Self.nowLineDate(now: max(today, model.currentLocalDate), history: model.history)
+            HStack(spacing: 8) {
+                Text(current, format: .dateTime.hour().minute())
+                    .font(.caption.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(PomodoroughTheme.signalText)
+                Rectangle()
+                    .fill(PomodoroughTheme.signalText.opacity(0.45))
+                    .frame(height: 1.5)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("Now")
         }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Now")
     }
 
-    private var planLists: some View {
+    private func planLists(wide: Bool) -> some View {
         TodayTaskListSection(
             model: model,
             today: today,
+            isWideLayout: wide,
             selectedTaskID: $selectedTaskID,
             onRename: { task in renameDraft = TaskRenameDraft(id: task.id, title: task.title) },
             onEstimate: { task in estimateTask = task }

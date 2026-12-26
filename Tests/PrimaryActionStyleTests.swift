@@ -40,4 +40,17 @@ struct PrimaryActionStyleTests {
         #expect(!source.contains("Color.black"))
         #expect(!source.contains(".tint(phaseAccent)"))
     }
+
+#if os(macOS)
+    @Test func macOSPrimaryActionKeepsHighContrastFillWhenWindowIsInactive() {
+        let inactiveOpacity = MacOSPrimaryActionButtonStyle.fillOpacity(
+            isEnabled: true, isPressed: false, isInactiveWindow: true
+        )
+        #expect(inactiveOpacity >= 0.85)
+        let activeOpacity = MacOSPrimaryActionButtonStyle.fillOpacity(
+            isEnabled: true, isPressed: false, isInactiveWindow: false
+        )
+        #expect(activeOpacity == 1.0)
+    }
+#endif
 }

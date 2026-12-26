@@ -38,6 +38,17 @@ final class RoomReplicationController {
     struct ServiceHandlers: Sendable {
         let status: IrohReplicationService.StatusHandler
         let projection: IrohReplicationService.ProjectionHandler
+        let ticketUpdated: IrohReplicationService.TicketHandler
+
+        init(
+            status: @escaping IrohReplicationService.StatusHandler,
+            projection: @escaping IrohReplicationService.ProjectionHandler,
+            ticketUpdated: @escaping IrohReplicationService.TicketHandler = { _, _ in }
+        ) {
+            self.status = status
+            self.projection = projection
+            self.ticketUpdated = ticketUpdated
+        }
     }
 
     struct Dependencies {
@@ -72,12 +83,33 @@ final class RoomReplicationController {
     private var sceneIsActive = false
     // R55-AP08: the room service keeps one sync observer for its lifetime.
     private var observesRoomSyncs = false
+    /// Relay tickets discovered while `createPreparedRoom` is still awaiting
+    /// commit, so the initial invite uses the relay-bearing ticket instead of
+    /// dropping the callback.
+    private var pendingDiscoveredTickets: [String: String] = [:]
     private lazy var service = dependencies.makeService(.init(
         status: { [weak self] status in self?.eventHandler(.statusChanged(status)) },
         projection: { [weak self] roomID, state in
             self?.eventHandler(.projectionReceived(.init(roomID: roomID, state: state)))
+        },
+        ticketUpdated: { [weak self] roomID, ticket in
+            self?.handleDiscoveredTicket(roomID: roomID, ticket: ticket)
         }
     ))
+
+    private func handleDiscoveredTicket(roomID: String, ticket: String) {
+        pendingDiscoveredTickets[roomID] = ticket
+        guard mode == .iroh,
+              let room = dependencies.roomStore.activeSnapshot,
+              room.roomID == roomID,
+              room.conflict == nil,
+              let secret = dependencies.roomStore.activeRoomSecret,
+              let invite = try? dependencies.encodeInvite(room.roomID, room.roomName, ticket, secret) else {
+            return
+        }
+        pendingDiscoveredTickets.removeValue(forKey: roomID)
+        eventHandler(.inviteRefreshed(roomID: roomID, invite: invite))
+    }
 
     init(
         mode: ReplicationMode,
@@ -365,12 +397,15 @@ final class RoomReplicationController {
         let lease = transitionLease
         let secret = dependencies.secureRandomBytes(32)
         let roomID = try IrohProtocolV1.roomID(for: secret)
-        let ticket = try await startObservedService(context(
+        pendingDiscoveredTickets.removeValue(forKey: roomID)
+        defer { pendingDiscoveredTickets.removeValue(forKey: roomID) }
+        let initialTicket = try await startObservedService(context(
             roomID: roomID,
             secret: secret,
             environment: environment
         ))
         try requireTransitionLease(lease)
+        let ticket = pendingDiscoveredTickets.removeValue(forKey: roomID) ?? initialTicket
         // R54-AP07: the invite is validated before anything is committed. A
         // ticket the codec rejects must leave no stored room and keep the
         // controller centralized, so the caller's catch can resume sync.

@@ -98,6 +98,55 @@ struct DayPlanState: Codable, Equatable, Sendable {
         plans = merged
     }
 
+    mutating func markIrohEditsCaptured(_ captured: [TaskPlan]) {
+        for edit in captured {
+            let key = edit.taskId.lowercased()
+            if pendingEdits[key] == edit {
+                pendingEdits.removeValue(forKey: key)
+            }
+        }
+    }
+
+    mutating func mergeIrohPlans(
+        _ remoteEdits: [TaskPlan],
+        liveTaskIDs: Set<String>,
+        nowMs: Int64,
+        core: SharedCore
+    ) throws {
+        let live = Set(liveTaskIDs.map { $0.lowercased() })
+        let sortedLive = live.sorted()
+        let uncaptured = pendingEdits
+            .filter { live.contains($0.key.lowercased()) }
+            .sorted { $0.key < $1.key }
+            .map(\.value)
+        var current: [TaskPlan] = []
+        for round in Self.distinctTaskRounds(from: remoteEdits + uncaptured) {
+            current = try Self.mergeInChunks(
+                serverPlans: current,
+                remaining: round,
+                liveTaskIDs: sortedLive,
+                nowMs: nowMs,
+                core: core
+            )
+        }
+        plans = current
+    }
+
+    private static func distinctTaskRounds(from edits: [TaskPlan]) -> [[TaskPlan]] {
+        var grouped: [String: [TaskPlan]] = [:]
+        for edit in edits {
+            grouped[edit.taskId.lowercased(), default: []].append(edit)
+        }
+        let keys = grouped.keys.sorted()
+        let maxDepth = grouped.values.map(\.count).max() ?? 0
+        return (0..<maxDepth).map { depth in
+            keys.compactMap { key in
+                let list = grouped[key] ?? []
+                return depth < list.count ? list[depth] : nil
+            }
+        }
+    }
+
     private static func mergeInChunks(
         serverPlans: [TaskPlan],
         remaining: [TaskPlan],
