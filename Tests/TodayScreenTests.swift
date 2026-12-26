@@ -127,7 +127,12 @@ struct TodayScreenTests {
             abs(r - 245) <= 20 && abs(g - 208) <= 20 && abs(b - 91) <= 24
         }, "Dial primary control must be visible above the fold at 390x844")
         #expect(snapshot.bounds.contains(startControl.insetBy(dx: 1, dy: 1)))
-        #expect(startControl.width > snapshot.bounds.width * 0.85)
+        let width = snapshot.bounds.width
+        let middle = CGRect(x: 0, y: startControl.minY - width * 0.6, width: width, height: width * 0.2)
+        let dial = try #require(RenderedImagePixels.bounds(in: middle, of: snapshot) { r, g, b in
+            r < 90 && g < 130 && b > r + 30
+        })
+        #expect(dial.width > width * 0.85)
     }
 #endif
 }
