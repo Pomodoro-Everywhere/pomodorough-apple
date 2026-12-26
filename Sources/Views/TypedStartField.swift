@@ -5,6 +5,7 @@ struct TypedStartField: View {
     @Binding var text: String
     var focus: FocusState<Bool>.Binding
     var onExecuted: ((CoreStartParseOutput) -> Void)? = nil
+    var onClose: (() -> Void)? = nil
 
     @State private var parsed: CoreStartParseOutput?
     @Environment(\.colorScheme) private var colorScheme
@@ -31,6 +32,11 @@ struct TypedStartField: View {
             if !matchedTasks.isEmpty, focus.wrappedValue {
                 matchesList
             }
+        }
+        .onKeyPress(.escape) {
+            guard onClose != nil else { return .ignored }
+            close()
+            return .handled
         }
         .onChange(of: text, initial: true) { _, newValue in
             parsed = newValue.isEmpty ? nil : model.parseTypedStart(newValue)
@@ -69,16 +75,10 @@ struct TypedStartField: View {
                 .accessibilityIdentifier("typed-start-field")
 
                 if !text.isEmpty {
-                    Button {
-                        submit()
-                    } label: {
-                        Image(systemName: "arrow.up.circle.fill")
-                            .font(.title3)
-                            .frame(minWidth: 44, minHeight: 44)
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(!canSubmit)
-                    .accessibilityLabel("Run typed command")
+                    submitButton
+                }
+                if onClose != nil {
+                    closeButton
                 }
             }
             if let previewText {
@@ -92,6 +92,41 @@ struct TypedStartField: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 6)
         .background(surfaceFill, in: .rect(cornerRadius: 22))
+    }
+
+    private var submitButton: some View {
+        Button {
+            submit()
+        } label: {
+            Image(systemName: "arrow.up.circle.fill")
+                .font(.title3)
+                .frame(minWidth: 44, minHeight: 44)
+        }
+        .buttonStyle(.plain)
+        .disabled(!canSubmit)
+        .accessibilityLabel("Run typed command")
+    }
+
+    private var closeButton: some View {
+        Button {
+            close()
+        } label: {
+            Image(systemName: "xmark")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(PomodoroughTheme.secondaryText)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Dismiss")
+        .accessibilityIdentifier("typed-start-close")
+    }
+
+    private func close() {
+        text = ""
+        parsed = nil
+        focus.wrappedValue = false
+        onClose?()
     }
 
     private var matchesList: some View {

@@ -4,6 +4,28 @@ extension EnvironmentValues {
     @Entry var mainTabSelection: Binding<MainTab> = .constant(.today)
 }
 
+struct IOSNavigationState: Equatable, Sendable {
+    var selectedTab: MainTab = .today
+    var showingSettings = false
+
+    var activeTab: MainTab {
+        showingSettings ? .settings : selectedTab
+    }
+
+    mutating func open(_ section: MainTab) {
+        if section == .settings {
+            showingSettings = true
+        } else {
+            showingSettings = false
+            selectedTab = section
+        }
+    }
+
+    mutating func dismissSettings() {
+        showingSettings = false
+    }
+}
+
 struct MainContainer: View {
     let model: AppModel
     @State private var focusedTimer = false
@@ -11,14 +33,14 @@ struct MainContainer: View {
     private var role = DeviceRole.full
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 #if os(iOS)
-    @State private var selectedTab = MainTab.today
+    @State private var navigation = IOSNavigationState()
 #else
     @State private var destinationState = MacOSDestinationState()
 #endif
 
     private var activeTab: MainTab {
 #if os(iOS)
-        selectedTab
+        navigation.activeTab
 #else
         destinationState.selectedTab
 #endif
@@ -93,7 +115,10 @@ struct MainContainer: View {
 
     private var tabSelectionBinding: Binding<MainTab> {
 #if os(iOS)
-        $selectedTab
+        Binding(
+            get: { navigation.activeTab },
+            set: { openSection($0) }
+        )
 #else
         destinationBinding(\.selectedTab)
 #endif
@@ -101,7 +126,7 @@ struct MainContainer: View {
 
     private func openSection(_ section: MainTab) {
 #if os(iOS)
-        selectedTab = section
+        navigation.open(section)
 #else
         destinationState.selectedTab = section
 #endif
@@ -128,38 +153,40 @@ struct MainContainer: View {
 
 #if os(iOS)
     private var iOSContent: some View {
-        NavigationStack {
-            TodayScreen(
-                model: model,
-                openMountains: { selectedTab = .mountains },
-                openSettings: { selectedTab = .settings }
-            )
-            .toolbar(.hidden, for: .navigationBar)
-            .navigationDestination(isPresented: Binding(
-                get: { selectedTab == .mountains },
-                set: { if !$0 && selectedTab == .mountains { selectedTab = .today } }
-            )) {
-                MountainsScreen(model: model, openToday: { selectedTab = .today })
-                    .safeAreaInset(edge: .bottom, spacing: 0) { MiniTimer(model: model) }
+        TabView(selection: $navigation.selectedTab) {
+            Tab("Today", systemImage: "timer", value: MainTab.today) {
+                NavigationStack {
+                    TodayScreen(
+                        model: model,
+                        openSettings: { openSection(.settings) }
+                    )
+                    .toolbar(.hidden, for: .navigationBar)
+                }
+            }
+            Tab("Mountains", systemImage: "mountain.2", value: MainTab.mountains) {
+                NavigationStack {
+                    MountainsScreen(model: model, openToday: { openSection(.today) })
+                        .safeAreaInset(edge: .bottom, spacing: 0) { MiniTimer(model: model) }
+                }
             }
         }
-        .sheet(isPresented: Binding(
-            get: { selectedTab == .settings },
-            set: { if !$0 && selectedTab == .settings { selectedTab = .today } }
-        )) {
+        .sheet(isPresented: $navigation.showingSettings) {
             NavigationStack {
                 ServicePatternScreen(model: model)
                     .toolbar {
                         ToolbarItem(placement: .confirmationAction) {
-                            Button("Done") { selectedTab = .today }
+                            Button("Done") { navigation.dismissSettings() }
                         }
                     }
             }
         }
-        .onChange(of: selectedTab) { _, tab in
-            if tab == .settings { model.pendingTaskDeletion.flush() }
+        .onChange(of: navigation.showingSettings) { _, isShowing in
+            if isShowing { model.pendingTaskDeletion.flush() }
         }
-        .animation(reduceMotion ? nil : .default, value: selectedTab)
+        .onChange(of: navigation.selectedTab) { _, tab in
+            if tab != .today { model.pendingTaskDeletion.flush() }
+        }
+        .animation(reduceMotion ? nil : .default, value: navigation.selectedTab)
     }
 #endif
 
@@ -187,7 +214,6 @@ struct MainContainer: View {
             NavigationStack {
                 TodayScreen(
                     model: model,
-                    openMountains: { destinationState.selectedTab = .mountains },
                     openSettings: { destinationState.selectedTab = .settings }
                 )
             }

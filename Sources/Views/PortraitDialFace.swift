@@ -20,6 +20,21 @@ struct PortraitDialFace: View {
     var completedFocusCount = 0
     var isIdle = false
     var isFlowOvertime = false
+    var taskTitle: String? = nil
+
+    static func displayTaskTitle(_ title: String?) -> String? {
+        guard let trimmed = title?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !trimmed.isEmpty else { return nil }
+        return trimmed
+    }
+
+    static func taskFontSize(for diameter: CGFloat, captionSize: CGFloat) -> CGFloat {
+        max(captionSize * 0.9, diameter * 0.042)
+    }
+
+    static func taskMaxWidth(for diameter: CGFloat) -> CGFloat {
+        diameter * 0.52
+    }
 
     @Environment(\.dialSkyFrame) private var skyFrame
     private var sky: DialSkyFrame {
@@ -57,8 +72,31 @@ struct PortraitDialFace: View {
             .frame(width: diameter * 0.80)
             .scaleEffect(immersive ? 1.08 : 1)
             .animation(reduceMotion ? nil : .spring(duration: 0.40, bounce: 0.0), value: immersive)
+            if let task = Self.displayTaskTitle(taskTitle) {
+                taskBandLabel(task, diameter: diameter)
+            }
         }
         .aspectRatio(1, contentMode: .fit)
+    }
+
+    private func taskBandLabel(_ title: String, diameter: CGFloat) -> some View {
+        VStack(spacing: 0) {
+            Spacer(minLength: 0)
+            Text(verbatim: title)
+                .font(.system(
+                    size: Self.taskFontSize(for: diameter, captionSize: captionSize),
+                    weight: .semibold,
+                    design: .rounded
+                ))
+                .foregroundStyle(DialSpec.brandPorcelain.color)
+                .shadow(color: .black.opacity(0.35), radius: diameter * 0.01)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .frame(maxWidth: Self.taskMaxWidth(for: diameter))
+                .padding(.bottom, diameter * 0.105)
+                .accessibilityIdentifier("dial.task-title")
+        }
+        .frame(width: diameter, height: diameter)
     }
 
     private func rim(diameter: CGFloat) -> some View {
