@@ -120,6 +120,17 @@ final class EventLogSyncTests: XCTestCase {
         XCTAssertEqual(histOff.count, 2)
     }
 
+    func testPeerCheckpointDoesNotConfirmServerUpload() throws {
+        let engine = EventLogSyncEngine(deviceID: "apple", coreCall: coreCall)
+        _ = engine.recordLocalAction(["type": "pref.autoStart", "enabled": true], wallNowMs: 1000)
+        try engine.applyIrohDelta([
+            "type": "event_log_delta", "deviceId": "peer", "roomId": "r",
+            "snapshot": ["version": 1, "compactedAtMs": 1000, "vectorClock": ["apple": 1]],
+            "events": [], "vectorClock": ["apple": 1], "compactedClock": ["apple": 1],
+        ], nowMs: 2000)
+        XCTAssertEqual(engine.pendingEventCount, 1)
+    }
+
     func testHydrationAdvancesOriginSeqAndCompactedClockAndResetRestartsAtOne() throws {
         let engine = EventLogSyncEngine(deviceID: "apple-rehyd", coreCall: coreCall)
         let baseMs: Int64 = 1_766_728_800_000
