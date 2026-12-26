@@ -3,6 +3,18 @@ import XCTest
 @testable import Pomodorough
 
 final class EventLogSyncTests: XCTestCase {
+    func testPushLimitPreservesOverflow() {
+        let peer = EventLogSyncEngine(deviceID: "apple", coreCall: coreCall)
+        for index in 1...501 {
+            peer.recordLocalAction(["type": "pref.autoStart", "enabled": true],
+                                   wallNowMs: 1_766_728_800_000, eventID: String(index))
+        }
+        let push = peer.buildSyncRequest()["push"] as? [[String: Any]]
+        XCTAssertEqual(push?.count, 500)
+        XCTAssertEqual(push?.last?["id"] as? String, "500")
+        XCTAssertEqual(peer.pendingEventCount, 501)
+    }
+
     func testAcknowledgementBeforeDeltaKeepsPendingAction() {
         let peer = EventLogSyncEngine(deviceID: "apple", coreCall: coreCall)
         var event = peer.recordLocalAction(["type": "pref.autoStart", "enabled": true],
