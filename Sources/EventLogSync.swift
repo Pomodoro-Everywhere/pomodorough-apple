@@ -22,6 +22,7 @@ final class EventLogSyncEngine {
         let rejectedIDs: [String]
         let hasMore: Bool
         let headSeq: Int64
+        var displaced: [String: NSDictionary] = [:]
     }
 
     let deviceID: String
@@ -78,9 +79,23 @@ final class EventLogSyncEngine {
         ]
     }
 
+    private func replaceEpoch(_ acks: [[String: Any]]) -> [String: NSDictionary] {
+        let accepted = Set(acks.compactMap { ack in
+            ack["status"] as? String == "accepted" ? ack["id"] as? String : nil
+        })
+        let displaced = pendingEvents.filter { !accepted.contains($0.key) }
+        for id in displaced.keys { pendingEvents.removeValue(forKey: id) }
+        peerCursors.removeAll()
+        nextOriginSeq = 1
+        return displaced.mapValues { $0 as NSDictionary }
+    }
+
     func applySyncResponse(_ response: [String: Any]) -> ApplyOutcome {
         let reset = (response["reset"] as? Bool) ?? false
         let hasMore = response["hasMore"] as? Bool ?? false
+        let acks = (response["acks"] as? [[String: Any]]) ?? []
+        let replaced = reset && Self.int64(response["logEpoch"]) > logEpoch
+        let displaced = replaced ? replaceEpoch(acks) : [:]
         if reset && !hasMore { nextOriginSeq = 1 }
         let incomingSnapshot = response["snapshot"] as? [String: Any]
         if reset || incomingSnapshot != nil {
@@ -105,7 +120,7 @@ final class EventLogSyncEngine {
         }
         var rejectedIDs: [String] = []
         let emptyReset = reset && !hasMore && Self.int64(response["headSeq"], fallback: -1) == 0
-        for ack in (response["acks"] as? [[String: Any]]) ?? [] {
+        for ack in acks {
             guard let id = ack["id"] as? String else { continue }
             let status = ack["status"] as? String
             guard status == "rejected" || (emptyReset && status == "accepted") else { continue }
@@ -114,9 +129,10 @@ final class EventLogSyncEngine {
         }
         advanceNextOriginSeq()
         return ApplyOutcome(
-            rejectedIDs: rejectedIDs,
+            rejectedIDs: rejectedIDs + Set(displaced.keys).subtracting(rejectedIDs).sorted(),
             hasMore: hasMore,
-            headSeq: Self.int64(response["headSeq"], fallback: lastSeq)
+            headSeq: Self.int64(response["headSeq"], fallback: lastSeq),
+            displaced: displaced
         )
     }
 

@@ -34,6 +34,7 @@ final class EventLogSyncTests: XCTestCase {
             "acks": (1...500).map { ["id": String($0), "status": "rejected"] },
         ])
         XCTAssertEqual(Set(outcome.rejectedIDs), Set((1...501).map(String.init)))
+        XCTAssertEqual(outcome.displaced.count, 501)
         XCTAssertEqual(peer.pendingEventCount, 0)
         _ = peer.applySyncResponse(["logEpoch": 2, "hasMore": false])
         let first = peer.recordLocalAction(["type": "pref.autoStart", "enabled": true], wallNowMs: 1_766_728_802_000)
