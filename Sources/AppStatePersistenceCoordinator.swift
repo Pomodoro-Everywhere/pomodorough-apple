@@ -340,9 +340,19 @@ final class AppStatePersistenceCoordinator {
         }
     }
 
-    private func isDiscardedTap(_ tap: AppModel.TimerTap) throws -> Bool {
+    private func isDiscardedTap(_ tap: AppModel.TimerTap) -> Bool {
         guard let id = tap.id else { return true }
-        if tap.requiresPermit == true, let replayPermit {
+        do {
+            return try isDiscardedTap(id, requiresPermit: tap.requiresPermit == true)
+        } catch {
+            Self.logger.error("Replay metadata unreadable: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
+            SentryCapture.capture(error)
+            return true
+        }
+    }
+
+    private func isDiscardedTap(_ id: UUID, requiresPermit: Bool) throws -> Bool {
+        if requiresPermit, let replayPermit {
             guard let bytes = try replayPermit.read(),
                   try JSONDecoder().decode([UUID].self, from: bytes).contains(id) else { return true }
         }
@@ -370,7 +380,7 @@ final class AppStatePersistenceCoordinator {
         let discarded: Bool
         do {
             loaded = try loadSnapshot(using: loader)
-            discarded = try loaded.localState.deferredTimerControl.map(isDiscardedTap) ?? false
+            discarded = loaded.localState.deferredTimerControl.map(isDiscardedTap) ?? false
             snapshotLoadFailure = nil
             snapshotRecoveryState = nil
         } catch {
