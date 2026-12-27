@@ -3031,7 +3031,10 @@ final class AppModel {
         deferredTimerControl = nil
         if !isWorkspaceMutationBlocked, snapshotLoadFailure == nil,
            !acknowledgements.contains(where: { $0.outcome == .rejected }) {
-            applyDeferredTimerControl(tap)
+            if applyDeferredTimerControl(tap) == false {
+                deferredTimerControl = tap
+                return
+            }
         }
         // Stale controls have no mutation to persist their removal.
         if timerState == previous.withoutDeferredTimerControl {
@@ -3039,29 +3042,30 @@ final class AppModel {
         }
     }
 
-    private func applyDeferredTimerControl(_ tap: TimerTap) {
+    // nil means the target changed; false means admission failed and the tap still belongs to this timer.
+    private func applyDeferredTimerControl(_ tap: TimerTap) -> Bool? {
         switch tap.control {
         case .start(_, _, _, let plannedDurationMs, let openEnded):
-            guard canonicalTimer?.status != .running, canonicalTimer?.status != .paused else { return }
-            guard tap.control == startControl(plannedDurationMs: plannedDurationMs, openEnded: openEnded) else { return }
+            guard canonicalTimer?.status != .running, canonicalTimer?.status != .paused else { return nil }
+            guard tap.control == startControl(plannedDurationMs: plannedDurationMs, openEnded: openEnded) else { return nil }
             let intent: SynchronizedWorkspaceMutationController.Intent = (plannedDurationMs != nil || openEnded)
                 ? .startTimerWithOptions(plannedDurationMs: plannedDurationMs, openEnded: openEnded)
                 : .startTimer
-            _ = performWorkspaceMutation(intent, tap: tap)
+            return performWorkspaceMutation(intent, tap: tap)
         case .pause(let timerID, let date):
-            guard canonicalTimer?.id == timerID, canonicalTimer?.status == .running else { return }
-            _ = performWorkspaceMutation(.pauseTimer(at: date), tap: tap)
+            guard canonicalTimer?.id == timerID, canonicalTimer?.status == .running else { return nil }
+            return performWorkspaceMutation(.pauseTimer(at: date), tap: tap)
         case .resume(let timerID, let date):
-            guard canonicalTimer?.id == timerID, canonicalTimer?.status == .paused else { return }
-            _ = performWorkspaceMutation(.resumeTimer(at: date), tap: tap)
+            guard canonicalTimer?.id == timerID, canonicalTimer?.status == .paused else { return nil }
+            return performWorkspaceMutation(.resumeTimer(at: date), tap: tap)
         case .cancel(let timerID, let date):
             guard canonicalTimer?.id == timerID,
-                  canonicalTimer?.status == .running || canonicalTimer?.status == .paused else { return }
-            _ = performWorkspaceMutation(.cancelTimer(at: date), tap: tap)
+                  canonicalTimer?.status == .running || canonicalTimer?.status == .paused else { return nil }
+            return performWorkspaceMutation(.cancelTimer(at: date), tap: tap)
         case .finish(let timerID, let date):
             guard canonicalTimer?.id == timerID,
-                  canonicalTimer?.status == .running || canonicalTimer?.status == .paused else { return }
-            _ = finish(at: date, cancelsAlarm: true, tap: tap)
+                  canonicalTimer?.status == .running || canonicalTimer?.status == .paused else { return nil }
+            return finish(at: date, cancelsAlarm: true, tap: tap)
         }
     }
 
