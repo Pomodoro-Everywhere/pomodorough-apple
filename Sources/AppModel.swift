@@ -291,6 +291,17 @@ final class AppModel {
         let control: DeferredTimerControl
         let localDate: Date
         let uptime: TimeInterval
+        private static let processID = UUID()
+        private var capturedIn: UUID? = TimerTap.processID
+
+        // Across launches use the trusted clock's bounded wall-time recovery.
+        var replayUptime: TimeInterval { capturedIn == Self.processID ? uptime : -1 }
+
+        init(control: DeferredTimerControl, localDate: Date, uptime: TimeInterval) {
+            self.control = control
+            self.localDate = localDate
+            self.uptime = uptime
+        }
     }
 
     private var startControl: DeferredTimerControl {
@@ -2842,7 +2853,7 @@ final class AppModel {
               timer.status == .running || timer.status == .paused else { return false }
         let localDate = tap?.localDate ?? effectivePhysicalNow() ?? now()
         do {
-            let occurredAt = try timerState.trustedOccurrenceDate(for: localDate, uptime: tap?.uptime ?? uptime())
+            let occurredAt = try timerState.trustedOccurrenceDate(for: localDate, uptime: replayUptime(tap))
             let plan = try alarmEffectCoordinator.finishPlan(.init(
                 timer: timer,
                 completionDate: date,
@@ -2999,6 +3010,19 @@ final class AppModel {
         let previous = timerState
         deferredTimerControl = TimerTap(control: control, localDate: effectivePhysicalNow() ?? now(), uptime: uptime())
         return persistAtomically(previous: previous, rebuildsOnRollback: false)
+    }
+
+    private func replayUptime(_ tap: TimerTap?) -> TimeInterval {
+        let current = uptime()
+        guard let tap else { return current }
+        return tap.uptime > current ? -1 : tap.replayUptime
+    }
+
+    private func discardDeferredTimerControl() {
+        guard deferredTimerControl != nil, snapshotLoadFailure == nil else { return }
+        let previous = timerState
+        deferredTimerControl = nil
+        persistAtomically(previous: previous, rebuildsOnRollback: false)
     }
 
     private func drainDeferredTimerControl(after acknowledgements: [Acknowledgement]) {
@@ -3730,7 +3754,7 @@ final class AppModel {
             await invalidateUnauthorizedSession(operation: operation)
             return true
         case .blocksFollowUp:
-            deferredTimerControl = nil
+            discardDeferredTimerControl()
             return false
         }
     }
@@ -4224,7 +4248,7 @@ final class AppModel {
             projectedSelectedTaskID: projectedSelectedTaskID,
             replicationMode: replicationMode,
             localDate: tap?.localDate ?? effectivePhysicalNow() ?? now(),
-            trustedClockUptime: tap?.uptime ?? uptime(),
+            trustedClockUptime: replayUptime(tap),
             isWorkspaceMutationBlocked: isWorkspaceMutationBlocked,
             history: history
         )
