@@ -188,6 +188,29 @@ struct R48AP01DurableAdmissionTests {
 
 @Suite("In-flight timer control deferral")
 struct InFlightTimerControlDeferralTests {
+    @Test @MainActor
+    func relaunchAfterAcknowledgementDrainsSavedPause() async throws {
+        let fixture = try InFlightControlFixture(autoReplyToPause: true)
+        defer { fixture.cleanUp() }
+        let model = try await fixture.signedInModel(initialStatus: .running)
+        await model.stopCentralizedReplicationForTesting()
+        let bytes = try #require(try fixture.store.read())
+        var state = try JSONDecoder.api.decode(PersistedTimerState.self, from: bytes)
+        let date = fixture.clock.now
+        state.deferredTimerControl = AppModel.TimerTap(
+            control: .pause(timerID: "timer-inflight-1", at: date),
+            localDate: date, uptime: fixture.clock.uptime
+        )
+        try #require(state.outgoingSyncClaim == nil)
+        try fixture.store.write(JSONEncoder.api.encode(state))
+        let restored = fixture.makeModel()
+        await restored.restore()
+        try await fixture.waitUntilIdle(restored)
+        #expect(restored.canonicalTimer?.status == .paused)
+        #expect(fixture.syncCount == 1)
+        await restored.stopCentralizedReplicationForTesting()
+    }
+
     @Test(arguments: [false, true]) @MainActor
     func relaunchReplaysClaimBeforeDeferredPause(reboot: Bool) async throws {
         let fixture = try InFlightControlFixture()
