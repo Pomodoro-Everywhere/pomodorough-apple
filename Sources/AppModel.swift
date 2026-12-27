@@ -294,6 +294,7 @@ final class AppModel {
         private static let processID = UUID()
         private var capturedIn: UUID? = TimerTap.processID
         private(set) var id: UUID? = UUID()
+        var requiresPermit: Bool?
         var lastCompletedTimerID: String?
 
         // Across launches use the trusted clock's bounded wall-time recovery.
@@ -3011,6 +3012,8 @@ final class AppModel {
         if deferredTimerControl?.control.repeats(control) == true { return true }
         let previous = timerState
         var tap = TimerTap(control: control, localDate: effectivePhysicalNow() ?? now(), uptime: uptime())
+        guard let id = tap.id, persistence.permitReplay(id, replacing: deferredTimerControl?.id) else { return false }
+        tap.requiresPermit = true
         if case .start = control { tap.lastCompletedTimerID = lastCompletedTimerID }
         deferredTimerControl = tap
         return persistAtomically(previous: previous, rebuildsOnRollback: false)

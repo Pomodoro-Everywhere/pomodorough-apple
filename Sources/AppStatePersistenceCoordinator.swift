@@ -305,8 +305,33 @@ final class AppStatePersistenceCoordinator {
         }
     }
 
+    private var replayPermit: AtomicDurableFileStore? {
+        durableLocalStore.map {
+            AtomicDurableFileStore(fileURL: $0.fileURL.appendingPathExtension("tap-permit"))
+        }
+    }
+
+    func permitReplay(_ id: UUID, replacing previous: UUID?) -> Bool {
+        do {
+            // Until the workspace rename succeeds, the previous tap still owns the snapshot.
+            try replayPermit?.write(JSONEncoder().encode([id, previous].compactMap { $0 }))
+            return true
+        } catch {
+            Self.logger.error("Replay permit failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
+            SentryCapture.capture(error)
+            return false
+        }
+    }
+
     func recordDiscardedTap(_ id: UUID) {
         defaults.set(id.uuidString, forKey: "discardedDeferredTimerTap")
+        do {
+            // Unlink requires no replacement file when storage is exhausted.
+            try replayPermit?.remove()
+        } catch {
+            Self.logger.error("Permit removal failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
+            SentryCapture.capture(error)
+        }
         do {
             try discardedTapStore?.write(Data(id.uuidString.utf8))
         } catch {
@@ -315,7 +340,12 @@ final class AppStatePersistenceCoordinator {
         }
     }
 
-    private func isDiscardedTap(_ id: UUID) throws -> Bool {
+    private func isDiscardedTap(_ tap: AppModel.TimerTap) throws -> Bool {
+        guard let id = tap.id else { return true }
+        if tap.requiresPermit == true, let replayPermit {
+            guard let bytes = try replayPermit.read(),
+                  try JSONDecoder().decode([UUID].self, from: bytes).contains(id) else { return true }
+        }
         if defaults.string(forKey: "discardedDeferredTimerTap") == id.uuidString { return true }
         guard let bytes = try discardedTapStore?.read() else { return false }
         guard let marker = UUID(uuidString: String(decoding: bytes, as: UTF8.self)) else {
@@ -340,7 +370,7 @@ final class AppStatePersistenceCoordinator {
         let discarded: Bool
         do {
             loaded = try loadSnapshot(using: loader)
-            discarded = try loaded.localState.deferredTimerControl?.id.map(isDiscardedTap) ?? false
+            discarded = try loaded.localState.deferredTimerControl.map(isDiscardedTap) ?? false
             snapshotLoadFailure = nil
             snapshotRecoveryState = nil
         } catch {
