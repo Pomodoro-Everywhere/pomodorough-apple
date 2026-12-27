@@ -188,8 +188,8 @@ struct R48AP01DurableAdmissionTests {
 
 @Suite("In-flight timer control deferral")
 struct InFlightTimerControlDeferralTests {
-    @Test @MainActor
-    func relaunchReplaysClaimBeforeDeferredPause() async throws {
+    @Test(arguments: [false, true]) @MainActor
+    func relaunchReplaysClaimBeforeDeferredPause(reboot: Bool) async throws {
         let fixture = try InFlightControlFixture()
         defer { fixture.cleanUp() }
         let model = try await fixture.signedInModel(initialStatus: .paused)
@@ -202,6 +202,7 @@ struct InFlightTimerControlDeferralTests {
         await model.stopCentralizedReplicationForTesting()
         try fixture.store.write(bytes)
         fixture.clock.advance(by: 3)
+        if reboot { fixture.clock.reboot() }
         let restored = fixture.makeModel()
         let restore = Task { await restored.restore() }
         let retry = try await fixture.waitForSync(index: 1)
@@ -390,6 +391,11 @@ struct InFlightTimerControlDeferralTests {
             try await Task.sleep(for: .milliseconds(1))
         }
         try #require(!model.isSyncing)
+        if !storageFailure {
+            let data = try #require(try fixture.store.read())
+            let saved = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+            #expect(saved["deferredTimerControl"] == nil)
+        }
         if storageFailure {
             try #require(model.snapshotLoadFailure != nil)
             fixture.writeFault.value = false
@@ -445,7 +451,9 @@ struct InFlightTimerControlDeferralTests {
 private final class InFlightControlClock: Sendable {
     private let seconds = LockedTestValue<TimeInterval>(0)
     var now: Date { Date(timeIntervalSince1970: 1_784_620_800 + seconds.value) }
-    var uptime: TimeInterval { 1_000 + seconds.value }
+    private let boot = LockedTestValue<TimeInterval>(-1_000)
+    var uptime: TimeInterval { seconds.value - boot.value }
+    func reboot() { boot.value = seconds.value - 1 }
     func advance(by seconds: TimeInterval) {
         self.seconds.value += seconds
     }
