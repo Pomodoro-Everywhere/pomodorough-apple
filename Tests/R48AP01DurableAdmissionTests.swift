@@ -189,6 +189,33 @@ struct R48AP01DurableAdmissionTests {
 @Suite("In-flight timer control deferral")
 struct InFlightTimerControlDeferralTests {
     @Test @MainActor
+    func unconfirmedReplacementDoesNotReplayAfterRelaunch() async throws {
+        let fixture = try InFlightControlFixture(autoReplyToPause: true)
+        defer { fixture.cleanUp() }
+        let model = try await fixture.signedInModel(initialStatus: .paused)
+        try #require(model.resume())
+        let first = try await fixture.waitForSync(index: 0)
+        try #require(model.pause())
+        fixture.writeFault.value = true
+        try first.respond(canonicalStatus: .running, elapsedMs: 10_000)
+        let deadline = ContinuousClock.now + .seconds(5)
+        while model.isSyncing, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try #require(model.snapshotLoadFailure != nil)
+        await model.stopCentralizedReplicationForTesting()
+        fixture.writeFault.value = false
+        fixture.defaults.removeObject(forKey: "discardedDeferredTimerTap")
+        InFlightControlProtocol.setInitialStatus(.running, for: fixture.scenario)
+        let restored = fixture.makeModel()
+        await restored.restore()
+        try await fixture.waitUntilIdle(restored)
+        #expect(restored.canonicalTimer?.status == .running)
+        #expect(fixture.syncCount == 1)
+        await restored.stopCentralizedReplicationForTesting()
+    }
+
+    @Test @MainActor
     func interveningCycleInvalidatesStart() async throws {
         let fixture = try InFlightControlFixture()
         defer { fixture.cleanUp() }
