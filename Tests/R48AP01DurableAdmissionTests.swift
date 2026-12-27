@@ -300,8 +300,8 @@ struct InFlightTimerControlDeferralTests {
         await model.stopCentralizedReplicationForTesting()
     }
 
-    @Test @MainActor
-    func failedDiscardDoesNotReplayAfterRelaunch() async throws {
+    @Test(arguments: [false, true]) @MainActor
+    func failedDiscardDoesNotReplayAfterRelaunch(blockMarker: Bool) async throws {
         let fixture = try InFlightControlFixture(autoReplyToPause: true)
         defer { fixture.cleanUp() }
         let model = try await fixture.signedInModel(initialStatus: .paused)
@@ -313,6 +313,8 @@ struct InFlightTimerControlDeferralTests {
         let files = FileManager.default
         try files.moveItem(at: file, to: saved)
         try files.createDirectory(at: file, withIntermediateDirectories: false)
+        let marker = file.appendingPathExtension("discarded-tap")
+        if blockMarker { try files.createDirectory(at: marker, withIntermediateDirectories: false) }
         try first.respond(canonicalStatus: .running, elapsedMs: 10_000, omitAck: true)
         let deadline = ContinuousClock.now + .seconds(5)
         while model.isSyncing, ContinuousClock.now < deadline {
@@ -322,6 +324,7 @@ struct InFlightTimerControlDeferralTests {
         await model.stopCentralizedReplicationForTesting()
         try files.removeItem(at: file)
         try files.moveItem(at: saved, to: file)
+        if blockMarker { try files.removeItem(at: marker) }
         // Simulate termination before asynchronous defaults reached disk.
         fixture.defaults.removeObject(forKey: "discardedDeferredTimerTap")
         let restored = fixture.makeModel()
