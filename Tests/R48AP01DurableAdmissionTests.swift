@@ -211,11 +211,31 @@ struct InFlightTimerControlDeferralTests {
             let pending = try JSONDecoder.api.decode(PersistedTimerState.self, from: saved)
             #expect(pending.deferredTimerControl != nil)
             #expect(restored.canonicalTimer?.status == .running)
+            try #require(restored.pause())
+            let replacement = try #require(try fixture.store.read())
+            let updated = try JSONDecoder.api.decode(PersistedTimerState.self, from: replacement)
+            #expect(updated.deferredTimerControl == nil)
         } else {
             #expect(restored.canonicalTimer?.status == .paused)
             #expect(fixture.syncCount == 1)
         }
         await restored.stopCentralizedReplicationForTesting()
+    }
+
+    @Test @MainActor
+    func unauthorizedSyncDiscardsPersistedControl() async throws {
+        let fixture = try InFlightControlFixture()
+        defer { fixture.cleanUp() }
+        let model = try await fixture.signedInModel(initialStatus: .paused)
+        try #require(model.resume())
+        let first = try await fixture.waitForSync(index: 0)
+        try #require(model.pause())
+        first.deliver(Data("{}".utf8), status: 401)
+        try await fixture.waitUntilIdle(model)
+        let bytes = try #require(try fixture.store.read())
+        let state = try JSONDecoder.api.decode(PersistedTimerState.self, from: bytes)
+        #expect(state.deferredTimerControl == nil)
+        await model.stopCentralizedReplicationForTesting()
     }
 
     @Test(arguments: [false, true]) @MainActor
@@ -431,6 +451,9 @@ struct InFlightTimerControlDeferralTests {
             fixture.writeFault.value = false
             InFlightControlProtocol.setInitialStatus(.running, for: fixture.scenario)
             await model.retrySnapshotLoad()
+            let bytes = try #require(try fixture.store.read())
+            let recovered = try JSONDecoder.api.decode(PersistedTimerState.self, from: bytes)
+            #expect(recovered.deferredTimerControl == nil)
         } else {
             try #require(model.errorMessage != nil && !model.isOffline)
             let retry = Task { await model.sync(force: true) }
@@ -687,11 +710,11 @@ private final class InFlightControlProtocol: URLProtocol, @unchecked Sendable {
         ]
     }
 
-    private func deliver(_ data: Data) {
+    func deliver(_ data: Data, status: Int = 200) {
         lock.withLock {
             guard !stopped else { return }
             let response = HTTPURLResponse(
-                url: request.url!, statusCode: 200, httpVersion: nil,
+                url: request.url!, statusCode: status, httpVersion: nil,
                 headerFields: ["Content-Type": "application/json"]
             )!
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
