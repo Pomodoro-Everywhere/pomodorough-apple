@@ -231,7 +231,12 @@ struct InFlightTimerControlDeferralTests {
         let first = try await fixture.waitForSync(index: 0)
         try #require(model.pause())
         first.deliver(Data("{}".utf8), status: 401)
-        try await fixture.waitUntilIdle(model)
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !model.signInExpired, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(model.signInExpired)
+        #expect(model.pendingChangeCount > 0)
         let bytes = try #require(try fixture.store.read())
         let state = try JSONDecoder.api.decode(PersistedTimerState.self, from: bytes)
         #expect(state.deferredTimerControl == nil)

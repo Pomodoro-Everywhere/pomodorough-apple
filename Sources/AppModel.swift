@@ -4313,7 +4313,12 @@ final class AppModel {
                 refuseWorkspaceMutationDuringSignOut()
                 return false
             }
-            let applied = applyWorkspaceMutation(transition)
+            let applied = applyWorkspaceMutation(intent.isTimerControl ? .init(
+                state: transition.state.withoutDeferredTimerControl,
+                projection: transition.projection,
+                requirements: transition.requirements,
+                effects: transition.effects
+            ) : transition)
             if applied && transition.projection == nil { watchSync.push() }
             return applied
         } catch AppError.invalidLocalClock {
@@ -5280,7 +5285,7 @@ final class AppModel {
         for effect in effects {
             switch effect {
             case .resetCentralizedLifecycle:
-                deferredTimerControl = nil
+                discardDeferredTimerControl()
                 roomReplicationController.resetCentralizedLifecycle()
             case .signOutIdentity:
                 accountSessionCoordinator.signOutIdentity()
