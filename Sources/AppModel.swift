@@ -3010,10 +3010,12 @@ final class AppModel {
               centralizedSyncTask != nil || isOffline,
               timerState.outgoingSyncClaim?.commands.isEmpty == false else { return nil }
         timerControlUsedInProcess = true
+        let date = effectivePhysicalNow() ?? now()
         if let saved = deferredTimerControl, saved.control.repeats(control),
-           WireBounds.physicalMilliseconds(for: saved.localDate) != nil { return true }
+           let wallMs = WireBounds.physicalMilliseconds(for: date),
+           WireBounds.isWithinClockSkew(wallMs: wallMs, occurredAt: saved.localDate) { return true }
         let previous = timerState
-        var tap = TimerTap(control: control, localDate: effectivePhysicalNow() ?? now(), uptime: uptime())
+        var tap = TimerTap(control: control, localDate: date, uptime: uptime())
         guard let id = tap.id, persistence.permitReplay(id, replacing: deferredTimerControl?.id) else { return false }
         tap.requiresPermit = true
         if case .start = control {
@@ -3046,6 +3048,13 @@ final class AppModel {
         if !persistAtomically(previous: previous, rebuildsOnRollback: false) {
             deferredTimerControl = nil
         }
+    }
+
+    private func retainedTap(after acknowledgements: [Acknowledgement]) -> TimerTap? {
+        guard acknowledgements.contains(where: { $0.outcome == .rejected }) else { return deferredTimerControl }
+        // A failed directory sync can restore the previous workspace after a crash.
+        if let id = deferredTimerControl?.id { persistence.recordDiscardedTap(id) }
+        return nil
     }
 
     private func drainDeferredTimerControl(after acknowledgements: [Acknowledgement]) {
@@ -3553,8 +3562,7 @@ final class AppModel {
         if let message = transition.conflictMessage { conflictMessage = message }
         attempt.stage = .commit
         var reconciled = transition.state
-        reconciled.deferredTimerControl = sampledResponse.value.acknowledgements.contains { $0.outcome == .rejected }
-            ? nil : deferredTimerControl
+        reconciled.deferredTimerControl = retainedTap(after: sampledResponse.value.acknowledgements)
         try commitSyncedState(
             reconciled,
             previousTimer: previousTimer,
@@ -4387,8 +4395,10 @@ final class AppModel {
         if !committed, let tap = deferredTimerControl, snapshotLoadFailure == nil {
             Task { [weak self, retryDelay] in
                 do { try await Task.sleep(for: retryDelay) } catch { return }
+                // A pull may outlast the storage retry and fail without draining the tap.
+                _ = await self?.centralizedSyncTask?.value
                 guard let self, self.isSignedIn, self.replicationMode == .centralized,
-                      self.deferredTimerControl == tap, self.centralizedSyncTask == nil,
+                      self.deferredTimerControl == tap,
                       !self.isWorkspaceMutationBlocked else { return }
                 self.drainDeferredTimerControl(after: [])
             }
