@@ -296,6 +296,7 @@ final class AppModel {
         private(set) var id: UUID? = UUID()
         var requiresPermit: Bool?
         var lastCompletedTimerID: String?
+        var knownTimerIDs: Set<String>?
 
         // Across launches use the trusted clock's bounded wall-time recovery.
         var replayUptime: TimeInterval { capturedIn == Self.processID ? uptime : -1 }
@@ -3009,12 +3010,17 @@ final class AppModel {
               centralizedSyncTask != nil || isOffline,
               timerState.outgoingSyncClaim?.commands.isEmpty == false else { return nil }
         timerControlUsedInProcess = true
-        if deferredTimerControl?.control.repeats(control) == true { return true }
+        if let saved = deferredTimerControl, saved.control.repeats(control),
+           WireBounds.physicalMilliseconds(for: saved.localDate) != nil { return true }
         let previous = timerState
         var tap = TimerTap(control: control, localDate: effectivePhysicalNow() ?? now(), uptime: uptime())
         guard let id = tap.id, persistence.permitReplay(id, replacing: deferredTimerControl?.id) else { return false }
         tap.requiresPermit = true
-        if case .start = control { tap.lastCompletedTimerID = lastCompletedTimerID }
+        if case .start = control {
+            tap.lastCompletedTimerID = lastCompletedTimerID
+            let claimed = timerState.outgoingSyncClaim?.commands.map(\.timerId) ?? []
+            tap.knownTimerIDs = Set(history.map(\.timerId)).union(claimed)
+        }
         deferredTimerControl = tap
         return persistAtomically(previous: previous, rebuildsOnRollback: false)
     }
@@ -3056,6 +3062,7 @@ final class AppModel {
     private func applyDeferredTimerControl(_ tap: TimerTap) -> Bool? {
         switch tap.control {
         case .start(_, _, _, let plannedDurationMs, let openEnded):
+            if let known = tap.knownTimerIDs, history.contains(where: { !known.contains($0.timerId) }) { return nil }
             guard tap.lastCompletedTimerID == lastCompletedTimerID else { return nil }
             guard canonicalTimer?.status != .running, canonicalTimer?.status != .paused else { return nil }
             guard tap.control == startControl(plannedDurationMs: plannedDurationMs, openEnded: openEnded) else { return nil }
