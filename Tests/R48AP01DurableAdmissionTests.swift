@@ -189,6 +189,32 @@ struct R48AP01DurableAdmissionTests {
 @Suite("In-flight timer control deferral")
 struct InFlightTimerControlDeferralTests {
     @Test @MainActor
+    func resumeRemainsSavedDuringDeletionFlush() async throws {
+        let fixture = try InFlightControlFixture()
+        defer { fixture.cleanUp() }
+        let model = try await fixture.signedInModel(initialStatus: .running)
+        try #require(model.pause())
+        let first = try await fixture.waitForSync(index: 0)
+        try #require(model.resume())
+        let id = UUID()
+        var savedDuringFlush: Data?
+        model.pendingTaskDeletion.request(
+            id: id, title: "Draft", workspace: .init(owner: "local", generation: UUID())
+        ) { _ in
+            guard model.setDurationMinutes(8, for: .shortBreak) else { return false }
+            savedDuringFlush = try? fixture.store.read()
+            return true
+        }
+        try first.respond(canonicalStatus: .paused, elapsedMs: 10_000, taskID: id)
+        let second = try await fixture.waitForSync(index: 1)
+        #expect(second.commands.map(\.type) == [.resume])
+        let data = try #require(savedDuringFlush)
+        let state = try JSONDecoder.api.decode(PersistedTimerState.self, from: data)
+        #expect(state.deferredTimerControl != nil)
+        await model.stopCentralizedReplicationForTesting()
+    }
+
+    @Test @MainActor
     func failedDiscardDoesNotReplayAfterRelaunch() async throws {
         let fixture = try InFlightControlFixture(autoReplyToPause: true)
         defer { fixture.cleanUp() }
@@ -697,7 +723,8 @@ private final class InFlightControlProtocol: URLProtocol, @unchecked Sendable {
         elapsedMs: Int64,
         serverTime: Date? = nil,
         omitAck: Bool = false,
-        reject: Bool = false
+        reject: Bool = false,
+        taskID: UUID? = nil
     ) throws {
         let sync = try #require(lock.withLock { decodedRequest })
         let anchor = sync.commands.last?.occurredAt ?? Date(timeIntervalSince1970: 1_784_620_800)
@@ -708,6 +735,10 @@ private final class InFlightControlProtocol: URLProtocol, @unchecked Sendable {
             sync: sync, timerID: timerID, canonicalStatus: canonicalStatus,
             elapsedMs: elapsedMs, anchorText: anchorText, wall: maxWall, counter: maxCounter
         )
+        if let taskID, var timer = payload["canonicalTimer"] as? [String: Any] {
+            timer["taskId"] = taskID.uuidString.lowercased()
+            payload["canonicalTimer"] = timer
+        }
         if reject {
             payload["acknowledgements"] = sync.commands.map {
                 ["commandId": $0.id, "outcome": "rejected", "reason": "lost race"]
