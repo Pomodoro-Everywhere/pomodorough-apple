@@ -268,8 +268,8 @@ struct InFlightTimerControlDeferralTests {
         await restored.stopCentralizedReplicationForTesting()
     }
 
-    @Test @MainActor
-    func resumeRetriesAfterStorageRecovers() async throws {
+    @Test(arguments: [false, true]) @MainActor
+    func resumeRetriesAfterStorageRecovers(overlapPull: Bool) async throws {
         let fixture = try InFlightControlFixture()
         defer { fixture.cleanUp() }
         fixture.retryDelay = .milliseconds(250)
@@ -300,9 +300,29 @@ struct InFlightTimerControlDeferralTests {
         }
         try files.removeItem(at: file)
         try files.moveItem(at: saved, to: file)
-        let retry = try await fixture.waitForSync(index: 1)
-        #expect(retry.commands.map(\.type) == [.resume])
+        if overlapPull {
+            try await verifyRetryAfterFailedPull(model, fixture)
+        } else {
+            let retry = try await fixture.waitForSync(index: 1)
+            #expect(retry.commands.map(\.type) == [.resume])
+        }
         await model.stopCentralizedReplicationForTesting()
+    }
+
+    @MainActor
+    private func verifyRetryAfterFailedPull(_ model: AppModel, _ fixture: InFlightControlFixture) async throws {
+        InFlightControlProtocol.holdNextPull(fixture.scenario)
+        let pull = Task { await model.sync(force: true) }
+        let request = try await fixture.waitForSync(index: 1)
+        try #require(request.commands.isEmpty)
+        try await Task.sleep(for: .milliseconds(400))
+        request.loseResponse()
+        await pull.value
+        let deadline = ContinuousClock.now + .seconds(3)
+        while model.canonicalTimer?.status == .paused, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(model.canonicalTimer?.status == .running)
     }
 
     @Test @MainActor
@@ -799,6 +819,11 @@ private final class InFlightControlProtocol: URLProtocol, @unchecked Sendable {
     private static let registryLock = NSLock()
     nonisolated(unsafe) private static var registry: [String: [InFlightControlProtocol]] = [:]
     nonisolated(unsafe) private static var initialStatuses: [String: CanonicalTimer.Status?] = [:]
+    nonisolated(unsafe) private static var heldPulls = Set<String>()
+
+    static func holdNextPull(_ scenario: String) {
+        _ = registryLock.withLock { heldPulls.insert(scenario) }
+    }
     private let lock = NSRecursiveLock()
     private var stopped = false
     private var decodedRequest: SyncRequest?
@@ -825,7 +850,7 @@ private final class InFlightControlProtocol: URLProtocol, @unchecked Sendable {
             return
         }
         lock.withLock { decodedRequest = sync }
-        if sync.commands.isEmpty {
+        if sync.commands.isEmpty, Self.registryLock.withLock({ Self.heldPulls.remove(scenario) == nil }) {
             let status = Self.registryLock.withLock { Self.initialStatuses[scenario] ?? nil }
             try? respond(canonicalStatus: status, elapsedMs: 10_000)
             return
@@ -930,6 +955,7 @@ private final class InFlightControlProtocol: URLProtocol, @unchecked Sendable {
         registryLock.withLock {
             _ = registry.removeValue(forKey: scenario)
             _ = initialStatuses.removeValue(forKey: scenario)
+            _ = heldPulls.remove(scenario)
         }
     }
 
