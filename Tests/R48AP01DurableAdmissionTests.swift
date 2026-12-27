@@ -257,12 +257,18 @@ struct InFlightTimerControlDeferralTests {
         let restored = fixture.makeModel()
         let recovery = Task { await restored.restore() }
         let retry = try await fixture.waitForSync(index: 1)
+        retry.loseResponse()
+        await recovery.value
+        try #require(restored.isOffline)
+        try #require(restored.canonicalTimer?.status == .running)
+        let next = Task { await restored.sync(force: true) }
+        let replay = try await fixture.waitForSync(index: 2)
         try #require(restored.pause())
         let saved = try #require(try fixture.store.read())
         let updated = try JSONDecoder.api.decode(PersistedTimerState.self, from: saved)
         #expect(updated.deferredTimerControl?.localDate == fixture.clock.now)
-        try retry.respond(canonicalStatus: .running, elapsedMs: 10_000)
-        await recovery.value
+        try replay.respond(canonicalStatus: .running, elapsedMs: 10_000)
+        #expect(await next.value)
         try await fixture.waitUntilIdle(restored)
         #expect(restored.canonicalTimer?.status == .paused)
         await restored.stopCentralizedReplicationForTesting()
