@@ -294,6 +294,7 @@ final class AppModel {
         private static let processID = UUID()
         private var capturedIn: UUID? = TimerTap.processID
         private(set) var id: UUID? = UUID()
+        var lastCompletedTimerID: String?
 
         // Across launches use the trusted clock's bounded wall-time recovery.
         var replayUptime: TimeInterval { capturedIn == Self.processID ? uptime : -1 }
@@ -3009,8 +3010,16 @@ final class AppModel {
         timerControlUsedInProcess = true
         if deferredTimerControl?.control.repeats(control) == true { return true }
         let previous = timerState
-        deferredTimerControl = TimerTap(control: control, localDate: effectivePhysicalNow() ?? now(), uptime: uptime())
+        var tap = TimerTap(control: control, localDate: effectivePhysicalNow() ?? now(), uptime: uptime())
+        if case .start = control { tap.lastCompletedTimerID = lastCompletedTimerID }
+        deferredTimerControl = tap
         return persistAtomically(previous: previous, rebuildsOnRollback: false)
+    }
+
+    private var lastCompletedTimerID: String? {
+        history.lazy.filter { $0.status == "completed" }.max {
+            ($0.date ?? .distantPast, $0.timerId) < ($1.date ?? .distantPast, $1.timerId)
+        }?.timerId
     }
 
     private func replayUptime(_ tap: TimerTap?) -> TimeInterval {
@@ -3044,6 +3053,7 @@ final class AppModel {
     private func applyDeferredTimerControl(_ tap: TimerTap) -> Bool? {
         switch tap.control {
         case .start(_, _, _, let plannedDurationMs, let openEnded):
+            guard tap.lastCompletedTimerID == lastCompletedTimerID else { return nil }
             guard canonicalTimer?.status != .running, canonicalTimer?.status != .paused else { return nil }
             guard tap.control == startControl(plannedDurationMs: plannedDurationMs, openEnded: openEnded) else { return nil }
             let intent: SynchronizedWorkspaceMutationController.Intent = (plannedDurationMs != nil || openEnded)
@@ -4363,7 +4373,17 @@ final class AppModel {
     }
 
     private func commitMutationDurableWrite(previous: PersistedTimerState) -> Bool {
-        persistAtomically(previous: previous, rebuildsOnRollback: false)
+        let committed = persistAtomically(previous: previous, rebuildsOnRollback: false)
+        if !committed, let tap = deferredTimerControl, snapshotLoadFailure == nil {
+            Task { [weak self, retryDelay] in
+                do { try await Task.sleep(for: retryDelay) } catch { return }
+                guard let self, self.isSignedIn, self.replicationMode == .centralized,
+                      self.deferredTimerControl == tap, self.centralizedSyncTask == nil,
+                      !self.isWorkspaceMutationBlocked else { return }
+                self.drainDeferredTimerControl(after: [])
+            }
+        }
+        return committed
     }
 
     private func installPreparedPublication(_ publication: AppStatePublisher.Publication?) {

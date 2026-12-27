@@ -491,6 +491,7 @@ final class AppStatePersistenceCoordinator {
         _ failure: AtomicDurableFileStore.ReplacementFailure,
         proposed: PersistedTimerState
     ) -> PersistenceTransition {
+        if let id = proposed.deferredTimerControl?.id { recordDiscardedTap(id) }
         snapshotRecoveryState = proposed
         Self.logger.error("persistLocal replacement failed: \(DiagnosticPrivacy.publicSummary(failure), privacy: .public)")
         SentryCapture.capture(failure)
