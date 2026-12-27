@@ -293,6 +293,7 @@ final class AppModel {
         let uptime: TimeInterval
         private static let processID = UUID()
         private var capturedIn: UUID? = TimerTap.processID
+        private(set) var id: UUID? = UUID()
 
         // Across launches use the trusted clock's bounded wall-time recovery.
         var replayUptime: TimeInterval { capturedIn == Self.processID ? uptime : -1 }
@@ -676,6 +677,10 @@ final class AppModel {
     ) {
         snapshotLoadFailure = transition.snapshotLoadFailure
         guard snapshotLoadFailure == nil else { return }
+        if let id = deferredTimerControl?.id,
+           defaults.string(forKey: Self.discardedTapKey) == id.uuidString {
+            deferredTimerControl = nil
+        }
         // Launch-time room bootstrap capture failure (AP53): the advanced
         // phase is kept, the capture error stays visible like a projection
         // error instead of dropping silently.
@@ -3018,11 +3023,17 @@ final class AppModel {
         return tap.uptime > current ? -1 : tap.replayUptime
     }
 
+    private static let discardedTapKey = "discardedDeferredTimerTap"
+
     private func discardDeferredTimerControl() {
-        guard deferredTimerControl != nil, snapshotLoadFailure == nil else { return }
+        guard let tap = deferredTimerControl else { return }
+        // A failed workspace replacement can leave the old tap on disk.
+        if let id = tap.id { defaults.set(id.uuidString, forKey: Self.discardedTapKey) }
         let previous = timerState
         deferredTimerControl = nil
-        persistAtomically(previous: previous, rebuildsOnRollback: false)
+        if !persistAtomically(previous: previous, rebuildsOnRollback: false) {
+            deferredTimerControl = nil
+        }
     }
 
     private func drainDeferredTimerControl(after acknowledgements: [Acknowledgement]) {
