@@ -236,6 +236,8 @@ struct InFlightTimerControlDeferralTests {
         await model.stopCentralizedReplicationForTesting()
         try files.removeItem(at: file)
         try files.moveItem(at: saved, to: file)
+        // Simulate termination before asynchronous defaults reached disk.
+        fixture.defaults.removeObject(forKey: "discardedDeferredTimerTap")
         let restored = fixture.makeModel()
         let recovery = Task { await restored.restore() }
         let retry = try await fixture.waitForSync(index: 1)
