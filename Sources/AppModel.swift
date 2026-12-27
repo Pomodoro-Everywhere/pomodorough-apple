@@ -267,7 +267,7 @@ final class AppModel {
     @ObservationIgnored private var flowZeroAlertedTimerIDs: Set<String> = []
     @ObservationIgnored private var scheduledCompletionTimer: CanonicalTimer?
     @ObservationIgnored private var timerCompletionSuspensions = 0
-    private enum DeferredTimerControl: Equatable {
+    nonisolated enum DeferredTimerControl: Codable, Equatable, Sendable {
         case start(TimerPhase, UUID?, Int64, Int64?, Bool)
         case pause(timerID: String, at: Date)
         case resume(timerID: String, at: Date)
@@ -287,10 +287,25 @@ final class AppModel {
         }
     }
 
-    private struct TimerTap {
+    nonisolated struct TimerTap: Codable, Equatable, Sendable {
         let control: DeferredTimerControl
         let localDate: Date
         let uptime: TimeInterval
+        private static let processID = UUID()
+        private var capturedIn: UUID? = TimerTap.processID
+        private(set) var id: UUID? = UUID()
+        var requiresPermit: Bool?
+        var lastCompletedTimerID: String?
+        var knownTimerIDs: Set<String>?
+
+        // Across launches use the trusted clock's bounded wall-time recovery.
+        var replayUptime: TimeInterval { capturedIn == Self.processID ? uptime : -1 }
+
+        init(control: DeferredTimerControl, localDate: Date, uptime: TimeInterval) {
+            self.control = control
+            self.localDate = localDate
+            self.uptime = uptime
+        }
     }
 
     private var startControl: DeferredTimerControl {
@@ -308,7 +323,10 @@ final class AppModel {
 
     @ObservationIgnored private var centralizedSyncTask: Task<Bool, Never>?
     @ObservationIgnored private var centralizedSyncTaskID: UUID?
-    @ObservationIgnored private var deferredTimerControl: TimerTap?
+    private var deferredTimerControl: TimerTap? {
+        get { timerState.deferredTimerControl }
+        set { timerState.deferredTimerControl = newValue }
+    }
 #if DEBUG
     @ObservationIgnored private var centralizedReplicationStoppedForTesting = false
 #endif
@@ -690,6 +708,8 @@ final class AppModel {
         snapshotLoadFailure = initialState.transition.snapshotLoadFailure
         guard snapshotLoadFailure == nil else { return }
         timerState = initialState.transition.state
+        // An interrupted replacement can expose an unconfirmed acknowledgement.
+        timerState.deferredTimerControl = nil
         replicationMode = initialState.replicationMode
         physicalAnchor = initialState.physicalAnchor
         accountSessionCoordinator = Self.makeAccountSessionCoordinator(
@@ -2754,8 +2774,8 @@ final class AppModel {
         if !isWorkspaceMutationBlocked,
            canonicalTimer?.status != .running,
            canonicalTimer?.status != .paused,
-           deferTimerControlIfSyncInFlight(control) {
-            return true
+           let saved = deferTimerControlIfSyncInFlight(control) {
+            return saved
         }
         if plannedDurationMs != nil || shouldOpenEnd {
             return performWorkspaceMutation(.startTimerWithOptions(
@@ -2772,8 +2792,8 @@ final class AppModel {
         if !isWorkspaceMutationBlocked,
            let timer = canonicalTimer,
            timer.status == .running,
-           deferTimerControlIfSyncInFlight(.pause(timerID: timer.id, at: date)) {
-            return true
+           let saved = deferTimerControlIfSyncInFlight(.pause(timerID: timer.id, at: date)) {
+            return saved
         }
         return performWorkspaceMutation(.pauseTimer(at: date))
     }
@@ -2784,8 +2804,8 @@ final class AppModel {
         if !isWorkspaceMutationBlocked,
            let timer = canonicalTimer,
            timer.status == .paused,
-           deferTimerControlIfSyncInFlight(.resume(timerID: timer.id, at: date)) {
-            return true
+           let saved = deferTimerControlIfSyncInFlight(.resume(timerID: timer.id, at: date)) {
+            return saved
         }
         return performWorkspaceMutation(.resumeTimer(at: date))
     }
@@ -2817,8 +2837,8 @@ final class AppModel {
         let date = explicitDate ?? effectivePhysicalNow() ?? now()
         if let timer = canonicalTimer,
            timer.status == .running || timer.status == .paused,
-           deferTimerControlIfSyncInFlight(.finish(timerID: timer.id, at: date)) {
-            return true
+           let saved = deferTimerControlIfSyncInFlight(.finish(timerID: timer.id, at: date)) {
+            return saved
         }
         return finish(at: date, cancelsAlarm: true)
     }
@@ -2837,13 +2857,13 @@ final class AppModel {
               timer.status == .running || timer.status == .paused else { return false }
         let localDate = tap?.localDate ?? effectivePhysicalNow() ?? now()
         do {
-            let occurredAt = try timerState.trustedOccurrenceDate(for: localDate, uptime: tap?.uptime ?? uptime())
+            let occurredAt = try timerState.trustedOccurrenceDate(for: localDate, uptime: replayUptime(tap))
             let plan = try alarmEffectCoordinator.finishPlan(.init(
                 timer: timer,
                 completionDate: date,
                 occurredAt: occurredAt,
                 localDate: localDate,
-                state: timerState,
+                state: timerState.withoutDeferredTimerControl,
                 replicationMode: replicationMode,
                 physicalNow: localDate,
                 autoStartsBreak: autoStartBreaks,
@@ -2974,7 +2994,7 @@ final class AppModel {
         if !isWorkspaceMutationBlocked,
            let timer = canonicalTimer,
            timer.status == .running || timer.status == .paused,
-           deferTimerControlIfSyncInFlight(.cancel(timerID: timer.id, at: date)) {
+           deferTimerControlIfSyncInFlight(.cancel(timerID: timer.id, at: date)) != nil {
             return
         }
         _ = performWorkspaceMutation(.cancelTimer(at: date))
@@ -2985,48 +3005,94 @@ final class AppModel {
     // command (appleWorkspace checks the safe base). Defer the tap with its
     // exact timestamp until the sync round commits so rapid toggles never
     // fail with an ineligible-mutation alert.
-    private func deferTimerControlIfSyncInFlight(_ control: DeferredTimerControl) -> Bool {
+    private func deferTimerControlIfSyncInFlight(_ control: DeferredTimerControl) -> Bool? {
         guard replicationMode == .centralized,
               centralizedSyncTask != nil || isOffline,
-              timerState.outgoingSyncClaim?.commands.isEmpty == false else { return false }
+              timerState.outgoingSyncClaim?.commands.isEmpty == false else { return nil }
         timerControlUsedInProcess = true
-        if deferredTimerControl?.control.repeats(control) != true {
-            deferredTimerControl = TimerTap(control: control, localDate: effectivePhysicalNow() ?? now(), uptime: uptime())
+        let date = effectivePhysicalNow() ?? now()
+        if let saved = deferredTimerControl, saved.control.repeats(control),
+           let wallMs = WireBounds.physicalMilliseconds(for: date),
+           WireBounds.isWithinClockSkew(wallMs: wallMs, occurredAt: saved.localDate) { return true }
+        let previous = timerState
+        var tap = TimerTap(control: control, localDate: date, uptime: uptime())
+        guard let id = tap.id, persistence.permitReplay(id, replacing: deferredTimerControl?.id) else { return false }
+        tap.requiresPermit = true
+        if case .start = control {
+            tap.lastCompletedTimerID = lastCompletedTimerID
+            let claimed = timerState.outgoingSyncClaim?.commands.map(\.timerId) ?? []
+            tap.knownTimerIDs = Set(history.map(\.timerId)).union(claimed)
         }
-        return true
+        deferredTimerControl = tap
+        return persistAtomically(previous: previous, rebuildsOnRollback: false)
+    }
+
+    private var lastCompletedTimerID: String? {
+        history.lazy.filter { $0.status == "completed" }.max {
+            ($0.date ?? .distantPast, $0.timerId) < ($1.date ?? .distantPast, $1.timerId)
+        }?.timerId
+    }
+
+    private func replayUptime(_ tap: TimerTap?) -> TimeInterval {
+        let current = uptime()
+        guard let tap else { return current }
+        return tap.uptime > current ? -1 : tap.replayUptime
+    }
+
+    private func discardDeferredTimerControl() {
+        guard let tap = deferredTimerControl else { return }
+        // A failed workspace replacement can leave the old tap on disk.
+        if let id = tap.id { persistence.recordDiscardedTap(id) }
+        let previous = timerState
+        deferredTimerControl = nil
+        if !persistAtomically(previous: previous, rebuildsOnRollback: false) {
+            deferredTimerControl = nil
+        }
+    }
+
+    private func retainedTap(after acknowledgements: [Acknowledgement]) -> TimerTap? {
+        guard acknowledgements.contains(where: { $0.outcome == .rejected }) else { return deferredTimerControl }
+        // A failed directory sync can restore the previous workspace after a crash.
+        if let id = deferredTimerControl?.id { persistence.recordDiscardedTap(id) }
+        return nil
     }
 
     private func drainDeferredTimerControl(after acknowledgements: [Acknowledgement]) {
-        guard let tap = deferredTimerControl else { return }
-        deferredTimerControl = nil
-        guard !isWorkspaceMutationBlocked, snapshotLoadFailure == nil,
-              !acknowledgements.contains(where: { $0.outcome == .rejected }) else { return }
-        applyDeferredTimerControl(tap)
+        guard let tap = deferredTimerControl, timerState.outgoingSyncClaim == nil else { return }
+        // Intermediate writes during admission must still include the tap.
+        if !isWorkspaceMutationBlocked, snapshotLoadFailure == nil,
+           !acknowledgements.contains(where: { $0.outcome == .rejected }),
+           applyDeferredTimerControl(tap) != nil { return }
+        // Stale controls have no mutation to persist their removal.
+        discardDeferredTimerControl()
     }
 
-    private func applyDeferredTimerControl(_ tap: TimerTap) {
+    // nil means the target changed; false means admission failed and the tap still belongs to this timer.
+    private func applyDeferredTimerControl(_ tap: TimerTap) -> Bool? {
         switch tap.control {
         case .start(_, _, _, let plannedDurationMs, let openEnded):
-            guard canonicalTimer?.status != .running, canonicalTimer?.status != .paused else { return }
-            guard tap.control == startControl(plannedDurationMs: plannedDurationMs, openEnded: openEnded) else { return }
+            if let known = tap.knownTimerIDs, history.contains(where: { !known.contains($0.timerId) }) { return nil }
+            guard tap.lastCompletedTimerID == lastCompletedTimerID else { return nil }
+            guard canonicalTimer?.status != .running, canonicalTimer?.status != .paused else { return nil }
+            guard tap.control == startControl(plannedDurationMs: plannedDurationMs, openEnded: openEnded) else { return nil }
             let intent: SynchronizedWorkspaceMutationController.Intent = (plannedDurationMs != nil || openEnded)
                 ? .startTimerWithOptions(plannedDurationMs: plannedDurationMs, openEnded: openEnded)
                 : .startTimer
-            _ = performWorkspaceMutation(intent, tap: tap)
+            return performWorkspaceMutation(intent, tap: tap)
         case .pause(let timerID, let date):
-            guard canonicalTimer?.id == timerID, canonicalTimer?.status == .running else { return }
-            _ = performWorkspaceMutation(.pauseTimer(at: date), tap: tap)
+            guard canonicalTimer?.id == timerID, canonicalTimer?.status == .running else { return nil }
+            return performWorkspaceMutation(.pauseTimer(at: date), tap: tap)
         case .resume(let timerID, let date):
-            guard canonicalTimer?.id == timerID, canonicalTimer?.status == .paused else { return }
-            _ = performWorkspaceMutation(.resumeTimer(at: date), tap: tap)
+            guard canonicalTimer?.id == timerID, canonicalTimer?.status == .paused else { return nil }
+            return performWorkspaceMutation(.resumeTimer(at: date), tap: tap)
         case .cancel(let timerID, let date):
             guard canonicalTimer?.id == timerID,
-                  canonicalTimer?.status == .running || canonicalTimer?.status == .paused else { return }
-            _ = performWorkspaceMutation(.cancelTimer(at: date), tap: tap)
+                  canonicalTimer?.status == .running || canonicalTimer?.status == .paused else { return nil }
+            return performWorkspaceMutation(.cancelTimer(at: date), tap: tap)
         case .finish(let timerID, let date):
             guard canonicalTimer?.id == timerID,
-                  canonicalTimer?.status == .running || canonicalTimer?.status == .paused else { return }
-            _ = finish(at: date, cancelsAlarm: true, tap: tap)
+                  canonicalTimer?.status == .running || canonicalTimer?.status == .paused else { return nil }
+            return finish(at: date, cancelsAlarm: true, tap: tap)
         }
     }
 
@@ -3495,8 +3561,10 @@ final class AppModel {
         )
         if let message = transition.conflictMessage { conflictMessage = message }
         attempt.stage = .commit
+        var reconciled = transition.state
+        reconciled.deferredTimerControl = retainedTap(after: sampledResponse.value.acknowledgements)
         try commitSyncedState(
-            transition.state,
+            reconciled,
             previousTimer: previousTimer,
             receivedAt: receivedAt,
             clockSample: sampledResponse
@@ -3716,7 +3784,7 @@ final class AppModel {
             await invalidateUnauthorizedSession(operation: operation)
             return true
         case .blocksFollowUp:
-            deferredTimerControl = nil
+            discardDeferredTimerControl()
             return false
         }
     }
@@ -4210,7 +4278,7 @@ final class AppModel {
             projectedSelectedTaskID: projectedSelectedTaskID,
             replicationMode: replicationMode,
             localDate: tap?.localDate ?? effectivePhysicalNow() ?? now(),
-            trustedClockUptime: tap?.uptime ?? uptime(),
+            trustedClockUptime: replayUptime(tap),
             isWorkspaceMutationBlocked: isWorkspaceMutationBlocked,
             history: history
         )
@@ -4271,7 +4339,12 @@ final class AppModel {
                 refuseWorkspaceMutationDuringSignOut()
                 return false
             }
-            let applied = applyWorkspaceMutation(transition)
+            let applied = applyWorkspaceMutation(intent.isTimerControl ? .init(
+                state: transition.state.withoutDeferredTimerControl,
+                projection: transition.projection,
+                requirements: transition.requirements,
+                effects: transition.effects
+            ) : transition)
             if applied && transition.projection == nil { watchSync.push() }
             return applied
         } catch AppError.invalidLocalClock {
@@ -4318,7 +4391,19 @@ final class AppModel {
     }
 
     private func commitMutationDurableWrite(previous: PersistedTimerState) -> Bool {
-        persistAtomically(previous: previous, rebuildsOnRollback: false)
+        let committed = persistAtomically(previous: previous, rebuildsOnRollback: false)
+        if !committed, let tap = deferredTimerControl, snapshotLoadFailure == nil {
+            Task { [weak self, retryDelay] in
+                do { try await Task.sleep(for: retryDelay) } catch { return }
+                // A pull may outlast the storage retry and fail without draining the tap.
+                _ = await self?.centralizedSyncTask?.value
+                guard let self, self.isSignedIn, self.replicationMode == .centralized,
+                      self.deferredTimerControl == tap,
+                      !self.isWorkspaceMutationBlocked else { return }
+                self.drainDeferredTimerControl(after: [])
+            }
+        }
+        return committed
     }
 
     private func installPreparedPublication(_ publication: AppStatePublisher.Publication?) {
@@ -5238,7 +5323,7 @@ final class AppModel {
         for effect in effects {
             switch effect {
             case .resetCentralizedLifecycle:
-                deferredTimerControl = nil
+                discardDeferredTimerControl()
                 roomReplicationController.resetCentralizedLifecycle()
             case .signOutIdentity:
                 accountSessionCoordinator.signOutIdentity()

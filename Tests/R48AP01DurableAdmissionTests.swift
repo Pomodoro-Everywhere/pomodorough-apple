@@ -189,6 +189,368 @@ struct R48AP01DurableAdmissionTests {
 @Suite("In-flight timer control deferral")
 struct InFlightTimerControlDeferralTests {
     @Test @MainActor
+    func rejectedClaimRevokesPauseEvenIfRenameRollsBack() async throws {
+        let fixture = try InFlightControlFixture()
+        defer { fixture.cleanUp() }
+        let model = try await fixture.signedInModel(initialStatus: .paused)
+        try #require(model.resume())
+        let first = try await fixture.waitForSync(index: 0)
+        try #require(model.pause())
+        let original = try #require(try fixture.store.read())
+        fixture.writeFault.value = true
+        try first.respond(canonicalStatus: .running, elapsedMs: 10_000, reject: true)
+        let deadline = ContinuousClock.now + .seconds(5)
+        while model.isSyncing, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try #require(model.snapshotLoadFailure != nil)
+        await model.stopCentralizedReplicationForTesting()
+        fixture.writeFault.value = false
+        try fixture.store.write(original)
+        fixture.defaults.removeObject(forKey: "discardedDeferredTimerTap")
+        let restored = fixture.makeModel()
+        let recovery = Task { await restored.restore() }
+        let retry = try await fixture.waitForSync(index: 1)
+        let saved = try #require(try fixture.store.read())
+        let state = try JSONDecoder.api.decode(PersistedTimerState.self, from: saved)
+        #expect(state.outgoingSyncClaim != nil)
+        retry.loseResponse()
+        await recovery.value
+        #expect(!FileManager.default.fileExists(atPath: fixture.store.fileURL.appendingPathExtension("tap-permit").path))
+        await restored.stopCentralizedReplicationForTesting()
+    }
+
+    @Test @MainActor
+    func unconfirmedReplacementDoesNotReplayAfterRelaunch() async throws {
+        let fixture = try InFlightControlFixture(autoReplyToPause: true)
+        defer { fixture.cleanUp() }
+        let model = try await fixture.signedInModel(initialStatus: .paused)
+        try #require(model.resume())
+        let first = try await fixture.waitForSync(index: 0)
+        try #require(model.pause())
+        fixture.writeFault.value = true
+        try first.respond(canonicalStatus: .running, elapsedMs: 10_000)
+        let deadline = ContinuousClock.now + .seconds(5)
+        while model.isSyncing, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try #require(model.snapshotLoadFailure != nil)
+        await model.stopCentralizedReplicationForTesting()
+        fixture.writeFault.value = false
+        fixture.defaults.removeObject(forKey: "discardedDeferredTimerTap")
+        InFlightControlProtocol.setInitialStatus(.running, for: fixture.scenario)
+        let restored = fixture.makeModel()
+        await restored.restore()
+        try await fixture.waitUntilIdle(restored)
+        #expect(restored.canonicalTimer?.status == .running)
+        #expect(fixture.syncCount == 1)
+        await restored.stopCentralizedReplicationForTesting()
+    }
+
+    @Test(arguments: ["completed", "cancelled"]) @MainActor
+    func interveningCycleInvalidatesStart(status: String) async throws {
+        let fixture = try InFlightControlFixture()
+        defer { fixture.cleanUp() }
+        let model = try await fixture.signedInModel(initialStatus: .running)
+        model.cancel()
+        let first = try await fixture.waitForSync(index: 0)
+        try #require(model.start())
+        fixture.clock.advance(by: 5)
+        let item = HistoryItem(
+            id: "history-other-001", timerId: "timer-other-001", commandId: "command-other-finish",
+            taskId: nil, phase: .focus, status: status, plannedDurationMs: 60_000,
+            completedAt: status == "completed" ? fixture.clock.now : nil,
+            endedAt: fixture.clock.now, elapsedMs: 5_000
+        )
+        try first.respond(canonicalStatus: nil, elapsedMs: 0, serverTime: fixture.clock.now, history: [item])
+        try await fixture.waitUntilIdle(model)
+        #expect(model.history.contains { $0.timerId == item.timerId })
+        #expect(model.canonicalTimer == nil)
+        #expect(fixture.syncCount == 1)
+        await model.stopCentralizedReplicationForTesting()
+    }
+
+    @Test(arguments: [0, -600, 600]) @MainActor
+    func validPauseReplacesInvalidTapDuringClaimRetry(skew: Int) async throws {
+        let fixture = try InFlightControlFixture(autoReplyToPause: true)
+        defer { fixture.cleanUp() }
+        let model = try await fixture.signedInModel(initialStatus: .paused)
+        try #require(model.resume())
+        _ = try await fixture.waitForSync(index: 0)
+        try #require(model.pause())
+        let bytes = try #require(try fixture.store.read())
+        let running = try #require(model.canonicalTimer)
+        try #require(running.status == .running)
+        await model.stopCentralizedReplicationForTesting()
+        var state = try JSONDecoder.api.decode(PersistedTimerState.self, from: bytes)
+        // The server accepted Resume before the reply was lost.
+        state.canonicalTimer = running
+        let tap = try #require(state.deferredTimerControl)
+        state.deferredTimerControl = AppModel.TimerTap(
+            control: tap.control, localDate: skew == 0 ? .distantPast : fixture.clock.now.addingTimeInterval(Double(skew)),
+            uptime: tap.uptime
+        )
+        try fixture.store.write(JSONEncoder.api.encode(state))
+        let restored = fixture.makeModel()
+        let recovery = Task { await restored.restore() }
+        let retry = try await fixture.waitForSync(index: 1)
+        retry.loseResponse()
+        await recovery.value
+        try #require(restored.isOffline)
+        try #require(restored.canonicalTimer?.status == .running)
+        let next = Task { await restored.sync(force: true) }
+        let replay = try await fixture.waitForSync(index: 2)
+        try #require(restored.pause())
+        let saved = try #require(try fixture.store.read())
+        let updated = try JSONDecoder.api.decode(PersistedTimerState.self, from: saved)
+        #expect(updated.deferredTimerControl?.localDate == fixture.clock.now)
+        try replay.respond(canonicalStatus: .running, elapsedMs: 10_000)
+        #expect(await next.value)
+        try await fixture.waitUntilIdle(restored)
+        #expect(restored.canonicalTimer?.status == .paused)
+        await restored.stopCentralizedReplicationForTesting()
+    }
+
+    @Test(arguments: [false, true]) @MainActor
+    func resumeRetriesAfterStorageRecovers(overlapPull: Bool) async throws {
+        let fixture = try InFlightControlFixture()
+        defer { fixture.cleanUp() }
+        fixture.retryDelay = .milliseconds(250)
+        let model = try await fixture.signedInModel(initialStatus: .running)
+        try #require(model.pause())
+        let first = try await fixture.waitForSync(index: 0)
+        try #require(model.resume())
+        let id = UUID()
+        let file = fixture.store.fileURL
+        let saved = file.appendingPathExtension("saved")
+        let files = FileManager.default
+        model.pendingTaskDeletion.request(
+            id: id, title: "Draft", workspace: .init(owner: "local", generation: UUID())
+        ) { _ in
+            do {
+                try files.moveItem(at: file, to: saved)
+                try files.createDirectory(at: file, withIntermediateDirectories: false)
+                return true
+            } catch {
+                Issue.record(error)
+                return false
+            }
+        }
+        try first.respond(canonicalStatus: .paused, elapsedMs: 10_000, taskID: id)
+        let deadline = ContinuousClock.now + .seconds(5)
+        while model.isSyncing, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try files.removeItem(at: file)
+        try files.moveItem(at: saved, to: file)
+        if overlapPull {
+            try await verifyRetryAfterFailedPull(model, fixture)
+        } else {
+            let retry = try await fixture.waitForSync(index: 1)
+            #expect(retry.commands.map(\.type) == [.resume])
+        }
+        await model.stopCentralizedReplicationForTesting()
+    }
+
+    @MainActor
+    private func verifyRetryAfterFailedPull(_ model: AppModel, _ fixture: InFlightControlFixture) async throws {
+        InFlightControlProtocol.holdNextPull(fixture.scenario)
+        let pull = Task { await model.sync(force: true) }
+        let request = try await fixture.waitForSync(index: 1)
+        try #require(request.commands.isEmpty)
+        try await Task.sleep(for: .milliseconds(400))
+        InFlightControlProtocol.holdNextPull(fixture.scenario)
+        request.loseResponse()
+        await pull.value
+        let deadline = ContinuousClock.now + .seconds(3)
+        while model.canonicalTimer?.status == .paused, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(model.canonicalTimer?.status == .running)
+    }
+
+    @Test @MainActor
+    func resumeRemainsSavedDuringDeletionFlush() async throws {
+        let fixture = try InFlightControlFixture()
+        defer { fixture.cleanUp() }
+        let model = try await fixture.signedInModel(initialStatus: .running)
+        try #require(model.pause())
+        let first = try await fixture.waitForSync(index: 0)
+        try #require(model.resume())
+        let id = UUID()
+        var savedDuringFlush: Data?
+        model.pendingTaskDeletion.request(
+            id: id, title: "Draft", workspace: .init(owner: "local", generation: UUID())
+        ) { _ in
+            guard model.setDurationMinutes(8, for: .shortBreak) else { return false }
+            savedDuringFlush = try? fixture.store.read()
+            return true
+        }
+        try first.respond(canonicalStatus: .paused, elapsedMs: 10_000, taskID: id)
+        let second = try await fixture.waitForSync(index: 1)
+        #expect(second.commands.map(\.type) == [.resume])
+        let data = try #require(savedDuringFlush)
+        let state = try JSONDecoder.api.decode(PersistedTimerState.self, from: data)
+        #expect(state.deferredTimerControl != nil)
+        await model.stopCentralizedReplicationForTesting()
+    }
+
+    @Test(arguments: [false, true]) @MainActor
+    func failedDiscardDoesNotReplayAfterRelaunch(blockMarker: Bool) async throws {
+        let fixture = try InFlightControlFixture(autoReplyToPause: true)
+        defer { fixture.cleanUp() }
+        let model = try await fixture.signedInModel(initialStatus: .paused)
+        try #require(model.resume())
+        let first = try await fixture.waitForSync(index: 0)
+        try #require(model.pause())
+        let file = fixture.store.fileURL
+        let saved = file.appendingPathExtension("saved")
+        let files = FileManager.default
+        try files.moveItem(at: file, to: saved)
+        try files.createDirectory(at: file, withIntermediateDirectories: false)
+        let marker = file.appendingPathExtension("discarded-tap")
+        if blockMarker { try files.createDirectory(at: marker, withIntermediateDirectories: false) }
+        try first.respond(canonicalStatus: .running, elapsedMs: 10_000, omitAck: true)
+        let deadline = ContinuousClock.now + .seconds(5)
+        while model.isSyncing, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try #require(!model.isSyncing)
+        await model.stopCentralizedReplicationForTesting()
+        try files.removeItem(at: file)
+        try files.moveItem(at: saved, to: file)
+        if blockMarker { try files.removeItem(at: marker) }
+        // Simulate termination before asynchronous defaults reached disk.
+        fixture.defaults.removeObject(forKey: "discardedDeferredTimerTap")
+        let restored = fixture.makeModel()
+        let recovery = Task { await restored.restore() }
+        let retry = try await fixture.waitForSync(index: 1)
+        #expect(retry.commands.map(\.id) == first.commands.map(\.id))
+        try retry.respond(canonicalStatus: .running, elapsedMs: 10_000)
+        await recovery.value
+        try await fixture.waitUntilIdle(restored)
+        #expect(restored.canonicalTimer?.status == .running)
+        #expect(fixture.syncCount == 2)
+        await restored.stopCentralizedReplicationForTesting()
+    }
+
+    @Test(arguments: [false, true]) @MainActor
+    func relaunchAfterAcknowledgementDrainsSavedPause(invalidClock: Bool) async throws {
+        let fixture = try InFlightControlFixture(autoReplyToPause: true)
+        defer { fixture.cleanUp() }
+        let model = try await fixture.signedInModel(initialStatus: .running)
+        await model.stopCentralizedReplicationForTesting()
+        let bytes = try #require(try fixture.store.read())
+        var state = try JSONDecoder.api.decode(PersistedTimerState.self, from: bytes)
+        let date = fixture.clock.now
+        state.deferredTimerControl = AppModel.TimerTap(
+            control: .pause(timerID: "timer-inflight-1", at: date),
+            localDate: invalidClock ? .distantPast : date, uptime: fixture.clock.uptime
+        )
+        try #require(state.outgoingSyncClaim == nil)
+        try fixture.store.write(JSONEncoder.api.encode(state))
+        let restored = fixture.makeModel()
+        await restored.restore()
+        try await fixture.waitUntilIdle(restored)
+        if invalidClock {
+            let saved = try #require(try fixture.store.read())
+            let pending = try JSONDecoder.api.decode(PersistedTimerState.self, from: saved)
+            #expect(pending.deferredTimerControl != nil)
+            #expect(restored.canonicalTimer?.status == .running)
+            try #require(restored.pause())
+            let replacement = try #require(try fixture.store.read())
+            let updated = try JSONDecoder.api.decode(PersistedTimerState.self, from: replacement)
+            #expect(updated.deferredTimerControl == nil)
+        } else {
+            #expect(restored.canonicalTimer?.status == .paused)
+            #expect(fixture.syncCount == 1)
+        }
+        await restored.stopCentralizedReplicationForTesting()
+    }
+
+    @Test @MainActor
+    func unauthorizedSyncDiscardsPersistedControl() async throws {
+        let fixture = try InFlightControlFixture()
+        defer { fixture.cleanUp() }
+        let model = try await fixture.signedInModel(initialStatus: .paused)
+        try #require(model.resume())
+        let first = try await fixture.waitForSync(index: 0)
+        try #require(model.pause())
+        first.deliver(Data("{}".utf8), status: 401)
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !model.signInExpired, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(model.signInExpired)
+        #expect(model.pendingChangeCount > 0)
+        let bytes = try #require(try fixture.store.read())
+        let state = try JSONDecoder.api.decode(PersistedTimerState.self, from: bytes)
+        #expect(state.deferredTimerControl == nil)
+        await model.stopCentralizedReplicationForTesting()
+    }
+
+    @Test(arguments: ["discarded-tap", "tap-permit"]) @MainActor
+    func corruptReplayMetadataPreservesWorkspace(suffix: String) async throws {
+        let fixture = try InFlightControlFixture()
+        defer { fixture.cleanUp() }
+        let model = try await fixture.signedInModel(initialStatus: .paused)
+        try #require(model.resume())
+        let original = try await fixture.waitForSync(index: 0)
+        try #require(model.pause())
+        await model.stopCentralizedReplicationForTesting()
+        try Data("broken".utf8).write(to: fixture.store.fileURL.appendingPathExtension(suffix))
+        let restored = fixture.makeModel()
+        try #require(!restored.isWorkspaceMutationBlocked)
+        let restore = Task { await restored.restore() }
+        let retry = try await fixture.waitForSync(index: 1)
+        #expect(retry.commands.map(\.id) == original.commands.map(\.id))
+        try retry.respond(canonicalStatus: .running, elapsedMs: 10_000)
+        await restore.value
+        try await fixture.waitUntilIdle(restored)
+        #expect(restored.canonicalTimer?.status == .running)
+        #expect(fixture.syncCount == 2)
+        await restored.stopCentralizedReplicationForTesting()
+    }
+
+    @Test(arguments: ["same", "reboot", "otherProcess"]) @MainActor
+    func relaunchReplaysClaimBeforeDeferredPause(scenario: String) async throws {
+        let fixture = try InFlightControlFixture()
+        defer { fixture.cleanUp() }
+        let model = try await fixture.signedInModel(initialStatus: .paused)
+        try #require(model.resume())
+        let original = try await fixture.waitForSync(index: 0)
+        fixture.clock.advance(by: 2)
+        let date = fixture.clock.now
+        try #require(model.pause(at: date))
+        let bytes = try #require(try fixture.store.read())
+        await model.stopCentralizedReplicationForTesting()
+        var snapshot = try #require(JSONSerialization.jsonObject(with: bytes) as? [String: Any])
+        if scenario == "otherProcess" {
+            var tap = try #require(snapshot["deferredTimerControl"] as? [String: Any])
+            tap["capturedIn"] = UUID().uuidString
+            tap["uptime"] = 1
+            snapshot["deferredTimerControl"] = tap
+        }
+        try fixture.store.write(JSONSerialization.data(withJSONObject: snapshot))
+        fixture.clock.advance(by: 3)
+        if scenario == "reboot" { fixture.clock.reboot() }
+        let restored = fixture.makeModel()
+        let restore = Task { await restored.restore() }
+        let retry = try await fixture.waitForSync(index: 1)
+        #expect(retry.commands.map(\.id) == original.commands.map(\.id))
+        try retry.respond(canonicalStatus: .running, elapsedMs: 10_000, serverTime: fixture.clock.now)
+        let pause = try await fixture.waitForSync(index: 2)
+        #expect(pause.commands.map(\.type) == [.pause])
+        #expect(pause.commands.first?.occurredAt == date)
+        #expect(pause.commands.first?.observedElapsedMs == 12_000)
+        try pause.respond(canonicalStatus: .paused, elapsedMs: 12_000)
+        await restore.value
+        try await fixture.waitUntilIdle(restored)
+        #expect(restored.canonicalTimer?.status == .paused)
+        await restored.stopCentralizedReplicationForTesting()
+    }
+
+    @Test @MainActor
     func pauseDuringInFlightResumeSyncDefersAndAppliesWithTapTime() async throws {
         let fixture = try InFlightControlFixture()
         defer { fixture.cleanUp() }
@@ -202,6 +564,9 @@ struct InFlightTimerControlDeferralTests {
         let tapDate = fixture.clock.now
         #expect(model.pause(at: tapDate))
         #expect(model.errorMessage == nil)
+        let saved = try #require(try fixture.store.read())
+        let snapshot = try #require(JSONSerialization.jsonObject(with: saved) as? [String: Any])
+        #expect(snapshot["deferredTimerControl"] != nil)
 
         fixture.clock.advance(by: 3)
         #expect(model.pause()) // A repeated tap must keep the first timestamp.
@@ -217,6 +582,9 @@ struct InFlightTimerControlDeferralTests {
         try await fixture.waitUntilIdle(model)
         #expect(model.canonicalTimer?.status == .paused)
         #expect(model.errorMessage == nil)
+        let drained = try #require(try fixture.store.read())
+        let finalSnapshot = try #require(JSONSerialization.jsonObject(with: drained) as? [String: Any])
+        #expect(finalSnapshot["deferredTimerControl"] == nil)
     }
 
     @Test @MainActor
@@ -354,11 +722,19 @@ struct InFlightTimerControlDeferralTests {
             try await Task.sleep(for: .milliseconds(1))
         }
         try #require(!model.isSyncing)
+        if !storageFailure {
+            let data = try #require(try fixture.store.read())
+            let saved = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+            #expect(saved["deferredTimerControl"] == nil)
+        }
         if storageFailure {
             try #require(model.snapshotLoadFailure != nil)
             fixture.writeFault.value = false
             InFlightControlProtocol.setInitialStatus(.running, for: fixture.scenario)
             await model.retrySnapshotLoad()
+            let bytes = try #require(try fixture.store.read())
+            let recovered = try JSONDecoder.api.decode(PersistedTimerState.self, from: bytes)
+            #expect(recovered.deferredTimerControl == nil)
         } else {
             try #require(model.errorMessage != nil && !model.isOffline)
             let retry = Task { await model.sync(force: true) }
@@ -409,7 +785,9 @@ struct InFlightTimerControlDeferralTests {
 private final class InFlightControlClock: Sendable {
     private let seconds = LockedTestValue<TimeInterval>(0)
     var now: Date { Date(timeIntervalSince1970: 1_784_620_800 + seconds.value) }
-    var uptime: TimeInterval { 1_000 + seconds.value }
+    private let boot = LockedTestValue<TimeInterval>(-1_000)
+    var uptime: TimeInterval { seconds.value - boot.value }
+    func reboot() { boot.value = seconds.value - 1 }
     func advance(by seconds: TimeInterval) {
         self.seconds.value += seconds
     }
@@ -425,6 +803,7 @@ private final class InFlightControlFixture {
     let session: URLSession
     let clock = InFlightControlClock()
     let writeFault = LockedTestValue(false)
+    var retryDelay: Duration = .seconds(3600)
 
     init(autoReplyToPause: Bool = false) throws {
         directory = FileManager.default.temporaryDirectory
@@ -463,20 +842,24 @@ private final class InFlightControlFixture {
         }
         InFlightControlProtocol.setInitialStatus(initialStatus, for: scenario)
         try store.write(JSONEncoder.api.encode(state))
-        let model = AppModel(
+        let model = makeModel()
+        await model.restore()
+        #expect(model.isSignedIn)
+        return model
+    }
+
+    func makeModel() -> AppModel {
+        AppModel(
             api: APIClient(session: session, keychain: StaticTokenStore(),
                            wallNow: { [clock] in clock.now }, uptime: { [clock] in clock.uptime }),
             defaults: defaults,
             durableLocalStore: store,
             roomStore: TestFixtures.emptyIrohRoomStore(in: directory),
             alarmScheduler: RecordingAlarmScheduler(),
-            retryDelay: .seconds(3600),
+            retryDelay: retryDelay,
             now: { [clock] in clock.now },
             uptime: { [clock] in clock.uptime }
         )
-        await model.restore()
-        #expect(model.isSignedIn)
-        return model
     }
 
     func waitForSync(index: Int) async throws -> InFlightControlProtocol {
@@ -510,6 +893,11 @@ private final class InFlightControlProtocol: URLProtocol, @unchecked Sendable {
     private static let registryLock = NSLock()
     nonisolated(unsafe) private static var registry: [String: [InFlightControlProtocol]] = [:]
     nonisolated(unsafe) private static var initialStatuses: [String: CanonicalTimer.Status?] = [:]
+    nonisolated(unsafe) private static var heldPulls = Set<String>()
+
+    static func holdNextPull(_ scenario: String) {
+        _ = registryLock.withLock { heldPulls.insert(scenario) }
+    }
     private let lock = NSRecursiveLock()
     private var stopped = false
     private var decodedRequest: SyncRequest?
@@ -536,7 +924,7 @@ private final class InFlightControlProtocol: URLProtocol, @unchecked Sendable {
             return
         }
         lock.withLock { decodedRequest = sync }
-        if sync.commands.isEmpty {
+        if sync.commands.isEmpty, Self.registryLock.withLock({ Self.heldPulls.remove(scenario) == nil }) {
             let status = Self.registryLock.withLock { Self.initialStatuses[scenario] ?? nil }
             try? respond(canonicalStatus: status, elapsedMs: 10_000)
             return
@@ -557,7 +945,9 @@ private final class InFlightControlProtocol: URLProtocol, @unchecked Sendable {
         elapsedMs: Int64,
         serverTime: Date? = nil,
         omitAck: Bool = false,
-        reject: Bool = false
+        reject: Bool = false,
+        taskID: UUID? = nil,
+        history: [HistoryItem] = []
     ) throws {
         let sync = try #require(lock.withLock { decodedRequest })
         let anchor = sync.commands.last?.occurredAt ?? Date(timeIntervalSince1970: 1_784_620_800)
@@ -568,6 +958,11 @@ private final class InFlightControlProtocol: URLProtocol, @unchecked Sendable {
             sync: sync, timerID: timerID, canonicalStatus: canonicalStatus,
             elapsedMs: elapsedMs, anchorText: anchorText, wall: maxWall, counter: maxCounter
         )
+        if let taskID, var timer = payload["canonicalTimer"] as? [String: Any] {
+            timer["taskId"] = taskID.uuidString.lowercased()
+            payload["canonicalTimer"] = timer
+        }
+        payload["history"] = try JSONSerialization.jsonObject(with: JSONEncoder.api.encode(history))
         if reject {
             payload["acknowledgements"] = sync.commands.map {
                 ["commandId": $0.id, "outcome": "rejected", "reason": "lost race"]
@@ -609,11 +1004,11 @@ private final class InFlightControlProtocol: URLProtocol, @unchecked Sendable {
         ]
     }
 
-    private func deliver(_ data: Data) {
+    func deliver(_ data: Data, status: Int = 200) {
         lock.withLock {
             guard !stopped else { return }
             let response = HTTPURLResponse(
-                url: request.url!, statusCode: 200, httpVersion: nil,
+                url: request.url!, statusCode: status, httpVersion: nil,
                 headerFields: ["Content-Type": "application/json"]
             )!
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
@@ -634,6 +1029,7 @@ private final class InFlightControlProtocol: URLProtocol, @unchecked Sendable {
         registryLock.withLock {
             _ = registry.removeValue(forKey: scenario)
             _ = initialStatuses.removeValue(forKey: scenario)
+            _ = heldPulls.remove(scenario)
         }
     }
 

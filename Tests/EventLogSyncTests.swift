@@ -3,6 +3,66 @@ import XCTest
 @testable import Pomodorough
 
 final class EventLogSyncTests: XCTestCase {
+    func testDeliveryEvidenceSurvivesMissingAckSequencesAndResetPages() {
+        let peer = EventLogSyncEngine(deviceID: "apple", coreCall: coreCall)
+        let action: [String: Any] = ["type": "pref.autoStart", "enabled": true]
+        var event = peer.recordLocalAction(action, wallNowMs: 1_766_728_800_000, eventID: "local")
+        _ = peer.applySyncResponse(["acks": [["id": "local", "status": "accepted"]]])
+        XCTAssertEqual(peer.pendingEventCount, 1)
+        event["seq"] = 1
+        _ = peer.applySyncResponse(["events": [event]])
+        XCTAssertEqual(peer.pendingEventCount, 0)
+        _ = peer.applySyncResponse(["reset": true, "hasMore": true, "headSeq": 2])
+        let next = peer.recordLocalAction(action, wallNowMs: 1_766_728_800_001, eventID: "next")
+        XCTAssertEqual(next["originSeq"] as? Int64, 2)
+        _ = peer.applySyncResponse(["snapshot": ["vectorClock": ["apple": 2]], "baseSeq": 2])
+        XCTAssertEqual(peer.pendingEventCount, 0)
+    }
+
+    func testPushLimitPreservesOverflow() {
+        let peer = EventLogSyncEngine(deviceID: "apple", coreCall: coreCall)
+        for index in 1...501 {
+            peer.recordLocalAction(["type": "pref.autoStart", "enabled": true],
+                                   wallNowMs: 1_766_728_800_000, eventID: String(index))
+        }
+        let push = peer.buildSyncRequest()["push"] as? [[String: Any]]
+        XCTAssertEqual(push?.count, 500)
+        XCTAssertEqual(push?.last?["id"] as? String, "500")
+        XCTAssertEqual(peer.pendingEventCount, 501)
+        let outcome = peer.applySyncResponse([
+            "reset": true, "logEpoch": 2, "hasMore": true, "headSeq": 2,
+            "acks": (1...500).map { ["id": String($0), "status": "rejected"] },
+        ])
+        XCTAssertEqual(Set(outcome.rejectedIDs), Set((1...501).map(String.init)))
+        XCTAssertEqual(outcome.displaced.count, 501)
+        XCTAssertEqual(peer.pendingEventCount, 0)
+        _ = peer.applySyncResponse(["logEpoch": 2, "hasMore": false])
+        let first = peer.recordLocalAction(["type": "pref.autoStart", "enabled": true], wallNowMs: 1_766_728_802_000)
+        XCTAssertEqual(first["originSeq"] as? Int64, 1)
+        let restored = peer.applySyncResponse([
+            "reset": true, "logEpoch": 1, "hasMore": true, "headSeq": 2, "originHead": 2,
+        ])
+        XCTAssertEqual(restored.displaced.count, 1)
+        let next = peer.recordLocalAction(["type": "pref.autoStart", "enabled": true], wallNowMs: 1_766_728_803_000)
+        XCTAssertEqual(next["originSeq"] as? Int64, 3)
+    }
+
+    func testAcknowledgementBeforeDeltaKeepsPendingAction() {
+        let peer = EventLogSyncEngine(deviceID: "apple", coreCall: coreCall)
+        var event = peer.recordLocalAction(["type": "pref.autoStart", "enabled": true],
+                                           wallNowMs: 1_766_728_800_000, eventID: "local")
+        _ = peer.applySyncResponse([
+            "acks": [["id": "local", "status": "accepted", "seq": 2]],
+            "hasMore": true, "headSeq": 2, "events": [["id": "remote", "seq": 1]],
+        ])
+        XCTAssertEqual(peer.pendingEventCount, 1)
+        event["seq"] = 2
+        _ = peer.applySyncResponse([
+            "acks": [["id": "local", "status": "duplicate", "seq": 2]], "events": [event],
+        ])
+        XCTAssertEqual(peer.pendingEventCount, 0)
+    }
+
     private func coreCall(_ operation: String, _ inputJSON: String) throws -> String {
         try SharedCore.bundled().dispatchRawJSON(operation, inputJSON: inputJSON)
     }
@@ -74,6 +134,17 @@ final class EventLogSyncTests: XCTestCase {
         XCTAssertEqual(tasksOff[0]["id"] as? String, betaID)
         XCTAssertEqual(histB.count, 2)
         XCTAssertEqual(histOff.count, 2)
+    }
+
+    func testPeerCheckpointDoesNotConfirmServerUpload() throws {
+        let engine = EventLogSyncEngine(deviceID: "apple", coreCall: coreCall)
+        _ = engine.recordLocalAction(["type": "pref.autoStart", "enabled": true], wallNowMs: 1000)
+        try engine.applyIrohDelta([
+            "type": "event_log_delta", "deviceId": "peer", "roomId": "r",
+            "snapshot": ["version": 1, "compactedAtMs": 1000, "vectorClock": ["apple": 1]],
+            "events": [], "vectorClock": ["apple": 1], "compactedClock": ["apple": 1],
+        ], nowMs: 2000)
+        XCTAssertEqual(engine.pendingEventCount, 1)
     }
 
     func testHydrationAdvancesOriginSeqAndCompactedClockAndResetRestartsAtOne() throws {

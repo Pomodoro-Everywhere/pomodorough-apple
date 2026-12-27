@@ -22,6 +22,7 @@ final class EventLogSyncEngine {
         let rejectedIDs: [String]
         let hasMore: Bool
         let headSeq: Int64
+        var displaced: [String: NSDictionary] = [:]
     }
 
     let deviceID: String
@@ -74,17 +75,32 @@ final class EventLogSyncEngine {
             "afterSeq": lastSeq,
             "expectedLogEpoch": logEpoch,
             "limit": limit,
-            "push": orderedPending,
+            "push": Array(orderedPending.prefix(500)),
         ]
+    }
+
+    private func replaceEpoch(_ acks: [[String: Any]]) -> [String: NSDictionary] {
+        let accepted = Set(acks.compactMap { ack in
+            ack["status"] as? String == "accepted" ? ack["id"] as? String : nil
+        })
+        let displaced = pendingEvents.filter { !accepted.contains($0.key) }
+        for id in displaced.keys { pendingEvents.removeValue(forKey: id) }
+        peerCursors.removeAll()
+        return displaced.mapValues { $0 as NSDictionary }
     }
 
     func applySyncResponse(_ response: [String: Any]) -> ApplyOutcome {
         let reset = (response["reset"] as? Bool) ?? false
-        if reset { nextOriginSeq = 1 }
+        let hasMore = response["hasMore"] as? Bool ?? false
+        let acks = (response["acks"] as? [[String: Any]]) ?? []
+        let replaced = reset && Self.int64(response["logEpoch"], fallback: logEpoch) != logEpoch
+        let displaced = replaced ? replaceEpoch(acks) : [:]
+        if reset && (!hasMore || replaced) { nextOriginSeq = Self.int64(response["originHead"]) + 1 }
         let incomingSnapshot = response["snapshot"] as? [String: Any]
         if reset || incomingSnapshot != nil {
             snapshot = incomingSnapshot
             syncedEvents.removeAll()
+            pruneCoveredEvents(serverConfirmed: true)
             logEpoch = Self.int64(response["logEpoch"], fallback: logEpoch)
             lastSeq = Self.int64(response["baseSeq"])
             let compactedAt = Self.int64(incomingSnapshot?["compactedAtMs"])
@@ -93,20 +109,29 @@ final class EventLogSyncEngine {
         for ev in (response["events"] as? [[String: Any]]) ?? [] {
             guard let id = ev["id"] as? String else { continue }
             syncedEvents[id] = ev
+            if let pending = pendingEvents[id],
+               ev["deviceId"] as? String == deviceID,
+               Self.int64(ev["originSeq"]) == Self.int64(pending["originSeq"]) {
+                pendingEvents.removeValue(forKey: id)
+            }
             lastSeq = max(lastSeq, Self.int64(ev["seq"]))
             maxAtMs = max(maxAtMs, Self.int64(ev["atMs"]))
         }
         var rejectedIDs: [String] = []
-        for ack in (response["acks"] as? [[String: Any]]) ?? [] {
+        let emptyReset = reset && !hasMore && Self.int64(response["headSeq"], fallback: -1) == 0
+        for ack in acks {
             guard let id = ack["id"] as? String else { continue }
+            let status = ack["status"] as? String
+            guard status == "rejected" || (emptyReset && status == "accepted") else { continue }
+            if status == "rejected" { rejectedIDs.append(id) }
             pendingEvents.removeValue(forKey: id)
-            if (ack["status"] as? String) == "rejected" { rejectedIDs.append(id) }
         }
         advanceNextOriginSeq()
         return ApplyOutcome(
-            rejectedIDs: rejectedIDs,
-            hasMore: (response["hasMore"] as? Bool) ?? false,
-            headSeq: Self.int64(response["headSeq"], fallback: lastSeq)
+            rejectedIDs: rejectedIDs + Set(displaced.keys).subtracting(rejectedIDs).sorted(),
+            hasMore: hasMore,
+            headSeq: Self.int64(response["headSeq"], fallback: lastSeq),
+            displaced: displaced
         )
     }
 
@@ -229,12 +254,13 @@ final class EventLogSyncEngine {
         return safe
     }
 
-    private func pruneCoveredEvents() {
+    private func pruneCoveredEvents(serverConfirmed: Bool = false) {
         let compacted = snapshotVectorClock()
         syncedEvents = syncedEvents.filter { _, ev in
             guard let dev = ev["deviceId"] as? String else { return true }
             return Self.int64(ev["originSeq"]) > (compacted[dev] ?? 0)
         }
+        guard serverConfirmed else { return }
         pendingEvents = pendingEvents.filter { _, ev in
             guard let dev = ev["deviceId"] as? String else { return true }
             return Self.int64(ev["originSeq"]) > (compacted[dev] ?? 0)
