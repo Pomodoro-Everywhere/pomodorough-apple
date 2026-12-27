@@ -247,8 +247,12 @@ struct InFlightTimerControlDeferralTests {
         _ = try await fixture.waitForSync(index: 0)
         try #require(model.pause())
         let bytes = try #require(try fixture.store.read())
+        let running = try #require(model.canonicalTimer)
+        try #require(running.status == .running)
         await model.stopCentralizedReplicationForTesting()
         var state = try JSONDecoder.api.decode(PersistedTimerState.self, from: bytes)
+        // The server accepted Resume before the reply was lost.
+        state.canonicalTimer = running
         let tap = try #require(state.deferredTimerControl)
         state.deferredTimerControl = AppModel.TimerTap(
             control: tap.control, localDate: .distantPast, uptime: tap.uptime
