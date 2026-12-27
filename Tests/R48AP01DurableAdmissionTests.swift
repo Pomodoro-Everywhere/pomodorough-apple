@@ -188,6 +188,40 @@ struct R48AP01DurableAdmissionTests {
 
 @Suite("In-flight timer control deferral")
 struct InFlightTimerControlDeferralTests {
+    @Test @MainActor
+    func failedDiscardDoesNotReplayAfterRelaunch() async throws {
+        let fixture = try InFlightControlFixture(autoReplyToPause: true)
+        defer { fixture.cleanUp() }
+        let model = try await fixture.signedInModel(initialStatus: .paused)
+        try #require(model.resume())
+        let first = try await fixture.waitForSync(index: 0)
+        try #require(model.pause())
+        let file = fixture.store.fileURL
+        let saved = file.appendingPathExtension("saved")
+        let files = FileManager.default
+        try files.moveItem(at: file, to: saved)
+        try files.createDirectory(at: file, withIntermediateDirectories: false)
+        try first.respond(canonicalStatus: .running, elapsedMs: 10_000, omitAck: true)
+        let deadline = ContinuousClock.now + .seconds(5)
+        while model.isSyncing, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try #require(!model.isSyncing)
+        await model.stopCentralizedReplicationForTesting()
+        try files.removeItem(at: file)
+        try files.moveItem(at: saved, to: file)
+        let restored = fixture.makeModel()
+        let recovery = Task { await restored.restore() }
+        let retry = try await fixture.waitForSync(index: 1)
+        #expect(retry.commands.map(\.id) == first.commands.map(\.id))
+        try retry.respond(canonicalStatus: .running, elapsedMs: 10_000)
+        await recovery.value
+        try await fixture.waitUntilIdle(restored)
+        #expect(restored.canonicalTimer?.status == .running)
+        #expect(fixture.syncCount == 2)
+        await restored.stopCentralizedReplicationForTesting()
+    }
+
     @Test(arguments: [false, true]) @MainActor
     func relaunchAfterAcknowledgementDrainsSavedPause(invalidClock: Bool) async throws {
         let fixture = try InFlightControlFixture(autoReplyToPause: true)
