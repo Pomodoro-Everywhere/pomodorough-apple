@@ -189,6 +189,65 @@ struct R48AP01DurableAdmissionTests {
 @Suite("In-flight timer control deferral")
 struct InFlightTimerControlDeferralTests {
     @Test @MainActor
+    func interveningCycleInvalidatesStart() async throws {
+        let fixture = try InFlightControlFixture()
+        defer { fixture.cleanUp() }
+        let model = try await fixture.signedInModel(initialStatus: .running)
+        model.cancel()
+        let first = try await fixture.waitForSync(index: 0)
+        try #require(model.start())
+        fixture.clock.advance(by: 5)
+        let item = HistoryItem(
+            id: "history-other", timerId: "other", commandId: "other-finish",
+            taskId: nil, phase: .focus, status: "completed", plannedDurationMs: 60_000,
+            completedAt: fixture.clock.now, endedAt: fixture.clock.now
+        )
+        try first.respond(canonicalStatus: nil, elapsedMs: 0, serverTime: fixture.clock.now, history: [item])
+        try await fixture.waitUntilIdle(model)
+        #expect(model.history.contains { $0.timerId == "other" })
+        #expect(model.canonicalTimer == nil)
+        #expect(fixture.syncCount == 1)
+        await model.stopCentralizedReplicationForTesting()
+    }
+
+    @Test @MainActor
+    func resumeRetriesAfterStorageRecovers() async throws {
+        let fixture = try InFlightControlFixture()
+        defer { fixture.cleanUp() }
+        fixture.retryDelay = .milliseconds(250)
+        let model = try await fixture.signedInModel(initialStatus: .running)
+        try #require(model.pause())
+        let first = try await fixture.waitForSync(index: 0)
+        try #require(model.resume())
+        let id = UUID()
+        let file = fixture.store.fileURL
+        let saved = file.appendingPathExtension("saved")
+        let files = FileManager.default
+        model.pendingTaskDeletion.request(
+            id: id, title: "Draft", workspace: .init(owner: "local", generation: UUID())
+        ) { _ in
+            do {
+                try files.moveItem(at: file, to: saved)
+                try files.createDirectory(at: file, withIntermediateDirectories: false)
+                return true
+            } catch {
+                Issue.record(error)
+                return false
+            }
+        }
+        try first.respond(canonicalStatus: .paused, elapsedMs: 10_000, taskID: id)
+        let deadline = ContinuousClock.now + .seconds(5)
+        while model.isSyncing, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try files.removeItem(at: file)
+        try files.moveItem(at: saved, to: file)
+        let retry = try await fixture.waitForSync(index: 1)
+        #expect(retry.commands.map(\.type) == [.resume])
+        await model.stopCentralizedReplicationForTesting()
+    }
+
+    @Test @MainActor
     func resumeRemainsSavedDuringDeletionFlush() async throws {
         let fixture = try InFlightControlFixture()
         defer { fixture.cleanUp() }
@@ -589,6 +648,7 @@ private final class InFlightControlFixture {
     let session: URLSession
     let clock = InFlightControlClock()
     let writeFault = LockedTestValue(false)
+    var retryDelay: Duration = .seconds(3600)
 
     init(autoReplyToPause: Bool = false) throws {
         directory = FileManager.default.temporaryDirectory
@@ -641,7 +701,7 @@ private final class InFlightControlFixture {
             durableLocalStore: store,
             roomStore: TestFixtures.emptyIrohRoomStore(in: directory),
             alarmScheduler: RecordingAlarmScheduler(),
-            retryDelay: .seconds(3600),
+            retryDelay: retryDelay,
             now: { [clock] in clock.now },
             uptime: { [clock] in clock.uptime }
         )
@@ -726,7 +786,8 @@ private final class InFlightControlProtocol: URLProtocol, @unchecked Sendable {
         serverTime: Date? = nil,
         omitAck: Bool = false,
         reject: Bool = false,
-        taskID: UUID? = nil
+        taskID: UUID? = nil,
+        history: [HistoryItem] = []
     ) throws {
         let sync = try #require(lock.withLock { decodedRequest })
         let anchor = sync.commands.last?.occurredAt ?? Date(timeIntervalSince1970: 1_784_620_800)
@@ -741,6 +802,7 @@ private final class InFlightControlProtocol: URLProtocol, @unchecked Sendable {
             timer["taskId"] = taskID.uuidString.lowercased()
             payload["canonicalTimer"] = timer
         }
+        payload["history"] = try JSONSerialization.jsonObject(with: JSONEncoder.api.encode(history))
         if reject {
             payload["acknowledgements"] = sync.commands.map {
                 ["commandId": $0.id, "outcome": "rejected", "reason": "lost race"]
