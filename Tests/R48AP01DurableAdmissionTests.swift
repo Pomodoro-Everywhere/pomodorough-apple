@@ -189,6 +189,38 @@ struct R48AP01DurableAdmissionTests {
 @Suite("In-flight timer control deferral")
 struct InFlightTimerControlDeferralTests {
     @Test @MainActor
+    func rejectedClaimRevokesPauseEvenIfRenameRollsBack() async throws {
+        let fixture = try InFlightControlFixture()
+        defer { fixture.cleanUp() }
+        let model = try await fixture.signedInModel(initialStatus: .paused)
+        try #require(model.resume())
+        let first = try await fixture.waitForSync(index: 0)
+        try #require(model.pause())
+        let original = try #require(try fixture.store.read())
+        fixture.writeFault.value = true
+        try first.respond(canonicalStatus: .running, elapsedMs: 10_000, reject: true)
+        let deadline = ContinuousClock.now + .seconds(5)
+        while model.isSyncing, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try #require(model.snapshotLoadFailure != nil)
+        await model.stopCentralizedReplicationForTesting()
+        fixture.writeFault.value = false
+        try fixture.store.write(original)
+        fixture.defaults.removeObject(forKey: "discardedDeferredTimerTap")
+        let restored = fixture.makeModel()
+        let recovery = Task { await restored.restore() }
+        let retry = try await fixture.waitForSync(index: 1)
+        let saved = try #require(try fixture.store.read())
+        let state = try JSONDecoder.api.decode(PersistedTimerState.self, from: saved)
+        #expect(state.outgoingSyncClaim != nil)
+        retry.loseResponse()
+        await recovery.value
+        #expect(!FileManager.default.fileExists(atPath: fixture.store.fileURL.appendingPathExtension("tap-permit").path))
+        await restored.stopCentralizedReplicationForTesting()
+    }
+
+    @Test @MainActor
     func unconfirmedReplacementDoesNotReplayAfterRelaunch() async throws {
         let fixture = try InFlightControlFixture(autoReplyToPause: true)
         defer { fixture.cleanUp() }
@@ -238,8 +270,8 @@ struct InFlightTimerControlDeferralTests {
         await model.stopCentralizedReplicationForTesting()
     }
 
-    @Test @MainActor
-    func validPauseReplacesInvalidTapDuringClaimRetry() async throws {
+    @Test(arguments: [0, -600, 600]) @MainActor
+    func validPauseReplacesInvalidTapDuringClaimRetry(skew: Int) async throws {
         let fixture = try InFlightControlFixture(autoReplyToPause: true)
         defer { fixture.cleanUp() }
         let model = try await fixture.signedInModel(initialStatus: .paused)
@@ -255,7 +287,8 @@ struct InFlightTimerControlDeferralTests {
         state.canonicalTimer = running
         let tap = try #require(state.deferredTimerControl)
         state.deferredTimerControl = AppModel.TimerTap(
-            control: tap.control, localDate: .distantPast, uptime: tap.uptime
+            control: tap.control, localDate: skew == 0 ? .distantPast : fixture.clock.now.addingTimeInterval(Double(skew)),
+            uptime: tap.uptime
         )
         try fixture.store.write(JSONEncoder.api.encode(state))
         let restored = fixture.makeModel()
@@ -326,6 +359,7 @@ struct InFlightTimerControlDeferralTests {
         let request = try await fixture.waitForSync(index: 1)
         try #require(request.commands.isEmpty)
         try await Task.sleep(for: .milliseconds(400))
+        InFlightControlProtocol.holdNextPull(fixture.scenario)
         request.loseResponse()
         await pull.value
         let deadline = ContinuousClock.now + .seconds(3)
