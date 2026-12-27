@@ -455,8 +455,31 @@ struct InFlightTimerControlDeferralTests {
         await model.stopCentralizedReplicationForTesting()
     }
 
-    @Test(arguments: [false, true]) @MainActor
-    func relaunchReplaysClaimBeforeDeferredPause(reboot: Bool) async throws {
+    @Test(arguments: ["discarded-tap", "tap-permit"]) @MainActor
+    func corruptReplayMetadataPreservesWorkspace(suffix: String) async throws {
+        let fixture = try InFlightControlFixture()
+        defer { fixture.cleanUp() }
+        let model = try await fixture.signedInModel(initialStatus: .paused)
+        try #require(model.resume())
+        let original = try await fixture.waitForSync(index: 0)
+        try #require(model.pause())
+        await model.stopCentralizedReplicationForTesting()
+        try Data("broken".utf8).write(to: fixture.store.fileURL.appendingPathExtension(suffix))
+        let restored = fixture.makeModel()
+        try #require(!restored.isWorkspaceMutationBlocked)
+        let restore = Task { await restored.restore() }
+        let retry = try await fixture.waitForSync(index: 1)
+        #expect(retry.commands.map(\.id) == original.commands.map(\.id))
+        try retry.respond(canonicalStatus: .running, elapsedMs: 10_000)
+        await restore.value
+        try await fixture.waitUntilIdle(restored)
+        #expect(restored.canonicalTimer?.status == .running)
+        #expect(fixture.syncCount == 2)
+        await restored.stopCentralizedReplicationForTesting()
+    }
+
+    @Test(arguments: ["same", "reboot", "otherProcess"]) @MainActor
+    func relaunchReplaysClaimBeforeDeferredPause(scenario: String) async throws {
         let fixture = try InFlightControlFixture()
         defer { fixture.cleanUp() }
         let model = try await fixture.signedInModel(initialStatus: .paused)
@@ -467,9 +490,16 @@ struct InFlightTimerControlDeferralTests {
         try #require(model.pause(at: date))
         let bytes = try #require(try fixture.store.read())
         await model.stopCentralizedReplicationForTesting()
-        try fixture.store.write(bytes)
+        var snapshot = try #require(JSONSerialization.jsonObject(with: bytes) as? [String: Any])
+        if scenario == "otherProcess" {
+            var tap = try #require(snapshot["deferredTimerControl"] as? [String: Any])
+            tap["capturedIn"] = UUID().uuidString
+            tap["uptime"] = 1
+            snapshot["deferredTimerControl"] = tap
+        }
+        try fixture.store.write(JSONSerialization.data(withJSONObject: snapshot))
         fixture.clock.advance(by: 3)
-        if reboot { fixture.clock.reboot() }
+        if scenario == "reboot" { fixture.clock.reboot() }
         let restored = fixture.makeModel()
         let restore = Task { await restored.restore() }
         let retry = try await fixture.waitForSync(index: 1)
