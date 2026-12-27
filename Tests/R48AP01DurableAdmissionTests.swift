@@ -215,8 +215,8 @@ struct InFlightTimerControlDeferralTests {
         await restored.stopCentralizedReplicationForTesting()
     }
 
-    @Test @MainActor
-    func interveningCycleInvalidatesStart() async throws {
+    @Test(arguments: ["completed", "cancelled"]) @MainActor
+    func interveningCycleInvalidatesStart(status: String) async throws {
         let fixture = try InFlightControlFixture()
         defer { fixture.cleanUp() }
         let model = try await fixture.signedInModel(initialStatus: .running)
@@ -226,8 +226,9 @@ struct InFlightTimerControlDeferralTests {
         fixture.clock.advance(by: 5)
         let item = HistoryItem(
             id: "history-other-001", timerId: "timer-other-001", commandId: "command-other-finish",
-            taskId: nil, phase: .focus, status: "completed", plannedDurationMs: 60_000,
-            completedAt: fixture.clock.now, endedAt: fixture.clock.now, elapsedMs: 5_000
+            taskId: nil, phase: .focus, status: status, plannedDurationMs: 60_000,
+            completedAt: status == "completed" ? fixture.clock.now : nil,
+            endedAt: fixture.clock.now, elapsedMs: 5_000
         )
         try first.respond(canonicalStatus: nil, elapsedMs: 0, serverTime: fixture.clock.now, history: [item])
         try await fixture.waitUntilIdle(model)
@@ -235,6 +236,36 @@ struct InFlightTimerControlDeferralTests {
         #expect(model.canonicalTimer == nil)
         #expect(fixture.syncCount == 1)
         await model.stopCentralizedReplicationForTesting()
+    }
+
+    @Test @MainActor
+    func validPauseReplacesInvalidTapDuringClaimRetry() async throws {
+        let fixture = try InFlightControlFixture(autoReplyToPause: true)
+        defer { fixture.cleanUp() }
+        let model = try await fixture.signedInModel(initialStatus: .paused)
+        try #require(model.resume())
+        _ = try await fixture.waitForSync(index: 0)
+        try #require(model.pause())
+        let bytes = try #require(try fixture.store.read())
+        await model.stopCentralizedReplicationForTesting()
+        var state = try JSONDecoder.api.decode(PersistedTimerState.self, from: bytes)
+        let tap = try #require(state.deferredTimerControl)
+        state.deferredTimerControl = AppModel.TimerTap(
+            control: tap.control, localDate: .distantPast, uptime: tap.uptime
+        )
+        try fixture.store.write(JSONEncoder.api.encode(state))
+        let restored = fixture.makeModel()
+        let recovery = Task { await restored.restore() }
+        let retry = try await fixture.waitForSync(index: 1)
+        try #require(restored.pause())
+        let saved = try #require(try fixture.store.read())
+        let updated = try JSONDecoder.api.decode(PersistedTimerState.self, from: saved)
+        #expect(updated.deferredTimerControl?.localDate == fixture.clock.now)
+        try retry.respond(canonicalStatus: .running, elapsedMs: 10_000)
+        await recovery.value
+        try await fixture.waitUntilIdle(restored)
+        #expect(restored.canonicalTimer?.status == .paused)
+        await restored.stopCentralizedReplicationForTesting()
     }
 
     @Test @MainActor
