@@ -2864,7 +2864,7 @@ final class AppModel {
                 completionDate: date,
                 occurredAt: occurredAt,
                 localDate: localDate,
-                state: timerState,
+                state: timerState.withoutDeferredTimerControl,
                 replicationMode: replicationMode,
                 physicalNow: localDate,
                 autoStartsBreak: autoStartBreaks,
@@ -3038,19 +3038,12 @@ final class AppModel {
 
     private func drainDeferredTimerControl(after acknowledgements: [Acknowledgement]) {
         guard let tap = deferredTimerControl, timerState.outgoingSyncClaim == nil else { return }
-        let previous = timerState
-        deferredTimerControl = nil
+        // Intermediate writes during admission must still include the tap.
         if !isWorkspaceMutationBlocked, snapshotLoadFailure == nil,
-           !acknowledgements.contains(where: { $0.outcome == .rejected }) {
-            if applyDeferredTimerControl(tap) == false {
-                deferredTimerControl = tap
-                return
-            }
-        }
+           !acknowledgements.contains(where: { $0.outcome == .rejected }),
+           applyDeferredTimerControl(tap) != nil { return }
         // Stale controls have no mutation to persist their removal.
-        if timerState == previous.withoutDeferredTimerControl {
-            persistAtomically(previous: previous, rebuildsOnRollback: false)
-        }
+        discardDeferredTimerControl()
     }
 
     // nil means the target changed; false means admission failed and the tap still belongs to this timer.
