@@ -225,13 +225,13 @@ struct InFlightTimerControlDeferralTests {
         try #require(model.start())
         fixture.clock.advance(by: 5)
         let item = HistoryItem(
-            id: "history-other", timerId: "other", commandId: "other-finish",
+            id: "history-other-001", timerId: "timer-other-001", commandId: "command-other-finish",
             taskId: nil, phase: .focus, status: "completed", plannedDurationMs: 60_000,
-            completedAt: fixture.clock.now, endedAt: fixture.clock.now
+            completedAt: fixture.clock.now, endedAt: fixture.clock.now, elapsedMs: 5_000
         )
         try first.respond(canonicalStatus: nil, elapsedMs: 0, serverTime: fixture.clock.now, history: [item])
         try await fixture.waitUntilIdle(model)
-        #expect(model.history.contains { $0.timerId == "other" })
+        #expect(model.history.contains { $0.timerId == item.timerId })
         #expect(model.canonicalTimer == nil)
         #expect(fixture.syncCount == 1)
         await model.stopCentralizedReplicationForTesting()
