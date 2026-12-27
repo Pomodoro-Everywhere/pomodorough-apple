@@ -677,10 +677,6 @@ final class AppModel {
     ) {
         snapshotLoadFailure = transition.snapshotLoadFailure
         guard snapshotLoadFailure == nil else { return }
-        if let id = deferredTimerControl?.id,
-           defaults.string(forKey: Self.discardedTapKey) == id.uuidString {
-            deferredTimerControl = nil
-        }
         // Launch-time room bootstrap capture failure (AP53): the advanced
         // phase is kept, the capture error stays visible like a projection
         // error instead of dropping silently.
@@ -3023,12 +3019,10 @@ final class AppModel {
         return tap.uptime > current ? -1 : tap.replayUptime
     }
 
-    private static let discardedTapKey = "discardedDeferredTimerTap"
-
     private func discardDeferredTimerControl() {
         guard let tap = deferredTimerControl else { return }
         // A failed workspace replacement can leave the old tap on disk.
-        if let id = tap.id { defaults.set(id.uuidString, forKey: Self.discardedTapKey) }
+        if let id = tap.id { persistence.recordDiscardedTap(id) }
         let previous = timerState
         deferredTimerControl = nil
         if !persistAtomically(previous: previous, rebuildsOnRollback: false) {

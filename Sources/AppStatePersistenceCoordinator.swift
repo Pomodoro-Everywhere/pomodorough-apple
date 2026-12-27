@@ -299,6 +299,31 @@ final class AppStatePersistenceCoordinator {
     private(set) var snapshotLoadFailure: SnapshotLoadFailure?
     private var snapshotRecoveryState: PersistedTimerState?
 
+    private var discardedTapStore: AtomicDurableFileStore? {
+        durableLocalStore.map {
+            AtomicDurableFileStore(fileURL: $0.fileURL.appendingPathExtension("discarded-tap"))
+        }
+    }
+
+    func recordDiscardedTap(_ id: UUID) {
+        defaults.set(id.uuidString, forKey: "discardedDeferredTimerTap")
+        do {
+            try discardedTapStore?.write(Data(id.uuidString.utf8))
+        } catch {
+            Self.logger.error("Discard marker write failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
+            SentryCapture.capture(error)
+        }
+    }
+
+    private func isDiscardedTap(_ id: UUID) throws -> Bool {
+        if defaults.string(forKey: "discardedDeferredTimerTap") == id.uuidString { return true }
+        guard let bytes = try discardedTapStore?.read() else { return false }
+        guard let marker = UUID(uuidString: String(decoding: bytes, as: UTF8.self)) else {
+            throw SnapshotLoadFailure.corrupt
+        }
+        return marker == id
+    }
+
     init(defaults: UserDefaults, durableLocalStore: AtomicDurableFileStore? = nil) {
         self.defaults = defaults
         self.durableLocalStore = durableLocalStore
@@ -312,8 +337,10 @@ final class AppStatePersistenceCoordinator {
     ) -> LoadTransition {
         let loader = PersistedStateLoader(defaults: defaults)
         let loaded: PersistedStateLoad
+        let discarded: Bool
         do {
             loaded = try loadSnapshot(using: loader)
+            discarded = try loaded.localState.deferredTimerControl?.id.map(isDiscardedTap) ?? false
             snapshotLoadFailure = nil
             snapshotRecoveryState = nil
         } catch {
@@ -330,16 +357,14 @@ final class AppStatePersistenceCoordinator {
             )
         }
         let roomBootstrap = RoomReplicationController.bootstrapRoomState(
-            mode: replicationMode,
-            localState: loaded.localState,
+            mode: replicationMode, localState: discarded ? loaded.localState.withoutDeferredTimerControl : loaded.localState,
             roomStore: roomStore
         )
         let migrated = loader.migrating(
             roomBootstrap.state,
             from: loaded,
             replicationMode: roomBootstrap.mode,
-            wallDate: wallDate,
-            uptime: uptime,
+            wallDate: wallDate, uptime: uptime,
             roomStore: roomStore
         )
         return LoadTransition(
