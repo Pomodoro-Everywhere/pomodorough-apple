@@ -339,7 +339,11 @@ enum EventLogRuntime {
         var preserved = nextPersisted
         preserved.lastSeq = persisted.lastSeq
         preserved.snapshotJSON = persisted.snapshotJSON
-        preserved.syncedEventsJSON = persisted.syncedEventsJSON
+        preserved.syncedEventsJSON = mergePromotedSyncedEvents(
+            baseSyncedJSON: persisted.syncedEventsJSON,
+            stagedSyncedJSON: nextPersisted.syncedEventsJSON,
+            previousPendingJSON: persisted.pendingEventsJSON
+        )
         preserved.healingStagingJSON = try nextStaging.encoded()
         let liveEngine = try EventLogSyncEngine(persisted: preserved, coreCall: coreCall)
         let projection = try decodeProjection(try liveEngine.reduce(nowMs: serverTimeMs))
@@ -347,6 +351,33 @@ enum EventLogRuntime {
         installProjection(projection, into: &state)
         return makeOutcome(outcome, engine: liveEngine, persisted: persisted, nowActive: nowActive,
                            serverTimeMs: serverTimeMs, extraHasMore: true, projection: projection)
+    }
+
+    private static func mergePromotedSyncedEvents(
+        baseSyncedJSON: String,
+        stagedSyncedJSON: String,
+        previousPendingJSON: String
+    ) -> String {
+        guard let baseData = baseSyncedJSON.data(using: .utf8),
+              var merged = (try? JSONSerialization.jsonObject(with: baseData)) as? [String: Any],
+              let stagedData = stagedSyncedJSON.data(using: .utf8),
+              let staged = (try? JSONSerialization.jsonObject(with: stagedData)) as? [String: Any],
+              let pendingData = previousPendingJSON.data(using: .utf8),
+              let pending = (try? JSONSerialization.jsonObject(with: pendingData)) as? [String: Any] else {
+            return baseSyncedJSON
+        }
+        var changed = false
+        for id in pending.keys {
+            if let promoted = staged[id] {
+                merged[id] = promoted
+                changed = true
+            }
+        }
+        guard changed,
+              let encoded = try? JSONSerialization.data(withJSONObject: merged, options: [.sortedKeys]) else {
+            return baseSyncedJSON
+        }
+        return String(decoding: encoded, as: UTF8.self)
     }
 
     private static func makeOutcome(

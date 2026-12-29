@@ -338,9 +338,11 @@ final class AppModel {
     private var projectedSelectedTaskID: UUID?
     @ObservationIgnored private var sceneIsActive = false
     @ObservationIgnored private var foregroundSyncPending = false
+    @ObservationIgnored private var activeRestoreTask: Task<Void, Never>?
+    @ObservationIgnored private var installIdentityResolved = false
     @ObservationIgnored private lazy var backgroundSyncCoordinator = BackgroundSyncCoordinator { [weak self] in
         guard let self else { return false }
-        return await self.sync(force: true)
+        return await self.performBackgroundSync()
     }
     @ObservationIgnored private var watchFinishAttempt: WatchFinishAttempt?
     @ObservationIgnored private var watchCommandRefusal: WatchCommandRefusalRecord?
@@ -2026,20 +2028,42 @@ final class AppModel {
         backgroundSyncCoordinator.scheduleNextBackgroundSync()
     }
 
+    func performBackgroundSync() async -> Bool {
+        if let ongoingRestore = activeRestoreTask {
+            await ongoingRestore.value
+        } else if sessionState == .restoring {
+            await restore()
+        }
+        if let ongoingSync = centralizedSyncTask {
+            return await ongoingSync.value
+        }
+        let started = await sync(force: true)
+        if !started, let ongoingSync = centralizedSyncTask {
+            return await ongoingSync.value
+        }
+        return started
+    }
+
     @discardableResult
     func reconcileInstallIdentityIfNeeded(installDeviceID: String? = nil) -> Bool {
         guard installDeviceID != nil
             || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else {
+            installIdentityResolved = true
             return false
         }
+        let resolvedID = installDeviceID ?? DeviceInstallIdentity.currentInstallDeviceID(
+            seedDeviceID: timerState.installIdentitySeeded == true ? nil : timerState.deviceId
+        )
+        guard let targetID = resolvedID else { return false }
         do {
             let core = try SharedCore.bundled()
             let changed = try DeviceInstallIdentity.reconcileBackupRestore(
                 state: &timerState,
                 coreCall: EventLogRuntime.makeCoreCall(core),
-                installDeviceID: installDeviceID
+                installDeviceID: targetID
             )
             if changed { _ = persist() }
+            installIdentityResolved = true
             return changed
         } catch {
             Self.logger.error("reconcileInstallIdentity failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
@@ -2048,6 +2072,19 @@ final class AppModel {
     }
 
     func restore() async {
+        if let existing = activeRestoreTask {
+            await existing.value
+            return
+        }
+        let task = Task { @MainActor [weak self] in
+            await self?.runRestore()
+        }
+        activeRestoreTask = task
+        await task.value
+        if activeRestoreTask == task { activeRestoreTask = nil }
+    }
+
+    private func runRestore() async {
         guard snapshotLoadFailure == nil else { return }
         reconcileInstallIdentityIfNeeded()
         // The saved workspace is ready here; finish a deletion the last
@@ -3636,6 +3673,10 @@ final class AppModel {
     private func executeEventLogSyncPage(
         _ lease: CentralizedAccountSessionCoordinator.SyncLease
     ) async throws -> EventLogSyncOutcome? {
+        if !installIdentityResolved {
+            _ = reconcileInstallIdentityIfNeeded()
+            guard installIdentityResolved else { return nil }
+        }
         let core = try SharedCore.bundled()
         let coreCall = EventLogRuntime.makeCoreCall(core)
         let built = try EventLogRuntime.buildSyncRequestData(state: timerState, coreCall: coreCall)
@@ -3661,6 +3702,10 @@ final class AppModel {
             responseUptime: sampledResponse.responseUptime
         )
         try commitEventLogSyncState(nextState, outcome: outcome, clockSample: sampledResponse)
+        if let mismatch = outcome.divergence {
+            let deviceID = timerState.deviceId
+            Task { [api] in await api.reportSyncV2Divergence(deviceID: deviceID, mismatch: mismatch) }
+        }
         return outcome
     }
 
