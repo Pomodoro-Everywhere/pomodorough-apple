@@ -189,7 +189,16 @@ enum EventLogRuntime {
         if !reset && (baseSeq < afterSeq || (baseSeq > afterSeq && !hasSnap)) {
             throw AppError.invalidResponse
         }
-        try validateEventsAndAcks(page, request: request, baseSeq: baseSeq, headSeq: headSeq, hasMore: hasMore, hasSnap: hasSnap)
+        let snapshotProgress = hasSnap && (reset || baseSeq > afterSeq)
+        try validateEventsAndAcks(
+            page,
+            request: request,
+            baseSeq: baseSeq,
+            headSeq: headSeq,
+            hasMore: hasMore,
+            hasSnap: hasSnap,
+            snapshotProgress: snapshotProgress
+        )
     }
 
     static func applySyncResponse(
@@ -441,7 +450,8 @@ enum EventLogRuntime {
         baseSeq: Int64,
         headSeq: Int64,
         hasMore: Bool,
-        hasSnap: Bool
+        hasSnap: Bool,
+        snapshotProgress: Bool
     ) throws {
         var cursor = baseSeq
         for ev in (page["events"] as? [[String: Any]]) ?? [] {
@@ -451,7 +461,8 @@ enum EventLogRuntime {
             }
             cursor = max(cursor, seq)
         }
-        guard hasMore == (cursor < headSeq) && !(hasMore && cursor == baseSeq) else {
+        let madeProgress = cursor > baseSeq || snapshotProgress
+        guard hasMore == (cursor < headSeq) && !(hasMore && !madeProgress) else {
             throw AppError.invalidResponse
         }
         var pending = Set(((request["push"] as? [[String: Any]]) ?? []).compactMap { $0["id"] as? String })

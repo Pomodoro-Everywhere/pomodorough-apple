@@ -434,6 +434,133 @@ final class EventLogRuntimeTests: XCTestCase {
         XCTAssertTrue(pushedActions.contains("task.complete"))
         XCTAssertTrue(pushedActions.contains("task.plan"))
     }
+
+    @MainActor
+    func testActiveV2MultiPageHasMoreDrainsInSingleSync() async throws {
+        let scenario = "appmodel-v2-pages-\(UUID().uuidString)"
+        let suite = "EventLogPages-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer {
+            EventLogV2URLProtocol.remove(scenario)
+            defaults.removePersistentDomain(forName: suite)
+        }
+        let task1 = try XCTUnwrap(FocusTask(title: "Page One"))
+        let task2 = try XCTUnwrap(FocusTask(title: "Page Two"))
+        let baseMs: Int64 = 1_750_000_000_000
+        let nowDate = Date(timeIntervalSince1970: 1_750_000_020)
+
+        var seed = PersistedTimerState.fresh()
+        seed.cachedUser = TestFixtures.user
+        seed.eventLogState = PersistedEventLogState(
+            ownerID: TestFixtures.user.id, active: true, cutoverRevision: nil,
+            deviceID: seed.deviceId, logEpoch: 1, lastSeq: 0, nextOriginSeq: 1,
+            maxAtMs: 0, snapshotJSON: nil, syncedEventsJSON: "{}",
+            pendingEventsJSON: "{}", peerCursorsJSON: "{}"
+        )
+        defaults.set(try JSONEncoder.api.encode(seed), forKey: PersistedStateLoader.storageKey)
+        defaults.set(ReplicationMode.centralized.rawValue, forKey: "replication-mode-v1")
+
+        var v2CallCount = 0
+        let session = EventLogV2URLProtocol.session(for: scenario) { request in
+            let path = request.url?.path ?? ""
+            if path == "/api/v1/me" {
+                let body = Data("""
+                {"user":{"id":"\(TestFixtures.user.id)","email":"\(TestFixtures.user.email)","name":"\(TestFixtures.user.name)","avatarUrl":"\(TestFixtures.user.avatarUrl)"},"csrfToken":"csrf"}
+                """.utf8)
+                return (200, body)
+            }
+            if path == "/api/v2/sync" {
+                v2CallCount += 1
+                if v2CallCount == 1 {
+                    let page: [String: Any] = [
+                        "logEpoch": 1, "baseSeq": 0, "headSeq": 2,
+                        "serverTimeMs": baseMs + 1_000, "hasMore": true, "reset": false,
+                        "acks": [], "events": [[
+                            "id": UUID().uuidString.lowercased(), "seq": 1, "deviceId": "peer",
+                            "originSeq": 1, "atMs": baseMs + 1_000, "hlcCounter": 0,
+                            "action": ["type": "task.upsert", "taskId": task1.id.uuidString.lowercased(), "title": "Page One"],
+                        ]],
+                    ]
+                    return (200, try JSONSerialization.data(withJSONObject: page))
+                }
+                let page: [String: Any] = [
+                    "logEpoch": 1, "baseSeq": 1, "headSeq": 2,
+                    "serverTimeMs": baseMs + 2_000, "hasMore": false, "reset": false,
+                    "acks": [], "events": [[
+                        "id": UUID().uuidString.lowercased(), "seq": 2, "deviceId": "peer",
+                        "originSeq": 2, "atMs": baseMs + 2_000, "hlcCounter": 0,
+                        "action": ["type": "task.upsert", "taskId": task2.id.uuidString.lowercased(), "title": "Page Two"],
+                    ]],
+                ]
+                return (200, try JSONSerialization.data(withJSONObject: page))
+            }
+            return (404, Data(#"{"error":"not found"}"#.utf8))
+        }
+
+        let model = AppModel(
+            api: APIClient(session: session, keychain: StaticTokenStore()),
+            defaults: defaults,
+            alarmScheduler: RecordingAlarmScheduler(),
+            googleIdentityProvider: RecordingGoogleIdentityProvider(),
+            now: { nowDate },
+            uptime: { 100 }
+        )
+        await model.restore()
+
+        XCTAssertEqual(v2CallCount, 2)
+        XCTAssertEqual(Set(model.tasks.map(\.title)), ["Page One", "Page Two"])
+    }
+
+    @MainActor
+    func testIrohRoomClearsEventLogStateAndIgnoresV2Routing() throws {
+        var centralized = PersistedTimerState.fresh()
+        try EventLogRuntime.beginAdoption(state: &centralized, cutoverRevision: 1, hasPendingBoardEdits: false)
+        XCTAssertNotNil(centralized.eventLogState)
+
+        let tempURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("EventLogIroh-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: tempURL) }
+        let roomStore = IrohRoomStore(fileURL: tempURL, secretStore: InMemoryRoomSecretStore())
+        let secret = Data(repeating: 7, count: 32)
+        let roomID = try IrohProtocolV1.roomID(for: secret)
+        let roomState = try roomStore.createRoom(
+            roomID: roomID, roomSecret: secret, name: "Desk", returnState: centralized,
+            genesis: IrohGenesis(
+                canonicalTimer: nil, history: [], tasks: [],
+                durationsMs: centralized.settings.durationsMs, autoStartBreaks: false,
+                selectedTaskId: nil, hlcWallMs: 0, hlcCounter: 0
+            )
+        )
+        XCTAssertNil(roomState.eventLogState)
+
+        // Even if a state carries eventLogState, .iroh mode must not block or divert mutations.
+        let session = TimerSessionController(sharedCoreProvider: { try SharedCore.bundled() })
+        let controller = SynchronizedWorkspaceMutationController(timerSessionController: session)
+        let task = try XCTUnwrap(FocusTask(title: "Iroh Task"))
+        let snap = SynchronizedWorkspaceMutationController.Snapshot(
+            state: centralized,
+            canonicalTimer: nil,
+            tasks: [],
+            projectedAutoStartBreaks: false,
+            projectedSelectedTaskID: nil,
+            replicationMode: .iroh,
+            localDate: Date(timeIntervalSince1970: 1_750_000_100),
+            trustedClockUptime: 100,
+            isWorkspaceMutationBlocked: false
+        )
+        let transition = try XCTUnwrap(controller.plan(.task(.upsert, task), from: snap))
+        XCTAssertEqual(transition.state.pendingTaskOperations.count, 1)
+    }
+
+    func testSnapshotOnlyPageAdvancingBaseSeqWithHasMoreValidates() throws {
+        let request: [String: Any] = ["afterSeq": 0, "expectedLogEpoch": 1, "push": []]
+        let page: [String: Any] = [
+            "logEpoch": 1, "baseSeq": 10, "headSeq": 25,
+            "serverTimeMs": 1_750_000_000_000, "hasMore": true, "reset": false,
+            "snapshot": ["vectorClock": ["peer": 10]], "acks": [], "events": [],
+        ]
+        XCTAssertNoThrow(try EventLogRuntime.validatePage(page, request: request))
+    }
 }
 
 private final class EventLogV2URLProtocol: URLProtocol, @unchecked Sendable {

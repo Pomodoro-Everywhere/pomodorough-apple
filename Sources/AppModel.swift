@@ -1027,7 +1027,7 @@ final class AppModel {
     }
 
     var pendingChangeCount: Int {
-        if let eventLog = timerState.eventLogState {
+        if replicationMode == .centralized, let eventLog = timerState.eventLogState {
             return eventLog.pendingEventCount
         }
         return pendingCommandCount
@@ -1237,7 +1237,7 @@ final class AppModel {
             reportInvalidLocalClock()
             return
         }
-        if timerState.eventLogState != nil {
+        if hasEventLogState {
             _ = recordEventLogBoardActions(
                 [EventLogRuntime.taskCompletionAction(taskID: id, done: done)],
                 nowMs: timestamp
@@ -3538,7 +3538,7 @@ final class AppModel {
         do {
             return try await sendReconcileAndCommit(plan, lease: lease, attempt: attempt)
         } catch AppError.conflict(let message) where message == "sync v2 required" {
-            return try await adoptEventLogSync(preSendPrevious: preSendPrevious, lease: lease)
+            return try await adoptEventLogSync(preparedRetired: prepared.retired, lease: lease)
         } catch {
             let rollback = restorePreSendClaim(
                 error, previous: preSendPrevious, retired: prepared.retired, stage: attempt.stage
@@ -3549,14 +3549,22 @@ final class AppModel {
     }
 
     private func adoptEventLogSync(
-        preSendPrevious: PersistedTimerState,
+        preparedRetired: PersistedTimerState,
         lease: CentralizedAccountSessionCoordinator.SyncLease
     ) async throws -> Bool {
-        var adopted = preSendPrevious
+        guard accountSessionCoordinator.ownsCentralizedReplication(
+            lease.operation,
+            modeGeneration: lease.modeGeneration,
+            workspace: centralizedWorkspace
+        ) else { return false }
+        guard timerState == preparedRetired else {
+            throw AppError.conflict("Drain pending changes before cutover.")
+        }
+        var adopted = timerState
         let hasPendingBoardEdits = !taskBoardPlan.pending.isEmpty || !dayPlanState.pendingEdits.isEmpty
         try EventLogRuntime.beginAdoption(
             state: &adopted,
-            cutoverRevision: preSendPrevious.revision,
+            cutoverRevision: timerState.revision,
             hasPendingBoardEdits: hasPendingBoardEdits
         )
         let previous = timerState
@@ -3570,6 +3578,28 @@ final class AppModel {
     private func performEventLogSyncRound(
         _ lease: CentralizedAccountSessionCoordinator.SyncLease
     ) async throws -> Bool {
+        var installed = false
+        while true {
+            guard let outcome = try await executeEventLogSyncPage(lease) else {
+                return installed
+            }
+            installed = true
+            if outcome.activated {
+                roomReplicationController.cancelCentralizedStreams()
+                roomReplicationController.startCentralizedStreams()
+            }
+            guard outcome.more,
+                  accountSessionCoordinator.ownsCentralizedReplication(
+                      lease.operation,
+                      modeGeneration: lease.modeGeneration,
+                      workspace: centralizedWorkspace
+                  ) else { return true }
+        }
+    }
+
+    private func executeEventLogSyncPage(
+        _ lease: CentralizedAccountSessionCoordinator.SyncLease
+    ) async throws -> EventLogSyncOutcome? {
         let core = try SharedCore.bundled()
         let coreCall = EventLogRuntime.makeCoreCall(core)
         let built = try EventLogRuntime.buildSyncRequestData(state: timerState, coreCall: coreCall)
@@ -3578,7 +3608,7 @@ final class AppModel {
             lease.operation,
             modeGeneration: lease.modeGeneration,
             workspace: centralizedWorkspace
-        ) else { return false }
+        ) else { return nil }
         var nextState = timerState
         let outcome = try EventLogRuntime.applySyncResponse(
             responseData,
@@ -3587,11 +3617,7 @@ final class AppModel {
             coreCall: coreCall
         )
         try commitEventLogSyncState(nextState, outcome: outcome)
-        if outcome.activated {
-            roomReplicationController.cancelCentralizedStreams()
-            roomReplicationController.startCentralizedStreams()
-        }
-        return true
+        return outcome
     }
 
     private func commitEventLogSyncState(
@@ -3616,14 +3642,18 @@ final class AppModel {
         if !outcome.more { lastAccountSync = now() }
     }
 
-    var hasEventLogState: Bool { timerState.eventLogState != nil }
+    var hasEventLogState: Bool {
+        replicationMode == .centralized && timerState.eventLogState != nil
+    }
 
     @discardableResult
     func recordEventLogBoardActions(
         _ actions: [(String?, [String: Any])],
         nowMs: Int64
     ) -> Bool {
-        guard timerState.eventLogState?.active == true else { return false }
+        guard replicationMode == .centralized, timerState.eventLogState?.active == true else {
+            return false
+        }
         do {
             let core = try SharedCore.bundled()
             var proposed = timerState
@@ -4605,14 +4635,19 @@ final class AppModel {
             }
         }
         installPreparedPublication(publication)
-        if let completions = transition.eventLogTaskCompletions,
-           let plans = transition.eventLogTaskPlans {
-            installEventLogBoardProjection(completions: completions, plans: plans)
-        }
+        installEventLogBoardProjectionIfPresent(from: transition)
         for effect in deferred {
             guard applyWorkspaceMutationEffect(effect) else { return false }
         }
         return true
+    }
+
+    private func installEventLogBoardProjectionIfPresent(
+        from transition: SynchronizedWorkspaceMutationController.Transition
+    ) {
+        guard let completions = transition.eventLogTaskCompletions,
+              let plans = transition.eventLogTaskPlans else { return }
+        installEventLogBoardProjection(completions: completions, plans: plans)
     }
 
     private func applyLocalWorkspaceMutation(

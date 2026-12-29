@@ -1163,6 +1163,7 @@ final class IrohRoomStore: @unchecked Sendable {
         state.bootstrapUser = nil
         state.pendingBootstrapResolution = nil
         state.projectionCheckpoint = nil
+        state.eventLogState = nil
         // New room device state carries no server delivery claims: pending is
         // empty so proof prunes to empty and head resets for fresh HLC barriers.
         state.pruneNeverSentProofToPending()

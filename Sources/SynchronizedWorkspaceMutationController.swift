@@ -97,7 +97,9 @@ final class SynchronizedWorkspaceMutationController {
 
     func plan(_ intent: Intent, from snapshot: Snapshot) throws -> Transition? {
         guard !snapshot.isWorkspaceMutationBlocked else { return nil }
-        if let eventLog = snapshot.state.eventLogState, !eventLog.active {
+        if snapshot.replicationMode == .centralized,
+           let eventLog = snapshot.state.eventLogState,
+           !eventLog.active {
             throw AppError.conflict("Event log cutover incomplete.")
         }
         let transition = try planIntent(intent, from: snapshot)
@@ -140,7 +142,9 @@ final class SynchronizedWorkspaceMutationController {
     }
 
     private func finalizeForEventLog(_ transition: Transition?, snapshot: Snapshot) throws -> Transition? {
-        guard let transition, snapshot.state.eventLogState != nil else { return transition }
+        guard let transition,
+              snapshot.replicationMode == .centralized,
+              snapshot.state.eventLogState != nil else { return transition }
         var state = transition.state
         let core = try sharedCoreProvider()
         let nowMs = WireBounds.physicalMilliseconds(for: snapshot.localDate) ?? Int64(snapshot.localDate.timeIntervalSince1970 * 1000)
