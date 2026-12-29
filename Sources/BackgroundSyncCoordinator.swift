@@ -38,7 +38,7 @@ final class BackgroundSyncCoordinator {
         do {
             try BGTaskScheduler.shared.submit(request)
         } catch {
-            Self.logger.debug("BGAppRefreshTask submit deferred: \(error.localizedDescription, privacy: .public)")
+            Self.logger.debug("BGAppRefreshTask submit deferred: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
         }
         #endif
     }
@@ -153,7 +153,7 @@ final class BackgroundSyncCoordinator {
                 Self.logger.warning("Background endpoint \(url.path, privacy: .public) returned \(http.statusCode)")
             }
         } catch {
-            Self.logger.warning("Background endpoint \(url.path, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
+            Self.logger.warning("Background endpoint \(url.path, privacy: .public) failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
         }
     }
 }
