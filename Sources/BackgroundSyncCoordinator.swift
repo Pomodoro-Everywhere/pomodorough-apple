@@ -9,7 +9,7 @@ import BackgroundTasks
 /// divergence telemetry (`/api/v2/sync/divergence`).
 @MainActor
 final class BackgroundSyncCoordinator {
-    static let refreshTaskIdentifier = "me.egigoka.pomodorough.sync-refresh"
+    nonisolated static let refreshTaskIdentifier = "me.egigoka.pomodorough.sync-refresh"
     private static let logger = Logger(subsystem: "me.egigoka.pomodorough", category: "BackgroundSync")
     private let syncHandler: @MainActor () async -> Bool
     private var hasRegistered = false
