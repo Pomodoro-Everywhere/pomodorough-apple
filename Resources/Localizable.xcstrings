@@ -4719,6 +4719,28 @@
         }
       }
     },
+    "Server rejected %lld queued changes.": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Server rejected %lld queued change."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Server rejected %lld queued changes."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "Server resolved a duration change.": {
       "localizations": {
         "en": {

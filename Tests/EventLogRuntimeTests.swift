@@ -641,7 +641,13 @@ final class EventLogRuntimeTests: XCTestCase {
         seed.cachedUser = TestFixtures.user
         seed.tasks = [task]
         seed.knownTasks = [task]
-        seed.eventLogState = try engine.persistedState(ownerID: TestFixtures.user.id, active: true, cutoverRevision: nil)
+        seed.eventLogState = try engine.persistedState(
+            ownerID: TestFixtures.user.id,
+            active: true,
+            cutoverRevision: nil,
+            divergenceHealing: false,
+            healingStagingJSON: nil
+        )
         defaults.set(try JSONEncoder.api.encode(seed), forKey: PersistedStateLoader.storageKey)
         defaults.set(ReplicationMode.centralized.rawValue, forKey: "replication-mode-v1")
         // Intentionally leave TaskBoardPlan & DayPlanState empty/stale in defaults.

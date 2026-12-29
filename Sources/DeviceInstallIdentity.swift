@@ -30,28 +30,55 @@ enum DeviceInstallIdentity {
 
     /// Detects a backup restore (persisted `deviceId` differs from this device's
     /// non-backed-up Keychain identity) and rotates the event log's device ID
-    /// cleanly via Core, rebasing unsent pending events. On first launch after
-    /// upgrade, seeds Keychain with the existing `state.deviceId` so authenticated
-    /// installs keep their server-bound device token.
+    /// cleanly via Core, rebasing unsent pending events. On the one-time upgrade
+    /// before `installIdentitySeeded` is recorded, seeds Keychain with the existing
+    /// `state.deviceId` so authenticated installs keep their server-bound device
+    /// identity; once seeded, a missing Keychain entry indicates a restored backup
+    /// and mints a fresh install ID.
     @discardableResult
     static func reconcileBackupRestore(
         state: inout PersistedTimerState,
         coreCall: @escaping EventLogSyncEngine.CoreCall,
         installDeviceID: String? = nil
     ) throws -> Bool {
-        let resolvedID = installDeviceID ?? currentInstallDeviceID(seedDeviceID: state.deviceId)
-        guard let targetID = resolvedID, state.deviceId != targetID else { return false }
+        let alreadySeeded = state.installIdentitySeeded == true
+        let seed = alreadySeeded ? nil : state.deviceId
+        guard let targetID = installDeviceID ?? currentInstallDeviceID(seedDeviceID: seed) else {
+            return false
+        }
+        if state.deviceId == targetID {
+            if !alreadySeeded {
+                state.installIdentitySeeded = true
+                return true
+            }
+            return false
+        }
+        let rotatedEventLog = try prepareRotatedEventLog(
+            persisted: state.eventLogState,
+            targetID: targetID,
+            coreCall: coreCall
+        )
         state.deviceId = targetID
-        guard let persisted = state.eventLogState else { return true }
+        state.eventLogState = rotatedEventLog
+        state.installIdentitySeeded = true
+        return true
+    }
+
+    private static func prepareRotatedEventLog(
+        persisted: PersistedEventLogState?,
+        targetID: String,
+        coreCall: @escaping EventLogSyncEngine.CoreCall
+    ) throws -> PersistedEventLogState? {
+        guard let persisted else { return nil }
         let engine = try EventLogSyncEngine(persisted: persisted, coreCall: coreCall)
         try engine.rotateDeviceID(targetID)
-        state.eventLogState = try engine.persistedState(
+        return try engine.persistedState(
             ownerID: persisted.ownerID,
             active: persisted.active,
             cutoverRevision: persisted.cutoverRevision,
-            divergenceHealing: persisted.divergenceHealing ?? false
+            divergenceHealing: persisted.divergenceHealing ?? false,
+            healingStagingJSON: persisted.healingStagingJSON
         )
-        return true
     }
 
     private static func readKeychainID() -> KeychainLookup {

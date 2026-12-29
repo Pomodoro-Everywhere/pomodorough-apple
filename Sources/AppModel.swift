@@ -338,6 +338,10 @@ final class AppModel {
     private var projectedSelectedTaskID: UUID?
     @ObservationIgnored private var sceneIsActive = false
     @ObservationIgnored private var foregroundSyncPending = false
+    @ObservationIgnored private lazy var backgroundSyncCoordinator = BackgroundSyncCoordinator { [weak self] in
+        guard let self else { return false }
+        return await self.sync(force: true)
+    }
     @ObservationIgnored private var watchFinishAttempt: WatchFinishAttempt?
     @ObservationIgnored private var watchCommandRefusal: WatchCommandRefusalRecord?
     @ObservationIgnored private lazy var roomReplicationController = makeRoomReplicationController()
@@ -2013,8 +2017,39 @@ final class AppModel {
         )
     }
 
+    func registerBackgroundSync() {
+        _ = backgroundSyncCoordinator.registerBackgroundTasks()
+        backgroundSyncCoordinator.scheduleNextBackgroundSync()
+    }
+
+    func scheduleBackgroundSync() {
+        backgroundSyncCoordinator.scheduleNextBackgroundSync()
+    }
+
+    @discardableResult
+    func reconcileInstallIdentityIfNeeded(installDeviceID: String? = nil) -> Bool {
+        guard installDeviceID != nil
+            || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else {
+            return false
+        }
+        do {
+            let core = try SharedCore.bundled()
+            let changed = try DeviceInstallIdentity.reconcileBackupRestore(
+                state: &timerState,
+                coreCall: EventLogRuntime.makeCoreCall(core),
+                installDeviceID: installDeviceID
+            )
+            if changed { _ = persist() }
+            return changed
+        } catch {
+            Self.logger.error("reconcileInstallIdentity failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
+            return false
+        }
+    }
+
     func restore() async {
         guard snapshotLoadFailure == nil else { return }
+        reconcileInstallIdentityIfNeeded()
         // The saved workspace is ready here; finish a deletion the last
         // process left open before the account session can replace it.
         replayTaskDeletionMarker()

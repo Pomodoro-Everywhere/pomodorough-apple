@@ -57,6 +57,7 @@ struct PersistedTimerState: Codable, Equatable, Sendable {
     var syncBatchCursor: String
     var outgoingSyncClaim: SyncRequest?
     var eventLogState: PersistedEventLogState? = nil
+    var installIdentitySeeded: Bool? = nil
     var deferredTimerControl: AppModel.TimerTap?
 
     var withoutDeferredTimerControl: Self {
@@ -108,7 +109,7 @@ struct PersistedTimerState: Codable, Equatable, Sendable {
         case neverSentAutoStartOperationIDs, neverSentSelectedTaskOperationIDs
         case canonicalHeadWallMs, canonicalHeadCounter
         case canonicalDurationsMs
-        case syncBatchCursor, outgoingSyncClaim, eventLogState, deferredTimerControl
+        case syncBatchCursor, outgoingSyncClaim, eventLogState, installIdentitySeeded, deferredTimerControl
         case irohLegacyTaskMigration
         case settings, cachedUser, pendingAccountSwitchUser
         case bootstrapUser, pendingBootstrapResolution
@@ -230,6 +231,7 @@ struct PersistedTimerState: Codable, Equatable, Sendable {
         // load; drop it lossily so the full queue replays safely.
         projectionCheckpoint = try? values.decodeIfPresent(PersistedProjectionCheckpoint.self, forKey: .projectionCheckpoint)
         eventLogState = try values.decodeIfPresent(PersistedEventLogState.self, forKey: .eventLogState)
+        installIdentitySeeded = try values.decodeIfPresent(Bool.self, forKey: .installIdentitySeeded)
         pruneLegacyUnresolvedCommandsToPending()
     }
 }
@@ -471,7 +473,7 @@ enum PersistedStateSchema {
         case neverSentAutoStartOperationIDs, neverSentSelectedTaskOperationIDs
         case canonicalHeadWallMs, canonicalHeadCounter
         case canonicalDurationsMs
-        case syncBatchCursor, outgoingSyncClaim, eventLogState, deferredTimerControl
+        case syncBatchCursor, outgoingSyncClaim, eventLogState, installIdentitySeeded, deferredTimerControl
         case settings, cachedUser, pendingAccountSwitchUser
         case bootstrapUser, pendingBootstrapResolution
     }

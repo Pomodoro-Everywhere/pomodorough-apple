@@ -120,4 +120,87 @@ final class EventLogSyncImprovementsTests: XCTestCase {
         let staleHello = try sessC.buildHelloFrame()
         XCTAssertThrowsError(try sessA.handleHelloFrame(peerID: "peer-removed", frame: staleHello))
     }
+
+    func testBackupRestoreAtomicAndDistinguishesUpgradeFromRestore() throws {
+        var state = PersistedTimerState.fresh()
+        state.deviceId = "apple-old"
+        let engine = EventLogSyncEngine(deviceID: "apple-old", coreCall: coreCall)
+        engine.recordLocalAction(["type": "pref.autoStart", "enabled": true], wallNowMs: 1_766_728_800_000)
+        state.eventLogState = try engine.persistedState(
+            ownerID: "user-1", active: true, cutoverRevision: nil, divergenceHealing: false, healingStagingJSON: nil
+        )
+
+        // Upgrade seeding marks state migrated without rotating matching ID.
+        XCTAssertTrue(try DeviceInstallIdentity.reconcileBackupRestore(
+            state: &state, coreCall: coreCall, installDeviceID: "apple-old"
+        ))
+        XCTAssertEqual(state.installIdentitySeeded, true)
+        XCTAssertEqual(state.deviceId, "apple-old")
+
+        // Throwing Core call must leave state.deviceId untouched so retry still rotates.
+        let failingCore: EventLogSyncEngine.CoreCall = { _, _ in throw AppError.invalidResponse }
+        XCTAssertThrowsError(try DeviceInstallIdentity.reconcileBackupRestore(
+            state: &state, coreCall: failingCore, installDeviceID: "apple-restored"
+        ))
+        XCTAssertEqual(state.deviceId, "apple-old")
+        XCTAssertEqual(state.eventLogState?.deviceID, "apple-old")
+
+        // Subsequent retry rotates both state.deviceId and eventLogState atomically.
+        XCTAssertTrue(try DeviceInstallIdentity.reconcileBackupRestore(
+            state: &state, coreCall: coreCall, installDeviceID: "apple-restored"
+        ))
+        XCTAssertEqual(state.deviceId, "apple-restored")
+        XCTAssertEqual(state.eventLogState?.deviceID, "apple-restored")
+    }
+
+    func testDivergenceHealRetainsLiveBaselineAcrossFailedPullAndLocalEdit() throws {
+        let nowMs: Int64 = 1_766_728_800_000
+        let task = try XCTUnwrap(FocusTask(title: "Keep Me"))
+        let taskID = task.id.uuidString.lowercased()
+        let engine = EventLogSyncEngine(deviceID: "apple-heal", coreCall: coreCall)
+        _ = try engine.applySyncResponseChecked([
+            "serverTimeMs": nowMs,
+            "logEpoch": 1,
+            "reset": false,
+            "headSeq": 1,
+            "baseSeq": 0,
+            "hasMore": false,
+            "originHead": 0,
+            "acks": [],
+            "events": [[
+                "seq": 1, "id": "ev-task-1", "deviceId": "peer-1", "originSeq": 1, "atMs": nowMs,
+                "action": ["type": "task.upsert", "taskId": taskID, "title": "Keep Me"],
+            ]],
+        ])
+        var state = PersistedTimerState.fresh()
+        state.deviceId = "apple-heal"
+        state.eventLogState = try engine.persistedState(
+            ownerID: "u1", active: true, cutoverRevision: nil, divergenceHealing: false, healingStagingJSON: nil
+        )
+
+        // Fingerprint mismatch starts healing while keeping live confirmed tasks intact.
+        let req1 = try EventLogRuntime.buildSyncRequestData(state: state, coreCall: coreCall).request
+        let mismatchPage = try JSONSerialization.data(withJSONObject: [
+            "serverTimeMs": nowMs + 1_000, "logEpoch": 1, "reset": false,
+            "headSeq": 1, "baseSeq": 1, "hasMore": false, "acks": [], "events": [],
+            "fingerprint": "0.65.0:0000000000000000000000000000000000000000000000000000000000000000",
+        ])
+        let out1 = try EventLogRuntime.applySyncResponse(mismatchPage, request: req1, state: &state, coreCall: coreCall)
+        XCTAssertTrue(out1.hasMore)
+        XCTAssertEqual(state.eventLogState?.divergenceHealing, true)
+        XCTAssertEqual(state.tasks.map(\.title), ["Keep Me"])
+
+        // Replacement pull fails (offline), user edits pref.autoStart: live task MUST stay & healing flag MUST stay true!
+        let localProj = try EventLogRuntime.recordActions(
+            [(nil, ["type": "pref.autoStart", "enabled": true])],
+            state: &state, coreCall: coreCall, nowMs: nowMs + 2_000
+        )
+        XCTAssertEqual(localProj.tasks.map(\.title), ["Keep Me"])
+        XCTAssertEqual(state.tasks.map(\.title), ["Keep Me"])
+        XCTAssertEqual(state.eventLogState?.divergenceHealing, true)
+
+        // Next sync request fetches from afterSeq = 0 via staging while live tasks remain intact.
+        let req2 = try EventLogRuntime.buildSyncRequestData(state: state, coreCall: coreCall).request
+        XCTAssertEqual(req2["afterSeq"] as? Int64, 0)
+    }
 }

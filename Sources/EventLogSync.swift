@@ -16,6 +16,7 @@ struct PersistedEventLogState: Codable, Equatable, Sendable {
     var rejectedEventsJSON: String?
     var restampAttemptsJSON: String?
     var divergenceHealing: Bool?
+    var healingStagingJSON: String?
 
     var pendingEventCount: Int {
         guard let data = pendingEventsJSON.data(using: .utf8),
@@ -45,7 +46,8 @@ struct PersistedEventLogState: Codable, Equatable, Sendable {
             peerCursorsJSON: "{}",
             rejectedEventsJSON: "[]",
             restampAttemptsJSON: "{}",
-            divergenceHealing: false
+            divergenceHealing: false,
+            healingStagingJSON: nil
         )
     }
 }
@@ -130,7 +132,8 @@ final class EventLogSyncEngine {
         ownerID: String?,
         active: Bool,
         cutoverRevision: Int64?,
-        divergenceHealing: Bool = false
+        divergenceHealing: Bool,
+        healingStagingJSON: String?
     ) throws -> PersistedEventLogState {
         let peersDict: [String: Any] = peerCursors.mapValues { cursor in
             ["vectorClock": cursor.vectorClock, "lastSeenAtMs": cursor.lastSeenAtMs]
@@ -150,7 +153,8 @@ final class EventLogSyncEngine {
             peerCursorsJSON: try Self.encodeJSON(peersDict),
             rejectedEventsJSON: try Self.encodeJSON(rejectedEvents),
             restampAttemptsJSON: try Self.encodeJSON(restampAttempts),
-            divergenceHealing: divergenceHealing
+            divergenceHealing: divergenceHealing,
+            healingStagingJSON: healingStagingJSON
         )
     }
 
