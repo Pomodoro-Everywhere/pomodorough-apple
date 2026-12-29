@@ -63,6 +63,23 @@ final class EventLogSyncTests: XCTestCase {
         XCTAssertEqual(peer.pendingEventCount, 0)
     }
 
+    func testPeerRequestsMissingOriginAfterReceivingNewerEvent() throws {
+        let sender = EventLogSyncEngine(deviceID: "origin", coreCall: coreCall)
+        let receiver = EventLogSyncEngine(deviceID: "other", coreCall: coreCall)
+        let now: Int64 = 1_766_728_800_000
+        let first = sender.recordLocalAction(["type": "pref.autoStart", "enabled": true], wallNowMs: now, eventID: "first")
+        let second = sender.recordLocalAction(["type": "pref.autoStart", "enabled": false], wallNowMs: now + 1, eventID: "second")
+        try receiver.applyIrohDelta(["events": [second]], nowMs: now + 2)
+        XCTAssertEqual(receiver.vectorClock(), [:])
+        let delta = try sender.buildIrohDelta(roomID: "room", remoteHello: receiver.buildIrohHello(roomID: "room"))
+        let ids = ((delta["events"] as? [[String: Any]]) ?? []).compactMap { $0["id"] as? String }
+        XCTAssertEqual(ids, [first["id"] as? String, second["id"] as? String])
+        try receiver.applyIrohDelta(delta, nowMs: now + 3)
+        XCTAssertEqual(receiver.vectorClock(), ["origin": 2])
+        let empty = try sender.buildIrohDelta(roomID: "room", remoteHello: receiver.buildIrohHello(roomID: "room"))
+        XCTAssertEqual((empty["events"] as? [[String: Any]])?.count, 0)
+    }
+
     private func coreCall(_ operation: String, _ inputJSON: String) throws -> String {
         try SharedCore.bundled().dispatchRawJSON(operation, inputJSON: inputJSON)
     }

@@ -143,8 +143,16 @@ final class EventLogSyncEngine {
 
     func vectorClock() -> [String: Int64] {
         var clock = snapshotVectorClock()
-        for ev in syncedEvents.values { Self.advanceClock(&clock, event: ev) }
-        for ev in pendingEvents.values { Self.advanceClock(&clock, event: ev) }
+        var byDevice: [String: Set<Int64>] = [:]
+        for ev in mergedEvents() {
+            guard let dev = ev["deviceId"] as? String else { continue }
+            byDevice[dev, default: []].insert(Self.int64(ev["originSeq"]))
+        }
+        for (dev, seqs) in byDevice {
+            var head = clock[dev] ?? 0
+            while seqs.contains(head + 1) { head += 1 }
+            if head > 0 { clock[dev] = head }
+        }
         return clock
     }
 
@@ -172,6 +180,12 @@ final class EventLogSyncEngine {
         let deltaEvents = mergedEvents().filter { ev in
             guard let dev = ev["deviceId"] as? String, let floor = sendAfter[dev] else { return false }
             return Self.int64(ev["originSeq"]) > floor
+        }.sorted { lhs, rhs in
+            let ld = (lhs["deviceId"] as? String) ?? "", rd = (rhs["deviceId"] as? String) ?? ""
+            if ld != rd { return ld < rd }
+            let ls = Self.int64(lhs["originSeq"]), rs = Self.int64(rhs["originSeq"])
+            if ls != rs { return ls < rs }
+            return ((lhs["id"] as? String) ?? "") < ((rhs["id"] as? String) ?? "")
         }
         var delta: [String: Any] = [
             "type": "event_log_delta",
@@ -291,12 +305,6 @@ final class EventLogSyncEngine {
             throw NSError(domain: "EventLogSyncEngine", code: 1, userInfo: [NSLocalizedDescriptionKey: "Core returned non-object JSON"])
         }
         return object
-    }
-
-    private static func advanceClock(_ clock: inout [String: Int64], event: [String: Any]) {
-        guard let dev = event["deviceId"] as? String else { return }
-        let seq = int64(event["originSeq"])
-        if seq > (clock[dev] ?? 0) { clock[dev] = seq }
     }
 
     private static func parseClock(_ raw: Any?) -> [String: Int64] {
