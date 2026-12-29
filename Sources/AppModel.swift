@@ -2076,8 +2076,9 @@ final class AppModel {
             await existing.value
             return
         }
-        let task = Task { @MainActor [weak self] in
-            await self?.runRestore()
+        let task = Task<Void, Never> { @MainActor [weak self] in
+            guard let self else { return }
+            await self.runRestore()
         }
         activeRestoreTask = task
         await task.value
