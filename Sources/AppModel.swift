@@ -697,6 +697,7 @@ final class AppModel {
             projectionSucceeded: projectionSucceeded
         ))
         if replicationMode == .iroh { mergeIrohRoomTaskPlans() }
+        if hasEventLogState { restoreEventLogBoardProjection() }
     }
 
     func retrySnapshotLoad() async {
@@ -1027,7 +1028,7 @@ final class AppModel {
     }
 
     var pendingChangeCount: Int {
-        if replicationMode == .centralized, let eventLog = timerState.eventLogState {
+        if replicationMode != .iroh, let eventLog = timerState.eventLogState {
             return eventLog.pendingEventCount
         }
         return pendingCommandCount
@@ -3603,7 +3604,7 @@ final class AppModel {
         let core = try SharedCore.bundled()
         let coreCall = EventLogRuntime.makeCoreCall(core)
         let built = try EventLogRuntime.buildSyncRequestData(state: timerState, coreCall: coreCall)
-        let responseData = try await api.syncV2(body: built.body)
+        let sampledResponse = try await api.syncV2(body: built.body)
         guard accountSessionCoordinator.ownsCentralizedReplication(
             lease.operation,
             modeGeneration: lease.modeGeneration,
@@ -3611,18 +3612,27 @@ final class AppModel {
         ) else { return nil }
         var nextState = timerState
         let outcome = try EventLogRuntime.applySyncResponse(
-            responseData,
+            sampledResponse.value,
             request: built.request,
             state: &nextState,
             coreCall: coreCall
         )
-        try commitEventLogSyncState(nextState, outcome: outcome)
+        try nextState.mergeClock(
+            serverWallMs: outcome.serverTimeMs,
+            serverCounter: 0,
+            serverTime: Date(timeIntervalSince1970: TimeInterval(outcome.serverTimeMs) / 1_000),
+            requestWall: sampledResponse.requestWall,
+            requestUptime: sampledResponse.requestUptime,
+            responseUptime: sampledResponse.responseUptime
+        )
+        try commitEventLogSyncState(nextState, outcome: outcome, clockSample: sampledResponse)
         return outcome
     }
 
     private func commitEventLogSyncState(
         _ state: PersistedTimerState,
-        outcome: EventLogSyncOutcome
+        outcome: EventLogSyncOutcome,
+        clockSample: TimedHTTPResponse<Data>
     ) throws {
         let previousTimer = activeTimer
         let previousState = timerState
@@ -3633,17 +3643,40 @@ final class AppModel {
         guard persistAtomically(previous: previousState, rebuildsOnRollback: false) else {
             throw AppError.invalidResponse
         }
+        reanchorPhysicalClock(from: clockSample)
         installPreparedPublication(publication)
         installEventLogBoardProjection(completions: outcome.taskCompletions, plans: outcome.taskPlans)
         reconcileAlarm(from: previousTimer, to: activeTimer, at: effectivePhysicalNow() ?? now())
-        applyCoordinatorPublication(accountSessionCoordinator.markSyncSucceeded())
+        if !outcome.rejectedIDs.isEmpty {
+            conflictMessage = String(localized: "Server rejected \(outcome.rejectedIDs.count) queued changes.")
+        } else {
+            applyCoordinatorPublication(accountSessionCoordinator.markSyncSucceeded())
+        }
         errorMessage = nil
         foregroundSyncPending = false
         if !outcome.more { lastAccountSync = now() }
     }
 
+    private func restoreEventLogBoardProjection() {
+        do {
+            let core = try SharedCore.bundled()
+            let nowMs = WireBounds.physicalMilliseconds(for: effectivePhysicalNow() ?? now()) ?? 1
+            guard let projection = try EventLogRuntime.reduceBoardProjection(
+                state: timerState,
+                coreCall: EventLogRuntime.makeCoreCall(core),
+                nowMs: nowMs
+            ) else { return }
+            installEventLogBoardProjection(
+                completions: projection.taskCompletions ?? [],
+                plans: projection.taskPlans ?? []
+            )
+        } catch {
+            Self.logger.error("restoreEventLogBoardProjection failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
+        }
+    }
+
     var hasEventLogState: Bool {
-        replicationMode == .centralized && timerState.eventLogState != nil
+        replicationMode != .iroh && timerState.eventLogState != nil
     }
 
     @discardableResult
@@ -3651,7 +3684,7 @@ final class AppModel {
         _ actions: [(String?, [String: Any])],
         nowMs: Int64
     ) -> Bool {
-        guard replicationMode == .centralized, timerState.eventLogState?.active == true else {
+        guard replicationMode != .iroh, timerState.eventLogState?.active == true else {
             return false
         }
         do {
@@ -5079,6 +5112,11 @@ final class AppModel {
                 modeGeneration: modeGeneration
             ) else { return }
             try await applyBootstrapPreflight(result, autoSubmits: autoSubmits)
+        } catch AppError.conflict(let message) where message == "sync v2 required" {
+            await adoptEventLogFromBootstrap(
+                operation: operation,
+                modeGeneration: modeGeneration
+            )
         } catch {
             await handleBootstrapFailure(
                 error,
@@ -5087,6 +5125,49 @@ final class AppModel {
                 modeGeneration: modeGeneration
             )
         }
+    }
+
+    private func adoptEventLogFromBootstrap(
+        operation: CentralizedAccountSessionCoordinator.Operation,
+        modeGeneration: Int
+    ) async {
+        guard accountSessionCoordinator.ownsCentralizedReplication(
+            operation,
+            modeGeneration: modeGeneration,
+            workspace: centralizedWorkspace
+        ), timerState.cachedUser == nil,
+              let bootstrapUser = timerState.bootstrapUser else { return }
+        var adopted = timerState
+        adopted.cachedUser = bootstrapUser
+        adopted.bootstrapUser = nil
+        adopted.pendingBootstrapResolution = nil
+        let hasUnsyncedLocal = hasLocalBootstrapState
+            || !taskBoardPlan.pending.isEmpty
+            || !dayPlanState.pendingEdits.isEmpty
+        do {
+            try EventLogRuntime.beginAdoption(
+                state: &adopted,
+                cutoverRevision: 0,
+                hasPendingBoardEdits: hasUnsyncedLocal
+            )
+        } catch {
+            await handleBootstrapFailure(
+                error, stage: .preflight, operation: operation, modeGeneration: modeGeneration
+            )
+            return
+        }
+        let previousState = timerState
+        timerState = adopted
+        guard persistAtomically(previous: previousState, rebuildsOnRollback: true) else {
+            await handleBootstrapFailure(
+                AppError.invalidResponse, stage: .preflight,
+                operation: operation, modeGeneration: modeGeneration
+            )
+            return
+        }
+        applyCoordinatorPublication(accountSessionCoordinator.finishBootstrapResolution())
+        errorMessage = nil
+        await sync(force: true)
     }
 
     private func loadBootstrapPreflight(

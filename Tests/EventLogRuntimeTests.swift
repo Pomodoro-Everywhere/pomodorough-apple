@@ -1,4 +1,5 @@
 import Foundation
+import os
 import XCTest
 @testable import Pomodorough
 
@@ -389,13 +390,19 @@ final class EventLogRuntimeTests: XCTestCase {
             return (404, Data(#"{"error":"not found"}"#.utf8))
         }
 
+        let uptimeLock = OSAllocatedUnfairLock<TimeInterval>(initialState: 100)
         let model = AppModel(
-            api: APIClient(session: session, keychain: StaticTokenStore()),
+            api: APIClient(
+                session: session,
+                keychain: StaticTokenStore(),
+                wallNow: { nowDate },
+                uptime: { uptimeLock.withLock { $0 } }
+            ),
             defaults: defaults,
             alarmScheduler: RecordingAlarmScheduler(),
             googleIdentityProvider: RecordingGoogleIdentityProvider(),
             now: { nowDate },
-            uptime: { 100 }
+            uptime: { uptimeLock.withLock { $0 } }
         )
         await model.restore()
         _ = await model.sync(force: true)
@@ -412,6 +419,7 @@ final class EventLogRuntimeTests: XCTestCase {
         // Act locally on peer-pulled timer and task: pause + rename (preserving done & dayPlan).
         model.pause()
         XCTAssertEqual(model.activeTimer?.status, .paused)
+        uptimeLock.withLock { $0 += 1 }
         let renamed = await model.renameTask(id: peerTask.id, title: "Peer Shipped")
         XCTAssertTrue(renamed)
         let newTask = try XCTUnwrap(model.tasks.first(where: { $0.title == "Peer Shipped" }))
@@ -498,7 +506,12 @@ final class EventLogRuntimeTests: XCTestCase {
         }
 
         let model = AppModel(
-            api: APIClient(session: session, keychain: StaticTokenStore()),
+            api: APIClient(
+                session: session,
+                keychain: StaticTokenStore(),
+                wallNow: { nowDate },
+                uptime: { 100 }
+            ),
             defaults: defaults,
             alarmScheduler: RecordingAlarmScheduler(),
             googleIdentityProvider: RecordingGoogleIdentityProvider(),
@@ -550,6 +563,28 @@ final class EventLogRuntimeTests: XCTestCase {
         )
         let transition = try XCTUnwrap(controller.plan(.task(.upsert, task), from: snap))
         XCTAssertEqual(transition.state.pendingTaskOperations.count, 1)
+
+        // Legacy backfilled plan editId ("legacy:plan:...") normalizes to canonical UUIDv4 for task.planDay.v1.
+        var dayPlan = DayPlanState()
+        EventLogRuntime.applyTaskPlans([
+            TaskPlan(
+                taskId: task.id.uuidString.lowercased(),
+                day: "2026-12-29",
+                rank: 1000,
+                estimate: 2,
+                editId: "legacy:plan:\(task.id.uuidString.lowercased()):legacy-edit-1",
+                updatedAtMs: 1_750_000_000_000
+            ),
+        ], to: &dayPlan)
+        let normalizedID = try XCTUnwrap(dayPlan.plans.first?.editId)
+        XCTAssertNotNil(UUID(uuidString: normalizedID))
+        let planOut = try SharedCore.bundled().planDay(CorePlanDayInput(
+            today: "2026-12-29",
+            tasks: [CorePlanDayTask(id: task.id.uuidString.lowercased(), done: false)],
+            plans: dayPlan.plans,
+            change: nil
+        ))
+        XCTAssertEqual(planOut.today.map(\.taskId), [task.id.uuidString.lowercased()])
     }
 
     func testSnapshotOnlyPageAdvancingBaseSeqWithHasMoreValidates() throws {
@@ -560,6 +595,114 @@ final class EventLogRuntimeTests: XCTestCase {
             "snapshot": ["vectorClock": ["peer": 10]], "acks": [], "events": [],
         ]
         XCTAssertNoThrow(try EventLogRuntime.validatePage(page, request: request))
+
+        // Non-object snapshot must be rejected.
+        let badSnap: [String: Any] = [
+            "logEpoch": 2, "baseSeq": 10, "headSeq": 10,
+            "serverTimeMs": 1_750_000_000_000, "hasMore": false, "reset": true,
+            "snapshot": "invalid", "acks": [], "events": [],
+        ]
+        XCTAssertThrowsError(try EventLogRuntime.validatePage(badSnap, request: request))
+
+        // Reset advancing baseSeq without a snapshot must be rejected.
+        let missingResetSnap: [String: Any] = [
+            "logEpoch": 2, "baseSeq": 10, "headSeq": 10,
+            "serverTimeMs": 1_750_000_000_000, "hasMore": false, "reset": true,
+            "acks": [], "events": [],
+        ]
+        XCTAssertThrowsError(try EventLogRuntime.validatePage(missingResetSnap, request: request))
+    }
+
+    @MainActor
+    func testStartupRestoresBoardProjectionFromPersistedEventLogAndSurfacesRejections() async throws {
+        let suite = "EventLogStartup-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let task = try XCTUnwrap(FocusTask(title: "Persisted Board Task"))
+        let taskID = task.id.uuidString.lowercased()
+        let engine = EventLogSyncEngine(deviceID: "dev-boot", coreCall: coreCall)
+        engine.recordLocalAction(["type": "task.upsert", "taskId": taskID, "title": "Persisted Board Task"], wallNowMs: 1_750_000_001_000)
+        engine.recordLocalAction(["type": "task.complete", "taskId": taskID, "done": true], wallNowMs: 1_750_000_002_000)
+        engine.recordLocalAction(["type": "task.plan", "taskId": taskID, "day": "2026-12-29", "rank": 1000, "estimate": 3], wallNowMs: 1_750_000_003_000)
+
+        var seed = PersistedTimerState.fresh()
+        seed.cachedUser = TestFixtures.user
+        seed.tasks = [task]
+        seed.knownTasks = [task]
+        seed.eventLogState = try engine.persistedState(ownerID: TestFixtures.user.id, active: true, cutoverRevision: nil)
+        defaults.set(try JSONEncoder.api.encode(seed), forKey: PersistedStateLoader.storageKey)
+        defaults.set(ReplicationMode.centralized.rawValue, forKey: "replication-mode-v1")
+        // Intentionally leave TaskBoardPlan & DayPlanState empty/stale in defaults.
+
+        let model = AppModel(
+            defaults: defaults,
+            alarmScheduler: RecordingAlarmScheduler(),
+            googleIdentityProvider: RecordingGoogleIdentityProvider(),
+            now: { Date(timeIntervalSince1970: 1_750_000_010) },
+            uptime: { 100 }
+        )
+        XCTAssertTrue(model.taskBoardDone.contains(task.id))
+        XCTAssertEqual(model.dayPlanState.plans.first?.day, "2026-12-29")
+    }
+
+    @MainActor
+    func testFreshSignInAdoptsSyncV2WhenBootstrapReturns409() async throws {
+        let scenario = "appmodel-bootstrap-409-\(UUID().uuidString)"
+        let suite = "EventLogBootstrap409-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer {
+            EventLogV2URLProtocol.remove(scenario)
+            defaults.removePersistentDomain(forName: suite)
+        }
+
+        let peerTask = try XCTUnwrap(FocusTask(title: "Cloud V2 Task"))
+        let baseMs: Int64 = 1_750_000_000_000
+        let nowDate = Date(timeIntervalSince1970: 1_750_000_020)
+        var seed = PersistedTimerState.fresh()
+        seed.bootstrapUser = TestFixtures.user
+        defaults.set(try JSONEncoder.api.encode(seed), forKey: PersistedStateLoader.storageKey)
+        defaults.set(ReplicationMode.centralized.rawValue, forKey: "replication-mode-v1")
+
+        let session = EventLogV2URLProtocol.session(for: scenario) { request in
+            let path = request.url?.path ?? ""
+            if path == "/api/v1/me" {
+                let body = Data("""
+                {"user":{"id":"\(TestFixtures.user.id)","email":"\(TestFixtures.user.email)","name":"\(TestFixtures.user.name)","avatarUrl":"\(TestFixtures.user.avatarUrl)"},"csrfToken":"csrf"}
+                """.utf8)
+                return (200, body)
+            }
+            if path == "/api/v1/bootstrap" {
+                return (409, Data(#"{"error":"sync v2 required"}"#.utf8))
+            }
+            if path == "/api/v2/sync" {
+                let page: [String: Any] = [
+                    "logEpoch": 1, "baseSeq": 0, "headSeq": 1,
+                    "serverTimeMs": baseMs + 10_000, "hasMore": false, "reset": false,
+                    "acks": [], "events": [[
+                        "id": UUID().uuidString.lowercased(), "seq": 1, "deviceId": "peer-mac",
+                        "originSeq": 1, "atMs": baseMs + 1_000, "hlcCounter": 0,
+                        "action": ["type": "task.upsert", "taskId": peerTask.id.uuidString.lowercased(), "title": "Cloud V2 Task"],
+                    ]],
+                ]
+                return (200, try JSONSerialization.data(withJSONObject: page))
+            }
+            return (404, Data(#"{"error":"not found"}"#.utf8))
+        }
+
+        let model = AppModel(
+            api: APIClient(session: session, keychain: StaticTokenStore(), wallNow: { nowDate }, uptime: { 100 }),
+            defaults: defaults,
+            alarmScheduler: RecordingAlarmScheduler(),
+            googleIdentityProvider: RecordingGoogleIdentityProvider(),
+            now: { nowDate },
+            uptime: { 100 }
+        )
+        await model.restore()
+
+        XCTAssertTrue(model.hasEventLogState)
+        XCTAssertEqual(model.tasks.map(\.title), ["Cloud V2 Task"])
+        XCTAssertNil(model.errorMessage)
     }
 }
 

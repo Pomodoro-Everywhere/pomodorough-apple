@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 struct EventLogHeadHint: Equatable, Sendable {
@@ -79,6 +80,12 @@ struct SSEEventLogHeadDecoder: Sendable {
         return value
     }
 
+    private static func validateSnapshotField(_ raw: Any?) throws -> Bool {
+        guard let raw, !(raw is NSNull) else { return false }
+        guard raw is [String: Any] else { throw AppError.invalidResponse }
+        return true
+    }
+
     private static func strictInt64(_ raw: Any?) -> Int64? {
         guard let num = raw as? NSNumber, CFGetTypeID(num) != CFBooleanGetTypeID() else { return nil }
         return num.int64Value
@@ -109,6 +116,7 @@ struct EventLogSyncOutcome: Equatable, Sendable {
     let activated: Bool
     let logEpoch: Int64
     let lastSeq: Int64
+    let serverTimeMs: Int64
     let rejectedIDs: [String]
     let taskCompletions: [EventLogProjectedTaskCompletion]
     let taskPlans: [TaskPlan]
@@ -185,7 +193,10 @@ enum EventLogRuntime {
             throw AppError.invalidResponse
         }
         let afterSeq = strictInt64(request["afterSeq"]) ?? 0
-        let hasSnap = page["snapshot"] != nil && !(page["snapshot"] is NSNull)
+        let hasSnap = try validateSnapshotField(page["snapshot"])
+        if reset && baseSeq > 0 && !hasSnap {
+            throw AppError.invalidResponse
+        }
         if !reset && (baseSeq < afterSeq || (baseSeq > afterSeq && !hasSnap)) {
             throw AppError.invalidResponse
         }
@@ -230,10 +241,22 @@ enum EventLogRuntime {
             activated: !persisted.active && nowActive,
             logEpoch: engine.logEpoch,
             lastSeq: engine.lastSeq,
+            serverTimeMs: serverTimeMs,
             rejectedIDs: outcome.rejectedIDs,
             taskCompletions: projection.taskCompletions ?? [],
             taskPlans: projection.taskPlans ?? []
         )
+    }
+
+    static func reduceBoardProjection(
+        state: PersistedTimerState,
+        coreCall: @escaping EventLogSyncEngine.CoreCall,
+        nowMs: Int64
+    ) throws -> EventLogReduceProjection? {
+        guard let persisted = state.eventLogState else { return nil }
+        let engine = try EventLogSyncEngine(persisted: persisted, coreCall: coreCall)
+        let raw = try engine.reduce(nowMs: max(nowMs, engine.maxAtMs, 1))
+        return try decodeProjection(raw)
     }
 
     static func recordActions(
@@ -314,7 +337,36 @@ enum EventLogRuntime {
 
     static func applyTaskPlans(_ plans: [TaskPlan], to dayPlan: inout DayPlanState) {
         dayPlan.pendingEdits = [:]
-        dayPlan.plans = plans
+        dayPlan.plans = plans.map(normalizingPlanEditID)
+    }
+
+    private static func normalizingPlanEditID(_ plan: TaskPlan) -> TaskPlan {
+        if isCanonicalUUIDv4(plan.editId) { return plan }
+        let digest = Array(SHA256.hash(data: Data(plan.editId.utf8)))
+        var bytes = Array(digest.prefix(16))
+        bytes[6] = (bytes[6] & 0x0F) | 0x40
+        bytes[8] = (bytes[8] & 0x3F) | 0x80
+        let uuid = uuid_t(
+            bytes[0], bytes[1], bytes[2], bytes[3],
+            bytes[4], bytes[5], bytes[6], bytes[7],
+            bytes[8], bytes[9], bytes[10], bytes[11],
+            bytes[12], bytes[13], bytes[14], bytes[15]
+        )
+        return TaskPlan(
+            taskId: plan.taskId,
+            day: plan.day,
+            rank: plan.rank,
+            estimate: plan.estimate,
+            editId: UUID(uuid: uuid).uuidString.lowercased(),
+            updatedAtMs: plan.updatedAtMs
+        )
+    }
+
+    private static func isCanonicalUUIDv4(_ value: String) -> Bool {
+        guard let uuid = UUID(uuidString: value),
+              uuid.uuidString.lowercased() == value else { return false }
+        let bytes = withUnsafeBytes(of: uuid.uuid) { Array($0) }
+        return (bytes[6] & 0xF0) == 0x40 && (bytes[8] & 0xC0) == 0x80
     }
 
     static func taskCompletionAction(taskID: UUID, done: Bool) -> (String?, [String: Any]) {
@@ -480,6 +532,12 @@ enum EventLogRuntime {
     private static func decodeProjection(_ raw: [String: Any]) throws -> EventLogReduceProjection {
         let data = try JSONSerialization.data(withJSONObject: raw)
         return try JSONDecoder.apiResponse(EventLogReduceProjection.self, from: data)
+    }
+
+    private static func validateSnapshotField(_ raw: Any?) throws -> Bool {
+        guard let raw, !(raw is NSNull) else { return false }
+        guard raw is [String: Any] else { throw AppError.invalidResponse }
+        return true
     }
 
     private static func strictInt64(_ raw: Any?) -> Int64? {

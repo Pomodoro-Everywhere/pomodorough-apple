@@ -181,14 +181,17 @@ actor APIClient: LogoutRevoking, LogoutSessionDetaching {
         }
     }
 
-    func syncV2(body: Data) async throws -> Data {
+    func syncV2(body: Data) async throws -> TimedHTTPResponse<Data> {
         var request = URLRequest(url: baseURL.appending(path: "/api/v2/sync"))
         request.httpMethod = "POST"
         request.httpBody = body
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("Bearer \(try await validAccessToken())", forHTTPHeaderField: "Authorization")
+        let requestWall = wallNow()
+        let requestUptime = uptime()
         let (data, response) = try await session.data(for: request)
+        let responseUptime = uptime()
         guard let http = response as? HTTPURLResponse else { throw AppError.invalidResponse }
         guard (200..<300).contains(http.statusCode) else {
             if http.statusCode == 401 { throw AppError.unauthorized }
@@ -197,7 +200,12 @@ actor APIClient: LogoutRevoking, LogoutSessionDetaching {
             if http.statusCode == 409 { throw AppError.conflict(message) }
             throw AppError.server(message)
         }
-        return data
+        return TimedHTTPResponse(
+            value: data,
+            requestWall: requestWall,
+            requestUptime: requestUptime,
+            responseUptime: responseUptime
+        )
     }
 
     func eventLogHeadEvents() async throws -> AsyncThrowingStream<EventLogHeadHint, Error> {
