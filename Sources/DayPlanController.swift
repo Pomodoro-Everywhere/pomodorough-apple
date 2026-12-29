@@ -148,6 +148,19 @@ extension AppModel {
         )
         do {
             let output = try SharedCore.bundled().planDay(input)
+            if hasEventLogState {
+                if !output.edits.isEmpty {
+                    guard recordEventLogBoardActions(
+                        EventLogRuntime.taskPlanActions(from: output.edits),
+                        nowMs: nowMs
+                    ) else { return false }
+                }
+                if markAdopted {
+                    dayPlanState.adoptedLegacyBoard = true
+                    saveDayPlanState()
+                }
+                return true
+            }
             dayPlanState.applyLocalOutput(output)
             if markAdopted { dayPlanState.adoptedLegacyBoard = true }
             saveDayPlanState()

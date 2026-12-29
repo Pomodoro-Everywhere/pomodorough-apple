@@ -61,6 +61,7 @@ final class RoomReplicationController {
         let secureRandomBytes: @Sendable (Int) -> Data
         let encodeInvite: @Sendable (String, String?, String, Data) throws -> String
         let makeService: @MainActor @Sendable (ServiceHandlers) -> any RoomReplicationServing
+        var eventLogHeadEvents: (@Sendable () async throws -> AsyncThrowingStream<EventLogHeadHint, Error>)? = nil
     }
 
     private let dependencies: Dependencies
@@ -74,6 +75,7 @@ final class RoomReplicationController {
     private var transitionLease = 0
     private var revisionLifecycle = RevisionStreamLifecycle()
     private var revisionHints = RevisionHintCoalescer()
+    private var eventLogFollowUpNeeded = false
     private var revisionStreamTask: Task<Void, Never>?
     private var revisionStreamTaskID: UUID?
     private var remotePollingTask: Task<Void, Never>?
@@ -818,6 +820,7 @@ final class RoomReplicationController {
 
     func resetCentralizedLifecycle() {
         revisionHints = RevisionHintCoalescer()
+        eventLogFollowUpNeeded = false
         retryTask?.cancel()
         retryTask = nil
         cancelCentralizedStreams()
@@ -826,6 +829,7 @@ final class RoomReplicationController {
     func quiesceForAccountDeletion() async {
         accountDeletionQuarantined = true
         revisionHints = RevisionHintCoalescer()
+        eventLogFollowUpNeeded = false
         retryTask?.cancel()
         retryTask = nil
         let revisionTask = cancelCentralizedStreamsRetainingRevisionTask()
@@ -935,6 +939,15 @@ final class RoomReplicationController {
         streamID: UUID,
         delay: Double
     ) async -> RevisionConnectionResult {
+        if dependencies.centralizedState().eventLogActive,
+           let eventLogHeadEvents = dependencies.eventLogHeadEvents {
+            return await consumeEventLogHeadEvents(
+                owner: owner,
+                streamID: streamID,
+                delay: delay,
+                openStream: eventLogHeadEvents
+            )
+        }
         var nextDelay = delay
         do {
             let events = try await dependencies.revisionEvents()
@@ -956,6 +969,44 @@ final class RoomReplicationController {
             SentryCapture.captureRecurring(key: "revision-stream", error: error)
             return .reconnect(after: nextDelay)
         }
+    }
+
+    private func consumeEventLogHeadEvents(
+        owner: RoomReplicationOwnership,
+        streamID: UUID,
+        delay: Double,
+        openStream: @Sendable () async throws -> AsyncThrowingStream<EventLogHeadHint, Error>
+    ) async -> RevisionConnectionResult {
+        var nextDelay = delay
+        do {
+            let events = try await openStream()
+            for try await hint in events {
+                guard !Task.isCancelled, ownsCurrent(owner, streamID: streamID) else { return .stop }
+                nextDelay = 1
+                await receiveEventLogHeadHint(hint)
+            }
+            return .reconnect(after: nextDelay)
+        } catch is CancellationError {
+            return .stop
+        } catch AppError.unauthorized {
+            return await handleUnauthorizedRevisionStream(owner: owner, streamID: streamID)
+        } catch {
+            guard ownsCurrent(owner, streamID: streamID), !Task.isCancelled else { return .stop }
+            Self.logger.error("event log stream failed, reconnecting: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
+            SentryCapture.captureRecurring(key: "event-log-stream", error: error)
+            return .reconnect(after: nextDelay)
+        }
+    }
+
+    func receiveEventLogHeadHint(_ hint: EventLogHeadHint) async {
+        let state = dependencies.centralizedState()
+        guard hint.logEpoch != state.eventLogEpoch || hint.headSeq > state.eventLogLastSeq else { return }
+        if state.isSyncing {
+            eventLogFollowUpNeeded = true
+            return
+        }
+        eventLogFollowUpNeeded = false
+        await operationHandler(.synchronize(force: true, showsActivity: true))
     }
 
     private func handleUnauthorizedRevisionStream(
@@ -988,7 +1039,12 @@ final class RoomReplicationController {
     }
 
     func consumeRevisionFollowUp() -> Bool {
-        revisionHints.consumeFollowUp(localRevision: dependencies.centralizedState().localRevision)
+        let v1FollowUp = revisionHints.consumeFollowUp(
+            localRevision: dependencies.centralizedState().localRevision
+        )
+        let v2FollowUp = eventLogFollowUpNeeded
+        eventLogFollowUpNeeded = false
+        return v1FollowUp || v2FollowUp
     }
 
     func scheduleRetry() {

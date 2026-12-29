@@ -83,6 +83,7 @@ struct PersistedProjectionCheckpoint: Codable, Equatable, Sendable {
             && state.pendingAccountSwitchUser == nil
             && state.pendingBootstrapResolution == nil
             && state.outgoingSyncClaim == nil
+            && state.eventLogState == nil
             && !state.hasCorruptPendingOperations
     }
 

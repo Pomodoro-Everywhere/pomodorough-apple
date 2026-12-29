@@ -37,6 +37,8 @@ final class SynchronizedWorkspaceMutationController {
         let projection: CoreProjectionOutput?
         let requirements: Requirements
         let effects: [Effect]
+        var eventLogTaskCompletions: [EventLogProjectedTaskCompletion]? = nil
+        var eventLogTaskPlans: [TaskPlan]? = nil
     }
 
     struct CommandIntent: Sendable {
@@ -95,6 +97,14 @@ final class SynchronizedWorkspaceMutationController {
 
     func plan(_ intent: Intent, from snapshot: Snapshot) throws -> Transition? {
         guard !snapshot.isWorkspaceMutationBlocked else { return nil }
+        if let eventLog = snapshot.state.eventLogState, !eventLog.active {
+            throw AppError.conflict("Event log cutover incomplete.")
+        }
+        let transition = try planIntent(intent, from: snapshot)
+        return try finalizeForEventLog(transition, snapshot: snapshot)
+    }
+
+    private func planIntent(_ intent: Intent, from snapshot: Snapshot) throws -> Transition? {
         switch intent {
         case .selectPhase(let phase):
             return try planPhase(phase, snapshot: snapshot)
@@ -127,6 +137,33 @@ final class SynchronizedWorkspaceMutationController {
         case .commit(let mutation):
             return try synchronized(mutation.state, mutation.requirements, snapshot: snapshot)
         }
+    }
+
+    private func finalizeForEventLog(_ transition: Transition?, snapshot: Snapshot) throws -> Transition? {
+        guard let transition, snapshot.state.eventLogState != nil else { return transition }
+        var state = transition.state
+        let core = try sharedCoreProvider()
+        let nowMs = WireBounds.physicalMilliseconds(for: snapshot.localDate) ?? Int64(snapshot.localDate.timeIntervalSince1970 * 1000)
+        let eventLogProjection = try EventLogRuntime.captureTransitionMutations(
+            previous: snapshot.state,
+            state: &state,
+            coreCall: EventLogRuntime.makeCoreCall(core),
+            nowMs: nowMs
+        )
+        guard let eventLogProjection else { return transition }
+        let projection = try timerSessionController.project(
+            state,
+            replicationMode: snapshot.replicationMode,
+            physicalNow: snapshot.localDate
+        )
+        return Transition(
+            state: state,
+            projection: projection,
+            requirements: Requirements(),
+            effects: transition.effects,
+            eventLogTaskCompletions: eventLogProjection.taskCompletions ?? [],
+            eventLogTaskPlans: eventLogProjection.taskPlans ?? []
+        )
     }
 }
 

@@ -339,7 +339,10 @@ extension CentralizedAccountSessionCoordinator {
         let isMutationBlocked: Bool
 
         var hasPendingOperations: Bool {
-            state.outgoingSyncClaim != nil
+            if let eventLog = state.eventLogState {
+                return !eventLog.active || eventLog.pendingEventCount > 0
+            }
+            return state.outgoingSyncClaim != nil
                 || !state.pendingCommands.isEmpty
                 || !state.pendingTaskOperations.isEmpty
                 || !state.pendingDurationOperations.isEmpty

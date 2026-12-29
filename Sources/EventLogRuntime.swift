@@ -1,0 +1,478 @@
+import Foundation
+
+struct EventLogHeadHint: Equatable, Sendable {
+    let logEpoch: Int64
+    let headSeq: Int64
+}
+
+struct SSEEventLogHeadDecoder: Sendable {
+    static let maximumLineBytes = SSERevisionStreamDecoder.maximumLineBytes
+    static let maximumEventBytes = SSERevisionStreamDecoder.maximumEventBytes
+
+    private let lineLimit: Int
+    private let eventLimit: Int
+    private var lineBytes = Data()
+    private var hasPendingCarriageReturn = false
+    private var eventBytes = 0
+    private var eventName: String?
+    private var dataLines: [String] = []
+
+    init(
+        lineLimit: Int = Self.maximumLineBytes,
+        eventLimit: Int = Self.maximumEventBytes
+    ) {
+        precondition(lineLimit > 0 && eventLimit > 0)
+        self.lineLimit = lineLimit
+        self.eventLimit = eventLimit
+    }
+
+    mutating func consume(byte: UInt8) throws -> EventLogHeadHint? {
+        if byte != 0x0A {
+            if hasPendingCarriageReturn { try appendLineByte(0x0D) }
+            hasPendingCarriageReturn = byte == 0x0D
+            if !hasPendingCarriageReturn { try appendLineByte(byte) }
+            return nil
+        }
+        hasPendingCarriageReturn = false
+        let isEventBoundary = lineBytes.isEmpty
+        if !isEventBoundary { eventBytes += lineBytes.count }
+        let line = String(decoding: lineBytes, as: UTF8.self)
+        lineBytes.removeAll(keepingCapacity: true)
+        let hint = consumeLine(line)
+        if isEventBoundary { eventBytes = 0 }
+        return hint
+    }
+
+    private mutating func appendLineByte(_ byte: UInt8) throws {
+        guard lineBytes.count < lineLimit else { throw SSERevisionStreamError.lineLimitExceeded }
+        guard lineBytes.count < eventLimit - eventBytes else { throw SSERevisionStreamError.eventLimitExceeded }
+        lineBytes.append(byte)
+    }
+
+    private mutating func consumeLine(_ line: String) -> EventLogHeadHint? {
+        if line.isEmpty {
+            defer {
+                eventName = nil
+                dataLines.removeAll(keepingCapacity: true)
+            }
+            guard eventName == nil || eventName == "head" else { return nil }
+            let raw = dataLines.joined(separator: "\n")
+            guard !raw.isEmpty,
+                  let obj = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any],
+                  let epoch = Self.strictInt64(obj["logEpoch"]),
+                  let seq = Self.strictInt64(obj["headSeq"]),
+                  epoch >= 1, seq >= 0 else { return nil }
+            return EventLogHeadHint(logEpoch: epoch, headSeq: seq)
+        }
+        if line.hasPrefix(":") { return nil }
+        if line.hasPrefix("event:") {
+            eventName = Self.fieldValue(line, prefixLength: 6)
+        } else if line.hasPrefix("data:") {
+            dataLines.append(Self.fieldValue(line, prefixLength: 5))
+        }
+        return nil
+    }
+
+    private static func fieldValue(_ line: String, prefixLength: Int) -> String {
+        var value = String(line.dropFirst(prefixLength))
+        if value.first == " " { value.removeFirst() }
+        return value
+    }
+
+    private static func strictInt64(_ raw: Any?) -> Int64? {
+        guard let num = raw as? NSNumber, CFGetTypeID(num) != CFBooleanGetTypeID() else { return nil }
+        return num.int64Value
+    }
+}
+
+struct EventLogProjectedTaskCompletion: Decodable, Equatable, Sendable {
+    let taskId: UUID
+    let done: Bool
+    let editId: String
+    let updatedAtMs: Int64
+}
+
+struct EventLogReduceProjection: Decodable, Sendable {
+    let canonicalTimer: CanonicalTimer?
+    let history: [HistoryItem]
+    let tasks: [FocusTask]
+    let durationsMs: DurationValues
+    let autoStartBreaks: Bool
+    let selectedTaskId: String?
+    let taskCompletions: [EventLogProjectedTaskCompletion]?
+    let taskPlans: [TaskPlan]?
+}
+
+struct EventLogSyncOutcome: Equatable, Sendable {
+    let hasMore: Bool
+    let pendingCount: Int
+    let activated: Bool
+    let logEpoch: Int64
+    let lastSeq: Int64
+    let rejectedIDs: [String]
+    let taskCompletions: [EventLogProjectedTaskCompletion]
+    let taskPlans: [TaskPlan]
+    var more: Bool { hasMore || pendingCount > 0 }
+}
+
+enum EventLogRuntime {
+    static func beginAdoption(
+        state: inout PersistedTimerState,
+        cutoverRevision: Int64,
+        hasPendingBoardEdits: Bool
+    ) throws {
+        guard cutoverRevision >= 0 else { throw AppError.invalidResponse }
+        if state.eventLogState?.active == true { return }
+        guard isLegacyQueueDrained(state: state, hasPendingBoardEdits: hasPendingBoardEdits) else {
+            throw AppError.conflict("Drain pending changes before cutover.")
+        }
+        state.outgoingSyncClaim = nil
+        state.eventLogState = PersistedEventLogState.initial(
+            ownerID: state.cachedUser?.id,
+            deviceID: state.deviceId,
+            cutoverRevision: cutoverRevision
+        )
+    }
+
+    static func isLegacyQueueDrained(
+        state: PersistedTimerState,
+        hasPendingBoardEdits: Bool
+    ) -> Bool {
+        if hasPendingBoardEdits { return false }
+        if !state.pendingCommands.isEmpty || !state.pendingTaskOperations.isEmpty
+            || !state.pendingDurationOperations.isEmpty || !state.pendingAutoStartOperations.isEmpty
+            || !state.pendingSelectedTaskOperations.isEmpty {
+            return false
+        }
+        if let claim = state.outgoingSyncClaim {
+            let emptyClaim = claim.commands.isEmpty && claim.taskOperations.isEmpty
+                && claim.durationOperations.isEmpty && (claim.autoStartOperations ?? []).isEmpty
+                && claim.selectedTaskOperations.isEmpty
+            if !emptyClaim { return false }
+        }
+        return true
+    }
+
+    static func buildSyncRequestData(
+        state: PersistedTimerState,
+        coreCall: @escaping EventLogSyncEngine.CoreCall
+    ) throws -> (request: [String: Any], body: Data) {
+        guard let persisted = state.eventLogState else {
+            throw AppError.invalidResponse
+        }
+        let engine = try EventLogSyncEngine(persisted: persisted, coreCall: coreCall)
+        var request = engine.buildSyncRequest()
+        if !persisted.active {
+            guard let rev = persisted.cutoverRevision else { throw AppError.invalidResponse }
+            request["cutoverRevision"] = rev
+        }
+        let body = try JSONSerialization.data(withJSONObject: request, options: [.sortedKeys])
+        return (request, body)
+    }
+
+    static func validatePage(_ page: [String: Any], request: [String: Any]) throws {
+        guard let logEpoch = strictInt64(page["logEpoch"]), logEpoch >= 1,
+              let baseSeq = strictInt64(page["baseSeq"]), baseSeq >= 0,
+              let headSeq = strictInt64(page["headSeq"]), headSeq >= baseSeq,
+              let serverTimeMs = strictInt64(page["serverTimeMs"]), serverTimeMs >= 1,
+              let hasMore = page["hasMore"] as? Bool,
+              let reset = page["reset"] as? Bool,
+              let expectedEpoch = strictInt64(request["expectedLogEpoch"]),
+              reset == (logEpoch != expectedEpoch) else {
+            throw AppError.invalidResponse
+        }
+        if reset, let originHead = page["originHead"], (strictInt64(originHead) ?? -1) < 0 {
+            throw AppError.invalidResponse
+        }
+        let afterSeq = strictInt64(request["afterSeq"]) ?? 0
+        let hasSnap = page["snapshot"] != nil && !(page["snapshot"] is NSNull)
+        if !reset && (baseSeq < afterSeq || (baseSeq > afterSeq && !hasSnap)) {
+            throw AppError.invalidResponse
+        }
+        try validateEventsAndAcks(page, request: request, baseSeq: baseSeq, headSeq: headSeq, hasMore: hasMore, hasSnap: hasSnap)
+    }
+
+    static func applySyncResponse(
+        _ responseData: Data,
+        request: [String: Any],
+        state: inout PersistedTimerState,
+        coreCall: @escaping EventLogSyncEngine.CoreCall
+    ) throws -> EventLogSyncOutcome {
+        guard let persisted = state.eventLogState,
+              let page = try JSONSerialization.jsonObject(with: responseData) as? [String: Any] else {
+            throw AppError.invalidResponse
+        }
+        try validatePage(page, request: request)
+        let engine = try EventLogSyncEngine(persisted: persisted, coreCall: coreCall)
+        let outcome = engine.applySyncResponse(page)
+        let serverTimeMs = strictInt64(page["serverTimeMs"]) ?? 1
+        let rawProjection = try engine.reduce(nowMs: serverTimeMs)
+        let projection = try decodeProjection(rawProjection)
+        let nowActive = persisted.active || !outcome.hasMore
+        state.eventLogState = try engine.persistedState(
+            ownerID: persisted.ownerID,
+            active: nowActive,
+            cutoverRevision: persisted.cutoverRevision
+        )
+        installProjection(projection, into: &state)
+        return EventLogSyncOutcome(
+            hasMore: outcome.hasMore,
+            pendingCount: engine.pendingEventCount,
+            activated: !persisted.active && nowActive,
+            logEpoch: engine.logEpoch,
+            lastSeq: engine.lastSeq,
+            rejectedIDs: outcome.rejectedIDs,
+            taskCompletions: projection.taskCompletions ?? [],
+            taskPlans: projection.taskPlans ?? []
+        )
+    }
+
+    static func recordActions(
+        _ actions: [(String?, [String: Any])],
+        state: inout PersistedTimerState,
+        coreCall: @escaping EventLogSyncEngine.CoreCall,
+        nowMs: Int64
+    ) throws -> EventLogReduceProjection {
+        guard let persisted = state.eventLogState else {
+            throw AppError.invalidResponse
+        }
+        guard persisted.active else {
+            throw AppError.conflict("Event log cutover incomplete.")
+        }
+        let engine = try EventLogSyncEngine(persisted: persisted, coreCall: coreCall)
+        var recordedIDs: [String] = []
+        var lastAtMs: Int64 = max(nowMs, 1)
+        for (eventID, action) in actions {
+            let ev = engine.recordLocalAction(
+                action,
+                wallNowMs: nowMs,
+                eventID: eventID ?? UUID().uuidString.lowercased()
+            )
+            if let id = ev["id"] as? String { recordedIDs.append(id) }
+            if let at = strictInt64(ev["atMs"]) { lastAtMs = at }
+        }
+        let rawProjection = try engine.reduce(nowMs: lastAtMs)
+        let outcomes = rawProjection["outcomes"] as? [String: [String: Any]] ?? [:]
+        for id in recordedIDs {
+            guard let status = outcomes[id]?["status"] as? String, status == "applied" else {
+                let reason = outcomes[id]?["reason"] as? String ?? "Event was not applied."
+                throw AppError.conflict(reason)
+            }
+        }
+        let projection = try decodeProjection(rawProjection)
+        state.eventLogState = try engine.persistedState(
+            ownerID: persisted.ownerID,
+            active: true,
+            cutoverRevision: nil
+        )
+        installProjection(projection, into: &state)
+        return projection
+    }
+
+    static func captureTransitionMutations(
+        previous: PersistedTimerState,
+        state: inout PersistedTimerState,
+        coreCall: @escaping EventLogSyncEngine.CoreCall,
+        nowMs: Int64
+    ) throws -> EventLogReduceProjection? {
+        guard let persisted = previous.eventLogState else { return nil }
+        guard persisted.active else {
+            throw AppError.conflict("Event log cutover incomplete.")
+        }
+        let actions = try extractActions(from: state, coreCall: coreCall)
+        clearLegacyPending(&state)
+        guard !actions.isEmpty else { return nil }
+        return try recordActions(actions, state: &state, coreCall: coreCall, nowMs: nowMs)
+    }
+
+    static func makeCoreCall(_ core: SharedCore) -> EventLogSyncEngine.CoreCall {
+        { operation, input in try core.dispatchRawJSON(operation, inputJSON: input) }
+    }
+
+    static func applyTaskCompletions(
+        _ completions: [EventLogProjectedTaskCompletion],
+        liveTaskIDs: Set<UUID>,
+        to plan: inout TaskBoardPlan
+    ) {
+        plan.pending = [:]
+        plan.done = []
+        plan.acceptedAtMs = [:]
+        for item in completions where liveTaskIDs.contains(item.taskId) {
+            plan.acceptedAtMs[item.taskId] = item.updatedAtMs
+            if item.done { plan.done.insert(item.taskId) }
+        }
+    }
+
+    static func applyTaskPlans(_ plans: [TaskPlan], to dayPlan: inout DayPlanState) {
+        dayPlan.pendingEdits = [:]
+        dayPlan.plans = plans
+    }
+
+    static func taskCompletionAction(taskID: UUID, done: Bool) -> (String?, [String: Any]) {
+        (nil, ["type": "task.complete", "taskId": taskID.uuidString.lowercased(), "done": done])
+    }
+
+    static func taskPlanActions(from edits: [TaskPlan]) -> [(String?, [String: Any])] {
+        edits.map { edit in
+            var payload: [String: Any] = [
+                "type": "task.plan",
+                "taskId": edit.taskId.lowercased(),
+                "day": edit.day ?? NSNull(),
+                "rank": edit.rank,
+                "estimate": edit.estimate ?? NSNull(),
+            ]
+            if edit.day != nil { payload["day"] = edit.day }
+            return (edit.editId, payload)
+        }
+    }
+
+    static func installProjection(_ projection: EventLogReduceProjection, into state: inout PersistedTimerState) {
+        state.revision = 0
+        state.canonicalTimer = projection.canonicalTimer
+        state.history = projection.history
+        state.tasks = projection.tasks
+        state.knownTasks = projection.tasks
+        state.canonicalDurationsMs = projection.durationsMs
+        state.settings.durationsMs = projection.durationsMs
+        state.autoStartBreaks = projection.autoStartBreaks
+        let selectedUUID = projection.selectedTaskId.flatMap(UUID.init(uuidString:))
+        state.selectedTaskID = selectedUUID
+        state.canonicalSelectedTask = CanonicalSelectedTask(taskID: selectedUUID)
+        state.outgoingSyncClaim = nil
+        state.projectionCheckpoint = nil
+        if let maxAtMs = state.eventLogState?.maxAtMs, maxAtMs > state.hlcWallMs {
+            state.hlcWallMs = maxAtMs
+            state.hlcCounter = 0
+        }
+        clearLegacyPending(&state)
+    }
+
+    private static func clearLegacyPending(_ state: inout PersistedTimerState) {
+        state.pendingCommands = []
+        state.pendingTimerDependencies = []
+        state.pendingTaskOperations = []
+        state.pendingDurationOperations = []
+        state.pendingAutoStartOperations = []
+        state.pendingSelectedTaskOperations = []
+        state.neverSentCommandIDs = []
+        state.neverSentTaskOperationIDs = []
+        state.neverSentDurationOperationIDs = []
+        state.neverSentAutoStartOperationIDs = []
+        state.neverSentSelectedTaskOperationIDs = []
+        state.localCommandDates = [:]
+        state.provisionalBreaks = []
+        state.provisionalPhaseAdvances = []
+    }
+
+    private static func extractActions(
+        from state: PersistedTimerState,
+        coreCall: @escaping EventLogSyncEngine.CoreCall
+    ) throws -> [(String?, [String: Any])] {
+        var actions: [(String?, [String: Any])] = []
+        for op in state.pendingTaskOperations {
+            actions.append((op.id, try taskOpToAction(op, coreCall: coreCall)))
+        }
+        for op in state.pendingDurationOperations {
+            actions.append((op.id, ["type": "pref.duration", "phase": op.phase.rawValue, "durationMs": op.durationMs]))
+        }
+        for op in state.pendingAutoStartOperations {
+            actions.append((op.id.uuidString.lowercased(), ["type": "pref.autoStart", "enabled": op.enabled]))
+        }
+        for op in state.pendingSelectedTaskOperations {
+            var payload: [String: Any] = ["type": "pref.selectedTask"]
+            payload["taskId"] = op.taskId ?? NSNull()
+            actions.append((op.id.uuidString.lowercased(), payload))
+        }
+        let depByChild = Dictionary(uniqueKeysWithValues: state.pendingTimerDependencies.map { ($0.operationId, $0.dependsOnOperationId) })
+        let finishTimerByCmd = Dictionary(uniqueKeysWithValues: state.pendingCommands.filter { $0.type == .finish }.map { ($0.id, $0.timerId) })
+        let breakAfterByStart = Dictionary(uniqueKeysWithValues: state.provisionalBreaks.map { ($0.startCommandId, $0.focusTimerId) })
+        for cmd in state.pendingCommands {
+            let afterTimer = breakAfterByStart[cmd.id] ?? depByChild[cmd.id].flatMap { finishTimerByCmd[$0] }
+            actions.append((cmd.id, commandToAction(cmd, afterTimerID: afterTimer)))
+        }
+        return actions
+    }
+
+    private static func taskOpToAction(
+        _ op: TaskOperation,
+        coreCall: @escaping EventLogSyncEngine.CoreCall
+    ) throws -> [String: Any] {
+        switch op.type {
+        case .upsert:
+            guard let title = op.title else { throw AppError.invalidResponse }
+            return ["type": "task.upsert", "taskId": op.taskId, "title": title]
+        case .delete:
+            return ["type": "task.delete", "taskId": op.taskId]
+        case .rename:
+            guard let title = op.title else { throw AppError.invalidResponse }
+            let reqData = try JSONSerialization.data(withJSONObject: ["title": title])
+            let respJSON = try coreCall("task.identity.v1", String(decoding: reqData, as: UTF8.self))
+            guard let obj = try JSONSerialization.jsonObject(with: Data(respJSON.utf8)) as? [String: Any],
+                  let newID = obj["id"] as? String else { throw AppError.invalidResponse }
+            return ["type": "task.rename", "taskId": op.taskId, "newTaskId": newID, "title": title]
+        }
+    }
+
+    private static func commandToAction(_ cmd: TimerCommand, afterTimerID: String?) -> [String: Any] {
+        switch cmd.type {
+        case .start:
+            var action: [String: Any] = [
+                "type": "timer.start",
+                "timerId": cmd.timerId,
+                "phase": cmd.phase.rawValue,
+                "plannedDurationMs": cmd.plannedDurationMs,
+            ]
+            if let taskId = cmd.taskId { action["taskId"] = taskId }
+            if cmd.openEnded == true { action["openEnded"] = true }
+            if let afterTimerID { action["afterTimerId"] = afterTimerID }
+            return action
+        case .pause, .resume, .cancel:
+            return ["type": "timer.\(cmd.type.rawValue)", "timerId": cmd.timerId, "observedElapsedMs": cmd.observedElapsedMs]
+        case .finish, .clear:
+            return ["type": "timer.\(cmd.type.rawValue)", "timerId": cmd.timerId]
+        case .retarget:
+            return ["type": "timer.retarget", "timerId": cmd.timerId, "taskId": cmd.taskId ?? NSNull()]
+        }
+    }
+
+    private static func validateEventsAndAcks(
+        _ page: [String: Any],
+        request: [String: Any],
+        baseSeq: Int64,
+        headSeq: Int64,
+        hasMore: Bool,
+        hasSnap: Bool
+    ) throws {
+        var cursor = baseSeq
+        for ev in (page["events"] as? [[String: Any]]) ?? [] {
+            guard let seq = strictInt64(ev["seq"]), seq >= 1, seq <= headSeq,
+                  seq > cursor || (hasSnap && seq <= baseSeq) else {
+                throw AppError.invalidResponse
+            }
+            cursor = max(cursor, seq)
+        }
+        guard hasMore == (cursor < headSeq) && !(hasMore && cursor == baseSeq) else {
+            throw AppError.invalidResponse
+        }
+        var pending = Set(((request["push"] as? [[String: Any]]) ?? []).compactMap { $0["id"] as? String })
+        for ack in (page["acks"] as? [[String: Any]]) ?? [] {
+            guard let id = ack["id"] as? String,
+                  let status = ack["status"] as? String,
+                  ["accepted", "duplicate", "rejected"].contains(status),
+                  pending.remove(id) != nil else {
+                throw AppError.invalidResponse
+            }
+        }
+        guard pending.isEmpty else { throw AppError.invalidResponse }
+    }
+
+    private static func decodeProjection(_ raw: [String: Any]) throws -> EventLogReduceProjection {
+        let data = try JSONSerialization.data(withJSONObject: raw)
+        return try JSONDecoder.apiResponse(EventLogReduceProjection.self, from: data)
+    }
+
+    private static func strictInt64(_ raw: Any?) -> Int64? {
+        guard let num = raw as? NSNumber, CFGetTypeID(num) != CFBooleanGetTypeID() else { return nil }
+        return num.int64Value
+    }
+}

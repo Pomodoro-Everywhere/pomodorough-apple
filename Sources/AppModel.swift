@@ -783,7 +783,8 @@ final class AppModel {
                     handlers: handlers, roomStore: roomStore,
                     endpointKeyStore: endpointKeyStore, factory: roomServiceFactory
                 )
-            }
+            },
+            eventLogHeadEvents: { [api] in try await api.eventLogHeadEvents() }
         )
     }
 
@@ -814,7 +815,10 @@ final class AppModel {
             localRevision: timerState.revision,
             isSyncing: isSyncing,
             isTimerActive: isTimerActive,
-            isHistoryResolutionBlocking: isHistoryResolutionBlocking
+            isHistoryResolutionBlocking: isHistoryResolutionBlocking,
+            eventLogActive: timerState.eventLogState?.active == true,
+            eventLogEpoch: timerState.eventLogState?.logEpoch ?? 1,
+            eventLogLastSeq: timerState.eventLogState?.lastSeq ?? 0
         )
     }
 
@@ -1023,7 +1027,10 @@ final class AppModel {
     }
 
     var pendingChangeCount: Int {
-        pendingCommandCount
+        if let eventLog = timerState.eventLogState {
+            return eventLog.pendingEventCount
+        }
+        return pendingCommandCount
             + timerState.pendingTaskOperations.count
             + pendingDurationOperationCount
             + pendingAutoStartOperationCount
@@ -1048,7 +1055,10 @@ final class AppModel {
     }
 
     private func hasPendingSyncWork(_ state: PersistedTimerState) -> Bool {
-        !state.pendingCommands.isEmpty
+        if let eventLog = state.eventLogState {
+            return !eventLog.active || eventLog.pendingEventCount > 0
+        }
+        return !state.pendingCommands.isEmpty
             || !state.pendingTaskOperations.isEmpty
             || !state.pendingDurationOperations.isEmpty
             || !state.pendingAutoStartOperations.isEmpty
@@ -1225,6 +1235,13 @@ final class AppModel {
         let date = effectivePhysicalNow() ?? now()
         guard let timestamp = WireBounds.physicalMilliseconds(for: date) else {
             reportInvalidLocalClock()
+            return
+        }
+        if timerState.eventLogState != nil {
+            _ = recordEventLogBoardActions(
+                [EventLogRuntime.taskCompletionAction(taskID: id, done: done)],
+                nowMs: timestamp
+            )
             return
         }
         taskBoardPlan.setDone(done, id: id, at: timestamp)
@@ -1894,7 +1911,9 @@ final class AppModel {
         }
         guard renamed.id != task.id else { return true }
         guard performWorkspaceMutation(.renameTask(task, renamed.title)) else { return false }
-        applyDayPlanRename(oldID: task.id, newID: renamed.id)
+        if !hasEventLogState {
+            applyDayPlanRename(oldID: task.id, newID: renamed.id)
+        }
         return true
     }
 
@@ -3486,6 +3505,9 @@ final class AppModel {
     private func performSyncRound(
         _ lease: CentralizedAccountSessionCoordinator.SyncLease
     ) async throws -> Bool {
+        if timerState.eventLogState != nil {
+            return try await performEventLogSyncRound(lease)
+        }
         // R50-L03: preparation failures never reach the delivery-stage
         // report below. Record malformed plans at pre-send with counts
         // and Core provenance; expected limit/dependency outcomes stay
@@ -3515,6 +3537,8 @@ final class AppModel {
         let attempt = SyncDeliveryAttempt()
         do {
             return try await sendReconcileAndCommit(plan, lease: lease, attempt: attempt)
+        } catch AppError.conflict(let message) where message == "sync v2 required" {
+            return try await adoptEventLogSync(preSendPrevious: preSendPrevious, lease: lease)
         } catch {
             let rollback = restorePreSendClaim(
                 error, previous: preSendPrevious, retired: prepared.retired, stage: attempt.stage
@@ -3522,6 +3546,119 @@ final class AppModel {
             reportSyncBoundaryFailure(error, stage: attempt.stage, rollback: rollback)
             throw error
         }
+    }
+
+    private func adoptEventLogSync(
+        preSendPrevious: PersistedTimerState,
+        lease: CentralizedAccountSessionCoordinator.SyncLease
+    ) async throws -> Bool {
+        var adopted = preSendPrevious
+        let hasPendingBoardEdits = !taskBoardPlan.pending.isEmpty || !dayPlanState.pendingEdits.isEmpty
+        try EventLogRuntime.beginAdoption(
+            state: &adopted,
+            cutoverRevision: preSendPrevious.revision,
+            hasPendingBoardEdits: hasPendingBoardEdits
+        )
+        let previous = timerState
+        timerState = adopted
+        guard persistAtomically(previous: previous, rebuildsOnRollback: true) else {
+            throw AppError.invalidResponse
+        }
+        return try await performEventLogSyncRound(lease)
+    }
+
+    private func performEventLogSyncRound(
+        _ lease: CentralizedAccountSessionCoordinator.SyncLease
+    ) async throws -> Bool {
+        let core = try SharedCore.bundled()
+        let coreCall = EventLogRuntime.makeCoreCall(core)
+        let built = try EventLogRuntime.buildSyncRequestData(state: timerState, coreCall: coreCall)
+        let responseData = try await api.syncV2(body: built.body)
+        guard accountSessionCoordinator.ownsCentralizedReplication(
+            lease.operation,
+            modeGeneration: lease.modeGeneration,
+            workspace: centralizedWorkspace
+        ) else { return false }
+        var nextState = timerState
+        let outcome = try EventLogRuntime.applySyncResponse(
+            responseData,
+            request: built.request,
+            state: &nextState,
+            coreCall: coreCall
+        )
+        try commitEventLogSyncState(nextState, outcome: outcome)
+        if outcome.activated {
+            roomReplicationController.cancelCentralizedStreams()
+            roomReplicationController.startCentralizedStreams()
+        }
+        return true
+    }
+
+    private func commitEventLogSyncState(
+        _ state: PersistedTimerState,
+        outcome: EventLogSyncOutcome
+    ) throws {
+        let previousTimer = activeTimer
+        let previousState = timerState
+        let projection = try project(state)
+        let publication = prepareWorkspacePublication(state: state, output: projection)
+        timerState = publication?.state ?? state
+        pruneLocalTimerOwners()
+        guard persistAtomically(previous: previousState, rebuildsOnRollback: false) else {
+            throw AppError.invalidResponse
+        }
+        installPreparedPublication(publication)
+        installEventLogBoardProjection(completions: outcome.taskCompletions, plans: outcome.taskPlans)
+        reconcileAlarm(from: previousTimer, to: activeTimer, at: effectivePhysicalNow() ?? now())
+        applyCoordinatorPublication(accountSessionCoordinator.markSyncSucceeded())
+        errorMessage = nil
+        foregroundSyncPending = false
+        if !outcome.more { lastAccountSync = now() }
+    }
+
+    var hasEventLogState: Bool { timerState.eventLogState != nil }
+
+    @discardableResult
+    func recordEventLogBoardActions(
+        _ actions: [(String?, [String: Any])],
+        nowMs: Int64
+    ) -> Bool {
+        guard timerState.eventLogState?.active == true else { return false }
+        do {
+            let core = try SharedCore.bundled()
+            var proposed = timerState
+            let projection = try EventLogRuntime.recordActions(
+                actions,
+                state: &proposed,
+                coreCall: EventLogRuntime.makeCoreCall(core),
+                nowMs: nowMs
+            )
+            let previous = timerState
+            timerState = proposed
+            guard persistAtomically(previous: previous, rebuildsOnRollback: true) else { return false }
+            installEventLogBoardProjection(
+                completions: projection.taskCompletions ?? [],
+                plans: projection.taskPlans ?? []
+            )
+            if replicationMode == .centralized, isSignedIn {
+                Task { await sync(force: true) }
+            }
+            return true
+        } catch {
+            Self.logger.error("event log board action failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
+            return false
+        }
+    }
+
+    private func installEventLogBoardProjection(
+        completions: [EventLogProjectedTaskCompletion],
+        plans: [TaskPlan]
+    ) {
+        let liveIDs = Set(tasks.map(\.id))
+        EventLogRuntime.applyTaskCompletions(completions, liveTaskIDs: liveIDs, to: &taskBoardPlan)
+        saveTaskBoardPreferences()
+        EventLogRuntime.applyTaskPlans(plans, to: &dayPlanState)
+        saveDayPlanState()
     }
 
     private func selectedTaskProjectionAfterRetirement() throws -> CoreProjectionOutput? {
@@ -4468,6 +4605,10 @@ final class AppModel {
             }
         }
         installPreparedPublication(publication)
+        if let completions = transition.eventLogTaskCompletions,
+           let plans = transition.eventLogTaskPlans {
+            installEventLogBoardProjection(completions: completions, plans: plans)
+        }
         for effect in deferred {
             guard applyWorkspaceMutationEffect(effect) else { return false }
         }

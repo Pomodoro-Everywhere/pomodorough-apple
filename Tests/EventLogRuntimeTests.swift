@@ -1,0 +1,519 @@
+import Foundation
+import XCTest
+@testable import Pomodorough
+
+final class EventLogRuntimeTests: XCTestCase {
+    private func coreCall(_ operation: String, _ inputJSON: String) throws -> String {
+        try SharedCore.bundled().dispatchRawJSON(operation, inputJSON: inputJSON)
+    }
+
+    func testSSEEventLogHeadDecoderParsesHeadAndIgnoresOtherEvents() throws {
+        var decoder = SSEEventLogHeadDecoder()
+        let stream = [
+            ": keepalive\r\n\r\n",
+            "event: revision\ndata: {\"revision\":42}\n\n",
+            "event: head\r\ndata: {\"logEpoch\":2,\"headSeq\":19}\r\n\r\n",
+            "data: {\"logEpoch\":2,\"headSeq\":20}\n\n",
+            "event: head\ndata: {\"logEpoch\":0,\"headSeq\":5}\n\n",
+            "event: head\ndata: {\"logEpoch\":true,\"headSeq\":5}\n\n",
+        ].joined()
+        var hints: [EventLogHeadHint] = []
+        for byte in stream.utf8 {
+            if let hint = try decoder.consume(byte: byte) {
+                hints.append(hint)
+            }
+        }
+        XCTAssertEqual(hints, [
+            EventLogHeadHint(logEpoch: 2, headSeq: 19),
+            EventLogHeadHint(logEpoch: 2, headSeq: 20),
+        ])
+    }
+
+    func testBeginAdoptionClearsEmptyClaimAndFailsClosedWhenDirty() throws {
+        var dirty = PersistedTimerState.fresh()
+        dirty.pendingDurationOperations.append(DurationOperation(
+            id: "dur-1", phase: .focus, durationMs: 1_800_000,
+            occurredAt: Date(timeIntervalSince1970: 1_750_000_000),
+            hlcWallMs: 1_750_000_000_000, hlcCounter: 0
+        ))
+        XCTAssertThrowsError(try EventLogRuntime.beginAdoption(
+            state: &dirty, cutoverRevision: 5, hasPendingBoardEdits: false
+        ))
+        XCTAssertNil(dirty.eventLogState)
+
+        var dirtyBoard = PersistedTimerState.fresh()
+        XCTAssertThrowsError(try EventLogRuntime.beginAdoption(
+            state: &dirtyBoard, cutoverRevision: 5, hasPendingBoardEdits: true
+        ))
+        XCTAssertNil(dirtyBoard.eventLogState)
+
+        var clean = PersistedTimerState.fresh()
+        clean.outgoingSyncClaim = SyncRequest(
+            deviceId: clean.deviceId,
+            lastRevision: 7,
+            commands: [],
+            taskOperations: [],
+            durationOperations: [],
+            autoStartOperations: [],
+            selectedTaskOperations: []
+        )
+        try EventLogRuntime.beginAdoption(
+            state: &clean, cutoverRevision: 7, hasPendingBoardEdits: false
+        )
+        XCTAssertNil(clean.outgoingSyncClaim)
+        XCTAssertEqual(clean.eventLogState?.active, false)
+        XCTAssertEqual(clean.eventLogState?.cutoverRevision, 7)
+    }
+
+    func testPaginatedAdoptionProjectsAndRoundTripsPersistedState() throws {
+        let taskID = FocusTask(title: "Ship Apple v2")!.id.uuidString.lowercased()
+        var state = PersistedTimerState.fresh()
+        try EventLogRuntime.beginAdoption(state: &state, cutoverRevision: 3, hasPendingBoardEdits: false)
+
+        let built1 = try EventLogRuntime.buildSyncRequestData(state: state, coreCall: coreCall)
+        XCTAssertEqual(built1.request["cutoverRevision"] as? Int64, 3)
+        let page1: [String: Any] = [
+            "logEpoch": 1,
+            "baseSeq": 0,
+            "headSeq": 2,
+            "serverTimeMs": 1_750_000_000_000,
+            "hasMore": true,
+            "reset": false,
+            "acks": [],
+            "events": [[
+                "id": "ev-1", "seq": 1, "deviceId": "peer-1", "originSeq": 1,
+                "atMs": 1_750_000_000_000, "hlcCounter": 0,
+                "action": ["type": "task.upsert", "taskId": taskID, "title": "Ship Apple v2"],
+            ]],
+        ]
+        let out1 = try EventLogRuntime.applySyncResponse(
+            try JSONSerialization.data(withJSONObject: page1),
+            request: built1.request, state: &state, coreCall: coreCall
+        )
+        XCTAssertTrue(out1.hasMore)
+        XCTAssertFalse(out1.activated)
+        XCTAssertEqual(state.eventLogState?.active, false)
+
+        let built2 = try EventLogRuntime.buildSyncRequestData(state: state, coreCall: coreCall)
+        let page2: [String: Any] = [
+            "logEpoch": 1,
+            "baseSeq": 1,
+            "headSeq": 2,
+            "serverTimeMs": 1_750_000_005_000,
+            "hasMore": false,
+            "reset": false,
+            "acks": [],
+            "events": [[
+                "id": "ev-2", "seq": 2, "deviceId": "peer-1", "originSeq": 2,
+                "atMs": 1_750_000_005_000, "hlcCounter": 0,
+                "action": ["type": "task.complete", "taskId": taskID, "done": true],
+            ]],
+        ]
+        let out2 = try EventLogRuntime.applySyncResponse(
+            try JSONSerialization.data(withJSONObject: page2),
+            request: built2.request, state: &state, coreCall: coreCall
+        )
+        XCTAssertFalse(out2.hasMore)
+        XCTAssertTrue(out2.activated)
+        XCTAssertEqual(state.eventLogState?.active, true)
+        XCTAssertEqual(state.tasks.map(\.title), ["Ship Apple v2"])
+        XCTAssertEqual(out2.taskCompletions.count, 1)
+        XCTAssertTrue(out2.taskCompletions[0].done)
+
+        let encoded = try JSONEncoder().encode(state)
+        let decoded = try JSONDecoder().decode(PersistedTimerState.self, from: encoded)
+        XCTAssertEqual(decoded.eventLogState, state.eventLogState)
+    }
+
+    @MainActor
+    func testWorkspaceMutationsBlockDuringCutoverAndRouteToEventLogWhenActive() throws {
+        let session = TimerSessionController(sharedCoreProvider: { try SharedCore.bundled() })
+        let controller = SynchronizedWorkspaceMutationController(
+            timerSessionController: session,
+            timerIDProvider: { "timer-apple-v2" }
+        )
+        let now = Date(timeIntervalSince1970: 1_750_000_100)
+        var state = PersistedTimerState.fresh()
+        try EventLogRuntime.beginAdoption(state: &state, cutoverRevision: 0, hasPendingBoardEdits: false)
+
+        func makeSnapshot(_ s: PersistedTimerState, at date: Date) -> SynchronizedWorkspaceMutationController.Snapshot {
+            .init(
+                state: s,
+                canonicalTimer: s.canonicalTimer,
+                tasks: s.tasks,
+                projectedAutoStartBreaks: s.autoStartBreaks,
+                projectedSelectedTaskID: s.selectedTaskID,
+                replicationMode: .centralized,
+                localDate: date,
+                trustedClockUptime: 100,
+                isWorkspaceMutationBlocked: false,
+                history: s.history
+            )
+        }
+
+        // In-progress cutover must block mutations.
+        XCTAssertThrowsError(try controller.plan(.setAutoStartBreaks(true), from: makeSnapshot(state, at: now)))
+
+        // Activate v2.
+        let req = try EventLogRuntime.buildSyncRequestData(state: state, coreCall: coreCall)
+        let emptyPage: [String: Any] = [
+            "logEpoch": 1, "baseSeq": 0, "headSeq": 0,
+            "serverTimeMs": 1_750_000_100_000, "hasMore": false, "reset": false,
+            "acks": [], "events": [],
+        ]
+        _ = try EventLogRuntime.applySyncResponse(
+            try JSONSerialization.data(withJSONObject: emptyPage),
+            request: req.request, state: &state, coreCall: coreCall
+        )
+        XCTAssertEqual(state.eventLogState?.active, true)
+
+        // Task upsert -> rename -> autoStart -> start -> pause -> resume -> finish+autoBreak.
+        let draft = try XCTUnwrap(FocusTask(title: "Draft v2"))
+        state = try XCTUnwrap(controller.plan(.task(.upsert, draft), from: makeSnapshot(state, at: now))).state
+        state = try XCTUnwrap(controller.plan(.renameTask(draft, "Focus v2"), from: makeSnapshot(state, at: now.addingTimeInterval(0.5)))).state
+        let task = try XCTUnwrap(state.tasks.first(where: { $0.title == "Focus v2" }))
+        state = try XCTUnwrap(controller.plan(.setAutoStartBreaks(true), from: makeSnapshot(state, at: now.addingTimeInterval(1)))).state
+        state = try XCTUnwrap(controller.plan(.selectTask(task.id), from: makeSnapshot(state, at: now.addingTimeInterval(2)))).state
+        state = try XCTUnwrap(controller.plan(.startTimer, from: makeSnapshot(state, at: now.addingTimeInterval(3)))).state
+        XCTAssertEqual(state.canonicalTimer?.status, .running)
+        state = try XCTUnwrap(controller.plan(.pauseTimer(at: now.addingTimeInterval(8)), from: makeSnapshot(state, at: now.addingTimeInterval(8)))).state
+        XCTAssertEqual(state.canonicalTimer?.status, .paused)
+        state = try XCTUnwrap(controller.plan(.resumeTimer(at: now.addingTimeInterval(10)), from: makeSnapshot(state, at: now.addingTimeInterval(10)))).state
+        XCTAssertEqual(state.canonicalTimer?.status, .running)
+
+        // Finish + centralized automatic break in one atomic transition.
+        let finishDate = now.addingTimeInterval(1_510)
+        let runningTimer = try XCTUnwrap(state.canonicalTimer)
+        let finish = try session.prepareFinish(
+            timer: runningTimer,
+            completionDate: finishDate,
+            occurredAt: finishDate,
+            localDate: finishDate,
+            state: state,
+            replicationMode: .centralized,
+            physicalNow: finishDate
+        )
+        let autoBreak = session.makeAutomaticBreak(phase: .shortBreak, state: finish.state, history: finish.state.history)
+        let breakTransition = try session.prepareCentralizedAutomaticBreak(autoBreak, after: runningTimer, finish: finish)
+        let prepared = SynchronizedWorkspaceMutationController.PreparedMutation(
+            state: breakTransition.state,
+            requirements: .init(timerCommandIDs: [finish.command.id, breakTransition.command.id])
+        )
+        state = try XCTUnwrap(controller.plan(.commit(prepared), from: makeSnapshot(state, at: finishDate))).state
+
+        XCTAssertEqual(state.canonicalTimer?.phase, .shortBreak)
+        XCTAssertEqual(state.canonicalTimer?.status, .running)
+        XCTAssertTrue(state.pendingCommands.isEmpty)
+        XCTAssertTrue(state.pendingTaskOperations.isEmpty)
+        XCTAssertTrue(state.pendingAutoStartOperations.isEmpty)
+        XCTAssertTrue(state.pendingSelectedTaskOperations.isEmpty)
+        XCTAssertTrue(state.provisionalBreaks.isEmpty)
+
+        // Record task.complete and task.plan via EventLogRuntime.recordActions.
+        let boardProj = try EventLogRuntime.recordActions(
+            [
+                EventLogRuntime.taskCompletionAction(taskID: task.id, done: true),
+                (nil, ["type": "task.plan", "taskId": task.id.uuidString.lowercased(), "day": "2026-12-29", "rank": 1000, "estimate": 2]),
+            ],
+            state: &state,
+            coreCall: coreCall,
+            nowMs: 1_750_002_000_000
+        )
+        var boardPlan = TaskBoardPlan()
+        EventLogRuntime.applyTaskCompletions(boardProj.taskCompletions ?? [], liveTaskIDs: [task.id], to: &boardPlan)
+        XCTAssertTrue(boardPlan.done.contains(task.id))
+        var dayPlan = DayPlanState()
+        EventLogRuntime.applyTaskPlans(boardProj.taskPlans ?? [], to: &dayPlan)
+        XCTAssertEqual(dayPlan.plans.count, 1)
+        XCTAssertEqual(dayPlan.plans[0].day, "2026-12-29")
+
+        let pushReq = try EventLogRuntime.buildSyncRequestData(state: state, coreCall: coreCall).request
+        let push = try XCTUnwrap(pushReq["push"] as? [[String: Any]])
+        let types = push.compactMap { ($0["action"] as? [String: Any])?["type"] as? String }
+        XCTAssertTrue(types.contains("task.rename"))
+        XCTAssertTrue(types.contains("task.complete"))
+        XCTAssertTrue(types.contains("task.plan"))
+        let breakAction = try XCTUnwrap(push.compactMap { $0["action"] as? [String: Any] }.last(where: { $0["type"] as? String == "timer.start" }))
+        XCTAssertEqual(breakAction["phase"] as? String, "short_break")
+        XCTAssertEqual(breakAction["afterTimerId"] as? String, "timer-apple-v2")
+    }
+
+    @MainActor
+    func testRoomReplicationControllerStreamsEventLogHeadsWhenActive() async {
+        var operations: [RoomReplicationOperation] = []
+        let stateBox = MainActorBox(RoomReplicationCentralizedState(
+            sessionGeneration: 1,
+            isSignedIn: true,
+            isWorkspaceMutationBlocked: false,
+            isSessionVerified: true,
+            localRevision: 0,
+            isSyncing: false,
+            isTimerActive: false,
+            isHistoryResolutionBlocking: false,
+            eventLogActive: true,
+            eventLogEpoch: 2,
+            eventLogLastSeq: 10
+        ))
+        let tempURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("EventLogRuntimeTests-\(UUID().uuidString).json")
+        let roomStore = IrohRoomStore(fileURL: tempURL, secretStore: InMemoryRoomSecretStore())
+        let controller = RoomReplicationController(
+            mode: .centralized,
+            dependencies: .init(
+                roomStore: roomStore,
+                retryDelay: .seconds(60),
+                centralizedState: { stateBox.value },
+                workspaceSnapshot: {
+                    let s = PersistedTimerState.fresh()
+                    return .init(state: s, genesis: IrohGenesis(
+                        canonicalTimer: nil, history: [], tasks: [],
+                        durationsMs: s.settings.durationsMs, autoStartBreaks: false,
+                        selectedTaskId: nil, hlcWallMs: 0, hlcCounter: 0
+                    ))
+                },
+                revisionEvents: { AsyncThrowingStream { $0.finish() } },
+                sleep: { _ in try await Task.sleep(for: .seconds(60)) },
+                secureRandomBytes: { Data(repeating: 1, count: $0) },
+                encodeInvite: { _, _, _, _ in "" },
+                makeService: { _ in IrohReplicationService(store: roomStore, keyStore: InMemoryEndpointKeyStore(), network: .directOnly, statusHandler: { _ in }, projectionHandler: { _, _ in }) },
+                eventLogHeadEvents: { AsyncThrowingStream { $0.finish() } }
+            ),
+            eventHandler: { _ in },
+            operationHandler: { operations.append($0) }
+        )
+
+        // Stale head hint (same epoch, seq <= lastSeq) is ignored.
+        await controller.receiveEventLogHeadHint(EventLogHeadHint(logEpoch: 2, headSeq: 10))
+        XCTAssertTrue(operations.isEmpty)
+
+        // Newer head hint triggers sync.
+        await controller.receiveEventLogHeadHint(EventLogHeadHint(logEpoch: 2, headSeq: 11))
+        XCTAssertEqual(operations, [.synchronize(force: true, showsActivity: true)])
+
+        // While syncing, newer head hint coalesces follow-up instead of launching another sync.
+        stateBox.value.isSyncing = true
+        await controller.receiveEventLogHeadHint(EventLogHeadHint(logEpoch: 3, headSeq: 1))
+        XCTAssertEqual(operations.count, 1)
+        XCTAssertTrue(controller.consumeRevisionFollowUp())
+        XCTAssertFalse(controller.consumeRevisionFollowUp())
+    }
+
+    @MainActor
+    func testAppModelAdoptsSyncV2On409PullsPeerAndPushesLocalMutations() async throws {
+        let scenario = "appmodel-v2-\(UUID().uuidString)"
+        let suite = "EventLogAppModel-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer {
+            EventLogV2URLProtocol.remove(scenario)
+            defaults.removePersistentDomain(forName: suite)
+        }
+
+        let peerTask = try XCTUnwrap(FocusTask(title: "Peer Draft"))
+        let peerTaskID = peerTask.id.uuidString.lowercased()
+        let baseMs: Int64 = 1_750_000_000_000
+        let nowDate = Date(timeIntervalSince1970: 1_750_000_020)
+
+        var seed = PersistedTimerState.fresh()
+        seed.cachedUser = TestFixtures.user
+        seed.revision = 4
+        defaults.set(try JSONEncoder.api.encode(seed), forKey: PersistedStateLoader.storageKey)
+        defaults.set(ReplicationMode.centralized.rawValue, forKey: "replication-mode-v1")
+
+        var v2Calls: [[String: Any]] = []
+        let peerEvents: [[String: Any]] = [
+            [
+                "id": UUID().uuidString.lowercased(), "seq": 1, "deviceId": "peer-mac", "originSeq": 1,
+                "atMs": baseMs + 1_000, "hlcCounter": 0,
+                "action": ["type": "task.upsert", "taskId": peerTaskID, "title": "Peer Draft"],
+            ],
+            [
+                "id": UUID().uuidString.lowercased(), "seq": 2, "deviceId": "peer-mac", "originSeq": 2,
+                "atMs": baseMs + 2_000, "hlcCounter": 0,
+                "action": ["type": "task.complete", "taskId": peerTaskID, "done": true],
+            ],
+            [
+                "id": UUID().uuidString.lowercased(), "seq": 3, "deviceId": "peer-mac", "originSeq": 3,
+                "atMs": baseMs + 3_000, "hlcCounter": 0,
+                "action": ["type": "task.plan", "taskId": peerTaskID, "day": "2026-12-29", "rank": 1000, "estimate": 2],
+            ],
+            [
+                "id": UUID().uuidString.lowercased(), "seq": 4, "deviceId": "peer-mac", "originSeq": 4,
+                "atMs": baseMs + 5_000, "hlcCounter": 0,
+                "action": [
+                    "type": "timer.start", "timerId": "peer-timer-1", "phase": "focus",
+                    "plannedDurationMs": 1_500_000, "taskId": peerTaskID,
+                ],
+            ],
+        ]
+
+        let session = EventLogV2URLProtocol.session(for: scenario) { request in
+            let path = request.url?.path ?? ""
+            if path == "/api/v1/me" {
+                let body = Data("""
+                {"user":{"id":"\(TestFixtures.user.id)","email":"\(TestFixtures.user.email)","name":"\(TestFixtures.user.name)","avatarUrl":"\(TestFixtures.user.avatarUrl)"},"csrfToken":"csrf"}
+                """.utf8)
+                return (200, body)
+            }
+            if path == "/api/v1/sync" {
+                return (409, Data(#"{"error":"sync v2 required"}"#.utf8))
+            }
+            if path == "/api/v2/sync" {
+                let rawBody = EventLogV2URLProtocol.bodyData(from: request)
+                let reqObj = (try JSONSerialization.jsonObject(with: rawBody) as? [String: Any]) ?? [:]
+                v2Calls.append(reqObj)
+                if v2Calls.count == 1 {
+                    let page: [String: Any] = [
+                        "logEpoch": 1, "baseSeq": 0, "headSeq": 4,
+                        "serverTimeMs": baseMs + 10_000, "hasMore": false, "reset": false,
+                        "acks": [], "events": peerEvents,
+                    ]
+                    return (200, try JSONSerialization.data(withJSONObject: page))
+                }
+                let pushed = (reqObj["push"] as? [[String: Any]]) ?? []
+                var seq: Int64 = 4
+                var acks: [[String: Any]] = []
+                var events: [[String: Any]] = []
+                for var ev in pushed {
+                    seq += 1
+                    ev["seq"] = seq
+                    events.append(ev)
+                    acks.append(["id": ev["id"] as? String ?? "", "status": "accepted", "seq": seq])
+                }
+                let page: [String: Any] = [
+                    "logEpoch": 1, "baseSeq": 4, "headSeq": seq,
+                    "serverTimeMs": baseMs + 30_000, "hasMore": false, "reset": false,
+                    "acks": acks, "events": events,
+                ]
+                return (200, try JSONSerialization.data(withJSONObject: page))
+            }
+            return (404, Data(#"{"error":"not found"}"#.utf8))
+        }
+
+        let model = AppModel(
+            api: APIClient(session: session, keychain: StaticTokenStore()),
+            defaults: defaults,
+            alarmScheduler: RecordingAlarmScheduler(),
+            googleIdentityProvider: RecordingGoogleIdentityProvider(),
+            now: { nowDate },
+            uptime: { 100 }
+        )
+        await model.restore()
+        _ = await model.sync(force: true)
+
+        // Adoption succeeded on 409 and projected peer task, completion, plan, and running timer.
+        XCTAssertTrue(model.hasEventLogState)
+        XCTAssertEqual(v2Calls.first?["cutoverRevision"] as? Int64, 4)
+        XCTAssertEqual(model.tasks.map(\.title), ["Peer Draft"])
+        XCTAssertTrue(model.taskBoardDone.contains(peerTask.id))
+        XCTAssertEqual(model.dayPlanState.plans.first?.day, "2026-12-29")
+        XCTAssertEqual(model.activeTimer?.id, "peer-timer-1")
+        XCTAssertEqual(model.activeTimer?.status, .running)
+
+        // Act locally on peer-pulled timer and task: pause + rename (preserving done & dayPlan).
+        model.pause()
+        XCTAssertEqual(model.activeTimer?.status, .paused)
+        let renamed = await model.renameTask(id: peerTask.id, title: "Peer Shipped")
+        XCTAssertTrue(renamed)
+        let newTask = try XCTUnwrap(model.tasks.first(where: { $0.title == "Peer Shipped" }))
+        XCTAssertTrue(model.taskBoardDone.contains(newTask.id))
+        XCTAssertEqual(model.dayPlanState.plans.first?.taskId.lowercased(), newTask.id.uuidString.lowercased())
+
+        // Toggle board done + unplan in active v2.
+        model.setTaskBoardDone(false, id: newTask.id)
+        XCTAssertFalse(model.taskBoardDone.contains(newTask.id))
+        XCTAssertTrue(model.unplanTask(newTask.id))
+        XCTAssertGreaterThan(model.pendingChangeCount, 0)
+
+        // Push local v2 events and verify clean ack drain.
+        _ = await model.sync(force: true)
+        XCTAssertEqual(model.pendingChangeCount, 0)
+        let pushedActions = v2Calls.dropFirst().flatMap { ($0["push"] as? [[String: Any]]) ?? [] }
+            .compactMap { ($0["action"] as? [String: Any])?["type"] as? String }
+        XCTAssertTrue(pushedActions.contains("timer.pause"))
+        XCTAssertTrue(pushedActions.contains("task.rename"))
+        XCTAssertTrue(pushedActions.contains("task.complete"))
+        XCTAssertTrue(pushedActions.contains("task.plan"))
+    }
+}
+
+private final class EventLogV2URLProtocol: URLProtocol, @unchecked Sendable {
+    typealias Handler = (URLRequest) throws -> (Int, Data)
+    private static let header = "X-EventLogV2-Test"
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var handlers: [String: Handler] = [:]
+
+    static func session(for scenario: String, handler: @escaping Handler) -> URLSession {
+        lock.withLock { handlers[scenario] = handler }
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [EventLogV2URLProtocol.self]
+        config.httpAdditionalHeaders = [header: scenario]
+        return URLSession(configuration: config)
+    }
+
+    static func remove(_ scenario: String) {
+        lock.withLock { _ = handlers.removeValue(forKey: scenario) }
+    }
+
+    static func bodyData(from request: URLRequest) -> Data {
+        if let body = request.httpBody { return body }
+        guard let stream = request.httpBodyStream else { return Data() }
+        stream.open()
+        defer { stream.close() }
+        var data = Data()
+        var buffer = [UInt8](repeating: 0, count: 4096)
+        while stream.hasBytesAvailable {
+            let count = stream.read(&buffer, maxLength: buffer.count)
+            if count > 0 { data.append(buffer, count: count) } else { break }
+        }
+        return data
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool {
+        request.value(forHTTPHeaderField: header) != nil
+    }
+
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+
+    override func startLoading() {
+        let scenario = request.value(forHTTPHeaderField: Self.header) ?? ""
+        let handler = Self.lock.withLock { Self.handlers[scenario] }
+        guard let handler, let url = request.url else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badURL))
+            return
+        }
+        do {
+            let (status, data) = try handler(request)
+            let response = HTTPURLResponse(
+                url: url, statusCode: status, httpVersion: "HTTP/1.1",
+                headerFields: ["Content-Type": "application/json"]
+            )!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: data)
+            client?.urlProtocolDidFinishLoading(self)
+        } catch {
+            client?.urlProtocol(self, didFailWithError: error)
+        }
+    }
+}
+
+@MainActor
+private final class MainActorBox<Value> {
+    var value: Value
+    init(_ value: Value) { self.value = value }
+}
+
+private final class InMemoryEndpointKeyStore: IrohEndpointKeyStoring, @unchecked Sendable {
+    var key: Data?
+    func load() throws -> Data? { key }
+    func save(_ key: Data) throws { self.key = key }
+}
+
+private final class InMemoryRoomSecretStore: IrohRoomSecretStoring, @unchecked Sendable {
+    var secrets: [String: Data] = [:]
+    func load(roomID: String) throws -> Data? { secrets[roomID] }
+    func save(_ secret: Data, roomID: String) throws { secrets[roomID] = secret }
+    func delete(roomID: String) throws { secrets.removeValue(forKey: roomID) }
+    func accountDeletionAccounts() throws -> [String] { Array(secrets.keys) }
+    func deleteAccount(named account: String) throws { secrets.removeValue(forKey: account) }
+}
