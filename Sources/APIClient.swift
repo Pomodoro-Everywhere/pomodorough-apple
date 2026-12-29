@@ -181,6 +181,67 @@ actor APIClient: LogoutRevoking, LogoutSessionDetaching {
         }
     }
 
+    func syncV2(body: Data) async throws -> TimedHTTPResponse<Data> {
+        var request = URLRequest(url: baseURL.appending(path: "/api/v2/sync"))
+        request.httpMethod = "POST"
+        request.httpBody = body
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("Bearer \(try await validAccessToken())", forHTTPHeaderField: "Authorization")
+        let requestWall = wallNow()
+        let requestUptime = uptime()
+        let (data, response) = try await session.data(for: request)
+        let responseUptime = uptime()
+        guard let http = response as? HTTPURLResponse else { throw AppError.invalidResponse }
+        guard (200..<300).contains(http.statusCode) else {
+            if http.statusCode == 401 { throw AppError.unauthorized }
+            let message = (try? JSONDecoder.api.decode(APIError.self, from: data).error)
+                ?? "Request failed (\(http.statusCode))."
+            if http.statusCode == 409 { throw AppError.conflict(message) }
+            throw AppError.server(message)
+        }
+        return TimedHTTPResponse(
+            value: data,
+            requestWall: requestWall,
+            requestUptime: requestUptime,
+            responseUptime: responseUptime
+        )
+    }
+
+    func eventLogHeadEvents() async throws -> AsyncThrowingStream<EventLogHeadHint, Error> {
+        var request = URLRequest(url: baseURL.appending(path: "/api/v2/stream"))
+        request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
+        request.setValue("Bearer \(try await validAccessToken())", forHTTPHeaderField: "Authorization")
+        let streamRequest = request
+        let session = self.session
+        return AsyncThrowingStream<EventLogHeadHint, Error>(bufferingPolicy: .bufferingNewest(1)) { continuation in
+            let task = Task {
+                do {
+                    let (bytes, response) = try await session.bytes(for: streamRequest)
+                    guard let http = response as? HTTPURLResponse else { throw AppError.invalidResponse }
+                    if http.statusCode == 401 { throw AppError.unauthorized }
+                    guard RevisionStreamResponse.isValid(
+                        statusCode: http.statusCode,
+                        contentType: http.value(forHTTPHeaderField: "Content-Type")
+                    ) else {
+                        throw AppError.server("Invalid event log stream response (\(http.statusCode)).")
+                    }
+                    var decoder = SSEEventLogHeadDecoder()
+                    for try await byte in bytes {
+                        try Task.checkCancellation()
+                        if let hint = try decoder.consume(byte: byte) {
+                            continuation.yield(hint)
+                        }
+                    }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
     func revisionEvents() async throws -> AsyncThrowingStream<Int64, Error> {
         var request = URLRequest(url: baseURL.appending(path: "/api/v1/stream"))
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")

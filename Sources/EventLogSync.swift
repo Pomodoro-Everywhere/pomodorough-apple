@@ -1,5 +1,49 @@
 import Foundation
 
+struct PersistedEventLogState: Codable, Equatable, Sendable {
+    var ownerID: String?
+    var active: Bool
+    var cutoverRevision: Int64?
+    var deviceID: String
+    var logEpoch: Int64
+    var lastSeq: Int64
+    var nextOriginSeq: Int64
+    var maxAtMs: Int64
+    var snapshotJSON: String?
+    var syncedEventsJSON: String
+    var pendingEventsJSON: String
+    var peerCursorsJSON: String
+
+    var pendingEventCount: Int {
+        guard let data = pendingEventsJSON.data(using: .utf8),
+              let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return 0
+        }
+        return dict.count
+    }
+
+    static func initial(
+        ownerID: String?,
+        deviceID: String,
+        cutoverRevision: Int64
+    ) -> Self {
+        Self(
+            ownerID: ownerID,
+            active: false,
+            cutoverRevision: cutoverRevision,
+            deviceID: deviceID,
+            logEpoch: 1,
+            lastSeq: 0,
+            nextOriginSeq: 1,
+            maxAtMs: 0,
+            snapshotJSON: nil,
+            syncedEventsJSON: "{}",
+            pendingEventsJSON: "{}",
+            peerCursorsJSON: "{}"
+        )
+    }
+}
+
 /// Unified append-only event log sync engine shared by HTTP Sync v2 and Iroh v3.
 /// All deterministic reduction, compaction, CRDT snapshot joins, and peer delta
 /// plans delegate directly to `pomodorough-core`.
@@ -41,6 +85,49 @@ final class EventLogSyncEngine {
     init(deviceID: String, coreCall: @escaping CoreCall) {
         self.deviceID = deviceID
         self.coreCall = coreCall
+    }
+
+    init(persisted: PersistedEventLogState, coreCall: @escaping CoreCall) throws {
+        self.deviceID = persisted.deviceID
+        self.coreCall = coreCall
+        self.logEpoch = persisted.logEpoch
+        self.lastSeq = persisted.lastSeq
+        self.nextOriginSeq = persisted.nextOriginSeq
+        self.maxAtMs = persisted.maxAtMs
+        if let rawSnap = persisted.snapshotJSON {
+            self.snapshot = try Self.decodeObject(rawSnap)
+        }
+        self.syncedEvents = try Self.decodeEventMap(persisted.syncedEventsJSON)
+        self.pendingEvents = try Self.decodeEventMap(persisted.pendingEventsJSON)
+        self.peerCursors = try Self.decodePeerCursors(persisted.peerCursorsJSON)
+    }
+
+    func persistedState(
+        ownerID: String?,
+        active: Bool,
+        cutoverRevision: Int64?
+    ) throws -> PersistedEventLogState {
+        let snapJSON = try snapshot.map { try Self.encodeJSON($0) }
+        let syncedJSON = try Self.encodeJSON(syncedEvents)
+        let pendingJSON = try Self.encodeJSON(pendingEvents)
+        let peersDict: [String: Any] = peerCursors.mapValues { cursor in
+            ["vectorClock": cursor.vectorClock, "lastSeenAtMs": cursor.lastSeenAtMs]
+        }
+        let peersJSON = try Self.encodeJSON(peersDict)
+        return PersistedEventLogState(
+            ownerID: ownerID,
+            active: active,
+            cutoverRevision: active ? nil : cutoverRevision,
+            deviceID: deviceID,
+            logEpoch: logEpoch,
+            lastSeq: lastSeq,
+            nextOriginSeq: nextOriginSeq,
+            maxAtMs: maxAtMs,
+            snapshotJSON: snapJSON,
+            syncedEventsJSON: syncedJSON,
+            pendingEventsJSON: pendingJSON,
+            peerCursorsJSON: peersJSON
+        )
     }
 
     var syncedEventCount: Int { syncedEvents.count }
@@ -319,5 +406,39 @@ final class EventLogSyncEngine {
         if let n = value as? Int { return Int64(n) }
         if let n = value as? NSNumber { return n.int64Value }
         return fallback
+    }
+
+    private static func encodeJSON(_ object: Any) throws -> String {
+        let data = try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    private static func decodeObject(_ json: String) throws -> [String: Any] {
+        guard let object = try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any] else {
+            throw NSError(domain: "EventLogSyncEngine", code: 2, userInfo: [NSLocalizedDescriptionKey: "Invalid event log JSON object"])
+        }
+        return object
+    }
+
+    private static func decodeEventMap(_ json: String) throws -> [String: [String: Any]] {
+        let object = try decodeObject(json)
+        var result: [String: [String: Any]] = [:]
+        for (key, value) in object {
+            if let ev = value as? [String: Any] { result[key] = ev }
+        }
+        return result
+    }
+
+    private static func decodePeerCursors(_ json: String) throws -> [String: PeerCursor] {
+        let object = try decodeObject(json)
+        var result: [String: PeerCursor] = [:]
+        for (peerID, value) in object {
+            guard let dict = value as? [String: Any] else { continue }
+            result[peerID] = PeerCursor(
+                vectorClock: parseClock(dict["vectorClock"]),
+                lastSeenAtMs: int64(dict["lastSeenAtMs"])
+            )
+        }
+        return result
     }
 }

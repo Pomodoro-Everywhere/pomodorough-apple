@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		009006511BFF306B1BAD69BC /* EventLogRuntimeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FE60909BB8838AD90724821 /* EventLogRuntimeTests.swift */; };
 		00A4F32ED6E2003ED2F55FAA /* SynchronizationWireModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 16444CB19AC72DC69EBB6F7F /* SynchronizationWireModels.swift */; };
 		00AD6496776C9D03980262FE /* UserFacingFailure.swift in Sources */ = {isa = PBXBuildFile; fileRef = EACDA800B1B7890AB5068FB5 /* UserFacingFailure.swift */; };
 		00B2E3403AAB6EED6F233A62 /* AuthenticatedFrameCodec.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8670C2C7F8AF4EEAE3353884 /* AuthenticatedFrameCodec.swift */; };
@@ -285,6 +286,7 @@
 		485A35A30D9CBE5B4716DDED /* PermissionIntroductionCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9365C061D3DC88DA100565B2 /* PermissionIntroductionCard.swift */; };
 		487DF4813A7E1241DE089C1C /* LegacyMigrationDurabilityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EA9D8F351248CDEAAFCD570 /* LegacyMigrationDurabilityTests.swift */; };
 		4920077349905F48B6632A0C /* SilentTestApplication.swift in Sources */ = {isa = PBXBuildFile; fileRef = F774A7A58BBFDBAC4FCBA91C /* SilentTestApplication.swift */; };
+		495151B07DCF0A93C93509DF /* EventLogRuntime.swift in Sources */ = {isa = PBXBuildFile; fileRef = 361DC9667E7F77D33E47B7E3 /* EventLogRuntime.swift */; };
 		49528FACBE3B9C70ACFB0C0C /* TestAudioSuppressionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6FAABEB7E3B87D32B52C5768 /* TestAudioSuppressionTests.swift */; };
 		49A9750BDE87066C71060E1A /* TopLevelJSONMemberScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 010CE5464F7E72491B75D51D /* TopLevelJSONMemberScanner.swift */; };
 		49CC1764939F68D7C8A5B6CF /* UserFacingFailure.swift in Sources */ = {isa = PBXBuildFile; fileRef = EACDA800B1B7890AB5068FB5 /* UserFacingFailure.swift */; };
@@ -801,6 +803,7 @@
 		CA4114D0CA415E72379BA5D0 /* CanonicalRecordCodec.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2647022289DC63027ACC0CCD /* CanonicalRecordCodec.swift */; };
 		CAD0801C8714EB780B81D20D /* MacOSDestinationState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A362BE38375DB44BAC5C851 /* MacOSDestinationState.swift */; };
 		CAFAF05CF473357E46BBCE21 /* JoinIrohRoomView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27A1C76FDED66E83942D625F /* JoinIrohRoomView.swift */; };
+		CB34D3D74FF79EBD7BBA370D /* EventLogRuntime.swift in Sources */ = {isa = PBXBuildFile; fileRef = 361DC9667E7F77D33E47B7E3 /* EventLogRuntime.swift */; };
 		CB7EFCD79A0DFB2D85A283DE /* CoreCapabilitiesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35AE621F5B11F3B28B1AB262 /* CoreCapabilitiesTests.swift */; };
 		CB89EE8F88949BD320CE9224 /* TimerHingeLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1BF3F7FED0E32F32A493364 /* TimerHingeLayout.swift */; };
 		CBD6A118EB50CD13A585FD53 /* ServicePatternCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2FE6D3C420FC1AB911E53262 /* ServicePatternCard.swift */; };
@@ -868,6 +871,7 @@
 		D940C25A54A492D48B5750E6 /* DialSpec.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51393EFE4E866966D3B25A48 /* DialSpec.swift */; };
 		D9748460069EA29BC8F5E723 /* PersistedStateDecouplingCompatibilityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 22D5557D0263C4F6B68C9B28 /* PersistedStateDecouplingCompatibilityTests.swift */; };
 		D9D9E794D030AEC2A82F0C8C /* TimerAlertCopy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00011363C587DE092B12AB26 /* TimerAlertCopy.swift */; };
+		DA14847D31BC8FDEFEBD0853 /* EventLogRuntime.swift in Sources */ = {isa = PBXBuildFile; fileRef = 361DC9667E7F77D33E47B7E3 /* EventLogRuntime.swift */; };
 		DA1DFD591E18C291AB2CBC36 /* CORE_SHA256 in Resources */ = {isa = PBXBuildFile; fileRef = F25AD6E967BEF51C57828124 /* CORE_SHA256 */; };
 		DA25B45234B060F2A1654553 /* TimerAlarmScheduler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6FCD013ABB0FD83204A7E89B /* TimerAlarmScheduler.swift */; };
 		DA28BEF5156DA29EBD6B31BE /* ProjectionDeltaModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = F030E96114DF984C221462F8 /* ProjectionDeltaModels.swift */; };
@@ -908,6 +912,7 @@
 		E1AE63424FA3C7DAB04B27C3 /* CanonicalTimerStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = B076E9C950EE41EA67F0F11C /* CanonicalTimerStatus.swift */; };
 		E1CBBFBC39FD9FC93CC36394 /* AccountLifecycleController.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7153AF2C965F64F578C6007 /* AccountLifecycleController.swift */; };
 		E26B237BB09C48CF4C1741AD /* LaunchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A06BAAC59FEFFB625D50DE7 /* LaunchView.swift */; };
+		E31E422BC93121056F41F916 /* EventLogRuntimeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FE60909BB8838AD90724821 /* EventLogRuntimeTests.swift */; };
 		E33DA488DB150FCF34244E13 /* SyncNowAvailability.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64AB119C192E4349E3E09FCD /* SyncNowAvailability.swift */; };
 		E36FC5A38CB3A63556554C32 /* DialFace.swift in Sources */ = {isa = PBXBuildFile; fileRef = 38E2B967974C1E80FDE7E8EE /* DialFace.swift */; };
 		E3CD4177749EFC06B167CBCC /* SyncNowAvailability.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64AB119C192E4349E3E09FCD /* SyncNowAvailability.swift */; };
@@ -1209,6 +1214,7 @@
 		32C8F70F04CF4190449988B8 /* PomodoroughAccountFailureUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PomodoroughAccountFailureUITests.swift; sourceTree = "<group>"; };
 		353DCF659D4CD2AED9A982D5 /* DialFacePinningTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DialFacePinningTests.swift; sourceTree = "<group>"; };
 		35AE621F5B11F3B28B1AB262 /* CoreCapabilitiesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoreCapabilitiesTests.swift; sourceTree = "<group>"; };
+		361DC9667E7F77D33E47B7E3 /* EventLogRuntime.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EventLogRuntime.swift; sourceTree = "<group>"; };
 		363A28EC8F3C243326CB0790 /* RoomReplicationController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoomReplicationController.swift; sourceTree = "<group>"; };
 		36A8F361E21D197A0C56D2CA /* NetworkSectionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetworkSectionView.swift; sourceTree = "<group>"; };
 		36F1FC5A347AA00A19674724 /* StepperSymbolContrastTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StepperSymbolContrastTests.swift; sourceTree = "<group>"; };
@@ -1280,6 +1286,7 @@
 		5EE0BE15808D40688AA4A739 /* HistoryConflictPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryConflictPreview.swift; sourceTree = "<group>"; };
 		5EE96CC08C9D010F5D2E128E /* DurationRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DurationRow.swift; sourceTree = "<group>"; };
 		5F6365088C2B4077310E5363 /* FocusAssignmentTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusAssignmentTests.swift; sourceTree = "<group>"; };
+		5FE60909BB8838AD90724821 /* EventLogRuntimeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EventLogRuntimeTests.swift; sourceTree = "<group>"; };
 		61166124043BFC7F9CEC2559 /* TaskDeletionAccountPathTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskDeletionAccountPathTests.swift; sourceTree = "<group>"; };
 		62BA0068CD123489FC3F270A /* StartFocusAppIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StartFocusAppIntent.swift; sourceTree = "<group>"; };
 		63400BB89C392A4C2170FC44 /* R48AP01TestHelpers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = R48AP01TestHelpers.swift; sourceTree = "<group>"; };
@@ -1622,6 +1629,7 @@
 				AA85A790318D7A25D9A015D7 /* DefaultStorageLocation.swift */,
 				CAE5D53E748CC7E48E3DE096 /* DeviceRole.swift */,
 				76B4E10455836284E890A966 /* DiagnosticPrivacy.swift */,
+				361DC9667E7F77D33E47B7E3 /* EventLogRuntime.swift */,
 				0858B106D4B037DBCC0F308C /* EventLogSync.swift */,
 				C0EE56FBA543A7C8B926B2DD /* FlowModePreference.swift */,
 				7109E60D45AB8C0078CCDC24 /* FocusAssignment.swift */,
@@ -1765,6 +1773,7 @@
 				353DCF659D4CD2AED9A982D5 /* DialFacePinningTests.swift */,
 				F7E6FC234618D1E693120811 /* DialSpecTests.swift */,
 				892DC0B55C024D0E015AC5F6 /* DisplayDivisionAvoidanceTests.swift */,
+				5FE60909BB8838AD90724821 /* EventLogRuntimeTests.swift */,
 				8DABD3D54FFDC1BF5206BE5E /* EventLogSyncTests.swift */,
 				324A6890F8067CBABD370C2F /* FlowModeAndIrohV2Tests.swift */,
 				5F6365088C2B4077310E5363 /* FocusAssignmentTests.swift */,
@@ -2654,6 +2663,7 @@
 				122399397FC14EB67F811226 /* DialFacePinningTests.swift in Sources */,
 				6E478C92D5BBA3F99FC6AB20 /* DialSpecTests.swift in Sources */,
 				645F7278269DEB7F391151A7 /* DisplayDivisionAvoidanceTests.swift in Sources */,
+				E31E422BC93121056F41F916 /* EventLogRuntimeTests.swift in Sources */,
 				6B6A33FC4DF4CF57117D4462 /* EventLogSyncTests.swift in Sources */,
 				B7ED55FA77430C2D0744A35A /* FlowModeAndIrohV2Tests.swift in Sources */,
 				F9785CFFDF38E32E36D59DF4 /* FocusAssignmentTests.swift in Sources */,
@@ -2833,6 +2843,7 @@
 				2F496FD2126D034E0DF38D70 /* DialFacePinningTests.swift in Sources */,
 				1CCCFD11A6D0FC61FECD414A /* DialSpecTests.swift in Sources */,
 				FCE2B6EB7EBFD8CFE2A1E207 /* DisplayDivisionAvoidanceTests.swift in Sources */,
+				009006511BFF306B1BAD69BC /* EventLogRuntimeTests.swift in Sources */,
 				A5CD18BD9726A68E1C52FFE1 /* EventLogSyncTests.swift in Sources */,
 				62029BDA8B6580034B7B9359 /* FlowModeAndIrohV2Tests.swift in Sources */,
 				7EABB3FEA619D960BEE15BD7 /* FocusAssignmentTests.swift in Sources */,
@@ -3064,6 +3075,7 @@
 				6EB33A2C61F08293B9680E07 /* DurationRow.swift in Sources */,
 				3546DB83BA987246ED2FB6AF /* EndpointIdentity.swift in Sources */,
 				A6F5CDE17AF8C7E6F5CEE51E /* ErrorMessageAlert.swift in Sources */,
+				CB34D3D74FF79EBD7BBA370D /* EventLogRuntime.swift in Sources */,
 				581209796B2A57F243F06CA2 /* EventLogSync.swift in Sources */,
 				FA0591B1F7957576E0B8ACD6 /* FlowModePreference.swift in Sources */,
 				5D216CE2F6F549F486AECE58 /* FocusAssignment.swift in Sources */,
@@ -3286,6 +3298,7 @@
 				7C5EDEBAB77DCC4B5433CBB0 /* DurationRow.swift in Sources */,
 				974557FD0BF2C9B3C535AD39 /* EndpointIdentity.swift in Sources */,
 				45AF667A01EDCDAEA57638DD /* ErrorMessageAlert.swift in Sources */,
+				495151B07DCF0A93C93509DF /* EventLogRuntime.swift in Sources */,
 				1DFD3B8A59BA49655294391B /* EventLogSync.swift in Sources */,
 				26BCB9FA951CCD89619D7EFF /* FlowModePreference.swift in Sources */,
 				9A5FA123DAB6FB98DD6E6A1E /* FocusAssignment.swift in Sources */,
@@ -3500,6 +3513,7 @@
 				DF790A0760CEBDD5E3D9E8EE /* DurationRow.swift in Sources */,
 				326E80EAF8E7EF503296DB33 /* EndpointIdentity.swift in Sources */,
 				97997712897037A880167B57 /* ErrorMessageAlert.swift in Sources */,
+				DA14847D31BC8FDEFEBD0853 /* EventLogRuntime.swift in Sources */,
 				C7A391E1BA08F837F4C8A017 /* EventLogSync.swift in Sources */,
 				AAACE7E725A03BB0A293A0B5 /* FlowModePreference.swift in Sources */,
 				5F97BBB4CE7CEA4583FF4518 /* FocusAssignment.swift in Sources */,

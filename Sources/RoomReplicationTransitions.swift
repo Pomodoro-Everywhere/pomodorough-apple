@@ -15,6 +15,9 @@ struct RoomReplicationCentralizedState: Equatable, Sendable {
     var isSyncing: Bool
     let isTimerActive: Bool
     let isHistoryResolutionBlocking: Bool
+    var eventLogActive: Bool = false
+    var eventLogEpoch: Int64 = 1
+    var eventLogLastSeq: Int64 = 0
 }
 
 struct RoomReplicationWorkspaceSnapshot: Equatable, Sendable {
