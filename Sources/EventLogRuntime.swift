@@ -253,7 +253,7 @@ enum EventLogRuntime {
         coreCall: @escaping EventLogSyncEngine.CoreCall,
         nowMs: Int64
     ) throws -> EventLogReduceProjection? {
-        guard let persisted = state.eventLogState else { return nil }
+        guard let persisted = state.eventLogState, persisted.active else { return nil }
         let engine = try EventLogSyncEngine(persisted: persisted, coreCall: coreCall)
         let raw = try engine.reduce(nowMs: max(nowMs, engine.maxAtMs, 1))
         return try decodeProjection(raw)

@@ -3647,10 +3647,9 @@ final class AppModel {
         installPreparedPublication(publication)
         installEventLogBoardProjection(completions: outcome.taskCompletions, plans: outcome.taskPlans)
         reconcileAlarm(from: previousTimer, to: activeTimer, at: effectivePhysicalNow() ?? now())
+        applyCoordinatorPublication(accountSessionCoordinator.markSyncSucceeded())
         if !outcome.rejectedIDs.isEmpty {
             conflictMessage = String(localized: "Server rejected \(outcome.rejectedIDs.count) queued changes.")
-        } else {
-            applyCoordinatorPublication(accountSessionCoordinator.markSyncSucceeded())
         }
         errorMessage = nil
         foregroundSyncPending = false
