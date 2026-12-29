@@ -507,7 +507,8 @@ enum EventLogRuntime {
     ) throws {
         var cursor = baseSeq
         for ev in (page["events"] as? [[String: Any]]) ?? [] {
-            guard let seq = strictInt64(ev["seq"]), seq >= 1, seq <= headSeq,
+            guard let id = ev["id"] as? String, !id.isEmpty,
+                  let seq = strictInt64(ev["seq"]), seq >= 1, seq <= headSeq,
                   seq > cursor || (hasSnap && seq <= baseSeq) else {
                 throw AppError.invalidResponse
             }

@@ -611,6 +611,17 @@ final class EventLogRuntimeTests: XCTestCase {
             "acks": [], "events": [],
         ]
         XCTAssertThrowsError(try EventLogRuntime.validatePage(missingResetSnap, request: request))
+
+        // Event missing string id must be rejected before engine application.
+        let missingEventID: [String: Any] = [
+            "logEpoch": 1, "baseSeq": 0, "headSeq": 2,
+            "serverTimeMs": 1_750_000_000_000, "hasMore": false, "reset": false,
+            "acks": [], "events": [
+                ["seq": 1, "deviceId": "peer", "originSeq": 1, "atMs": 1_750_000_000_000, "action": ["type": "pref.autoStart", "enabled": true]],
+                ["id": "ev-2", "seq": 2, "deviceId": "peer", "originSeq": 2, "atMs": 1_750_000_001_000, "action": ["type": "pref.autoStart", "enabled": false]],
+            ],
+        ]
+        XCTAssertThrowsError(try EventLogRuntime.validatePage(missingEventID, request: request))
     }
 
     @MainActor

@@ -3646,6 +3646,7 @@ final class AppModel {
         reanchorPhysicalClock(from: clockSample)
         installPreparedPublication(publication)
         installEventLogBoardProjection(completions: outcome.taskCompletions, plans: outcome.taskPlans)
+        watchSync.push()
         reconcileAlarm(from: previousTimer, to: activeTimer, at: effectivePhysicalNow() ?? now())
         applyCoordinatorPublication(accountSessionCoordinator.markSyncSucceeded())
         if !outcome.rejectedIDs.isEmpty {
@@ -4128,6 +4129,7 @@ final class AppModel {
         replicationMode = target
         defaults.set(target.rawValue, forKey: Self.replicationModeKey)
         adoptRoomWorkspace(state)
+        if hasEventLogState { restoreEventLogBoardProjection() }
         guard persist() else {
             errorMessage = conflictMessage
             return
@@ -4168,6 +4170,7 @@ final class AppModel {
             }
         }
         adoptRoomWorkspace(state)
+        if hasEventLogState { restoreEventLogBoardProjection() }
         if !uncapturedPreRoomPlans.isEmpty {
             for edit in uncapturedPreRoomPlans {
                 dayPlanState.pendingEdits[edit.taskId.lowercased()] = edit
@@ -4311,6 +4314,7 @@ final class AppModel {
         replicationMode = .iroh
         defaults.set(ReplicationMode.iroh.rawValue, forKey: Self.replicationModeKey)
         adoptRoomWorkspace(state)
+        if hasEventLogState { restoreEventLogBoardProjection() }
         roomInvite = nil
         errorMessage = nil
         return true
@@ -4372,6 +4376,7 @@ final class AppModel {
         defaults.set(ReplicationMode.offline.rawValue, forKey: Self.replicationModeKey)
         roomInvite = nil
         adoptRoomWorkspace(state)
+        if hasEventLogState { restoreEventLogBoardProjection() }
         guard persist() else {
             errorMessage = conflictMessage
             return
@@ -4680,6 +4685,7 @@ final class AppModel {
         guard let completions = transition.eventLogTaskCompletions,
               let plans = transition.eventLogTaskPlans else { return }
         installEventLogBoardProjection(completions: completions, plans: plans)
+        watchSync.push()
     }
 
     private func applyLocalWorkspaceMutation(
