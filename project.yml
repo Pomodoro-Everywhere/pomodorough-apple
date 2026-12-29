@@ -158,6 +158,11 @@ targets:
         NSAlarmKitUsageDescription: Pomodorough schedules alarms so completed focus sessions and breaks alert you even when the app is not open.
         NSSupportsLiveActivities: true
         NSLocalNetworkUsageDescription: Pomodorough uses your local network to connect directly to trusted Iroh room peers.
+        UIBackgroundModes:
+          - fetch
+          - remote-notification
+        BGTaskSchedulerPermittedIdentifiers:
+          - me.egigoka.pomodorough.sync-refresh
         CFBundleURLTypes:
           - CFBundleURLSchemes:
               - pomodorough
