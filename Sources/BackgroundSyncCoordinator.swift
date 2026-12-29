@@ -12,22 +12,22 @@ final class BackgroundSyncCoordinator {
     static let refreshTaskIdentifier = "me.egigoka.pomodorough.sync-refresh"
     private static let logger = Logger(subsystem: "me.egigoka.pomodorough", category: "BackgroundSync")
     private let syncHandler: @MainActor () async -> Bool
+    private var hasRegistered = false
 
     init(syncHandler: @escaping @MainActor () async -> Bool) {
         self.syncHandler = syncHandler
     }
 
-    func registerBackgroundTasks() {
+    @discardableResult
+    func registerBackgroundTasks() -> Bool {
+        guard !hasRegistered else { return true }
         #if os(iOS)
-        BGTaskScheduler.shared.register(forTaskWithIdentifier: Self.refreshTaskIdentifier, using: nil) { task in
-            guard let refresh = task as? BGAppRefreshTask else {
-                task.setTaskCompleted(success: false)
-                return
-            }
-            Task { @MainActor in
-                await self.handleAppRefresh(refresh)
-            }
-        }
+        let ok = Self.registerRefreshTask(coordinator: self)
+        hasRegistered = ok
+        return ok
+        #else
+        hasRegistered = true
+        return true
         #endif
     }
 
@@ -113,12 +113,24 @@ final class BackgroundSyncCoordinator {
     }
 
     #if os(iOS)
-    private func handleAppRefresh(_ task: BGAppRefreshTask) async {
-        scheduleNextBackgroundSync()
-        let syncTask = Task { @MainActor in await self.syncHandler() }
-        task.expirationHandler = { syncTask.cancel() }
-        let succeeded = await syncTask.value
-        task.setTaskCompleted(success: succeeded)
+    // Nonisolated so BGTaskScheduler's background-queue launchHandler never trips Swift 6 MainActor checks.
+    private nonisolated static func registerRefreshTask(coordinator: BackgroundSyncCoordinator) -> Bool {
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: refreshTaskIdentifier, using: nil) { task in
+            guard let refresh = task as? BGAppRefreshTask else {
+                task.setTaskCompleted(success: false)
+                return
+            }
+            let completion = BackgroundTaskCompletion(refresh)
+            let work = Task { @MainActor in
+                coordinator.scheduleNextBackgroundSync()
+                let succeeded = await coordinator.syncHandler()
+                completion.finish(success: succeeded && !Task.isCancelled)
+            }
+            refresh.expirationHandler = {
+                work.cancel()
+                completion.finish(success: false)
+            }
+        }
     }
     #endif
 
@@ -129,12 +141,41 @@ final class BackgroundSyncCoordinator {
         payload: [String: Any],
         session: URLSession
     ) async {
-        guard let body = try? JSONSerialization.data(withJSONObject: payload) else { return }
-        var request = URLRequest(url: url)
-        request.httpMethod = method
-        request.httpBody = body
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
-        _ = try? await session.data(for: request)
+        do {
+            let body = try JSONSerialization.data(withJSONObject: payload)
+            var request = URLRequest(url: url)
+            request.httpMethod = method
+            request.httpBody = body
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
+            let (_, response) = try await session.data(for: request)
+            if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+                Self.logger.warning("Background endpoint \(url.path, privacy: .public) returned \(http.statusCode)")
+            }
+        } catch {
+            Self.logger.warning("Background endpoint \(url.path, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
+        }
     }
 }
+
+#if os(iOS)
+private final class BackgroundTaskCompletion: @unchecked Sendable {
+    private let lock = NSLock()
+    private var completed = false
+    private let task: BGAppRefreshTask
+
+    init(_ task: BGAppRefreshTask) {
+        self.task = task
+    }
+
+    func finish(success: Bool) {
+        lock.lock()
+        let shouldFinish = !completed
+        completed = true
+        lock.unlock()
+        if shouldFinish {
+            task.setTaskCompleted(success: success)
+        }
+    }
+}
+#endif

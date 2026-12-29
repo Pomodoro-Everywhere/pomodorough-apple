@@ -211,14 +211,19 @@ final class EventLogSyncEngine {
     }
 
     func applySyncResponse(_ response: [String: Any]) -> ApplyOutcome {
+        (try? applySyncResponseChecked(response))
+            ?? ApplyOutcome(rejectedIDs: [], hasMore: false, headSeq: lastSeq)
+    }
+
+    func applySyncResponseChecked(_ response: [String: Any]) throws -> ApplyOutcome {
         let input: [String: Any] = [
             "state": exportCoreState(),
             "response": normalizeResponseForCore(response),
         ]
-        guard let out = try? callCore("eventLog.engine.applySyncResponse.v1", input: input),
-              let nextState = out["state"] as? [String: Any],
+        let out = try callCore("eventLog.engine.applySyncResponse.v1", input: input)
+        guard let nextState = out["state"] as? [String: Any],
               let outcome = out["outcome"] as? [String: Any] else {
-            return ApplyOutcome(rejectedIDs: [], hasMore: false, headSeq: lastSeq)
+            throw AppError.invalidResponse
         }
         importCoreState(nextState)
         let rejectedList = (outcome["rejected"] as? [[String: Any]]) ?? []

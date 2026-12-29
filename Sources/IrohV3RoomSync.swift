@@ -6,6 +6,7 @@ enum IrohV3Protocol {
     static let alpn = "me.egigoka.pomodorough/sync/3"
     static let version = 3
     static let invitePrefix = "pomodorough3."
+    static let maxSafeInteger: UInt64 = 9_007_199_254_740_991
     private static let frameDomain = Data("pomodorough-iroh-frame-v3\0".utf8)
     private static let maxFrameBytes = 16 * 1024 * 1024
 
@@ -18,7 +19,9 @@ enum IrohV3Protocol {
     }
 
     static func encodeEpochFrame(secret: Data, keyEpoch: UInt64, payload: [String: Any]) throws -> Data {
-        guard secret.count == 32, keyEpoch >= 1 else { throw AppError.invalidResponse }
+        guard secret.count == 32, keyEpoch >= 1, keyEpoch <= maxSafeInteger else {
+            throw AppError.invalidResponse
+        }
         let body = try JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])
         guard !body.isEmpty, body.count <= maxFrameBytes else { throw AppError.invalidResponse }
         var sizeBE = UInt32(body.count).bigEndian
@@ -29,7 +32,9 @@ enum IrohV3Protocol {
     }
 
     static func decodeEpochFrame(_ frame: Data, secret: Data, keyEpoch: UInt64) throws -> [String: Any] {
-        guard secret.count == 32, keyEpoch >= 1, frame.count >= 36 else { throw AppError.invalidResponse }
+        guard secret.count == 32, keyEpoch >= 1, keyEpoch <= maxSafeInteger, frame.count >= 36 else {
+            throw AppError.invalidResponse
+        }
         let size = frame.prefix(4).reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
         guard size >= 1, Int(size) <= maxFrameBytes, frame.count == 36 + Int(size) else {
             throw AppError.invalidResponse
@@ -45,8 +50,10 @@ enum IrohV3Protocol {
     }
 
     static func createInvite(_ invite: InviteV3) throws -> String {
-        guard !invite.roomID.isEmpty, invite.keyEpoch >= 1, invite.roomSecret.count == 32,
-              invite.endpointTicket.hasPrefix("endpoint") else { throw AppError.invalidResponse }
+        guard !invite.roomID.isEmpty, invite.keyEpoch >= 1, invite.keyEpoch <= maxSafeInteger,
+              invite.roomSecret.count == 32, invite.endpointTicket.hasPrefix("endpoint") else {
+            throw AppError.invalidResponse
+        }
         var obj: [String: Any] = [
             "v": version,
             "roomId": invite.roomID,
@@ -63,9 +70,9 @@ enum IrohV3Protocol {
         guard value.hasPrefix(invitePrefix),
               let raw = base64URLDecode(String(value.dropFirst(invitePrefix.count))),
               let obj = try JSONSerialization.jsonObject(with: raw) as? [String: Any],
-              (obj["v"] as? Int) == version,
+              strictUInt64(obj["v"]) == UInt64(version),
               let roomID = obj["roomId"] as? String, !roomID.isEmpty,
-              let epochNum = obj["keyEpoch"] as? NSNumber, epochNum.uint64Value >= 1,
+              let keyEpoch = strictUInt64(obj["keyEpoch"]), keyEpoch >= 1, keyEpoch <= maxSafeInteger,
               let ticket = obj["endpointTicket"] as? String, ticket.hasPrefix("endpoint"),
               let secretStr = obj["roomSecret"] as? String,
               let secret = base64URLDecode(secretStr), secret.count == 32 else {
@@ -73,11 +80,18 @@ enum IrohV3Protocol {
         }
         return InviteV3(
             roomID: roomID,
-            keyEpoch: epochNum.uint64Value,
+            keyEpoch: keyEpoch,
             roomName: obj["roomName"] as? String,
             endpointTicket: ticket,
             roomSecret: secret
         )
+    }
+
+    static func strictUInt64(_ raw: Any?) -> UInt64? {
+        guard let num = raw as? NSNumber, CFGetTypeID(num) != CFBooleanGetTypeID() else { return nil }
+        let dbl = num.doubleValue
+        guard dbl.isFinite, dbl >= 0, dbl == floor(dbl), dbl <= Double(maxSafeInteger) else { return nil }
+        return UInt64(dbl)
     }
 
     static func base64URLEncode(_ data: Data) -> String {
@@ -139,7 +153,7 @@ final class IrohV3RoomSession {
     }
 
     var roomID: String { (membership["roomId"] as? String) ?? "" }
-    var keyEpoch: UInt64 { (membership["keyEpoch"] as? NSNumber)?.uint64Value ?? 1 }
+    var keyEpoch: UInt64 { IrohV3Protocol.strictUInt64(membership["keyEpoch"]) ?? 1 }
 
     func authorizePeer(_ peerID: String, keyEpoch peerEpoch: UInt64) throws -> Bool {
         let out = try callCore("iroh.authorizePeer.v1", [
@@ -155,16 +169,24 @@ final class IrohV3RoomSession {
 
     func handleHelloFrame(peerID: String, frame: Data) throws -> Data {
         let hello = try IrohV3Protocol.decodeEpochFrame(frame, secret: roomSecret, keyEpoch: keyEpoch)
-        let peerEpoch = (hello["keyEpoch"] as? NSNumber)?.uint64Value ?? 0
-        guard try authorizePeer(peerID, keyEpoch: peerEpoch) else { throw AppError.invalidResponse }
+        guard (hello["type"] as? String) == "event_log_hello",
+              (hello["roomId"] as? String) == roomID,
+              let peerEpoch = IrohV3Protocol.strictUInt64(hello["keyEpoch"]),
+              try authorizePeer(peerID, keyEpoch: peerEpoch) else {
+            throw AppError.invalidResponse
+        }
         let delta = try engine.buildIrohDelta(roomID: roomID, remoteHello: hello, keyEpoch: keyEpoch)
         return try IrohV3Protocol.encodeEpochFrame(secret: roomSecret, keyEpoch: keyEpoch, payload: delta)
     }
 
     func applyDeltaFrame(peerID: String, frame: Data, nowMs: Int64) throws {
         let delta = try IrohV3Protocol.decodeEpochFrame(frame, secret: roomSecret, keyEpoch: keyEpoch)
-        let peerEpoch = (delta["keyEpoch"] as? NSNumber)?.uint64Value ?? 0
-        guard try authorizePeer(peerID, keyEpoch: peerEpoch) else { throw AppError.invalidResponse }
+        guard (delta["type"] as? String) == "event_log_delta",
+              (delta["roomId"] as? String) == roomID,
+              let peerEpoch = IrohV3Protocol.strictUInt64(delta["keyEpoch"]),
+              try authorizePeer(peerID, keyEpoch: peerEpoch) else {
+            throw AppError.invalidResponse
+        }
         try engine.applyIrohDelta(delta, nowMs: nowMs)
     }
 
@@ -187,9 +209,10 @@ final class IrohV3RoomSession {
               let rotation = out["rotation"] as? [String: Any] else {
             throw AppError.invalidResponse
         }
+        // Encode BEFORE mutating local session state so encoding failures cannot leave partial rotation.
+        let frame = try IrohV3Protocol.encodeEpochFrame(secret: oldSecret, keyEpoch: oldEpoch, payload: rotation)
         membership = nextState
         roomSecret = newSecret
-        let frame = try IrohV3Protocol.encodeEpochFrame(secret: oldSecret, keyEpoch: oldEpoch, payload: rotation)
         return ((out["retainedPeerIds"] as? [String]) ?? [], frame)
     }
 

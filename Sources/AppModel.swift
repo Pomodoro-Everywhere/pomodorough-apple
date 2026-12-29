@@ -3676,7 +3676,7 @@ final class AppModel {
     }
 
     var hasEventLogState: Bool {
-        timerState.eventLogState != nil
+        replicationMode != .iroh && timerState.eventLogState != nil
     }
 
     @discardableResult
@@ -3684,7 +3684,7 @@ final class AppModel {
         _ actions: [(String?, [String: Any])],
         nowMs: Int64
     ) -> Bool {
-        guard timerState.eventLogState?.active == true else {
+        guard replicationMode != .iroh, timerState.eventLogState?.active == true else {
             return false
         }
         do {

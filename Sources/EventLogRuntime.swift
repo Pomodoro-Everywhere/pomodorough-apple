@@ -123,7 +123,7 @@ struct EventLogSyncOutcome: Equatable, Sendable {
     var restampedCount: Int = 0
     var retrySuggested: Bool = false
     var divergence: EventLogFingerprintMismatch? = nil
-    var more: Bool { hasMore || retrySuggested || pendingCount > 0 || divergence != nil }
+    var more: Bool { hasMore || retrySuggested || pendingCount > 0 }
 }
 
 enum EventLogRuntime {
@@ -228,19 +228,20 @@ enum EventLogRuntime {
         }
         try validatePage(page, request: request)
         let engine = try EventLogSyncEngine(persisted: persisted, coreCall: coreCall)
-        let outcome = engine.applySyncResponse(page)
+        let outcome = try engine.applySyncResponseChecked(page)
         let serverTimeMs = strictInt64(page["serverTimeMs"]) ?? 1
+        // Compute projection BEFORE resetting confirmed cursor for heal so UI stays intact if offline.
+        let rawProjection = try engine.reduce(nowMs: serverTimeMs)
+        let projection = try decodeProjection(rawProjection)
         var healing = persisted.divergenceHealing ?? false
         var healed = false
         if outcome.fingerprintMismatch != nil && !healing {
             healing = true
             healed = true
             engine.resetConfirmedCursorForHeal()
-        } else if outcome.fingerprintMismatch == nil && !outcome.hasMore {
+        } else if outcome.fingerprintMismatch == nil && !outcome.hasMore && (page["fingerprint"] as? String) != nil {
             healing = false
         }
-        let rawProjection = try engine.reduce(nowMs: serverTimeMs)
-        let projection = try decodeProjection(rawProjection)
         let nowActive = persisted.active || !outcome.hasMore
         state.eventLogState = try engine.persistedState(
             ownerID: persisted.ownerID,
