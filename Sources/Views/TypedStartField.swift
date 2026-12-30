@@ -1,7 +1,4 @@
 import SwiftUI
-#if os(iOS)
-import UIKit
-#endif
 
 struct TypedStartField: View {
     let model: AppModel
@@ -61,34 +58,6 @@ struct TypedStartField: View {
         return parsed.action != .none
     }
 
-    static var resignKeyboardAction: @MainActor () -> Void = defaultResignKeyboard
-
-    static func defaultResignKeyboard() {
-#if os(iOS)
-        let resign: @MainActor () -> Void = {
-            for scene in UIApplication.shared.connectedScenes {
-                guard let windowScene = scene as? UIWindowScene,
-                      windowScene.activationState == .foregroundActive else { continue }
-                for window in windowScene.windows where window.isKeyWindow {
-                    window.endEditing(true)
-                }
-            }
-            UIApplication.shared.sendAction(
-                #selector(UIResponder.resignFirstResponder),
-                to: nil,
-                from: nil,
-                for: nil
-            )
-        }
-        resign()
-        DispatchQueue.main.async { resign() }
-#endif
-    }
-
-    static func resignPlatformKeyboard() {
-        resignKeyboardAction()
-    }
-
     private var inputRow: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
@@ -101,13 +70,7 @@ struct TypedStartField: View {
                 .focused(focus)
                 .textFieldStyle(.plain)
                 .submitLabel(.go)
-                .onSubmit {
-#if os(iOS)
-                    DispatchQueue.main.async { submit() }
-#else
-                    submit()
-#endif
-                }
+                .onSubmit { submit() }
                 .frame(minHeight: 44)
                 .accessibilityIdentifier("typed-start-field")
 
@@ -163,7 +126,6 @@ struct TypedStartField: View {
         text = ""
         parsed = nil
         focus.wrappedValue = false
-        Self.resignPlatformKeyboard()
         onClose?()
     }
 
@@ -194,7 +156,6 @@ struct TypedStartField: View {
                 text = ""
                 parsed = nil
                 focus.wrappedValue = false
-                Self.resignPlatformKeyboard()
                 onExecuted?(result)
             }
         }

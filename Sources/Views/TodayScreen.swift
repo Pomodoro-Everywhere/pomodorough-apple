@@ -374,15 +374,12 @@ struct TodayScreen: View {
             text: $typedStart.text,
             focus: $typedFieldFocused,
             onExecuted: { output in
-                dismissTypedStartAfterResign { typedStart.handleExecuted(output) }
+                typedStart.handleExecuted(output)
+                typedFieldFocused = false
             },
             onClose: closeTypedStart
         )
         .onAppear { typedFieldFocused = true }
-        .onDisappear {
-            typedFieldFocused = false
-            TypedStartField.resignPlatformKeyboard()
-        }
     }
 
     private func openTypedStart() {
@@ -391,22 +388,8 @@ struct TodayScreen: View {
     }
 
     private func closeTypedStart() {
-        dismissTypedStartAfterResign { typedStart.collapse() }
-    }
-
-    private func dismissTypedStartAfterResign(_ collapse: @escaping @MainActor () -> Void) {
+        typedStart.collapse()
         typedFieldFocused = false
-        TypedStartField.resignPlatformKeyboard()
-#if os(iOS)
-        Task { @MainActor in
-            // Let SwiftUI commit @FocusState = false to the mounted UITextField before unmounting it.
-            try? await Task.sleep(for: .milliseconds(60))
-            TypedStartField.resignPlatformKeyboard()
-            collapse()
-        }
-#else
-        collapse()
-#endif
     }
 
     private var nowLine: some View {

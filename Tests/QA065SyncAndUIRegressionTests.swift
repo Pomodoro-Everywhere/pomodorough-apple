@@ -428,25 +428,6 @@ struct QA065SyncAndUIRegressionTests {
         #expect(IrohRoomStore.joinedSelectedPhase(for: runningBreak) == .shortBreak)
     }
 
-    // MARK: - U1: TypedStartField keyboard resignation seam
-
-    @Test @MainActor func typedStartResignPlatformKeyboardInvokesHookAndCollapses() {
-        var resignCount = 0
-        let previous = TypedStartField.resignKeyboardAction
-        TypedStartField.resignKeyboardAction = { resignCount += 1 }
-        defer { TypedStartField.resignKeyboardAction = previous }
-
-        var disclosure = TypedStartDisclosure()
-        disclosure.expand()
-        disclosure.text = "HubOffline iOS"
-        TypedStartField.resignPlatformKeyboard()
-        disclosure.collapse()
-
-        #expect(resignCount == 1)
-        #expect(!disclosure.isExpanded)
-        #expect(disclosure.text.isEmpty)
-    }
-
     // MARK: - U2: Completion chime auto-clear and stale cold-launch suppression
 
     @Test @MainActor func completionChimeControllerNotifiesOnFinishAndFailureButNotExplicitStop() {
