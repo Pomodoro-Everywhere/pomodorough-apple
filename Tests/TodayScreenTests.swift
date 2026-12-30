@@ -115,11 +115,14 @@ struct TodayScreenTests {
     func macDialFillsWindowsAndLeavesRoomForThePlan(taskCount: Int) {
         for size in [CGSize(width: 1512, height: 920), CGSize(width: 756, height: 900),
                      CGSize(width: 756, height: 390), CGSize(width: 640, height: 340),
-                     CGSize(width: 640, height: 360), CGSize(width: 516, height: 340)] {
+                     CGSize(width: 640, height: 360), CGSize(width: 756, height: 420),
+                     CGSize(width: 516, height: 340)] {
             let layout = MacTodayLayout(size: size, taskCount: taskCount)
             #expect(layout.isStacked == (size.height > size.width))
             #expect(layout.dialWidth >= min(size.width, size.height) * 0.44)
-            #expect(layout.dialWidth <= size.height * 0.9)
+            // Narrow windows stack the timer buttons in two rows below the dial.
+            let controlsHeight = NSFont.systemFontSize * (size.width < 700 ? 11.5 : 7)
+            #expect(size.height - layout.dialWidth >= controlsHeight)
             #expect(layout.isStacked || size.width - layout.timerColumnWidth >= size.width * 0.4)
             #expect(layout.rowHeight >= MacTodayLayout.minimumRowHeight)
             #expect(layout.rowHeight <= max(MacTodayLayout.minimumRowHeight, size.height * 0.13))
