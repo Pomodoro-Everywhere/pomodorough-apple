@@ -2715,6 +2715,31 @@ struct IrohReplicationTests {
     }
 
     @Test @MainActor
+    func peerClearingCompletedFocusDismissesOnlyTheSuggestedBreak() throws {
+        for explicit in [false, true] {
+            let fixture = try incomingPeerCompletionFixture(
+                phase: .focus, priorCompletedFocusCount: 0,
+                selectedPhase: explicit ? .longBreak : .focus, hasExplicitPhaseSelection: explicit
+            )
+            defer { fixture.defaults.removePersistentDomain(forName: fixture.suiteName) }
+            #expect(fixture.model.selectedPhase == (explicit ? .longBreak : .shortBreak))
+            let roomID = try #require(fixture.store.activeRoomID)
+            let clear = TimerCommand(
+                id: "command-peer-clear", deviceSequence: 2, timerId: "timer-peer-completion",
+                taskId: nil, type: .clear, phase: .focus, plannedDurationMs: 60_000,
+                occurredAt: TestFixtures.anchor.addingTimeInterval(61),
+                hlcWallMs: 1_061_000, hlcCounter: 0, observedElapsedMs: 60_000
+            )
+            let state = try fixture.store.insertRemoteRecords([
+                IrohOperationRecord(domain: .timer, deviceId: "device-peer0001", payload: .timer(clear))
+            ], roomID: roomID)
+            #expect(state.canonicalTimer == nil)
+            #expect(state.settings.selectedPhase == (explicit ? .longBreak : .focus))
+            #expect(fixture.store.activeRoomState?.settings.selectedPhase == state.settings.selectedPhase)
+        }
+    }
+
+    @Test @MainActor
     func incomingPeerFirstFocusCompletionAdvancesDefaultSelectionToShortBreak() throws {
         let fixture = try incomingPeerCompletionFixture(
             phase: .focus,
@@ -3167,6 +3192,7 @@ struct IrohReplicationTests {
     }
 
     private struct IncomingPeerCompletionFixture {
+        let store: IrohRoomStore
         let model: AppModel
         let defaults: UserDefaults
         let suiteName: String
@@ -3305,6 +3331,7 @@ struct IrohReplicationTests {
             uptime: { 100 }
         )
         return IncomingPeerCompletionFixture(
+            store: store,
             model: model,
             defaults: defaults,
             suiteName: suiteName
