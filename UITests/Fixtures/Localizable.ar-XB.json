@@ -1914,6 +1914,12 @@
         "value": "‏⟦Create a new sync request?⟧"
       }
     },
+    "Create a replacement room above to repair this conflict before joining another room.": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Create a replacement room above to repair this conflict before joining another room.⟧"
+      }
+    },
     "Create another room": {
       "stringUnit": {
         "state": "translated",

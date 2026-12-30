@@ -30,6 +30,11 @@ struct RoomMembershipActions: View {
             : leaveBeforeJoiningGuidance
     }
 
+    static func joinAccessibilityHint(canLeave: Bool, hasConflict: Bool) -> String {
+        guard canLeave else { return "" }
+        return joinDisabledGuidance(hasConflict: hasConflict)
+    }
+
     var body: some View {
         ViewThatFits(in: .horizontal) {
             if !dynamicTypeSize.isAccessibilitySize {
@@ -50,7 +55,7 @@ struct RoomMembershipActions: View {
         }
         .buttonStyle(.bordered)
         .disabled(!Self.canJoinAnotherRoom(canLeave: canLeave))
-        .accessibilityHint(canLeave ? Self.joinDisabledGuidance(hasConflict: hasConflict) : "")
+        .accessibilityHint(Self.joinAccessibilityHint(canLeave: canLeave, hasConflict: hasConflict))
         if canLeave {
             Button(role: .destructive, action: leave) {
                 Text("Leave room")

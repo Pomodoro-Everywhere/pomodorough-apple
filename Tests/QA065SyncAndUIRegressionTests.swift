@@ -531,6 +531,19 @@ struct QA065SyncAndUIRegressionTests {
         #expect(!RoomMembershipActions.canJoinAnotherRoom(canLeave: true))
         #expect(RoomMembershipActions.canJoinAnotherRoom(canLeave: false))
         #expect(RoomMembershipActions.leaveBeforeJoiningGuidance == "Leave the current room before joining another room.")
+        #expect(RoomMembershipActions.joinAccessibilityHint(canLeave: false, hasConflict: false).isEmpty)
+        #expect(
+            RoomMembershipActions.joinAccessibilityHint(canLeave: true, hasConflict: false)
+                == RoomMembershipActions.leaveBeforeJoiningGuidance
+        )
+        #expect(
+            RoomMembershipActions.joinAccessibilityHint(canLeave: true, hasConflict: true)
+                == RoomMembershipActions.joinDisabledGuidance(hasConflict: true)
+        )
+        #expect(
+            RoomMembershipActions.joinDisabledGuidance(hasConflict: true)
+                != RoomMembershipActions.leaveBeforeJoiningGuidance
+        )
     }
 
     // MARK: - U5: macOS Resume primary button never truncates
