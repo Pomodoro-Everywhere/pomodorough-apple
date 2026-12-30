@@ -415,6 +415,7 @@ final class AppModel {
     var localPreview: CentralizedAccountSessionCoordinator.HistoryPreview {
         .init(tasks: tasks, sessionCount: history.count, settings: timerState.settings)
     }
+    var uncoveredLocalContent: UncoveredLocalContent? { timerState.uncoveredLocalContent }
     private(set) var needsPermissionIntroduction = false
     private(set) var replicationMode: ReplicationMode
     private(set) var irohStatus: IrohConnectionStatus = .stopped
@@ -3538,7 +3539,9 @@ final class AppModel {
     func confirmHistoryResolution() async {
         guard let (strategy, snapshot) = accountSessionCoordinator.confirmedHistoryResolution()
         else { return }
-        await submitBootstrapResolution(strategy: strategy, snapshot: snapshot)
+        await submitBootstrapResolution(
+            strategy: strategy, snapshot: snapshot, stagesUncoveredContent: true
+        )
     }
 
     func retryHistoryResolution() async {
@@ -5452,7 +5455,8 @@ final class AppModel {
 
     private func submitBootstrapResolution(
         strategy: BootstrapResolutionStrategy,
-        snapshot: BootstrapResponse
+        snapshot: BootstrapResponse,
+        stagesUncoveredContent: Bool = false
     ) async {
         guard replicationMode == .centralized,
               timerState.pendingBootstrapResolution == nil else { return }
@@ -5461,21 +5465,28 @@ final class AppModel {
             reportInvalidPendingOperations()
             return
         }
+        var staged = timerState
         let request: BootstrapResolveRequest
         do {
+            if stagesUncoveredContent {
+                let occurredAt = try trustedOccurrenceDate(localDate: effectivePhysicalNow() ?? now())
+                try staged.stageUncoveredContent(
+                    for: strategy, accountTasks: snapshot.tasks, at: occurredAt
+                )
+            }
             request = try accountSessionCoordinator.makeBootstrapResolutionRequest(
                 strategy: strategy,
                 snapshot: snapshot,
-                state: timerState
+                state: staged
             )
-            try accountSessionCoordinator.validateBootstrapRequest(request, state: timerState)
+            try accountSessionCoordinator.validateBootstrapRequest(request, state: staged)
         } catch {
             await handleBootstrapFailure(error, stage: .submission(strategy),
                 operation: accountSessionCoordinator.operation(generation: sessionGeneration),
                 modeGeneration: roomReplicationController.modeGeneration)
             return
         }
-        var retired = accountSessionCoordinator.retiredStateForBootstrapRequest(request, state: timerState)
+        var retired = accountSessionCoordinator.retiredStateForBootstrapRequest(request, state: staged)
         retired.pendingBootstrapResolution = request
         let previous = timerState
         timerState = retired

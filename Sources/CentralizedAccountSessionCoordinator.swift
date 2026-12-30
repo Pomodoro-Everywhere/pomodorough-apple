@@ -627,6 +627,12 @@ extension CentralizedAccountSessionCoordinator {
                 publication.historyResolutionState = .retryable(result.plan.strategy)
                 return transition(.choose)
             }
+            // Core plans from completed history and queued changes. Content no
+            // queue covers would be replaced without a word, so ask first.
+            guard result.state.uncoveredLocalContent == nil else {
+                publication.historyResolutionState = .choosing
+                return transition(.choose)
+            }
             return transition(.submit(strategy, result.response))
         case .normalSync:
             return transition(.invalidResponse)

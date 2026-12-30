@@ -8,6 +8,12 @@
         "value": "‏⟦%@⟧"
       }
     },
+    "%@ %@": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦%@ %@⟧"
+      }
+    },
     "%@ %lld min": {
       "stringUnit": {
         "state": "translated",
@@ -2538,6 +2544,12 @@
         "value": "‏⟦Keep counting after zero⟧"
       }
     },
+    "Keep data on this device": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Keep data on this device⟧"
+      }
+    },
     "Keeping local history requires a server update. Your saved choice and local data remain on this device.": {
       "stringUnit": {
         "state": "translated",
@@ -3696,6 +3708,18 @@
         "value": "‏⟦Session expired. Sign in again.⟧"
       }
     },
+    "Sessions saved only on this device can't move to your account. Every choice above removes them from this device.": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Sessions saved only on this device can't move to your account. Every choice above removes them from this device.⟧"
+      }
+    },
+    "Sessions saved only on this device will be removed.": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Sessions saved only on this device will be removed.⟧"
+      }
+    },
     "Set as focus task": {
       "stringUnit": {
         "state": "translated",
@@ -4516,6 +4540,12 @@
       "stringUnit": {
         "state": "translated",
         "value": "‏⟦Try again⟧"
+      }
+    },
+    "Turns off cloud sync and keeps this device's data": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦Turns off cloud sync and keeps this device's data⟧"
       }
     },
     "Type DELETE": {

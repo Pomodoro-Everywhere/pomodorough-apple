@@ -11,6 +11,16 @@
         }
       }
     },
+    "%@ %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ %@"
+          }
+        }
+      }
+    },
     "%@ %lld min": {
       "localizations": {
         "en": {
@@ -2936,6 +2946,16 @@
         }
       }
     },
+    "Keep data on this device": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep data on this device"
+          }
+        }
+      }
+    },
     "Keeping local history requires a server update. Your saved choice and local data remain on this device.": {
       "localizations": {
         "en": {
@@ -4821,6 +4841,26 @@
         }
       }
     },
+    "Sessions saved only on this device can't move to your account. Every choice above removes them from this device.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sessions saved only on this device can't move to your account. Every choice above removes them from this device."
+          }
+        }
+      }
+    },
+    "Sessions saved only on this device will be removed.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sessions saved only on this device will be removed."
+          }
+        }
+      }
+    },
     "Set as focus task": {
       "localizations": {
         "en": {
@@ -6096,6 +6136,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Try again"
+          }
+        }
+      }
+    },
+    "Turns off cloud sync and keeps this device's data": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turns off cloud sync and keeps this device's data"
           }
         }
       }

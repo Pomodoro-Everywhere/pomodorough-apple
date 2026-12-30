@@ -236,7 +236,7 @@ enum PersistedLegacyMigration {
         }
     }
 
-    private static func enqueueTasks(
+    static func enqueueTasks(
         _ tasks: [FocusTask],
         state: inout PersistedTimerState,
         at date: Date
