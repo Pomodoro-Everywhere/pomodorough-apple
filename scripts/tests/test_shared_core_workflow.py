@@ -162,8 +162,10 @@ class SharedCoreWorkflowTests(unittest.TestCase):
             build = candidate.split("Build iOS simulator app without signing credentials", 1)[1].split("- name:", 1)[0]
             self.assertIn("CODE_SIGNING_ALLOWED=YES", build)
             self.assertIn("CODE_SIGN_IDENTITY=-", build)
-            self.assertIn("sectname __entitlements$", candidate)
-            self.assertIn("<key>application-identifier</key>", candidate)
+            package = candidate.split("Package simulator and unsigned non-notarized apps", 1)[1].split("- name:", 1)[0]
+            commands = [line.strip() for line in package.splitlines()]
+            for check in entitlement_checks:
+                self.assertIn(check, commands)
             required = (
                 'codesign --force --deep --sign - "$ios_simulator_staged_app"',
                 'codesign --verify --deep --strict "$ios_simulator_staged_app"',
@@ -188,7 +190,15 @@ class SharedCoreWorkflowTests(unittest.TestCase):
             self.assertNotIn("launchctl print", candidate)
             self.assertNotIn("state = running", candidate)
 
+        entitlement_checks = (
+            """otool -arch arm64 -l "$ios_simulator_staged_app/Pomodorough" | grep 'sectname __entitlements$'""",
+            """strings -arch arm64 "$ios_simulator_staged_app/Pomodorough" | grep '<key>application-identifier</key>'""",
+        )
         assert_contract(workflow)
+        for check in entitlement_checks:
+            for replacement in ("# " + check, check.replace("ios_simulator", "ios_device")):
+                with self.subTest(replacement=replacement), self.assertRaises(AssertionError):
+                    assert_contract(workflow.replace(check, replacement, 1))
         survival_clauses = (
             '[[ "$launch_pid" =~ ^[0-9]+$ ]]',
             'ps -p "$launch_pid" >/dev/null 2>&1',
