@@ -159,12 +159,13 @@ class SharedCoreWorkflowTests(unittest.TestCase):
         workflow = RELEASE_WORKFLOW.read_text(encoding="utf-8")
 
         def assert_contract(candidate: str) -> None:
+            build = candidate.split("Build iOS simulator app without signing credentials", 1)[1].split("- name:", 1)[0]
+            self.assertIn("CODE_SIGNING_ALLOWED=YES", build)
+            self.assertIn("CODE_SIGN_IDENTITY=-", build)
+            self.assertIn("sectname __entitlements$", candidate)
+            self.assertIn("<key>application-identifier</key>", candidate)
             required = (
                 'codesign --force --deep --sign - "$ios_simulator_staged_app"',
-                'CODE_SIGNING_ALLOWED=YES',
-                'CODE_SIGN_IDENTITY=-',
-                'sectname __entitlements$',
-                '<key>application-identifier</key>',
                 'codesign --verify --deep --strict "$ios_simulator_staged_app"',
                 'Pomodorough-iOS-Simulator-ad-hoc-signed-non-notarized-${RELEASE_TAG}.zip',
                 'ditto -x -k "$archive" "$extracted"',
