@@ -67,8 +67,9 @@ struct TypedStartField: View {
 #if os(iOS)
         let resign: @MainActor () -> Void = {
             for scene in UIApplication.shared.connectedScenes {
-                guard let windowScene = scene as? UIWindowScene else { continue }
-                for window in windowScene.windows {
+                guard let windowScene = scene as? UIWindowScene,
+                      windowScene.activationState == .foregroundActive else { continue }
+                for window in windowScene.windows where window.isKeyWindow {
                     window.endEditing(true)
                 }
             }

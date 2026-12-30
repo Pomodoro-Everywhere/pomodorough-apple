@@ -116,10 +116,8 @@ final class CompletionChimeController {
     }
 
     private func failPlayback(_ failure: CompletionChimeFailure) {
-        let finish = onFinish
         report(failure)
         releaseResources()
-        finish?()
     }
 
     private func releaseResources() {

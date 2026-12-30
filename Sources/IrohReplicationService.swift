@@ -585,19 +585,25 @@ actor IrohReplicationService {
         session: AuthenticatedPeerSession,
         generation owner: Int
     ) async throws {
+        let reversePullDone = OutboundCompletionSignal()
         let pullTask = Task { [weak self] in
+            defer { reversePullDone.signal() }
             await self?.pullFromIncomingPeer(
                 connection,
                 session: session,
                 generation: owner
             )
         }
-        defer { pullTask.cancel() }
+        defer {
+            reversePullDone.signal()
+            pullTask.cancel()
+        }
         await serveIncomingRequests(
             connection,
             context: session.context,
             supportsTaskPlans: session.capabilities.supportsTaskPlans,
             idleTimeout: Self.requestTimeout,
+            waitBeforeIdleTimeout: { try await reversePullDone.wait() },
             generation: owner
         )
         await pullTask.value
@@ -639,18 +645,22 @@ actor IrohReplicationService {
     ) async {
         while !Task.isCancelled, owner == generation, connection.closeReason() == nil {
             do {
-                try await withTimeout(
+                let stream = try await withTimeout(
                     after: idleTimeout,
                     waitBeforeTimeout: waitBeforeIdleTimeout
-                ) { [self] in
-                    let stream = try await connection.acceptBi()
+                ) {
+                    try await connection.acceptBi()
+                } onTimeout: {
+                    try? connection.close(errorCode: 0, reason: Data("idle timeout".utf8))
+                }
+                try await withTimeout(after: Self.requestTimeout) { [self] in
                     try await handleAuthenticatedRequest(
                         stream,
                         context: context,
                         supportsTaskPlans: supportsTaskPlans
                     )
                 } onTimeout: {
-                    try? connection.close(errorCode: 0, reason: Data("idle timeout".utf8))
+                    try? connection.close(errorCode: 0, reason: Data("request timeout".utf8))
                 }
             } catch {
                 try? connection.close(errorCode: 0, reason: Data("connection ended".utf8))

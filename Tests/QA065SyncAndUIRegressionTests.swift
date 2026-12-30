@@ -337,7 +337,7 @@ struct QA065SyncAndUIRegressionTests {
 
     // MARK: - S4: Reset selectedPhase from joined room genesis/projection
 
-    @Test func joiningRoomWithCompletedShortBreakGenesisResetsStalePreJoinPhaseToFocus() throws {
+    @Test @MainActor func joiningRoomWithCompletedShortBreakGenesisResetsStalePreJoinPhaseToFocus() throws {
         let secret = Data(3...34)
         let roomID = try IrohProtocolV1.roomID(for: secret)
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("qa065-s4-\(UUID().uuidString)")
@@ -367,9 +367,20 @@ struct QA065SyncAndUIRegressionTests {
             startedByDeviceId: "device-android01",
             lastIntent: nil
         )
+        let focusHistory = HistoryItem(
+            id: "hist-earlier-focus",
+            timerId: "timer-earlier-focus",
+            commandId: "cmd-earlier-focus",
+            taskId: nil,
+            phase: .focus,
+            status: "completed",
+            plannedDurationMs: 1_500_000,
+            completedAt: Date(timeIntervalSince1970: 1_779_999_000),
+            endedAt: Date(timeIntervalSince1970: 1_779_999_000)
+        )
         let genesis = IrohGenesis(
             canonicalTimer: completedBreak,
-            history: [],
+            history: [focusHistory],
             tasks: [],
             durationsMs: .defaults,
             autoStartBreaks: false,
@@ -384,6 +395,13 @@ struct QA065SyncAndUIRegressionTests {
         let joined = try store.activateJoinedRoom(roomID: roomID, returnState: preJoin)
         #expect(joined.settings.selectedPhase == .focus)
         #expect(!joined.hasExplicitPhaseSelection)
+
+        let bootstrapped = RoomReplicationController.bootstrapRoomState(
+            mode: .iroh,
+            localState: preJoin,
+            roomStore: store
+        )
+        #expect(bootstrapped.state.settings.selectedPhase == .focus)
     }
 
     @Test func joinedSelectedPhaseCoversBreakFocusActiveAndEmptyCases() {
@@ -464,7 +482,8 @@ struct QA065SyncAndUIRegressionTests {
 
         sound.playResult = false
         controller.play { finishes += 1 }
-        #expect(finishes == 2)
+        #expect(finishes == 1)
+        #expect(!controller.isPlaying)
     }
 
     @Test @MainActor func staleColdLaunchCompletionDoesNotStickStopSoundAndClearMatchesTimerID() async throws {
