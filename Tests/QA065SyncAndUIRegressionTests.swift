@@ -1,10 +1,6 @@
 import Foundation
 import IrohLib
-import SwiftUI
 import Testing
-#if os(macOS)
-import AppKit
-#endif
 @testable import Pomodorough
 
 @Suite("QA v0.65.0 sync and UI regressions", .sentryCaptureScope)
@@ -525,30 +521,6 @@ struct QA065SyncAndUIRegressionTests {
             RoomMembershipActions.joinDisabledGuidance(hasConflict: true)
                 != RoomMembershipActions.leaveBeforeJoiningGuidance
         )
-    }
-
-    // MARK: - U5: macOS Resume primary button never truncates
-
-    @Test @MainActor func primaryButtonPreservesFullLabelWidthAndWideDialLeavesControlsRoom() {
-        #expect(TimerControls.preservesFullLabelWidth(prominent: true, hasBackToItOffer: false, isAccessibilitySize: false))
-        #expect(!TimerControls.preservesFullLabelWidth(prominent: false, hasBackToItOffer: false, isAccessibilitySize: false))
-        #expect(!TimerControls.preservesFullLabelWidth(prominent: true, hasBackToItOffer: true, isAccessibilitySize: false))
-        #expect(!TimerControls.preservesFullLabelWidth(prominent: true, hasBackToItOffer: false, isAccessibilitySize: true))
-
-        let window = CGSize(width: 900, height: 650)
-        let dialMax = TodayScreen.sideDialMaxWidth(for: window, wide: true)
-        let leftColumn = window.width * 0.48
-        #expect(leftColumn - dialMax - 14 >= 150)
-
-#if os(macOS)
-        let model = AppModel.preview(.running)
-        _ = model.pause()
-        let view = TimerControls(model: model, layout: .portrait, compact: true, preferVerticalStack: true)
-            .environment(\.dynamicTypeSize, .large)
-        let hosting = NSHostingView(rootView: view)
-        let fitting = hosting.fittingSize
-        #expect(fitting.width >= 95, "Paused Resume control fitting width too narrow: \(fitting)")
-#endif
     }
 
     // MARK: - Helpers

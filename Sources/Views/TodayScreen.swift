@@ -79,8 +79,8 @@ struct TodayScreen: View {
 
     static func sideDialMaxWidth(for containerSize: CGSize, wide: Bool) -> CGFloat {
         guard containerSize.width > 0, containerSize.height > 0 else { return 0 }
-        let columnWidth = wide ? containerSize.width * 0.48 : containerSize.width
-        return min(columnWidth * 0.56, containerSize.height * (wide ? 0.74 : 0.62))
+        let columnWidth = wide ? containerSize.width * 0.50 : containerSize.width
+        return min(columnWidth * 0.68, containerSize.height * (wide ? 0.74 : 0.62))
     }
 
     var body: some View {
@@ -313,6 +313,7 @@ struct TodayScreen: View {
                 HStack(alignment: .center, spacing: 14) {
                     timerDial
                         .frame(maxWidth: dialMaxWidth > 0 ? dialMaxWidth : nil)
+                        .layoutPriority(1)
                     controlsStack(sideBySide: true)
                         .frame(maxWidth: .infinity)
                 }
