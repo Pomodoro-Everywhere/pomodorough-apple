@@ -140,17 +140,20 @@ struct TodayScreen: View {
     }
 
 #if os(macOS)
-    static func macDialWidth(for size: CGSize) -> CGFloat {
+    static func macDialWidth(for size: CGSize, hasTask: Bool = false) -> CGFloat {
         // Reserve space for stacked actions, then let the column scroll in very short windows.
         let remaining = size.height - NSFont.systemFontSize * 16
-        return min(size.width * 0.41, size.height * 0.55, max(size.height * 0.39, remaining))
+        let preferred = min(size.height * 0.55, max(size.height * 0.39, remaining))
+        // The task label needs its own band below the progress marks.
+        let minimum = NSFont.systemFontSize * (hasTask ? 16 : 10)
+        return min(size.width * 0.41, max(minimum, preferred))
     }
 
     private func macToday(size: CGSize) -> some View {
         HStack(spacing: 0) {
             ScrollView {
                 VStack {
-                    timerDial.frame(maxWidth: Self.macDialWidth(for: size))
+                    timerDial.frame(maxWidth: Self.macDialWidth(for: size, hasTask: model.roleTaskTitle != nil))
                     controlsStack(sideBySide: false)
                     if typedStart.isExpanded { expandedTypedStart }
                 }

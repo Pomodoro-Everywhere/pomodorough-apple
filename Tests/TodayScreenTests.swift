@@ -103,6 +103,14 @@ struct TodayScreenTests {
     }
 
 #if os(macOS)
+    @Test func macDialKeepsLabelsLegibleWhenBannersReduceHeight() {
+        for height: CGFloat in [120, 208, NSFont.systemFontSize * 20, 340] {
+            let size = CGSize(width: 516, height: height)
+            #expect(TodayScreen.macDialWidth(for: size) >= NSFont.systemFontSize * 10)
+            #expect(TodayScreen.macDialWidth(for: size, hasTask: true) >= NSFont.systemFontSize * 16)
+        }
+    }
+
     @Test func macDialLeavesRoomForControlsAndPlan() {
         for size in [CGSize(width: 1512, height: 920), CGSize(width: 756, height: 900),
                      CGSize(width: 756, height: 390), CGSize(width: 640, height: 340),
