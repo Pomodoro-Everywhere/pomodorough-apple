@@ -4302,6 +4302,12 @@
         "value": "‏⟦The saved workspace could not be decoded. Nothing was overwritten. Restore a valid snapshot, then retry.⟧"
       }
     },
+    "The sign-in took too long or was refused. Sign in again.": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦The sign-in took too long or was refused. Sign in again.⟧"
+      }
+    },
     "The task was not deleted. Changes are paused right now.": {
       "stringUnit": {
         "state": "translated",
@@ -4726,6 +4732,18 @@
       "stringUnit": {
         "state": "translated",
         "value": "‏⟦You appear offline. Reconnect, then retry.⟧"
+      }
+    },
+    "You are signed in, but cloud sync is off. Choose Pomodorough Cloud in Sync & rooms to sync.": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦You are signed in, but cloud sync is off. Choose Pomodorough Cloud in Sync & rooms to sync.⟧"
+      }
+    },
+    "You are signed in, but cloud sync is off. Choose this line to sync.": {
+      "stringUnit": {
+        "state": "translated",
+        "value": "‏⟦You are signed in, but cloud sync is off. Choose this line to sync.⟧"
       }
     },
     "You're already in this room.": {

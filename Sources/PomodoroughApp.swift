@@ -133,9 +133,10 @@ struct PomodoroughApp: App {
 #endif
 #if os(iOS)
 #if DEBUG
-        let roomStore = UITestUnavailableRoomSecretStore.roomStore(environment: ProcessInfo.processInfo.environment)
-        let appModel = AppModel(roomStore: roomStore)
-        appModel.presentUITestConflictIfRequested(environment: ProcessInfo.processInfo.environment)
+        let environment = ProcessInfo.processInfo.environment
+        let roomStore = UITestUnavailableRoomSecretStore.roomStore(environment: environment)
+        let appModel = UITestSignInStub.model(environment: environment, roomStore: roomStore)
+        appModel.presentUITestConflictIfRequested(environment: environment)
 #else
         let appModel = AppModel()
 #endif
@@ -276,7 +277,7 @@ struct PomodoroughApp: App {
         uiTestPendingResetToken = request.resetToken
         let env = ProcessInfo.processInfo.environment
         let roomStore = UITestUnavailableRoomSecretStore.roomStore(environment: env)
-        let fresh = AppModel(roomStore: roomStore)
+        let fresh = UITestSignInStub.model(environment: env, roomStore: roomStore)
         fresh.presentUITestConflictIfRequested(environment: env)
         fresh.registerWidgetActions()
         model = fresh

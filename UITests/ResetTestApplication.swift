@@ -292,11 +292,13 @@ enum BarTapPoint {
 /// Builds the JSON payload for `POMODOROUGH_UI_TEST_SEED` to seed tasks,
 /// focus selection, and completed focus history directly into durable storage.
 func uiTestSeedJSON(
+    accountEmail: String? = nil,
     tasks: [String] = [],
     selectedTaskIndex: Int? = nil,
     history: [[String: Any]] = []
 ) -> String {
     var payload: [String: Any] = [:]
+    if let accountEmail { payload["accountEmail"] = accountEmail }
     if !tasks.isEmpty { payload["tasks"] = tasks }
     if let selectedTaskIndex { payload["selectedTaskIndex"] = selectedTaskIndex }
     if !history.isEmpty { payload["history"] = history }

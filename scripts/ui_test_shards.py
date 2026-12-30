@@ -22,6 +22,7 @@ CLASS_WEIGHTS = {
     "PomodoroughInputRulesUITests": 22,
     "PomodoroughNetworkFormUITests": 36,
     "PomodoroughAccountFailureUITests": 28,
+    "PomodoroughAccountSwitchUITests": 40,
     "PomodoroughHistoryRefreshUITests": 20,
 }
 

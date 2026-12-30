@@ -5784,6 +5784,16 @@
         }
       }
     },
+    "The sign-in took too long or was refused. Sign in again.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The sign-in took too long or was refused. Sign in again."
+          }
+        }
+      }
+    },
     "The task was not deleted. Changes are paused right now.": {
       "localizations": {
         "en": {
@@ -6446,6 +6456,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "You appear offline. Reconnect, then retry."
+          }
+        }
+      }
+    },
+    "You are signed in, but cloud sync is off. Choose Pomodorough Cloud in Sync & rooms to sync.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You are signed in, but cloud sync is off. Choose Pomodorough Cloud in Sync & rooms to sync."
+          }
+        }
+      }
+    },
+    "You are signed in, but cloud sync is off. Choose this line to sync.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You are signed in, but cloud sync is off. Choose this line to sync."
           }
         }
       }

@@ -46,6 +46,9 @@ enum UserFacingFailure {
 
     static func sentence(for error: Error, during operation: Operation) -> String {
         switch error {
+        case AppError.unauthorized where operation == .signIn:
+            // No session exists yet, so "Session expired" would be wrong here.
+            String(localized: "The sign-in took too long or was refused. Sign in again.")
         case is AppError, is IrohProtocolError:
             // Sentences this app or its server authored for the person.
             error.localizedDescription

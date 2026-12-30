@@ -122,7 +122,7 @@ struct NetworkSectionView: View {
             modeButton(
                 .centralized,
                 symbol: "cloud",
-                detail: cloudDetail
+                detail: Self.cloudDetail(isSignedIn: model.isSignedIn, mode: model.replicationMode)
             )
         }
         .onPreferenceChange(ReplicationModeIconWidthKey.self) { modeIconColumnWidth = $0 }
@@ -132,9 +132,13 @@ struct NetworkSectionView: View {
 
     /// IOS27-12: a selected but signed-out Cloud line says that it waits for
     /// sign-in, so it never reads as syncing next to a "Signed out" status.
-    private var cloudDetail: String {
-        if model.isSignedIn { return "" }
-        if model.replicationMode == .centralized {
+    static func cloudDetail(isSignedIn: Bool, mode: ReplicationMode) -> String {
+        if isSignedIn {
+            return mode == .centralized
+                ? ""
+                : String(localized: "You are signed in, but cloud sync is off. Choose this line to sync.")
+        }
+        if mode == .centralized {
             return String(localized: "Selected, waiting for sign-in. Sign in with Google to start cloud sync.")
         }
         return String(localized: "Sign in with Google to use cloud synchronization.")
