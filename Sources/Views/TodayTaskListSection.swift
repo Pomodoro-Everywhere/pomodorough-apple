@@ -16,6 +16,12 @@ struct TodayTaskListSection: View {
     }
 
     @Environment(\.coreCapabilities) private var coreCapabilities
+#if os(macOS)
+    @Environment(\.macTodayLayout) private var macLayout
+    private var promptFont: Font { macLayout.map { .system(size: $0.titleSize) } ?? .subheadline }
+#else
+    private let promptFont = Font.subheadline
+#endif
     @Environment(PendingTaskDeletion.self) private var pendingDeletion
     @State private var showsDone = false
 
@@ -68,7 +74,7 @@ struct TodayTaskListSection: View {
                 .accessibilityIdentifier("today.planned-header")
             if rows.isEmpty {
                 Text(Self.emptyPlanPrompt(wide: isWideLayout))
-                    .font(.subheadline)
+                    .font(promptFont)
                     .foregroundStyle(PomodoroughTheme.secondaryText)
                     .padding(.vertical, 6)
             } else {

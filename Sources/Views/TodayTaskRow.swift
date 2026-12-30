@@ -26,19 +26,34 @@ struct TodayTaskRow: View {
     @State private var isHovering = false
     @FocusState private var isFocused: Bool
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+#if os(macOS)
+    @Environment(\.macTodayLayout) private var macLayout
+    private var rowHeight: CGFloat { macLayout?.rowHeight ?? MacTodayLayout.minimumRowHeight }
+    private var titleFont: Font { macLayout.map { .system(size: $0.titleSize) } ?? .body }
+    private var showsInlineActions: Bool { macLayout?.showsInlineActions == true }
+    private let verticalPadding: CGFloat = 0
+#else
+    private let rowHeight: CGFloat = 44
+    private let titleFont = Font.body
+    private let showsInlineActions = false
+    private let verticalPadding: CGFloat = 6
+#endif
 
     private var showsActions: Bool {
-        isSelected || isHovering || isFocused
+        !showsInlineActions && (isSelected || isHovering || isFocused)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            restingHeader
+            HStack {
+                restingHeader
+                if showsInlineActions { actionStrip.fixedSize() }
+            }
             if showsActions {
                 actionStrip
             }
         }
-        .padding(.vertical, 6)
+        .padding(.vertical, verticalPadding)
         .padding(.horizontal, 10)
         .background(rowBackground, in: .rect(cornerRadius: 12))
         .contentShape(.rect)
@@ -74,7 +89,7 @@ struct TodayTaskRow: View {
                         .accessibilityHidden(true)
                 }
             }
-            .frame(minHeight: 44)
+            .frame(minHeight: rowHeight)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -84,7 +99,7 @@ struct TodayTaskRow: View {
     private var titleColumn: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(task.title)
-                .font(.body.weight(isActiveTask ? .semibold : .regular))
+                .font(titleFont.weight(isActiveTask ? .semibold : .regular))
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
             if let futureDayLabel {

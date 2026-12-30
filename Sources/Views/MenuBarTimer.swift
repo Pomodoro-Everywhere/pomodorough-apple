@@ -169,10 +169,15 @@ struct MenuBarTimerMenu: View {
 
     var body: some View {
         VStack(alignment: .leading) {
-            MenuBarTimerLiveLabel(model: model)
-                .font(.largeTitle.weight(.semibold))
-                .frame(maxWidth: .infinity)
-                .foregroundStyle(PomodoroughTheme.signalText)
+            HStack {
+                MenuBarTimerLiveLabel(model: model)
+                    .font(.largeTitle.weight(.semibold))
+                    .foregroundStyle(PomodoroughTheme.signalText)
+                Spacer()
+                primaryAction
+                    .primaryActionButtonStyle()
+                    .disabled(!model.acceptsTimerMenuCommands)
+            }
             controls
         }
         .padding()
@@ -183,7 +188,11 @@ struct MenuBarTimerMenu: View {
     @ViewBuilder
     private var controls: some View {
         if let timer = model.activeTimer {
-            Text(timer.phase.title)
+            HStack {
+                Text(timer.phase.title)
+                Spacer()
+                if model.isTimerActive { finishButton }
+            }
         } else {
             Picker("Phase", selection: Binding(
                 get: { model.selectedPhase },
@@ -199,16 +208,6 @@ struct MenuBarTimerMenu: View {
            let task = model.displayTask(for: timer) {
             Text(verbatim: task.title)
         }
-        HStack {
-            primaryAction
-                .primaryActionButtonStyle()
-            if model.isTimerActive {
-                Button("Finish timer", systemImage: "flag.fill") { model.finish() }
-                    .keyboardShortcut(TimerMenuAction.finish.shortcut)
-            }
-        }
-        .frame(maxWidth: .infinity)
-        .disabled(!model.acceptsTimerMenuCommands)
         if model.hasActiveCompletionAlert {
             Button("Stop sound", systemImage: "speaker.slash", action: model.stopSound)
                 .disabled(!model.acceptsTimerMenuCommands)
@@ -227,6 +226,12 @@ struct MenuBarTimerMenu: View {
                 .keyboardShortcut("q")
         }
         .buttonStyle(.link)
+    }
+
+    private var finishButton: some View {
+        Button("Finish timer", systemImage: "flag.fill") { model.finish() }
+            .keyboardShortcut(TimerMenuAction.finish.shortcut)
+            .disabled(!model.acceptsTimerMenuCommands)
     }
 
     @ViewBuilder

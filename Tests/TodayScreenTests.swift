@@ -106,21 +106,42 @@ struct TodayScreenTests {
     @Test func macDialKeepsLabelsLegibleWhenBannersReduceHeight() {
         for height: CGFloat in [120, 208, NSFont.systemFontSize * 20, 340] {
             let size = CGSize(width: 516, height: height)
-            #expect(TodayScreen.macDialWidth(for: size) >= NSFont.systemFontSize * 10)
-            #expect(TodayScreen.macDialWidth(for: size, hasTask: true) >= NSFont.systemFontSize * 16)
+            #expect(MacTodayLayout(size: size, taskCount: 4).dialWidth >= NSFont.systemFontSize * 10)
+            #expect(MacTodayLayout(size: size, taskCount: 4, hasTask: true).dialWidth >= NSFont.systemFontSize * 16)
         }
     }
 
-    @Test func macDialLeavesRoomForControlsAndPlan() {
+    @Test(arguments: [0, 4, 40])
+    func macDialFillsWindowsAndLeavesRoomForThePlan(taskCount: Int) {
         for size in [CGSize(width: 1512, height: 920), CGSize(width: 756, height: 900),
                      CGSize(width: 756, height: 390), CGSize(width: 640, height: 340),
-                     CGSize(width: 640, height: 360), CGSize(width: 756, height: 420),
-                     CGSize(width: 516, height: 340)] {
-            let diameter = TodayScreen.macDialWidth(for: size)
-            #expect(diameter >= min(size.width, size.height) * 0.35)
-            #expect(diameter < size.width / 2)
-            #expect(size.height - diameter >= 200)
+                     CGSize(width: 640, height: 360), CGSize(width: 516, height: 340)] {
+            let layout = MacTodayLayout(size: size, taskCount: taskCount)
+            #expect(layout.isStacked == (size.height > size.width))
+            #expect(layout.dialWidth >= min(size.width, size.height) * 0.44)
+            #expect(layout.dialWidth <= size.height * 0.9)
+            #expect(layout.isStacked || size.width - layout.timerColumnWidth >= size.width * 0.4)
+            #expect(layout.rowHeight >= MacTodayLayout.minimumRowHeight)
+            #expect(layout.rowHeight <= max(MacTodayLayout.minimumRowHeight, size.height * 0.13))
         }
+    }
+
+    @Test func macInlineRowActionsNeedAWidePlan() {
+        let fullScreen = MacTodayLayout(size: CGSize(width: 1512, height: 920), taskCount: 4)
+        let defaultWindow = MacTodayLayout(size: CGSize(width: 920, height: 760), taskCount: 4)
+        let quarter = MacTodayLayout(size: CGSize(width: 756, height: 390), taskCount: 4)
+        #expect(fullScreen.showsInlineActions)
+        #expect(!defaultWindow.showsInlineActions)
+        #expect(!quarter.showsInlineActions)
+    }
+
+    @Test func macRowsShrinkAsThePlanGrows() {
+        let size = CGSize(width: 1512, height: 920)
+        let few = MacTodayLayout(size: size, taskCount: 4)
+        let many = MacTodayLayout(size: size, taskCount: 40)
+        #expect(few.rowHeight > many.rowHeight)
+        #expect(few.titleSize > many.titleSize)
+        #expect(many.rowHeight == MacTodayLayout.minimumRowHeight)
     }
 #endif
 

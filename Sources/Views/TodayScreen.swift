@@ -140,41 +140,64 @@ struct TodayScreen: View {
     }
 
 #if os(macOS)
-    static func macDialWidth(for size: CGSize, hasTask: Bool = false) -> CGFloat {
-        // Reserve space for stacked actions, then let the column scroll in very short windows.
-        let remaining = size.height - NSFont.systemFontSize * 16
-        let preferred = min(size.height * 0.55, max(size.height * 0.39, remaining))
-        // The task label needs its own band below the progress marks.
-        let minimum = NSFont.systemFontSize * (hasTask ? 16 : 10)
-        return min(size.width * 0.41, max(minimum, preferred))
+    private func macToday(size: CGSize) -> some View {
+        let layout = MacTodayLayout(
+            size: size,
+            taskCount: model.tasks.count - model.taskBoardDone.count,
+            hasTask: model.roleTaskTitle != nil
+        )
+        return Group {
+            if layout.isStacked {
+                ScrollView {
+                    VStack {
+                        macTimer(layout)
+                        macPlan(layout)
+                    }
+                    .padding()
+                    .frame(maxWidth: .infinity, minHeight: size.height)
+                }
+                .refreshable { await model.refreshForPull() }
+            } else {
+                HStack(spacing: 0) {
+                    ScrollView {
+                        macTimer(layout).padding().frame(maxWidth: .infinity, minHeight: size.height)
+                    }
+                    .frame(width: layout.timerColumnWidth)
+                    ScrollView {
+                        macPlan(layout).padding([.vertical, .trailing]).frame(minHeight: size.height)
+                    }
+                    .refreshable { await model.refreshForPull() }
+                }
+            }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .environment(\.macTodayLayout, layout)
     }
 
-    private func macToday(size: CGSize) -> some View {
-        HStack(spacing: 0) {
-            ScrollView {
-                VStack {
-                    timerDial.frame(maxWidth: Self.macDialWidth(for: size, hasTask: model.roleTaskTitle != nil))
-                    controlsStack(sideBySide: false)
-                    if typedStart.isExpanded { expandedTypedStart }
-                }
-                .frame(maxWidth: size.width * 0.41)
-                .padding()
-                .frame(maxWidth: .infinity, minHeight: size.height)
+    private func macTimer(_ layout: MacTodayLayout) -> some View {
+        VStack {
+            timerDial.frame(maxWidth: layout.dialWidth)
+            if let suggestion = BreakSuggestion.current(for: model.activeTimer) {
+                BreakSuggestionText(suggestion: suggestion)
             }
-            .frame(width: size.width * 0.47)
-            Divider()
-            ScrollView {
-                VStack(alignment: .leading) {
-                    TodayFinishedSection(model: model, today: today)
-                    nowLine
-                    planLists(wide: true)
-                }
-                .padding()
-                .padding(.horizontal, size.width * 0.015)
-            }
-            .refreshable { await model.refreshForPull() }
-            .background(.regularMaterial)
+            TimerControls(model: model, layout: .portrait, compact: !layout.isRoomy)
+                .frame(maxWidth: layout.controlsWidth)
         }
+    }
+
+    private func macPlan(_ layout: MacTodayLayout) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            TypedStartField(model: model, text: $typedStart.text, focus: $typedFieldFocused) { output in
+                typedStart.handleExecuted(output)
+                typedFieldFocused = false
+            }
+            .font(.system(size: layout.titleSize))
+            TodayFinishedSection(model: model, today: today)
+            nowLine
+            planLists(wide: true)
+        }
+        .padding()
+        .background(.regularMaterial, in: .rect(cornerRadius: 22))
     }
 
     @ToolbarContentBuilder

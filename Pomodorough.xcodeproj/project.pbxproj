@@ -266,6 +266,7 @@
 		437D093B214845890CBA6FB9 /* SettingsSyncSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98DF0928E204BD92BDAD6C36 /* SettingsSyncSection.swift */; };
 		439EA470F5322CD810251A82 /* ImmutableRetargetTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D9A7FF632F6716F5DD0A923 /* ImmutableRetargetTests.swift */; };
 		43B534F6611167950B98FCC2 /* TimerOperationModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9ACA753B0F16F753B7DA1644 /* TimerOperationModels.swift */; };
+		43DA2DF0754C86C9BF67892C /* MacTodayLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7AA58B9A33A03D5EF5525E9 /* MacTodayLayout.swift */; };
 		43F1287A3CBF1499F468D721 /* R55AP02RoomWatchFinishTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A9FFB3C4694832FE156EB96 /* R55AP02RoomWatchFinishTests.swift */; };
 		4401CF0B9D35E6E8EF0DE4CD /* UITestStorageResetTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 962187B622105B1BFD1406DA /* UITestStorageResetTests.swift */; };
 		4409C735F77CCB2BC5957A97 /* BackgroundStaleAlarmTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF74F82A1D861E3354B1547E /* BackgroundStaleAlarmTests.swift */; };
@@ -534,6 +535,7 @@
 		87BDDCCB865B8A72DD4AEBFC /* IrohReplicationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E3261C0AC1E11B15077F7FB /* IrohReplicationTests.swift */; };
 		880CE50C32922E7A84C57764 /* TimerPreferencesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F63BE629C55FFCBEFECD9182 /* TimerPreferencesTests.swift */; };
 		88126E19D5C347401DE2C92F /* RoomSyncOutcome.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB10E33C9C8583F8DF2A5F16 /* RoomSyncOutcome.swift */; };
+		88C3728ECE41AD9C5C36EAD9 /* MacTodayLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7AA58B9A33A03D5EF5525E9 /* MacTodayLayout.swift */; };
 		88C56D99DF7F53B4B6ECF47C /* DurationPresetList.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4F035C8AEA1E29A50AA84B2 /* DurationPresetList.swift */; };
 		88E9E36D8BC2FA24E83DBB78 /* LongBreakProgressIndicator.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5AB84018A35FDAF73AA0418 /* LongBreakProgressIndicator.swift */; };
 		8982054BC3924F7DB0B18431 /* TimerCompletionScheduler.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9CFD328BAB1D26FBBC212D4 /* TimerCompletionScheduler.swift */; };
@@ -1012,6 +1014,7 @@
 		F96340FDCE4108703DE495D6 /* GoogleSignInPromptTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6AA36385BB380E4A18A8994C /* GoogleSignInPromptTests.swift */; };
 		F96B0C5F596F1D64DE3D07D7 /* KeychainStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE7E580D67B2F342466E4D82 /* KeychainStore.swift */; };
 		F9785CFFDF38E32E36D59DF4 /* FocusAssignmentTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F6365088C2B4077310E5363 /* FocusAssignmentTests.swift */; };
+		F9818168E1AE830B1747CA5E /* MacTodayLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7AA58B9A33A03D5EF5525E9 /* MacTodayLayout.swift */; };
 		F998B8EB5857B87861815002 /* NetworkSectionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36A8F361E21D197A0C56D2CA /* NetworkSectionView.swift */; };
 		FA0591B1F7957576E0B8ACD6 /* FlowModePreference.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0EE56FBA543A7C8B926B2DD /* FlowModePreference.swift */; };
 		FA286FA964DE68EA0EB640EC /* CORE_SHA256 in Resources */ = {isa = PBXBuildFile; fileRef = F25AD6E967BEF51C57828124 /* CORE_SHA256 */; };
@@ -1418,6 +1421,7 @@
 		A36B413A8033BFA6AAED8A33 /* MountainsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MountainsTests.swift; sourceTree = "<group>"; };
 		A47E1D56A5DC357ADCF67AA9 /* WorkspaceIntentRequest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceIntentRequest.swift; sourceTree = "<group>"; };
 		A5751B4BD7B2A251AE34EDD7 /* TimerCardLayoutPinningTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimerCardLayoutPinningTests.swift; sourceTree = "<group>"; };
+		A7AA58B9A33A03D5EF5525E9 /* MacTodayLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacTodayLayout.swift; sourceTree = "<group>"; };
 		A8AB09E46A90764AA003DFF9 /* AccountDeletionRetryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountDeletionRetryTests.swift; sourceTree = "<group>"; };
 		A9CFD328BAB1D26FBBC212D4 /* TimerCompletionScheduler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimerCompletionScheduler.swift; sourceTree = "<group>"; };
 		AA5A77AB25CA8D2BEBC52E4E /* IrohProtocolCompatibilityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IrohProtocolCompatibilityTests.swift; sourceTree = "<group>"; };
@@ -2034,6 +2038,7 @@
 				7A06BAAC59FEFFB625D50DE7 /* LaunchView.swift */,
 				F5AB84018A35FDAF73AA0418 /* LongBreakProgressIndicator.swift */,
 				0BCB769DF7EE4CB8F8A08E66 /* MacOSAppCommands.swift */,
+				A7AA58B9A33A03D5EF5525E9 /* MacTodayLayout.swift */,
 				5A8F4B9B9BCCA8F2070D63D3 /* MainContainer.swift */,
 				C36D302853C7F2D96B284ABD /* MenuBarTaskSearch.swift */,
 				6EA6E6A5D76327C5818795B1 /* MenuBarTimer.swift */,
@@ -3129,6 +3134,7 @@
 				CD0E4268D635D5B54ADEA844 /* MacOSCommandCatalog.swift in Sources */,
 				239D01ED2E79290F9B98BE0F /* MacOSDestinationState.swift in Sources */,
 				12932E4AA97D96B62533C25A /* MacOSSectionNavigation.swift in Sources */,
+				88C3728ECE41AD9C5C36EAD9 /* MacTodayLayout.swift in Sources */,
 				A66A91713F118C99C8C039CC /* MainContainer.swift in Sources */,
 				80A3FE90147A12EFEB435B39 /* MainTab.swift in Sources */,
 				C7C1AD961B4B8BFAE9D46BAC /* MenuBarTaskSearch.swift in Sources */,
@@ -3355,6 +3361,7 @@
 				0E309140E8BB0B06321FFB2A /* MacOSCommandCatalog.swift in Sources */,
 				CAD0801C8714EB780B81D20D /* MacOSDestinationState.swift in Sources */,
 				82DEA75B2B3846F22819EE7C /* MacOSSectionNavigation.swift in Sources */,
+				43DA2DF0754C86C9BF67892C /* MacTodayLayout.swift in Sources */,
 				5C333AB5EA1A01C470B1A7FF /* MainContainer.swift in Sources */,
 				DD29161686649850AAB2B663 /* MainTab.swift in Sources */,
 				2EB271E020F265B580FA0BD0 /* MenuBarTaskSearch.swift in Sources */,
@@ -3573,6 +3580,7 @@
 				7533294A3BAD435F5F1E92EB /* MacOSCommandCatalog.swift in Sources */,
 				AB1D327B8C7D6CA52F80F7C4 /* MacOSDestinationState.swift in Sources */,
 				9B699A09FBC6BC24273D3E6C /* MacOSSectionNavigation.swift in Sources */,
+				F9818168E1AE830B1747CA5E /* MacTodayLayout.swift in Sources */,
 				1E90A148F8ADC7490A4748FE /* MainContainer.swift in Sources */,
 				8FAAD125F7FE5D9CA61952FB /* MainTab.swift in Sources */,
 				B23B72BF9F91FA4857ACB01B /* MenuBarTaskSearch.swift in Sources */,
