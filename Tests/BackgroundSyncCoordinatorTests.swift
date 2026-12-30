@@ -134,6 +134,35 @@ struct BackgroundSyncCoordinatorTests {
         #expect(!BackgroundSyncCoordinator.isAPNsSandbox(mobileProvisionData: nil, defaultSandbox: false))
         #expect(BackgroundSyncCoordinator.isAPNsSandbox(mobileProvisionData: nil, defaultSandbox: true))
     }
+
+    @Test func retriesRegistrationAfterTransientServerFailureWithoutNewAPNsCallback() async {
+        let recorder = PushRequestRecorder(statusCodes: [500, 200])
+        let session = recorder.makeSession()
+        let coordinator = BackgroundSyncCoordinator { true }
+        let token = Data(repeating: 0xcd, count: 16)
+        let baseURL = URL(string: "https://push-test.invalid")!
+
+        let first = await coordinator.updateAPNsToken(
+            token, baseURL: baseURL, accessToken: "access-1", accountID: "acct-1",
+            deviceID: "dev-1", sandbox: true, session: session
+        )
+        #expect(!first)
+        #expect(recorder.requestCount == 1)
+
+        let retried = await coordinator.registerCurrentTokenIfNeeded(
+            baseURL: baseURL, accessToken: "access-1", accountID: "acct-1",
+            deviceID: "dev-1", sandbox: true, session: session
+        )
+        #expect(retried)
+        #expect(recorder.requestCount == 2)
+
+        let deduplicated = await coordinator.registerCurrentTokenIfNeeded(
+            baseURL: baseURL, accessToken: "access-1", accountID: "acct-1",
+            deviceID: "dev-1", sandbox: true, session: session
+        )
+        #expect(deduplicated)
+        #expect(recorder.requestCount == 2)
+    }
 }
 
 private final class PushRequestRecorder: @unchecked Sendable {

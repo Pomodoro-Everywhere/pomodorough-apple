@@ -4104,6 +4104,9 @@ final class AppModel {
     func refreshAfterForeground() async {
         guard snapshotLoadFailure == nil else { return }
         guard accountDeletionPurgeState == nil else { return }
+        Task { [weak self] in
+            _ = await self?.registerStoredPushTokenIfSignedIn()
+        }
         guard needsForegroundSync else {
             clearForegroundSyncGate()
             reconcileTimerCompletion()
