@@ -699,6 +699,9 @@ struct QA065SyncAndUIRegressionTests {
             secret: secret
         )
         inventoryAnswered.value = true
+        // Closing now could discard the answer before the initiator reads it,
+        // so let the initiator end the connection.
+        _ = await connection.closed()
     }
 
     private func readMessage(from stream: RecvStream, secret: Data) async throws -> IrohRPCMessage {
