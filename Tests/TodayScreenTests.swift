@@ -404,5 +404,18 @@ struct TodayScreenTests {
         }, "Start control should sit beside the dial in the right half at 600pt width")
         #expect(sideStart.minX >= snapshot.bounds.midX)
     }
+
+    @Test(arguments: [
+        CGSize(width: 1024, height: 768), CGSize(width: 1133, height: 744), CGSize(width: 1194, height: 834),
+        CGSize(width: 768, height: 1024), CGSize(width: 667, height: 375),
+    ])
+    func typeToStartButtonKeepsAllItsWords(size: CGSize) throws {
+        let model = try InProcessUIHost.makeModel(tasks: ["Quarterly tax filing"], runningFocus: true)
+        let view = TodayScreen(model: model, openSettings: {})
+            .environment(PendingTaskDeletion())
+        let snapshot = try InProcessUIHost.render(view, size: size)
+        let label = "len:\("Type to start".count)"
+        #expect(snapshot.drawnTexts.contains(label), "Button text is cut at \(size); got \(snapshot.drawnTexts)")
+    }
 #endif
 }

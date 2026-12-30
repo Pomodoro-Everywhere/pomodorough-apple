@@ -358,11 +358,16 @@ struct TodayScreen: View {
 
     private var typedStartTriggerButton: some View {
         Button(action: openTypedStart) {
-            Label(String(localized: "Type to start"), systemImage: "keyboard")
-                .font(.subheadline.weight(.medium))
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
-                .frame(maxWidth: .infinity, minHeight: 44)
+            // The iPad column beside the dial can be too narrow for the icon
+            // and the words, so the icon goes first.
+            ViewThatFits(in: .horizontal) {
+                Label(String(localized: "Type to start"), systemImage: "keyboard")
+                Text(String(localized: "Type to start"))
+            }
+            .font(.subheadline.weight(.medium))
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+            .frame(maxWidth: .infinity, minHeight: 44)
         }
         .buttonStyle(.bordered)
         .buttonBorderShape(.capsule)
