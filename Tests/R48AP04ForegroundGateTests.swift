@@ -7,6 +7,7 @@ enum R48AP04Mode: Sendable {
     case timeoutFirst
     case staleFirst
     case blockFirst
+    case blockFirstRunning
     case running
     case succeed
 }
@@ -130,7 +131,10 @@ final class R48AP04StubProtocol: URLProtocol, @unchecked Sendable {
             respond(data: Self.pausedResponse(revision: 9), status: 200)
             return
         case (.blockFirst, 1):
-            DispatchQueue.global().async { self.loadBlocked(scenario: scenario) }
+            DispatchQueue.global().async { self.loadBlocked(scenario: scenario, status: "paused") }
+            return
+        case (.blockFirstRunning, 1):
+            DispatchQueue.global().async { self.loadBlocked(scenario: scenario, status: "running") }
             return
         case (.running, _):
             respond(data: Self.timerResponse(status: "running", revision: 10), status: 200)
@@ -146,7 +150,7 @@ final class R48AP04StubProtocol: URLProtocol, @unchecked Sendable {
         StubScenarioGate.shared.wakeWaiters()
     }
 
-    private func loadBlocked(scenario: String) {
+    private func loadBlocked(scenario: String, status: String) {
         guard StubScenarioGate.shared.wait(scenario: scenario, isCancelled: {
             self.loadingLock.withLock { self.loadingStopped }
         }) else { return }
@@ -156,7 +160,9 @@ final class R48AP04StubProtocol: URLProtocol, @unchecked Sendable {
                 url: self.request.url!, statusCode: 200, httpVersion: nil,
                 headerFields: ["Content-Type": "application/json"]
             )!, cacheStoragePolicy: .notAllowed)
-            self.client?.urlProtocol(self, didLoad: Self.pausedResponse(revision: 11))
+            self.client?.urlProtocol(self, didLoad: Self.timerResponse(
+                status: status, revision: status == "running" ? 10 : 11
+            ))
             self.client?.urlProtocolDidFinishLoading(self)
         }
     }
@@ -498,6 +504,56 @@ struct R48AP04ForegroundGateTests {
         try await mainActorEventually { model.testForegroundSyncPending == false }
         #expect(model.completedFocusCount == 0)
         #expect(model.canonicalTimer?.status == .paused)
+    }
+
+    @Test @MainActor
+    func syncHeldAcrossActivationKeepsGateUntilLaterSync() async throws {
+        let fixture = try R48AP04Fixture(mode: .running)
+        defer { fixture.cleanUp() }
+        try fixture.seedRunningTimer()
+        let model = fixture.makeModel(alarms: RecordingAlarmScheduler())
+        model.setSceneActive(false)
+        await model.restore()
+        R48AP04StubState.shared.configure(scenario: fixture.scenario, mode: .blockFirstRunning)
+        let wake = Task { await model.performBackgroundSync() }
+        try #require(await R48AP04StubState.shared.waitForPosts(scenario: fixture.scenario, count: 1))
+
+        // The held sync read the timer before another device paused it.
+        fixture.clock.elapsed = 90
+        model.setSceneActive(true)
+        let refresh = Task { await model.refreshAfterForeground() }
+        R48AP04StubState.shared.release(fixture.scenario)
+        #expect(await wake.value)
+        await refresh.value
+        try await mainActorEventually { model.testForegroundSyncPending == false }
+
+        #expect(R48AP04StubState.shared.postCount(for: fixture.scenario) >= 2)
+        #expect(model.completedFocusCount == 0)
+        #expect(model.canonicalTimer?.status == .paused)
+    }
+
+    @Test @MainActor
+    func syncHeldAcrossActivationDoesNotReleaseGate() async throws {
+        let fixture = try R48AP04Fixture(mode: .running)
+        defer { fixture.cleanUp() }
+        try fixture.seedRunningTimer()
+        let model = fixture.makeModel(alarms: RecordingAlarmScheduler())
+        model.setSceneActive(false)
+        await model.restore()
+        R48AP04StubState.shared.configure(scenario: fixture.scenario, mode: .blockFirstRunning)
+        let wake = Task { await model.performBackgroundSync() }
+        try #require(await R48AP04StubState.shared.waitForPosts(scenario: fixture.scenario, count: 1))
+        fixture.clock.elapsed = 90
+        model.setSceneActive(true)
+        // Leaving again stops the foreground poller, so only the held sync
+        // commits, and it started before the return.
+        model.setSceneActive(false)
+        R48AP04StubState.shared.release(fixture.scenario)
+        #expect(await wake.value)
+
+        #expect(model.testForegroundSyncPending == true)
+        #expect(model.completedFocusCount == 0)
+        #expect(model.canonicalTimer?.status == .running)
     }
 
     @Test @MainActor

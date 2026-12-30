@@ -339,6 +339,10 @@ final class AppModel {
     @ObservationIgnored private var sceneIsActive = false
     @ObservationIgnored private var foregroundSyncPending = false
     @ObservationIgnored private var hasLeftForeground = false
+    /// Counts returns to the foreground. A sync releases the gate only if it
+    /// started after the latest return.
+    @ObservationIgnored private var foregroundReturnCount = 0
+    @ObservationIgnored private var syncStartReturnCount = 0
     @ObservationIgnored private var activeRestoreTask: Task<Void, Never>?
     @ObservationIgnored private var installIdentityResolved = false
     @ObservationIgnored private lazy var backgroundSyncCoordinator = BackgroundSyncCoordinator { [weak self] in
@@ -2058,6 +2062,10 @@ final class AppModel {
         }
         // A sync that already runs may have read the server before this wake was
         // sent. Only a sync that starts after it covers the wake.
+        return await syncStartingAfterRunningSync()
+    }
+
+    private func syncStartingAfterRunningSync() async -> Bool {
         if let earlierSync = centralizedSyncTask {
             _ = await earlierSync.value
             if centralizedSyncTask == earlierSync {
@@ -3539,6 +3547,7 @@ final class AppModel {
             }
             centralizedSyncTaskID = taskID
             centralizedSyncTask = task
+            syncStartReturnCount = foregroundReturnCount
             return await withTaskCancellationHandler {
                 let installed = await task.value
                 if centralizedSyncTaskID == taskID {
@@ -3768,7 +3777,7 @@ final class AppModel {
             conflictMessage = String(localized: "Server rejected \(outcome.rejectedIDs.count) queued changes.")
         }
         errorMessage = nil
-        foregroundSyncPending = false
+        releaseForegroundGateAfterSync()
         if !outcome.more { lastAccountSync = now() }
     }
 
@@ -4078,7 +4087,7 @@ final class AppModel {
         reconcileAlarm(from: previousTimer, to: activeTimer, at: effectivePhysicalNow() ?? receivedAt)
         applyCoordinatorPublication(accountSessionCoordinator.markSyncSucceeded())
         errorMessage = nil
-        foregroundSyncPending = false
+        releaseForegroundGateAfterSync()
     }
 
     private func handleSyncFailure(
@@ -4108,6 +4117,20 @@ final class AppModel {
         replicationMode == .offline
     }
 
+    /// A sync that started before the scene returned may have read the server
+    /// before a remote change, so its commit must not release the gate.
+    private func releaseForegroundGateAfterSync() {
+        guard syncStartReturnCount == foregroundReturnCount else { return }
+        foregroundSyncPending = false
+    }
+
+    private func syncForForegroundGate() async -> Bool {
+        guard centralizedSyncTask != nil, syncStartReturnCount != foregroundReturnCount else {
+            return await sync(force: true)
+        }
+        return await syncStartingAfterRunningSync()
+    }
+
     private func clearForegroundSyncGate() {
         foregroundSyncPending = false
         completionQueuedFor = nil
@@ -4128,13 +4151,16 @@ final class AppModel {
             if action == .synchronize { _ = await sync(force: true) }
             return
         }
+        let returnCount = foregroundReturnCount
         let action = await roomReplicationController.refreshAfterForeground(
             environment: roomReplicationEnvironment
         )
         switch action {
         case .synchronize:
-            let installed = await sync(force: true)
+            let installed = await syncForForegroundGate()
             guard installed || isExplicitForegroundGateReleaseAllowed else { return }
+            // The scene left and returned meanwhile: that return syncs again.
+            guard returnCount == foregroundReturnCount else { return }
             clearForegroundSyncGate()
             reconcileTimerCompletion()
         case .irohRefreshed(let roomID, let modeGeneration):
@@ -4216,6 +4242,7 @@ final class AppModel {
         // expired timer finishes.
         let isReturning = active && hasLeftForeground
         hasLeftForeground = !active
+        if isReturning { foregroundReturnCount += 1 }
         if !active || isReturning {
             foregroundSyncPending = true
         }
