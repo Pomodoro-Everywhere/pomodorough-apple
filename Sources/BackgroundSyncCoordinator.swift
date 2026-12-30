@@ -15,6 +15,7 @@ final class BackgroundSyncCoordinator {
     private var hasRegistered = false
     private var currentTokenHex: String?
     private var lastRegisteredKey: String?
+    private var registrationGeneration: UInt64 = 0
 
     init(syncHandler: @escaping @MainActor () async -> Bool) {
         self.syncHandler = syncHandler
@@ -33,6 +34,7 @@ final class BackgroundSyncCoordinator {
     }
 
     func clearRegistrationState() {
+        registrationGeneration &+= 1
         lastRegisteredKey = nil
     }
 
@@ -40,6 +42,7 @@ final class BackgroundSyncCoordinator {
         _ tokenData: Data,
         baseURL: URL?,
         accessToken: String?,
+        accountID: String = "",
         deviceID: String,
         sandbox: Bool,
         session: URLSession = .shared
@@ -49,6 +52,7 @@ final class BackgroundSyncCoordinator {
         return await registerCurrentTokenIfNeeded(
             baseURL: baseURL,
             accessToken: accessToken,
+            accountID: accountID,
             deviceID: deviceID,
             sandbox: sandbox,
             session: session
@@ -58,13 +62,15 @@ final class BackgroundSyncCoordinator {
     func registerCurrentTokenIfNeeded(
         baseURL: URL,
         accessToken: String,
+        accountID: String = "",
         deviceID: String,
         sandbox: Bool,
         session: URLSession = .shared
     ) async -> Bool {
         guard let hex = currentTokenHex, !accessToken.isEmpty, !deviceID.isEmpty else { return false }
-        let key = "\(baseURL.absoluteString)|\(deviceID)|\(sandbox)|\(hex)"
+        let key = "\(baseURL.absoluteString)|\(accountID)|\(deviceID)|\(sandbox)|\(hex)"
         if lastRegisteredKey == key { return true }
+        let generation = registrationGeneration
         let ok = await Self.registerPushToken(
             baseURL: baseURL,
             accessToken: accessToken,
@@ -73,7 +79,9 @@ final class BackgroundSyncCoordinator {
             sandbox: sandbox,
             session: session
         )
-        if ok { lastRegisteredKey = key }
+        if ok && registrationGeneration == generation {
+            lastRegisteredKey = key
+        }
         return ok
     }
 
@@ -83,7 +91,7 @@ final class BackgroundSyncCoordinator {
         deviceID: String,
         session: URLSession = .shared
     ) async {
-        lastRegisteredKey = nil
+        clearRegistrationState()
         guard let baseURL, let accessToken, !accessToken.isEmpty, !deviceID.isEmpty else { return }
         await Self.unregisterPushToken(
             baseURL: baseURL,

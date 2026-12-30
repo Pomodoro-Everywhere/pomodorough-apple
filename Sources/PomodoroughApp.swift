@@ -37,8 +37,67 @@ private final class MacStartup: ObservableObject {
 }
 #endif
 
+#if os(iOS)
+@MainActor
+final class RemoteNotificationAppDelegate: NSObject, UIApplicationDelegate {
+    private weak var model: AppModel?
+    private var pendingTokenData: Data?
+
+    func bind(model: AppModel) {
+        self.model = model
+        if let pending = pendingTokenData {
+            pendingTokenData = nil
+            Task { @MainActor in
+                await model.handleRemoteNotificationToken(pending)
+            }
+        }
+    }
+
+    func application(
+        _ application: UIApplication,
+        didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
+    ) -> Bool {
+        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
+            application.registerForRemoteNotifications()
+        }
+        return true
+    }
+
+    func application(
+        _ application: UIApplication,
+        didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data
+    ) {
+        guard let model else {
+            pendingTokenData = deviceToken
+            return
+        }
+        Task { @MainActor in
+            await model.handleRemoteNotificationToken(deviceToken)
+        }
+    }
+
+    func application(
+        _ application: UIApplication,
+        didReceiveRemoteNotification userInfo: [AnyHashable: Any],
+        fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void
+    ) {
+        guard let model else {
+            completionHandler(.noData)
+            return
+        }
+        Task { @MainActor in
+            let handled = await model.handleSilentWakeNotification(userInfo: userInfo)
+            completionHandler(handled ? .newData : .noData)
+        }
+    }
+}
+#endif
+
 @main
 struct PomodoroughApp: App {
+#if os(iOS)
+    @UIApplicationDelegateAdaptor(RemoteNotificationAppDelegate.self) private var appDelegate
+#endif
     @Environment(\.scenePhase) private var scenePhase
 #if os(macOS)
     @StateObject private var startup = MacStartup()
@@ -76,6 +135,7 @@ struct PomodoroughApp: App {
         appModel.registerStartFocusIntent()
         appModel.registerBackgroundSync()
         _model = State(initialValue: appModel)
+        appDelegate.bind(model: appModel)
 #endif
     }
 

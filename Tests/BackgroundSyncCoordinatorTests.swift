@@ -98,16 +98,28 @@ struct BackgroundSyncCoordinatorTests {
         #expect(recorder.requestCount == 0)
 
         let afterSignIn = await coordinator.registerCurrentTokenIfNeeded(
-            baseURL: baseURL, accessToken: "access-1", deviceID: "dev-1", sandbox: true, session: session
+            baseURL: baseURL, accessToken: "access-1", accountID: "acct-A", deviceID: "dev-1", sandbox: true, session: session
         )
         #expect(afterSignIn)
         #expect(recorder.requestCount == 1)
 
         let repeated = await coordinator.registerCurrentTokenIfNeeded(
-            baseURL: baseURL, accessToken: "access-1", deviceID: "dev-1", sandbox: true, session: session
+            baseURL: baseURL, accessToken: "access-1", accountID: "acct-A", deviceID: "dev-1", sandbox: true, session: session
         )
         #expect(repeated)
         #expect(recorder.requestCount == 1)
+
+        let switchedAccount = await coordinator.registerCurrentTokenIfNeeded(
+            baseURL: baseURL, accessToken: "access-2", accountID: "acct-B", deviceID: "dev-1", sandbox: true, session: session
+        )
+        #expect(switchedAccount)
+        #expect(recorder.requestCount == 2)
+
+        let sameAccountAfterTokenRefresh = await coordinator.registerCurrentTokenIfNeeded(
+            baseURL: baseURL, accessToken: "access-2-refreshed", accountID: "acct-B", deviceID: "dev-1", sandbox: true, session: session
+        )
+        #expect(sameAccountAfterTokenRefresh)
+        #expect(recorder.requestCount == 2)
     }
 }
 

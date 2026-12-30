@@ -221,6 +221,7 @@ actor APIClient: LogoutRevoking, LogoutSessionDetaching {
 
     func registerPushToken(
         with coordinator: BackgroundSyncCoordinator,
+        accountID: String,
         deviceID: String,
         sandbox: Bool
     ) async -> Bool {
@@ -228,6 +229,7 @@ actor APIClient: LogoutRevoking, LogoutSessionDetaching {
         return await coordinator.registerCurrentTokenIfNeeded(
             baseURL: baseURL,
             accessToken: token,
+            accountID: accountID,
             deviceID: deviceID,
             sandbox: sandbox,
             session: session
