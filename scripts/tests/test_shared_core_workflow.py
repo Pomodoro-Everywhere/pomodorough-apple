@@ -161,6 +161,10 @@ class SharedCoreWorkflowTests(unittest.TestCase):
         def assert_contract(candidate: str) -> None:
             required = (
                 'codesign --force --deep --sign - "$ios_simulator_staged_app"',
+                'CODE_SIGNING_ALLOWED=YES',
+                'CODE_SIGN_IDENTITY=-',
+                'sectname __entitlements$',
+                '<key>application-identifier</key>',
                 'codesign --verify --deep --strict "$ios_simulator_staged_app"',
                 'Pomodorough-iOS-Simulator-ad-hoc-signed-non-notarized-${RELEASE_TAG}.zip',
                 'ditto -x -k "$archive" "$extracted"',
