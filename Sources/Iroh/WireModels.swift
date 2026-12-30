@@ -111,7 +111,8 @@ enum IrohCapabilities {
     static let retargetV1 = "retarget-v1"
     static let timerRetargetV1 = "timer-retarget-v1"
     static let taskPlansV1 = "task-plans-v1"
-    static let advertised = [retargetV1, taskPlansV1]
+    static let peerGossipV1 = "peer-gossip-v1"
+    static let advertised = [retargetV1, taskPlansV1, peerGossipV1]
     static let maxCount = 16
     static let maxBytes = 64
 
@@ -135,6 +136,10 @@ enum IrohCapabilities {
 
     static func supportsTaskPlans(_ capabilities: [String]?) -> Bool {
         capabilities?.contains(taskPlansV1) == true
+    }
+
+    static func supportsPeerGossip(_ capabilities: [String]?) -> Bool {
+        capabilities?.contains(peerGossipV1) == true
     }
 }
 
@@ -186,6 +191,7 @@ struct IrohHello: Codable, Equatable, Sendable {
 
     var supportsRetarget: Bool { IrohCapabilities.supportsRetarget(capabilities) }
     var supportsTaskPlans: Bool { IrohCapabilities.supportsTaskPlans(capabilities) }
+    var supportsPeerGossip: Bool { IrohCapabilities.supportsPeerGossip(capabilities) }
 }
 
 struct IrohInventoryRequest: Codable, Equatable, Sendable {
@@ -312,6 +318,40 @@ struct IrohOperationsResult: Codable, Equatable, Sendable {
     let requestId: String
     let kind: String
     let records: [IrohOperationRecord]
+}
+
+struct IrohPeersRequest: Codable, Equatable, Sendable {
+    let protocolVersion: Int
+    let roomId: String
+    let requestId: String
+    let kind: String
+}
+
+struct IrohPeerDescriptor: Codable, Equatable, Sendable {
+    let endpointId: String
+    let endpointTicket: String
+    let deviceId: String
+    let displayName: String?
+
+    init(
+        endpointId: String,
+        endpointTicket: String,
+        deviceId: String,
+        displayName: String? = nil
+    ) {
+        self.endpointId = endpointId
+        self.endpointTicket = endpointTicket
+        self.deviceId = deviceId
+        self.displayName = displayName
+    }
+}
+
+struct IrohPeersResult: Codable, Equatable, Sendable {
+    let protocolVersion: Int
+    let roomId: String
+    let requestId: String
+    let kind: String
+    let peers: [IrohPeerDescriptor]
 }
 
 enum IrohErrorCode: String, Codable, Sendable {

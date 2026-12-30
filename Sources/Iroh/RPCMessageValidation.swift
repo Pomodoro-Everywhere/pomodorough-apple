@@ -69,6 +69,38 @@ enum IrohRPCMessageValidation {
         }
     }
 
+    static func validatePeerDescriptors(_ raw: Any?) throws {
+        guard let entries = raw as? [[String: Any]],
+              entries.count <= IrohProtocolV1.maxPeers else {
+            throw IrohProtocolError.invalidMessage("peers must be an array of objects")
+        }
+        for entry in entries {
+            try exactKeys(
+                entry,
+                required: ["endpointId", "endpointTicket", "deviceId"],
+                optional: ["displayName"]
+            )
+            let displayName: String?
+            if let rawName = entry["displayName"], !(rawName is NSNull) {
+                guard let text = rawName as? String else {
+                    throw IrohProtocolError.invalidMessage("peer displayName must be a string")
+                }
+                displayName = text
+            } else {
+                displayName = nil
+            }
+            guard let endpointID = entry["endpointId"] as? String,
+                  !endpointID.isEmpty,
+                  let ticket = entry["endpointTicket"] as? String,
+                  ticket.utf8.count <= IrohProtocolV1.maxEndpointTicketBytes,
+                  let deviceID = entry["deviceId"] as? String,
+                  IrohProtocolV1.isValidIdentifier(deviceID),
+                  IrohProtocolV1.isValidDisplayName(displayName) else {
+                throw IrohProtocolError.invalidMessage("peer entry is invalid")
+            }
+        }
+    }
+
     static func validateCapabilities(_ raw: Any?) throws {
         guard let raw else { return }
         guard let array = raw as? [Any] else {
