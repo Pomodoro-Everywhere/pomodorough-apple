@@ -9,6 +9,14 @@ final class EventLogSyncImprovementsTests: XCTestCase {
         return try core.dispatchRawJSON(operation, inputJSON: input)
     }
 
+    /// Core compares fingerprints only when both sides run the same Core version,
+    /// and the bundled Core tracks the latest release, so the version is read from it.
+    private func divergentFingerprint() throws -> String {
+        let report = try JSONSerialization.jsonObject(with: Data(coreCall("core.version", "{}").utf8))
+        let version = try XCTUnwrap((report as? [String: Any])?["coreVersion"] as? String)
+        return "\(version):" + String(repeating: "0", count: 64)
+    }
+
     func testClockSkewRestampUnverifiedCompactedRestoreRotationAndDivergence() throws {
         let engine = EventLogSyncEngine(deviceID: "apple-skew-1", coreCall: coreCall)
         let serverNow: Int64 = 1_766_728_800_000
@@ -77,7 +85,7 @@ final class EventLogSyncImprovementsTests: XCTestCase {
             "originHead": 0,
             "acks": [],
             "events": [],
-            "fingerprint": "0.65.0:0000000000000000000000000000000000000000000000000000000000000000",
+            "fingerprint": try divergentFingerprint(),
         ])
         XCTAssertNotNil(divOutcome.fingerprintMismatch)
     }
@@ -183,7 +191,7 @@ final class EventLogSyncImprovementsTests: XCTestCase {
         let mismatchPage = try JSONSerialization.data(withJSONObject: [
             "serverTimeMs": nowMs + 1_000, "logEpoch": 1, "reset": false,
             "headSeq": 1, "baseSeq": 1, "hasMore": false, "acks": [], "events": [],
-            "fingerprint": "0.65.0:0000000000000000000000000000000000000000000000000000000000000000",
+            "fingerprint": try divergentFingerprint(),
         ])
         let out1 = try EventLogRuntime.applySyncResponse(mismatchPage, request: req1, state: &state, coreCall: coreCall)
         XCTAssertTrue(out1.hasMore)
