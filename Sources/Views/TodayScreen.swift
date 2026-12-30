@@ -141,8 +141,9 @@ struct TodayScreen: View {
 
 #if os(macOS)
     static func macDialWidth(for size: CGSize) -> CGFloat {
-        let heightShare = size.width > size.height * 1.8 ? 0.39 : 0.55
-        return min(size.width * 0.41, size.height * heightShare)
+        // Reserve space for stacked actions, then let the column scroll in very short windows.
+        let remaining = size.height - NSFont.systemFontSize * 16
+        return min(size.width * 0.41, size.height * 0.55, max(size.height * 0.39, remaining))
     }
 
     private func macToday(size: CGSize) -> some View {

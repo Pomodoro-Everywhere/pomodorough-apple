@@ -105,7 +105,9 @@ struct TodayScreenTests {
 #if os(macOS)
     @Test func macDialLeavesRoomForControlsAndPlan() {
         for size in [CGSize(width: 1512, height: 920), CGSize(width: 756, height: 900),
-                     CGSize(width: 756, height: 390), CGSize(width: 640, height: 340)] {
+                     CGSize(width: 756, height: 390), CGSize(width: 640, height: 340),
+                     CGSize(width: 640, height: 360), CGSize(width: 756, height: 420),
+                     CGSize(width: 516, height: 340)] {
             let diameter = TodayScreen.macDialWidth(for: size)
             #expect(diameter >= min(size.width, size.height) * 0.35)
             #expect(diameter < size.width / 2)

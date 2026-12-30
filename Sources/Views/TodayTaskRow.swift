@@ -64,7 +64,9 @@ struct TodayTaskRow: View {
             HStack(spacing: 10) {
                 titleColumn
                 Spacer(minLength: 8)
+#if !os(macOS)
                 SessionMarksView(finished: finishedCount, estimate: estimate)
+#endif
                 if isPlannedToday {
                     Image(systemName: "line.3.horizontal")
                         .font(.caption)
@@ -90,6 +92,9 @@ struct TodayTaskRow: View {
                     .font(.caption)
                     .foregroundStyle(PomodoroughTheme.secondaryText)
             }
+#if os(macOS)
+            SessionMarksView(finished: finishedCount, estimate: estimate)
+#endif
         }
     }
 
