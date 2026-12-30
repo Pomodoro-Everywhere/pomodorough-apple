@@ -3548,11 +3548,17 @@ final class AppModel {
             centralizedSyncTaskID = taskID
             centralizedSyncTask = task
             syncStartReturnCount = foregroundReturnCount
+            let gateWasPending = foregroundSyncPending
             return await withTaskCancellationHandler {
                 let installed = await task.value
                 if centralizedSyncTaskID == taskID {
                     centralizedSyncTask = nil
                     centralizedSyncTaskID = nil
+                }
+                // The deadline may have fired while the gate was set, and
+                // an unchanged timer is not scheduled again.
+                if gateWasPending, !foregroundSyncPending, sceneIsActive {
+                    reconcileTimerCompletion()
                 }
                 return installed
             } onCancel: {

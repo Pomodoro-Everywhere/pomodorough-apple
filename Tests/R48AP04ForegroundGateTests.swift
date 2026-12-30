@@ -4,6 +4,7 @@ import Testing
 
 enum R48AP04Mode: Sendable {
     case failFirst
+    case failFirstRunning
     case timeoutFirst
     case staleFirst
     case blockFirst
@@ -17,6 +18,7 @@ final class R48AP04StubState: @unchecked Sendable {
     private let lock = NSLock()
     private var modes: [String: R48AP04Mode] = [:]
     private var counts: [String: Int] = [:]
+    private var clocks: [String: R48AP04Clock] = [:]
     private var postWaiters: [String: [PostWaiter]] = [:]
 
     private struct PostWaiter {
@@ -31,6 +33,15 @@ final class R48AP04StubState: @unchecked Sendable {
             counts[scenario] = 0
         }
         StubScenarioGate.shared.reset(scenario: scenario)
+    }
+
+    /// The stub server reads the same clock as the app under test.
+    func setClock(scenario: String, clock: R48AP04Clock) {
+        lock.withLock { clocks[scenario] = clock }
+    }
+
+    func elapsedSeconds(for scenario: String) -> Int {
+        lock.withLock { Int(clocks[scenario]?.elapsed ?? 0) }
     }
 
     func setMode(scenario: String, mode: R48AP04Mode) {
@@ -120,27 +131,32 @@ final class R48AP04StubProtocol: URLProtocol, @unchecked Sendable {
         }
         let attempt = R48AP04StubState.shared.recordPost(scenario: scenario)
         let mode = R48AP04StubState.shared.mode(for: scenario)
+        let elapsed = R48AP04StubState.shared.elapsedSeconds(for: scenario)
         switch (mode, attempt) {
-        case (.failFirst, 1):
+        case (.failFirst, 1), (.failFirstRunning, 1):
             client?.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost))
             return
         case (.timeoutFirst, 1):
             client?.urlProtocol(self, didFailWithError: URLError(.timedOut))
             return
         case (.staleFirst, 1):
-            respond(data: Self.pausedResponse(revision: 9), status: 200)
+            respond(data: Self.pausedResponse(revision: 9, elapsed: elapsed), status: 200)
             return
         case (.blockFirst, 1):
-            DispatchQueue.global().async { self.loadBlocked(scenario: scenario, status: "paused") }
+            DispatchQueue.global().async {
+                self.loadBlocked(scenario: scenario, status: "paused", elapsed: elapsed)
+            }
             return
         case (.blockFirstRunning, 1):
-            DispatchQueue.global().async { self.loadBlocked(scenario: scenario, status: "running") }
+            DispatchQueue.global().async {
+                self.loadBlocked(scenario: scenario, status: "running", elapsed: elapsed)
+            }
             return
-        case (.running, _):
-            respond(data: Self.timerResponse(status: "running", revision: 10), status: 200)
+        case (.failFirstRunning, _), (.running, _):
+            respond(data: Self.timerResponse(status: "running", revision: 10, elapsed: elapsed), status: 200)
             return
         default:
-            respond(data: Self.pausedResponse(revision: 11), status: 200)
+            respond(data: Self.pausedResponse(revision: 11, elapsed: elapsed), status: 200)
             return
         }
     }
@@ -150,7 +166,7 @@ final class R48AP04StubProtocol: URLProtocol, @unchecked Sendable {
         StubScenarioGate.shared.wakeWaiters()
     }
 
-    private func loadBlocked(scenario: String, status: String) {
+    private func loadBlocked(scenario: String, status: String, elapsed: Int) {
         guard StubScenarioGate.shared.wait(scenario: scenario, isCancelled: {
             self.loadingLock.withLock { self.loadingStopped }
         }) else { return }
@@ -161,7 +177,7 @@ final class R48AP04StubProtocol: URLProtocol, @unchecked Sendable {
                 headerFields: ["Content-Type": "application/json"]
             )!, cacheStoragePolicy: .notAllowed)
             self.client?.urlProtocol(self, didLoad: Self.timerResponse(
-                status: status, revision: status == "running" ? 10 : 11
+                status: status, revision: status == "running" ? 10 : 11, elapsed: elapsed
             ))
             self.client?.urlProtocolDidFinishLoading(self)
         }
@@ -187,11 +203,12 @@ final class R48AP04StubProtocol: URLProtocol, @unchecked Sendable {
         Data(#"{"user":{"id":"user-duration-sync","email":"sync@example.com","name":"Sync","avatarUrl":""},"csrfToken":"csrf"}"#.utf8)
     }
 
-    static func pausedResponse(revision: Int64) -> Data {
-        timerResponse(status: "paused", revision: revision)
+    static func pausedResponse(revision: Int64, elapsed: Int = 0) -> Data {
+        timerResponse(status: "paused", revision: revision, elapsed: elapsed)
     }
 
-    static func timerResponse(status: String, revision: Int64) -> Data {
+    static func timerResponse(status: String, revision: Int64, elapsed: Int = 0) -> Data {
+        let serverTime = Date(timeIntervalSince1970: TimeInterval(1_784_620_800 + elapsed))
         let object: [String: Any] = [
             "acknowledgements": [],
             "taskAcknowledgements": [],
@@ -214,18 +231,24 @@ final class R48AP04StubProtocol: URLProtocol, @unchecked Sendable {
             ],
             "history": [],
             "tasks": [],
-            "serverTime": "2026-07-21T08:00:00.000Z",
-            "serverHlcWallMs": 1_784_620_800_000,
+            "serverTime": serverTime.ISO8601Format(),
+            "serverHlcWallMs": 1_784_620_800_000 + Int64(elapsed) * 1_000,
             "serverHlcCounter": 4
         ]
         return try! JSONSerialization.data(withJSONObject: object)
     }
 }
 
-@MainActor
-private final class R48AP04Clock {
+/// One clock for the model, its API client and the stub server. With the real
+/// clock in `APIClient`, a synced timer is anchored at today's date and never
+/// expires on the model's fixed clock.
+final class R48AP04Clock: Sendable {
     let anchor = Date(timeIntervalSince1970: 1_784_620_800)
-    var elapsed: TimeInterval = 0
+    private let storedElapsed = LockedTestValue<TimeInterval>(0)
+    var elapsed: TimeInterval {
+        get { storedElapsed.value }
+        set { storedElapsed.value = newValue }
+    }
     var now: Date { anchor.addingTimeInterval(elapsed) }
 }
 
@@ -260,6 +283,7 @@ private struct R48AP04Fixture {
     init(mode: R48AP04Mode) throws {
         scenario = "R48AP04.\(UUID().uuidString)"
         R48AP04StubState.shared.configure(scenario: scenario, mode: mode)
+        R48AP04StubState.shared.setClock(scenario: scenario, clock: self.clock)
         suiteName = "PomodoroughTests.R48AP04.\(UUID().uuidString)"
         defaults = try #require(UserDefaults(suiteName: suiteName))
         directory = FileManager.default.temporaryDirectory.appendingPathComponent(suiteName)
@@ -291,7 +315,10 @@ private struct R48AP04Fixture {
         config.httpAdditionalHeaders = ["X-R48AP04-Scenario": scenario]
         let session = URLSession(configuration: config)
         return AppModel(
-            api: APIClient(session: session, keychain: StaticTokenStore()),
+            api: APIClient(
+                session: session, keychain: StaticTokenStore(),
+                wallNow: { clock.now }, uptime: { clock.elapsed }
+            ),
             defaults: defaults, roomStore: roomStore,
             alarmScheduler: alarms,
             completionScheduler: TimerCompletionScheduler(sleep: { try await sleeper.sleep($0) }),
@@ -514,13 +541,19 @@ struct R48AP04ForegroundGateTests {
         let model = fixture.makeModel(alarms: RecordingAlarmScheduler())
         model.setSceneActive(false)
         await model.restore()
+        // The timer has 10 s left when the held sync starts.
+        fixture.clock.elapsed = 40
         R48AP04StubState.shared.configure(scenario: fixture.scenario, mode: .blockFirstRunning)
         let wake = Task { await model.performBackgroundSync() }
         try #require(await R48AP04StubState.shared.waitForPosts(scenario: fixture.scenario, count: 1))
 
         // The held sync read the timer before another device paused it.
+        // Its expired deadline fires while the gate is still set.
         fixture.clock.elapsed = 90
+        let scheduled = fixture.sleeper.count
         model.setSceneActive(true)
+        try await mainActorEventually { fixture.sleeper.count > scheduled }
+        fixture.sleeper.releaseAll()
         let refresh = Task { await model.refreshAfterForeground() }
         R48AP04StubState.shared.release(fixture.scenario)
         #expect(await wake.value)
@@ -540,6 +573,8 @@ struct R48AP04ForegroundGateTests {
         let model = fixture.makeModel(alarms: RecordingAlarmScheduler())
         model.setSceneActive(false)
         await model.restore()
+        // The timer has 10 s left when the held sync starts.
+        fixture.clock.elapsed = 40
         R48AP04StubState.shared.configure(scenario: fixture.scenario, mode: .blockFirstRunning)
         let wake = Task { await model.performBackgroundSync() }
         try #require(await R48AP04StubState.shared.waitForPosts(scenario: fixture.scenario, count: 1))
@@ -554,6 +589,36 @@ struct R48AP04ForegroundGateTests {
         #expect(model.testForegroundSyncPending == true)
         #expect(model.completedFocusCount == 0)
         #expect(model.canonicalTimer?.status == .running)
+    }
+
+    @Test @MainActor
+    func expiredTimerFinishesWhenRetryReleasesGate() async throws {
+        let fixture = try R48AP04Fixture(mode: .running)
+        defer { fixture.cleanUp() }
+        try fixture.seedRunningTimer()
+        let model = fixture.makeModel(alarms: RecordingAlarmScheduler())
+        model.setSceneActive(false)
+        await model.restore()
+        #expect(await model.performBackgroundSync())
+        #expect(model.testForegroundSyncPending == false)
+
+        // The retry leaves the timer value unchanged, so nothing schedules
+        // its deadline again.
+        R48AP04StubState.shared.configure(scenario: fixture.scenario, mode: .failFirstRunning)
+        fixture.clock.elapsed = 90
+        let scheduled = fixture.sleeper.count
+        model.setSceneActive(true)
+        try await mainActorEventually { fixture.sleeper.count > scheduled }
+        fixture.sleeper.releaseAll()
+        await model.refreshAfterForeground()
+        #expect(model.testForegroundSyncPending == true)
+        #expect(model.completedFocusCount == 0)
+        #expect(model.canonicalTimer?.status == .running)
+
+        await model.sync(force: true)
+        try await mainActorEventually { model.testForegroundSyncPending == false }
+        #expect(model.canonicalTimer?.status == .completed)
+        #expect(model.completedFocusCount == 1)
     }
 
     @Test @MainActor
