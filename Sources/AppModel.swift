@@ -5486,7 +5486,9 @@ final class AppModel {
                 modeGeneration: roomReplicationController.modeGeneration)
             return
         }
-        var retired = accountSessionCoordinator.retiredStateForBootstrapRequest(request, state: staged)
+        var retired = accountSessionCoordinator.retiredStateForBootstrapRequest(
+            request, state: timerState.adoptingClock(of: staged)
+        )
         retired.pendingBootstrapResolution = request
         let previous = timerState
         timerState = retired

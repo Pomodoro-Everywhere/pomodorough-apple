@@ -37,9 +37,7 @@ extension PersistedTimerState {
         projectionCheckpoint = nil
         guard strategy == .replaceRemote else { return }
         try stageDurations(at: date)
-        if pendingAutoStartOperations.isEmpty {
-            _ = try PersistedLegacyMigration.migrateAutoStartBreaks(explicitlySet: false, state: &self, at: date)
-        }
+        try stageAutoStartBreaks(at: date)
         if pendingSelectedTaskOperations.isEmpty {
             _ = try PersistedLegacyMigration.migrateSelectedTask(state: &self, at: date)
         }
@@ -58,5 +56,45 @@ extension PersistedTimerState {
             ))
             recordNeverSentDurationOperation(id: id)
         }
+    }
+
+    private mutating func stageAutoStartBreaks(at date: Date) throws {
+        guard autoStartBreaks, pendingAutoStartOperations.isEmpty else { return }
+        try advanceClock(at: date)
+        let operation = AutoStartOperation(
+            id: UUID(), deviceId: deviceId, enabled: true, occurredAt: date,
+            hlcWallMs: hlcWallMs, hlcCounter: hlcCounter
+        )
+        pendingAutoStartOperations.append(operation)
+        recordNeverSentAutoStartOperation(id: operation.id)
+    }
+
+    /// Keeps staged operations out of the queues: the saved request alone owns
+    /// them, so dropping a rejected request drops them too. The clock moves on
+    /// so later operations never reuse a staged identity.
+    func adoptingClock(of staged: Self) -> Self {
+        var copy = self
+        copy.hlcWallMs = staged.hlcWallMs
+        copy.hlcCounter = staged.hlcCounter
+        copy.trustedClockState = staged.trustedClockState
+        copy.lastUuidV7 = staged.lastUuidV7
+        return copy
+    }
+
+    /// The queues the request was built from, needed to match its acknowledgements.
+    func restoringStagedOperations(of request: BootstrapResolveRequest) -> Self {
+        var copy = self
+        copy.pendingTaskOperations.appendMissing(request.taskOperations)
+        copy.pendingDurationOperations.appendMissing(request.durationOperations)
+        copy.pendingAutoStartOperations.appendMissing(request.autoStartOperations ?? [])
+        copy.pendingSelectedTaskOperations.appendMissing(request.selectedTaskOperations ?? [])
+        return copy
+    }
+}
+
+private extension Array where Element: Identifiable {
+    mutating func appendMissing(_ operations: [Element]) {
+        let queued = Set(map(\.id))
+        append(contentsOf: operations.filter { !queued.contains($0.id) })
     }
 }
