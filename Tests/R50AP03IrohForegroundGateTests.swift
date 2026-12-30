@@ -18,6 +18,8 @@ private actor R50AP03RoomService: RoomReplicationServing {
     var synced = 0
     var suspendStart = false
     var startContinuations: [CheckedContinuation<Void, Never>] = []
+    var suspendSync = false
+    var syncContinuations: [CheckedContinuation<Void, Never>] = []
 
     func start(_ context: IrohServiceContext) async throws -> String {
         started += 1
@@ -33,6 +35,9 @@ private actor R50AP03RoomService: RoomReplicationServing {
     func syncNow() async { synced += 1 }
     func foregroundSync() async -> RoomSyncOutcome {
         synced += 1
+        if suspendSync {
+            await withCheckedContinuation { c in syncContinuations.append(c) }
+        }
         return syncOutcome
     }
     func markConflict(roomID: String?) async {}
@@ -158,18 +163,23 @@ struct R50AP03IrohForegroundGateTests {
     }
 
     @Test @MainActor
-    func refreshDelayedPastDepartureKeepsTheGateHeldByAWake() async throws {
+    func refreshRunningAcrossDepartureKeepsTheGateHeldByAWake() async throws {
         let fixture = try R50AP03Fixture()
         defer { fixture.cleanUp() }
         try fixture.seedRunningFocus()
         let model = fixture.makeModel()
         model.setSceneActive(false)
         model.setSceneActive(true)
+        await fixture.service.setSuspendSync(true)
+        let refresh = Task { await model.refreshAfterForeground() }
+        await waitUntil { await fixture.service.synced != 0 }
+        #expect(await fixture.service.syncContinuations.count == 1)
+        await fixture.service.setSuspendSync(false)
         model.setSceneActive(false)
         _ = await model.performBackgroundSync()
         fixture.clock.elapsed = 90
-        await model.refreshAfterForeground()
-        #expect(await fixture.service.synced >= 1)
+        await fixture.service.releaseSync()
+        await refresh.value
         #expect(model.testForegroundSyncPending == true)
         #expect(model.history.isEmpty)
 
@@ -513,6 +523,13 @@ extension R50AP03RoomService {
     func setStartError(_ error: R50AP03ServiceError?) { startError = error }
     func setSyncOutcome(_ value: RoomSyncOutcome) { syncOutcome = value }
     func setSuspendStart(_ value: Bool) { suspendStart = value }
+    func setSuspendSync(_ value: Bool) { suspendSync = value }
+    // Sticky for the same reason as `releaseStart`.
+    func releaseSync() {
+        suspendSync = false
+        for c in syncContinuations { c.resume() }
+        syncContinuations.removeAll()
+    }
     // Sticky: a start that arrives after the release must not suspend, or a
     // test whose wait gave up before the start call would hang (R55-AP13).
     func releaseStart() {
