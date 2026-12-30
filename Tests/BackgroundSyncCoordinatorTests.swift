@@ -29,10 +29,10 @@ struct BackgroundSyncCoordinatorTests {
     @Test(.timeLimit(.minutes(1)))
     func silentWakeReportsFailureAtTheDeadlineAndLetsTheSyncFinish() async {
         let (stalledNetwork, network) = AsyncStream<Void>.makeStream()
-        let (finishedSyncs, syncs) = AsyncStream<Void>.makeStream()
+        let (lateSyncCancellations, lateSyncs) = AsyncStream<Bool>.makeStream()
         let coordinator = BackgroundSyncCoordinator {
             for await _ in stalledNetwork {}
-            syncs.yield()
+            lateSyncs.yield(Task.isCancelled)
             return !Task.isCancelled
         }
 
@@ -44,8 +44,8 @@ struct BackgroundSyncCoordinatorTests {
 
         // The late result must not resume the already completed wake again.
         network.finish()
-        var iterator = finishedSyncs.makeAsyncIterator()
-        await iterator.next()
+        var iterator = lateSyncCancellations.makeAsyncIterator()
+        #expect(await iterator.next() == false, "the deadline must not cancel the sync")
         await Task.yield()
     }
 
@@ -174,6 +174,87 @@ struct BackgroundSyncCoordinatorTests {
         #expect(await current.value)
         let committed = recorder.committedTokens
         #expect(committed == [String(repeating: "aa", count: 16), String(repeating: "bb", count: 16)])
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func overlappingRegistrationsOfOneTokenSendOneRequest() async throws {
+        let recorder = PushRequestRecorder(holdsFirstResponse: true)
+        let session = recorder.makeSession()
+        let coordinator = BackgroundSyncCoordinator { true }
+        let baseURL = URL(string: "https://push-test.invalid")!
+        coordinator.storeAPNsToken(Data(repeating: 0xaa, count: 16))
+        let register = { @MainActor in
+            await coordinator.registerCurrentTokenIfNeeded(
+                baseURL: baseURL, accessToken: "access-1", accountID: "acct-1",
+                deviceID: "dev-1", sandbox: true, session: session
+            )
+        }
+
+        let first = Task { await register() }
+        while recorder.requestCount == 0 { try await Task.sleep(for: .milliseconds(1)) }
+        let second = Task { await register() }
+        try await Task.sleep(for: .milliseconds(200))
+        recorder.releaseHeldResponse()
+
+        #expect(await first.value)
+        #expect(await second.value)
+        #expect(recorder.requestCount == 1)
+    }
+
+    /// Revoking a device on the server deletes its registration. Signing in
+    /// again to the same account, without a restart, must restore it.
+    @Test(.mainActorTimeBounded)
+    func signInAfterRemoteRevocationRegistersTheSameTokenAgain() async throws {
+        let id = UUID().uuidString
+        let scenario = "\(StubURLProtocol.staleUnauthorizedSyncPrefix)-push-\(id)"
+        let path = "/api/v2/push/register"
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("PushRevocation-\(id)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let suite = "PushRevocation.\(id)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let model = try makeSignedInModel(scenario: scenario, defaults: defaults, directory: directory)
+
+        // The first sync is held, then answered with 401 when released.
+        let revokedSession = Task { await model.restore() }
+        try #require(await TestFixtures.waitForRequest(in: scenario, path: "/api/v1/sync"))
+        #expect(await model.handleRemoteNotificationToken(Data(repeating: 0xaa, count: 16)))
+        TestFixtures.releaseScenario(scenario)
+        await revokedSession.value
+        try #require(!model.isSignedIn)
+        try #require(TestFixtures.recordedRequests(for: scenario).filter { $0.path == path }.count == 1)
+
+        model.signIn()
+
+        #expect(await TestFixtures.waitForRequest(in: scenario, path: path, count: 2))
+        #expect(model.isSignedIn)
+    }
+
+    private func makeSignedInModel(
+        scenario: String, defaults: UserDefaults, directory: URL
+    ) throws -> AppModel {
+        let stateURL = directory.appendingPathComponent("workspace.json")
+        let bytes = try JSONEncoder.api.encode(TestFixtures.syncContractState(includesPendingOperations: false))
+        try AtomicDurableFileStore(fileURL: stateURL).write(bytes)
+        defaults.set(bytes, forKey: PersistedStateLoader.storageKey)
+        defaults.set(ReplicationMode.centralized.rawValue, forKey: "replication-mode-v1")
+        let tokens = RecordingTokenStore(tokens: TokenPair(
+            accessToken: "push-access", accessTokenExpiresAt: .distantFuture,
+            refreshToken: "push-refresh", refreshTokenExpiresAt: .distantFuture
+        ))
+        return AppModel(
+            api: APIClient(
+                session: TestFixtures.session(for: scenario), keychain: tokens, logoutRevocationStore: tokens
+            ),
+            defaults: defaults,
+            durableLocalStore: AtomicDurableFileStore(fileURL: stateURL),
+            roomStore: TestFixtures.emptyIrohRoomStore(in: directory),
+            endpointKeyStore: PreviewEndpointKeyStore(),
+            alarmScheduler: RecordingAlarmScheduler(),
+            googleIdentityProvider: RecordingGoogleIdentityProvider(),
+            now: { TestFixtures.anchor.addingTimeInterval(5) }, uptime: { 100 }
+        )
     }
 
     @Test(.timeLimit(.minutes(1)))

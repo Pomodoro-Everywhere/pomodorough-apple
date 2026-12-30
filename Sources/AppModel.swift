@@ -5600,6 +5600,9 @@ final class AppModel {
             preservesBootstrapResolution: preservesBootstrapResolution,
             pendingStrategy: timerState.pendingBootstrapResolution?.strategy
         ) else { return }
+        // The server deletes a revoked session's registration, so the next
+        // sign-in has to register again even for the same account.
+        backgroundSyncCoordinator.clearRegistrationState()
         applyAccountReset(transition)
         signInExpired = true
         clearForegroundSyncGate()

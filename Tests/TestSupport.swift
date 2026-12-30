@@ -2308,6 +2308,9 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
             || scenario.hasPrefix("apple-api-coverage-model-sign-in"):
             statusCode = 200
             body = Self.syncResponse(revision: 0, history: [])
+        case let (scenario, "/api/v2/push/register") where scenario.hasPrefix("apple-api-coverage-model-local-signout"):
+            statusCode = 200
+            body = Data("{}".utf8)
         case let (scenario, "/api/v1/auth/logout") where scenario.hasPrefix("apple-api-coverage-model-local-signout")
             || scenario.hasPrefix("apple-api-coverage-model-sign-in"):
             statusCode = 204
