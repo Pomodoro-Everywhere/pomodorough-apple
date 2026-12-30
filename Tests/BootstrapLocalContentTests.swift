@@ -77,10 +77,13 @@ struct BootstrapLocalContentTests {
         state.settings.setMinutes(40, for: .focus)
         state.autoStartBreaks = true
         state.selectedTaskID = state.tasks.first?.id
+        let queuedID = "duration-operation-\(UUID().uuidString.lowercased())"
+        state.hlcWallMs = Int64(TestFixtures.anchor.timeIntervalSince1970 * 1_000)
         state.pendingDurationOperations = [DurationOperation(
-            id: "duration-operation-queued", phase: .shortBreak, durationMs: 7 * 60_000,
-            occurredAt: TestFixtures.anchor, hlcWallMs: 1, hlcCounter: 0
+            id: queuedID, phase: .shortBreak, durationMs: 7 * 60_000,
+            occurredAt: TestFixtures.anchor, hlcWallMs: state.hlcWallMs, hlcCounter: 0
         )]
+        #expect(state.hasValidPendingWireOperations)
         try await withModel(scenario, state: state) { model, defaults in
             model.requestHistoryResolution(.replaceRemote)
             await model.confirmHistoryResolution()
@@ -90,7 +93,7 @@ struct BootstrapLocalContentTests {
             let saved = try persistedState(defaults)
             #expect(saved.pendingBootstrapResolution == nil)
             #expect(saved.pendingTaskOperations.isEmpty)
-            #expect(saved.pendingDurationOperations.map(\.id) == ["duration-operation-queued"])
+            #expect(saved.pendingDurationOperations.map(\.id) == [queuedID])
 
             model.requestHistoryResolution(.merge)
             await model.confirmHistoryResolution()
@@ -99,7 +102,7 @@ struct BootstrapLocalContentTests {
             #expect(merged["strategy"] as? String == "merge")
             #expect(uploadedTitles(merged) == ["Room task"])
             let durations = try #require(merged["durationOperations"] as? [[String: Any]])
-            #expect(durations.map { $0["id"] as? String } == ["duration-operation-queued"])
+            #expect(durations.map { $0["id"] as? String } == [queuedID])
             #expect((merged["autoStartOperations"] as? [Any])?.isEmpty == true)
             #expect((merged["selectedTaskOperations"] as? [Any])?.isEmpty == true)
         }
