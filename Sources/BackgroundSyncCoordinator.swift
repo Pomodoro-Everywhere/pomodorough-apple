@@ -25,6 +25,51 @@ final class BackgroundSyncCoordinator {
         data.map { String(format: "%02x", $0) }.joined()
     }
 
+    static var defaultBuildSandbox: Bool {
+        #if DEBUG
+        true
+        #else
+        false
+        #endif
+    }
+
+    static func isAPNsSandbox(
+        mobileProvisionData: Data? = defaultMobileProvisionData(),
+        defaultSandbox: Bool = defaultBuildSandbox
+    ) -> Bool {
+        guard let data = mobileProvisionData,
+              let env = parseAPSEnvironment(fromMobileProvision: data) else {
+            return defaultSandbox
+        }
+        return env == "development"
+    }
+
+    private static func defaultMobileProvisionData() -> Data? {
+        guard let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision") else {
+            return nil
+        }
+        return try? Data(contentsOf: url)
+    }
+
+    private static func parseAPSEnvironment(fromMobileProvision data: Data) -> String? {
+        let startMarker = Data("<plist".utf8)
+        let endMarker = Data("</plist>".utf8)
+        guard let start = data.range(of: startMarker)?.lowerBound,
+              let end = data.range(of: endMarker, in: start..<data.endIndex)?.upperBound else {
+            return nil
+        }
+        let plistData = data.subdata(in: start..<end)
+        guard let plist = try? PropertyListSerialization.propertyList(
+            from: plistData,
+            options: [],
+            format: nil
+        ) as? [String: Any],
+              let entitlements = plist["Entitlements"] as? [String: Any] else {
+            return nil
+        }
+        return entitlements["aps-environment"] as? String
+    }
+
     @discardableResult
     func storeAPNsToken(_ tokenData: Data) -> String? {
         let hex = Self.hexEncodedToken(tokenData)

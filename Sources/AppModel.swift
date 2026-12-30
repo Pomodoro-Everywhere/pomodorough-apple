@@ -2037,16 +2037,11 @@ final class AppModel {
     @discardableResult
     private func registerStoredPushTokenIfSignedIn() async -> Bool {
         guard let currentUser = user else { return false }
-        #if DEBUG
-        let sandbox = true
-        #else
-        let sandbox = false
-        #endif
         return await api.registerPushToken(
             with: backgroundSyncCoordinator,
             accountID: currentUser.id,
             deviceID: timerState.deviceId,
-            sandbox: sandbox
+            sandbox: BackgroundSyncCoordinator.isAPNsSandbox()
         )
     }
 

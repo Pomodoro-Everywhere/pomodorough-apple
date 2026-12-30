@@ -121,6 +121,19 @@ struct BackgroundSyncCoordinatorTests {
         #expect(sameAccountAfterTokenRefresh)
         #expect(recorder.requestCount == 2)
     }
+
+    @Test func detectsAPNsSandboxFromProvisioningProfileEntitlements() {
+        let devProfile = Data(
+            "CMS_PREFIX<plist version=\"1.0\"><dict><key>Entitlements</key><dict><key>aps-environment</key><string>development</string></dict></dict></plist>CMS_SUFFIX".utf8
+        )
+        let prodProfile = Data(
+            "CMS_PREFIX<plist version=\"1.0\"><dict><key>Entitlements</key><dict><key>aps-environment</key><string>production</string></dict></dict></plist>CMS_SUFFIX".utf8
+        )
+        #expect(BackgroundSyncCoordinator.isAPNsSandbox(mobileProvisionData: devProfile, defaultSandbox: false))
+        #expect(!BackgroundSyncCoordinator.isAPNsSandbox(mobileProvisionData: prodProfile, defaultSandbox: true))
+        #expect(!BackgroundSyncCoordinator.isAPNsSandbox(mobileProvisionData: nil, defaultSandbox: false))
+        #expect(BackgroundSyncCoordinator.isAPNsSandbox(mobileProvisionData: nil, defaultSandbox: true))
+    }
 }
 
 private final class PushRequestRecorder: @unchecked Sendable {
