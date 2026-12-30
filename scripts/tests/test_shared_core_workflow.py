@@ -157,57 +157,77 @@ class SharedCoreWorkflowTests(unittest.TestCase):
 
     def test_release_packages_ad_hoc_signed_simulator_app_and_smokes_exact_archive(self) -> None:
         workflow = RELEASE_WORKFLOW.read_text(encoding="utf-8")
-
-        def assert_contract(candidate: str) -> None:
-            build = candidate.split("Build iOS simulator app without signing credentials", 1)[1].split("- name:", 1)[0]
-            self.assertIn("CODE_SIGNING_ALLOWED=YES", build)
-            self.assertIn("CODE_SIGN_IDENTITY=-", build)
-            package = candidate.split("Package simulator and unsigned non-notarized apps", 1)[1].split("- name:", 1)[0]
-            commands = [line.strip() for line in package.splitlines()]
-            for check in entitlement_checks:
-                self.assertIn(check, commands)
-            required = (
-                'codesign --force --deep --sign - "$ios_simulator_staged_app"',
-                'codesign --verify --deep --strict "$ios_simulator_staged_app"',
-                'Pomodorough-iOS-Simulator-ad-hoc-signed-non-notarized-${RELEASE_TAG}.zip',
-                'ditto -x -k "$archive" "$extracted"',
-                'codesign --verify --deep --strict "$app"',
-                'launch_output="$(xcrun simctl launch',
-                'test -n "$launch_pid"',
-                '[[ "$launch_pid" =~ ^[0-9]+$ ]]',
-                'ps -p "$launch_pid" >/dev/null 2>&1',
-                'is not running after launch',
-                'xcrun simctl terminate "$device_id" "$bundle_id"',
-            )
-            for clause in required:
-                self.assertIn(clause, candidate)
-            ordered = required[3:]
-            self.assertEqual(
-                [candidate.index(clause) for clause in ordered],
-                sorted(candidate.index(clause) for clause in ordered),
-            )
-            self.assertNotIn('codesign --remove-signature "$ios_simulator_staged_app"', candidate)
-            self.assertNotIn("launchctl print", candidate)
-            self.assertNotIn("state = running", candidate)
-
+        signing_flags = ("CODE_SIGNING_ALLOWED=YES", "CODE_SIGN_IDENTITY=-")
         entitlement_checks = (
             """otool -arch arm64 -l "$ios_simulator_staged_app/Pomodorough" | grep 'sectname __entitlements$'""",
             """strings -arch arm64 "$ios_simulator_staged_app/Pomodorough" | grep '<key>application-identifier</key>'""",
         )
-        assert_contract(workflow)
+        self._assert_simulator_release_contract(workflow, signing_flags, entitlement_checks)
+        for flag in signing_flags:
+            commented = workflow.replace(
+                "      - name: Build iOS simulator app without signing credentials\n        run: >-",
+                f"      - name: Build iOS simulator app without signing credentials\n        # {flag}\n        run: >-",
+                1,
+            ).replace(f"          {flag}\n", "", 1)
+            with self.subTest(commented_flag=flag), self.assertRaises(AssertionError):
+                self._assert_simulator_release_contract(commented, signing_flags, entitlement_checks)
         for check in entitlement_checks:
             for replacement in ("# " + check, check.replace("ios_simulator", "ios_device")):
                 with self.subTest(replacement=replacement), self.assertRaises(AssertionError):
-                    assert_contract(workflow.replace(check, replacement, 1))
-        survival_clauses = (
+                    self._assert_simulator_release_contract(
+                        workflow.replace(check, replacement, 1), signing_flags, entitlement_checks
+                    )
+        for clause in (
             '[[ "$launch_pid" =~ ^[0-9]+$ ]]',
             'ps -p "$launch_pid" >/dev/null 2>&1',
             "is not running after launch",
             'xcrun simctl terminate "$device_id" "$bundle_id"',
-        )
-        for clause in survival_clauses:
+        ):
             with self.subTest(clause=clause), self.assertRaises(AssertionError):
-                assert_contract(workflow.replace(clause, "", 1))
+                self._assert_simulator_release_contract(
+                    workflow.replace(clause, "", 1), signing_flags, entitlement_checks
+                )
+
+    def _assert_simulator_release_contract(
+        self, candidate: str, signing_flags: tuple[str, ...], entitlement_checks: tuple[str, ...]
+    ) -> None:
+        build = candidate.split("Build iOS simulator app without signing credentials", 1)[1].split("- name:", 1)[0]
+        run_block = build.split("run:", 1)[1]
+        build_args = [
+            line.strip()
+            for line in run_block.splitlines()[1:]
+            if line.strip() and not line.strip().startswith("#")
+        ]
+        self.assertEqual(build_args[0], "xcodebuild")
+        for flag in signing_flags:
+            self.assertIn(flag, build_args)
+        package = candidate.split("Package simulator and unsigned non-notarized apps", 1)[1].split("- name:", 1)[0]
+        commands = [line.strip() for line in package.splitlines()]
+        for check in entitlement_checks:
+            self.assertIn(check, commands)
+        required = (
+            'codesign --force --deep --sign - "$ios_simulator_staged_app"',
+            'codesign --verify --deep --strict "$ios_simulator_staged_app"',
+            'Pomodorough-iOS-Simulator-ad-hoc-signed-non-notarized-${RELEASE_TAG}.zip',
+            'ditto -x -k "$archive" "$extracted"',
+            'codesign --verify --deep --strict "$app"',
+            'launch_output="$(xcrun simctl launch',
+            'test -n "$launch_pid"',
+            '[[ "$launch_pid" =~ ^[0-9]+$ ]]',
+            'ps -p "$launch_pid" >/dev/null 2>&1',
+            'is not running after launch',
+            'xcrun simctl terminate "$device_id" "$bundle_id"',
+        )
+        for clause in required:
+            self.assertIn(clause, candidate)
+        ordered = required[3:]
+        self.assertEqual(
+            [candidate.index(clause) for clause in ordered],
+            sorted(candidate.index(clause) for clause in ordered),
+        )
+        self.assertNotIn('codesign --remove-signature "$ios_simulator_staged_app"', candidate)
+        self.assertNotIn("launchctl print", candidate)
+        self.assertNotIn("state = running", candidate)
 
 
 if __name__ == "__main__":
