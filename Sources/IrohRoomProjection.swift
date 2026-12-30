@@ -242,6 +242,15 @@ enum IrohRoomProjection {
         tasks: [FocusTask]
     ) -> PersistedTimerState {
         var state = workspace.roomState
+        // A peer clearing the completed focus dismisses its suggested break.
+        // Never override a phase the user explicitly selected on this device.
+        if timer == nil, !state.hasExplicitPhaseSelection,
+           let previous = state.canonicalTimer, previous.status == .completed,
+           previous.phase == .focus,
+           let last = collected.commands.last(where: { output.timerOutcomes[$0.id]?.outcome == .applied }),
+           last.type == .clear, last.timerId == previous.id {
+            state.settings.selectedPhase = .focus
+        }
         state.canonicalTimer = timer
         state.history = history
         state.tasks = tasks
