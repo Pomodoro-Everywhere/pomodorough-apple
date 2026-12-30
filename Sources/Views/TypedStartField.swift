@@ -189,10 +189,6 @@ struct TypedStartField: View {
     private func submit() {
         let current = text
         guard !current.isEmpty else { return }
-        if canSubmit {
-            focus.wrappedValue = false
-            Self.resignPlatformKeyboard()
-        }
         Task {
             if let result = await model.executeTypedStart(current) {
                 text = ""
