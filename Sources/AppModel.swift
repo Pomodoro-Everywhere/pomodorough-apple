@@ -5214,7 +5214,9 @@ final class AppModel {
                 await preflightBootstrapResolution(generation: operation.generation)
             }
         }
-        await registerStoredPushTokenIfSignedIn()
+        // Not awaited: a wake waits for the restore that runs this, and a slow
+        // registration must not use up the wake's time before its sync starts.
+        Task { [weak self] in _ = await self?.registerStoredPushTokenIfSignedIn() }
     }
 
     private func preflightBootstrapResolution(generation: Int, autoSubmits: Bool = true) async {

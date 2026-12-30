@@ -231,6 +231,35 @@ struct BackgroundSyncCoordinatorTests {
         #expect(model.isSignedIn)
     }
 
+    /// iOS gives a silent wake about 30 seconds, as long as a stalled request
+    /// takes to time out. The wake must sync while the registration waits.
+    @Test(.mainActorTimeBounded)
+    func wakeSyncsWhileTheTokenRegistrationIsStalled() async throws {
+        let id = UUID().uuidString
+        let scenario = "\(StubURLProtocol.heldPushRegistrationPrefix)-\(id)"
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("PushStall-\(id)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let suite = "PushStall.\(id)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defer { TestFixtures.releaseScenario(scenario) }
+        let model = try makeSignedInModel(scenario: scenario, defaults: defaults, directory: directory)
+        #expect(await !model.handleRemoteNotificationToken(Data(repeating: 0xaa, count: 16)))
+
+        let restore = Task { await model.restore() }
+        try #require(await TestFixtures.waitForRequest(in: scenario, path: "/api/v2/push/register"))
+        let syncPath = "/api/v1/sync"
+        let earlierSyncs = TestFixtures.recordedRequests(for: scenario).filter { $0.path == syncPath }.count
+        let wake = Task { await model.performBackgroundSync() }
+
+        #expect(await TestFixtures.waitForRequest(in: scenario, path: syncPath, count: earlierSyncs + 1))
+        TestFixtures.releaseScenario(scenario)
+        #expect(await wake.value)
+        await restore.value
+        await model.stopCentralizedReplicationForTesting()
+    }
+
     private func makeSignedInModel(
         scenario: String, defaults: UserDefaults, directory: URL
     ) throws -> AppModel {
