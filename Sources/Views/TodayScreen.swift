@@ -105,11 +105,13 @@ struct TodayScreen: View {
 
     private var layoutBody: some View {
         GeometryReader { proxy in
+#if !os(macOS)
             let wide = Self.isWideLayout(for: proxy.size.width)
             let sideControls = Self.usesSideControls(
                 for: proxy.size,
                 isAccessibilitySize: dynamicTypeSize.isAccessibilitySize
             )
+#endif
             VStack(spacing: 0) {
                 if Self.showsInlineHeader { topBar }
                 if model.syncAttention != nil {
@@ -117,11 +119,17 @@ struct TodayScreen: View {
                         .padding(.horizontal)
                         .padding(.top, 8)
                 }
+#if os(macOS)
+                GeometryReader { available in
+                    macToday(size: available.size)
+                }
+#else
                 if wide {
                     wideBody(size: proxy.size, sideControls: sideControls)
                 } else {
                     phoneBody(size: proxy.size, sideControls: sideControls)
                 }
+#endif
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
@@ -132,6 +140,39 @@ struct TodayScreen: View {
     }
 
 #if os(macOS)
+    static func macDialWidth(for size: CGSize) -> CGFloat {
+        let heightShare = size.width > size.height * 1.8 ? 0.39 : 0.55
+        return min(size.width * 0.41, size.height * heightShare)
+    }
+
+    private func macToday(size: CGSize) -> some View {
+        HStack(spacing: 0) {
+            ScrollView {
+                VStack {
+                    timerDial.frame(maxWidth: Self.macDialWidth(for: size))
+                    controlsStack(sideBySide: false)
+                    if typedStart.isExpanded { expandedTypedStart }
+                }
+                .frame(maxWidth: size.width * 0.41)
+                .padding()
+                .frame(maxWidth: .infinity, minHeight: size.height)
+            }
+            .frame(width: size.width * 0.47)
+            Divider()
+            ScrollView {
+                VStack(alignment: .leading) {
+                    TodayFinishedSection(model: model, today: today)
+                    nowLine
+                    planLists(wide: true)
+                }
+                .padding()
+                .padding(.horizontal, size.width * 0.015)
+            }
+            .refreshable { await model.refreshForPull() }
+            .background(.regularMaterial)
+        }
+    }
+
     @ToolbarContentBuilder
     private var macOSToolbar: some ToolbarContent {
         if DeviceRole.offersClock(role: role, startedElsewhere: model.activeTimerStartedElsewhere) {

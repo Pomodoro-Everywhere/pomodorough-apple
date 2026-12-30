@@ -16,6 +16,7 @@ struct MenuBarTaskSearch: View {
             HStack {
                 Button("Search tasks", systemImage: "magnifyingglass") { searching = true }
                     .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
                     .keyboardShortcut("f")
                 TextField("Search tasks", text: $search)
                     .textFieldStyle(.roundedBorder)
@@ -26,9 +27,13 @@ struct MenuBarTaskSearch: View {
                 Button { select(task.id) } label: {
                     HStack {
                         Text(verbatim: task.title).lineLimit(2)
+                        Spacer()
                         if task.id == model.selectedTaskID { Image(systemName: "timer") }
                     }
+                    .contentShape(.rect)
                 }
+                .buttonStyle(.borderless)
+                .multilineTextAlignment(.leading)
                 .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: .option)
                 .accessibilityAddTraits(task.id == model.selectedTaskID ? .isSelected : [])
             }
@@ -42,6 +47,8 @@ struct MenuBarTaskSearch: View {
                 Text("No matching tasks")
             }
             Button("No task") { select(nil) }
+                .buttonStyle(.borderless)
+                .foregroundStyle(.secondary)
         }
         .disabled(!model.acceptsTimerMenuCommands)
         .animateChange(of: model.selectedTaskID)
