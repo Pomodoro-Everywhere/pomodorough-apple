@@ -26,6 +26,34 @@ struct BackgroundSyncCoordinatorTests {
         #expect(synced == 1)
     }
 
+    @Test(.timeLimit(.minutes(1)))
+    func silentWakeReportsFailureAtTheDeadlineAndLetsTheSyncFinish() async {
+        let (stalledNetwork, network) = AsyncStream<Void>.makeStream()
+        let (finishedSyncs, syncs) = AsyncStream<Void>.makeStream()
+        let coordinator = BackgroundSyncCoordinator {
+            for await _ in stalledNetwork {}
+            syncs.yield()
+            return !Task.isCancelled
+        }
+
+        let handled = await coordinator.handleSilentWakeNotification(
+            userInfo: ["sync": ["type": "sync_v2_head"]],
+            deadline: .milliseconds(20)
+        )
+        #expect(!handled)
+
+        // The late result must not resume the already completed wake again.
+        network.finish()
+        var iterator = finishedSyncs.makeAsyncIterator()
+        await iterator.next()
+        await Task.yield()
+    }
+
+    @Test
+    func silentWakeDeadlineLeavesRoomBeforeTheSystemLimit() {
+        #expect(BackgroundSyncCoordinator.silentWakeDeadline < .seconds(30))
+    }
+
     @Test
     func shortTokenIsRejectedBeforeNetwork() async {
         let recorder = PushRequestRecorder()

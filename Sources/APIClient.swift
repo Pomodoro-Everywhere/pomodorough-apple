@@ -236,16 +236,6 @@ actor APIClient: LogoutRevoking, LogoutSessionDetaching {
         )
     }
 
-    func unregisterPushToken(deviceID: String) async -> Bool {
-        guard let token = try? await validAccessToken() else { return false }
-        return await BackgroundSyncCoordinator.unregisterPushToken(
-            baseURL: baseURL,
-            accessToken: token,
-            deviceID: deviceID,
-            session: session
-        )
-    }
-
     func eventLogHeadEvents() async throws -> AsyncThrowingStream<EventLogHeadHint, Error> {
         var request = URLRequest(url: baseURL.appending(path: "/api/v2/stream"))
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")

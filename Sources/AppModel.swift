@@ -2248,6 +2248,7 @@ final class AppModel {
             reportAccountSwitchCancelFailure(stage: .credentials)
             return
         }
+        backgroundSyncCoordinator.clearRegistrationState()
         var proposed = timerState
         proposed.pendingAccountSwitchUser = nil
         let previous = timerState

@@ -10,6 +10,9 @@ import BackgroundTasks
 @MainActor
 final class BackgroundSyncCoordinator {
     nonisolated static let refreshTaskIdentifier = "me.egigoka.pomodorough.sync-refresh"
+    // iOS allows 30 seconds of wall time for a silent push and may terminate an
+    // app that has not called the completion handler by then.
+    nonisolated static let silentWakeDeadline: Duration = .seconds(25)
     private static let logger = Logger(subsystem: "me.egigoka.pomodorough", category: "BackgroundSync")
     private let syncHandler: @MainActor () async -> Bool
     private var hasRegistered = false
@@ -130,22 +133,6 @@ final class BackgroundSyncCoordinator {
         return ok
     }
 
-    func unregisterCurrentToken(
-        baseURL: URL?,
-        accessToken: String?,
-        deviceID: String,
-        session: URLSession = .shared
-    ) async {
-        clearRegistrationState()
-        guard let baseURL, let accessToken, !accessToken.isEmpty, !deviceID.isEmpty else { return }
-        await Self.unregisterPushToken(
-            baseURL: baseURL,
-            accessToken: accessToken,
-            deviceID: deviceID,
-            session: session
-        )
-    }
-
     @discardableResult
     func registerBackgroundTasks() -> Bool {
         guard !hasRegistered else { return true }
@@ -171,12 +158,28 @@ final class BackgroundSyncCoordinator {
         #endif
     }
 
-    func handleSilentWakeNotification(userInfo: [AnyHashable: Any]) async -> Bool {
+    /// Reports false when the sync does not finish by `deadline`. The sync itself
+    /// keeps running, because a foreground refresh may already share it.
+    func handleSilentWakeNotification(
+        userInfo: [AnyHashable: Any],
+        deadline: Duration = silentWakeDeadline
+    ) async -> Bool {
         guard let sync = userInfo["sync"] as? [String: Any],
               (sync["type"] as? String) == "sync_v2_head" else {
             return false
         }
-        return await syncHandler()
+        return await withCheckedContinuation { continuation in
+            let completion = SilentWakeCompletion(continuation)
+            let expiry = Task {
+                try? await Task.sleep(for: deadline)
+                completion.finish(false)
+            }
+            Task {
+                let synced = await syncHandler()
+                expiry.cancel()
+                completion.finish(synced)
+            }
+        }
     }
 
     @discardableResult
@@ -199,22 +202,6 @@ final class BackgroundSyncCoordinator {
             method: "POST",
             accessToken: accessToken,
             payload: payload,
-            session: session
-        )
-    }
-
-    @discardableResult
-    static func unregisterPushToken(
-        baseURL: URL,
-        accessToken: String,
-        deviceID: String,
-        session: URLSession = .shared
-    ) async -> Bool {
-        return await postAuthorizedJSON(
-            url: baseURL.appendingPathComponent("api/v2/push/register"),
-            method: "DELETE",
-            accessToken: accessToken,
-            payload: ["deviceId": deviceID],
             session: session
         )
     }
@@ -290,6 +277,21 @@ final class BackgroundSyncCoordinator {
             Self.logger.warning("Background endpoint \(url.path, privacy: .public) failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
             return false
         }
+    }
+}
+
+/// Resumes a silent wake once, for whichever of the sync or the deadline ends first.
+@MainActor
+private final class SilentWakeCompletion {
+    private var continuation: CheckedContinuation<Bool, Never>?
+
+    init(_ continuation: CheckedContinuation<Bool, Never>) {
+        self.continuation = continuation
+    }
+
+    func finish(_ synced: Bool) {
+        continuation?.resume(returning: synced)
+        continuation = nil
     }
 }
 
