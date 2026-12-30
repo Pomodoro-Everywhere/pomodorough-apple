@@ -225,6 +225,8 @@ actor APIClient: LogoutRevoking, LogoutSessionDetaching {
         deviceID: String,
         sandbox: Bool
     ) async -> Bool {
+        // Reading the credentials may refresh them over the network.
+        guard await coordinator.hasAPNsToken else { return false }
         guard let token = try? await validAccessToken() else { return false }
         return await coordinator.registerCurrentTokenIfNeeded(
             baseURL: baseURL,

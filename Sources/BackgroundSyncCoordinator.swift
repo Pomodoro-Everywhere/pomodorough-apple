@@ -17,6 +17,7 @@ final class BackgroundSyncCoordinator {
     private let syncHandler: @MainActor () async -> Bool
     private var hasRegistered = false
     private var currentTokenHex: String?
+    var hasAPNsToken: Bool { currentTokenHex != nil }
     private var lastRegisteredKey: String?
     private var registrationGeneration: UInt64 = 0
     private var lastRegistration: Task<Bool, Never>?

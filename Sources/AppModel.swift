@@ -339,10 +339,13 @@ final class AppModel {
     @ObservationIgnored private var sceneIsActive = false
     @ObservationIgnored private var foregroundSyncPending = false
     @ObservationIgnored private var hasLeftForeground = false
-    /// Counts returns to the foreground. A sync releases the gate only if it
-    /// started after the latest return.
-    @ObservationIgnored private var foregroundReturnCount = 0
-    @ObservationIgnored private var syncStartReturnCount = 0
+    /// Counts departures from and returns to the foreground. A sync releases the
+    /// gate only if it started after the latest of them.
+    @ObservationIgnored private var sceneChangeCount = 0
+    @ObservationIgnored private var syncStartSceneChangeCount = 0
+    /// True from a background wake until the scene is active again. Later remote
+    /// changes may not wake the app, so no sync releases the gate in that time.
+    @ObservationIgnored private var wakeHoldsForegroundGate = false
     @ObservationIgnored private var activeRestoreTask: Task<Void, Never>?
     @ObservationIgnored private var installIdentityResolved = false
     @ObservationIgnored private lazy var backgroundSyncCoordinator = BackgroundSyncCoordinator { [weak self] in
@@ -2055,6 +2058,7 @@ final class AppModel {
     }
 
     func performBackgroundSync() async -> Bool {
+        holdForegroundGateUntilActive()
         if let ongoingRestore = activeRestoreTask {
             await ongoingRestore.value
         } else if sessionState == .restoring {
@@ -2063,6 +2067,15 @@ final class AppModel {
         // A sync that already runs may have read the server before this wake was
         // sent. Only a sync that starts after it covers the wake.
         return await syncStartingAfterRunningSync()
+    }
+
+    /// A process launched by a wake has never left the foreground, so this also
+    /// makes the first activation count as a return.
+    private func holdForegroundGateUntilActive() {
+        guard !sceneIsActive else { return }
+        wakeHoldsForegroundGate = true
+        hasLeftForeground = true
+        foregroundSyncPending = true
     }
 
     private func syncStartingAfterRunningSync() async -> Bool {
@@ -3574,7 +3587,7 @@ final class AppModel {
             }
             centralizedSyncTaskID = taskID
             centralizedSyncTask = task
-            syncStartReturnCount = foregroundReturnCount
+            syncStartSceneChangeCount = sceneChangeCount
             let gateWasPending = foregroundSyncPending
             return await withTaskCancellationHandler {
                 let installed = await task.value
@@ -3810,8 +3823,11 @@ final class AppModel {
             conflictMessage = String(localized: "Server rejected \(outcome.rejectedIDs.count) queued changes.")
         }
         errorMessage = nil
-        releaseForegroundGateAfterSync()
-        if !outcome.more { lastAccountSync = now() }
+        if !outcome.more {
+            // An earlier page may stop short of a remote pause.
+            releaseForegroundGateAfterSync()
+            lastAccountSync = now()
+        }
     }
 
     private func restoreEventLogBoardProjection() {
@@ -4150,15 +4166,15 @@ final class AppModel {
         replicationMode == .offline
     }
 
-    /// A sync that started before the scene returned may have read the server
-    /// before a remote change, so its commit must not release the gate.
+    /// A sync that started before the scene left or returned may have read the
+    /// server before a remote change, so its commit must not release the gate.
     private func releaseForegroundGateAfterSync() {
-        guard syncStartReturnCount == foregroundReturnCount else { return }
+        guard syncStartSceneChangeCount == sceneChangeCount, !wakeHoldsForegroundGate else { return }
         foregroundSyncPending = false
     }
 
     private func syncForForegroundGate() async -> Bool {
-        guard centralizedSyncTask != nil, syncStartReturnCount != foregroundReturnCount else {
+        guard centralizedSyncTask != nil, syncStartSceneChangeCount != sceneChangeCount else {
             return await sync(force: true)
         }
         return await syncStartingAfterRunningSync()
@@ -4184,7 +4200,7 @@ final class AppModel {
             if action == .synchronize { _ = await sync(force: true) }
             return
         }
-        let returnCount = foregroundReturnCount
+        let changeCount = sceneChangeCount
         let action = await roomReplicationController.refreshAfterForeground(
             environment: roomReplicationEnvironment
         )
@@ -4192,8 +4208,8 @@ final class AppModel {
         case .synchronize:
             let installed = await syncForForegroundGate()
             guard installed || isExplicitForegroundGateReleaseAllowed else { return }
-            // The scene left and returned meanwhile: that return syncs again.
-            guard returnCount == foregroundReturnCount else { return }
+            // The scene left meanwhile: its return syncs again.
+            guard changeCount == sceneChangeCount else { return }
             clearForegroundSyncGate()
             reconcileTimerCompletion()
         case .irohRefreshed(let roomID, let modeGeneration):
@@ -4261,6 +4277,7 @@ final class AppModel {
 
     func setSceneActive(_ active: Bool) {
         sceneIsActive = active
+        if active { wakeHoldsForegroundGate = false }
         // The undo window outlasts `.inactive` (Control Center, a system
         // sheet, the app switcher); it ends at `.background` or quit. A
         // process killed from the switcher replays the marker here.
@@ -4274,8 +4291,8 @@ final class AppModel {
         // the gate again, so `refreshAfterForeground()` syncs before an
         // expired timer finishes.
         let isReturning = active && hasLeftForeground
+        if active == hasLeftForeground { sceneChangeCount += 1 }
         hasLeftForeground = !active
-        if isReturning { foregroundReturnCount += 1 }
         if !active || isReturning {
             foregroundSyncPending = true
         }

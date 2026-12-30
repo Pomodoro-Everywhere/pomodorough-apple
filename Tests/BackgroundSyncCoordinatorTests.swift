@@ -254,10 +254,35 @@ struct BackgroundSyncCoordinatorTests {
         let wake = Task { await model.performBackgroundSync() }
 
         #expect(await TestFixtures.waitForRequest(in: scenario, path: syncPath, count: earlierSyncs + 1))
+        #expect(await wake.value, "the wake must finish while the registration is still held")
         TestFixtures.releaseScenario(scenario)
-        #expect(await wake.value)
         await restore.value
         await model.stopCentralizedReplicationForTesting()
+    }
+
+    /// Macs and devices without push permission never receive an APNs token.
+    @Test
+    func registrationWithoutAnAPNsTokenLeavesExpiredCredentialsAlone() async throws {
+        let scenario = "push-credentials-\(UUID().uuidString)"
+        let store = RecordingTokenStore(tokens: TokenPair(
+            accessToken: "expired-access", accessTokenExpiresAt: .distantPast,
+            refreshToken: "push-refresh", refreshTokenExpiresAt: .distantFuture
+        ))
+        let api = APIClient(
+            session: TestFixtures.session(for: scenario), keychain: store, logoutRevocationStore: store
+        )
+        try #require(try await api.restoreTokens())
+        let coordinator = BackgroundSyncCoordinator { true }
+        let register = {
+            await api.registerPushToken(with: coordinator, accountID: "acct-1", deviceID: "dev-1", sandbox: true)
+        }
+
+        #expect(await !register())
+        #expect(TestFixtures.recordedRequests(for: scenario).isEmpty)
+
+        coordinator.storeAPNsToken(Data(repeating: 0xaa, count: 16))
+        _ = await register()
+        #expect(TestFixtures.recordedRequests(for: scenario).first?.path == "/api/v1/auth/refresh")
     }
 
     private func makeSignedInModel(

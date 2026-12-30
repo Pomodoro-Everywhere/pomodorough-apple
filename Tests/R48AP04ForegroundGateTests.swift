@@ -507,19 +507,19 @@ struct R48AP04ForegroundGateTests {
     }
 
     @Test @MainActor
-    func returningAfterSilentWakeSyncsBeforeExpiredTimerFinishes() async throws {
+    func returningAfterInactiveSyncSyncsBeforeExpiredTimerFinishes() async throws {
         let fixture = try R48AP04Fixture(mode: .running)
         defer { fixture.cleanUp() }
         try fixture.seedRunningTimer()
         let model = fixture.makeModel(alarms: RecordingAlarmScheduler())
         model.setSceneActive(false)
         await model.restore()
-        #expect(await model.performBackgroundSync())
+        #expect(await model.sync(force: true))
         #expect(model.canonicalTimer?.status == .running)
         #expect(model.testForegroundSyncPending == false)
 
-        // Another device pauses the timer and its wake never arrives here.
-        // The local timer passes its end before the person returns.
+        // Another device pauses the timer. The local timer passes its end
+        // before the person returns.
         R48AP04StubState.shared.setMode(scenario: fixture.scenario, mode: .succeed)
         fixture.clock.elapsed = 90
         model.setSceneActive(true)
@@ -531,6 +531,61 @@ struct R48AP04ForegroundGateTests {
         try await mainActorEventually { model.testForegroundSyncPending == false }
         #expect(model.completedFocusCount == 0)
         #expect(model.canonicalTimer?.status == .paused)
+    }
+
+    /// iOS can resume the process for a later wake after the timer's end, so
+    /// the deadline fires before that wake syncs a pause from another device.
+    @Test(arguments: [false, true]) @MainActor
+    func expiredDeadlineAfterSilentWakeWaitsForTheReturn(launchedByWake: Bool) async throws {
+        let fixture = try R48AP04Fixture(mode: .running)
+        defer { fixture.cleanUp() }
+        try fixture.seedRunningTimer()
+        let model = fixture.makeModel(alarms: RecordingAlarmScheduler())
+        if !launchedByWake {
+            model.setSceneActive(false)
+            await model.restore()
+        }
+        #expect(await model.performBackgroundSync())
+        #expect(await model.sync(force: true))
+        #expect(model.canonicalTimer?.status == .running)
+        #expect(model.testForegroundSyncPending == true)
+
+        R48AP04StubState.shared.setMode(scenario: fixture.scenario, mode: .succeed)
+        fixture.clock.elapsed = 90
+        try #require(fixture.sleeper.count > 0)
+        fixture.sleeper.releaseAll()
+        for _ in 0..<20 { await Task.yield() }
+        #expect(model.completedFocusCount == 0)
+        #expect(model.canonicalTimer?.status == .running)
+
+        model.setSceneActive(true)
+        #expect(model.testForegroundSyncPending == true)
+        await model.refreshAfterForeground()
+        try await mainActorEventually { model.testForegroundSyncPending == false }
+        #expect(model.completedFocusCount == 0)
+        #expect(model.canonicalTimer?.status == .paused)
+    }
+
+    @Test @MainActor
+    func syncHeldWhileTheSceneLeavesDoesNotReleaseGate() async throws {
+        let fixture = try R48AP04Fixture(mode: .running)
+        defer { fixture.cleanUp() }
+        try fixture.seedRunningTimer()
+        let model = fixture.makeModel(alarms: RecordingAlarmScheduler())
+        model.setSceneActive(true)
+        await model.restore()
+        try await mainActorEventually { !model.isSyncing }
+        R48AP04StubState.shared.configure(scenario: fixture.scenario, mode: .blockFirstRunning)
+        let sync = Task { await model.sync(force: true) }
+        try #require(await R48AP04StubState.shared.waitForPosts(scenario: fixture.scenario, count: 1))
+
+        model.setSceneActive(false)
+        R48AP04StubState.shared.release(fixture.scenario)
+        _ = await sync.value
+        try await mainActorEventually { !model.isSyncing }
+
+        #expect(model.testForegroundSyncPending == true)
+        #expect(model.canonicalTimer?.status == .running)
     }
 
     @Test @MainActor
@@ -600,7 +655,7 @@ struct R48AP04ForegroundGateTests {
         model.setSceneActive(false)
         await model.restore()
         #expect(await model.performBackgroundSync())
-        #expect(model.testForegroundSyncPending == false)
+        #expect(model.testForegroundSyncPending == true)
 
         // The retry leaves the timer value unchanged, so nothing schedules
         // its deadline again.
