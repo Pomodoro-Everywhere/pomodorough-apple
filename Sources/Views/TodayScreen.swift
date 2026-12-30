@@ -187,10 +187,17 @@ struct TodayScreen: View {
 
     private func macPlan(_ layout: MacTodayLayout) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            TypedStartField(model: model, text: $typedStart.text, focus: $typedFieldFocused) { output in
-                typedStart.handleExecuted(output)
-                typedFieldFocused = false
-            }
+            TypedStartField(
+                model: model,
+                text: $typedStart.text,
+                focus: $typedFieldFocused,
+                onExecuted: { output in
+                    typedStart.handleExecuted(output)
+                    typedFieldFocused = false
+                },
+                // The field stays visible, so there is only a draft to dismiss.
+                onClose: typedStart.text.isEmpty ? nil : closeTypedStart
+            )
             .font(.system(size: layout.titleSize))
             TodayFinishedSection(model: model, today: today)
             nowLine
