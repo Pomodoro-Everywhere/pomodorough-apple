@@ -106,21 +106,107 @@ struct TodayScreenTests {
     @Test func macDialKeepsLabelsLegibleWhenBannersReduceHeight() {
         for height: CGFloat in [120, 208, NSFont.systemFontSize * 20, 340] {
             let size = CGSize(width: 516, height: height)
-            #expect(TodayScreen.macDialWidth(for: size) >= NSFont.systemFontSize * 10)
-            #expect(TodayScreen.macDialWidth(for: size, hasTask: true) >= NSFont.systemFontSize * 16)
+            #expect(MacTodayLayout(size: size, taskCount: 4).dialWidth >= NSFont.systemFontSize * 10)
+            #expect(MacTodayLayout(size: size, taskCount: 4, hasTask: true).dialWidth >= NSFont.systemFontSize * 16)
         }
     }
 
-    @Test func macDialLeavesRoomForControlsAndPlan() {
+    @Test(arguments: [0, 4, 40])
+    func macDialFillsWindowsAndLeavesRoomForThePlan(taskCount: Int) {
         for size in [CGSize(width: 1512, height: 920), CGSize(width: 756, height: 900),
                      CGSize(width: 756, height: 390), CGSize(width: 640, height: 340),
                      CGSize(width: 640, height: 360), CGSize(width: 756, height: 420),
                      CGSize(width: 516, height: 340)] {
-            let diameter = TodayScreen.macDialWidth(for: size)
-            #expect(diameter >= min(size.width, size.height) * 0.35)
-            #expect(diameter < size.width / 2)
-            #expect(size.height - diameter >= 200)
+            let layout = MacTodayLayout(size: size, taskCount: taskCount)
+            #expect(layout.isStacked == (size.height > size.width))
+            #expect(layout.dialWidth >= min(size.width, size.height) * 0.44)
+            // Narrow windows stack the timer buttons in two rows below the dial.
+            let controlsHeight = NSFont.systemFontSize * (size.width < 700 ? 11.5 : 7)
+            #expect(size.height - layout.dialWidth >= controlsHeight)
+            #expect(layout.isStacked || size.width - layout.timerColumnWidth >= size.width * 0.4)
+            #expect(layout.rowHeight >= MacTodayLayout.minimumRowHeight)
+            #expect(layout.rowHeight <= max(MacTodayLayout.minimumRowHeight, size.height * 0.13))
         }
+    }
+
+    @Test func macPlanKeepsEarlierSessionsExpandedAcrossOrientations() async throws {
+        let model = try macModelWithFourFinishedSessions()
+        let host = NSHostingView(rootView: TodayScreen(model: model, openSettings: {})
+            .environment(PendingTaskDeletion()))
+        let window = NSWindow(contentRect: .zero, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = host
+
+        window.setContentSize(CGSize(width: 900, height: 700))
+        // SwiftUI builds accessibility nodes only for an assistive client and a window on screen.
+        let assistiveClient = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
+        NSApp.accessibilitySetValue(true, forAttribute: assistiveClient)
+        defer { NSApp.accessibilitySetValue(false, forAttribute: assistiveClient) }
+        window.orderFrontRegardless()
+        let showEarlier = try #require(await node(labelled: "Show earlier (2)", in: host))
+        #expect(showEarlier.value(forKey: "accessibilityPerformPress") as? Bool == true)
+        #expect(await node(labelled: "Show fewer", in: host) != nil)
+
+        window.setContentSize(CGSize(width: 600, height: 900))
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(accessibilityNode(labelled: "Show fewer", under: host) != nil)
+        #expect(accessibilityNode(labelled: "Show earlier (2)", under: host) == nil)
+    }
+
+    private func macModelWithFourFinishedSessions() throws -> AppModel {
+        let suite = "today-mac-resize-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let noon = try #require(Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: Date()))
+        var state = PersistedTimerState.fresh()
+        state.history = (1...4).map { index in
+            let end = noon.addingTimeInterval(-Double(index) * 1_800)
+            return HistoryItem(
+                id: "resize-\(index)", timerId: "resize-timer-\(index)", commandId: nil, taskId: nil,
+                phase: .focus, status: "completed", plannedDurationMs: 1_500_000,
+                completedAt: end, endedAt: end, elapsedMs: 1_500_000
+            )
+        }
+        defaults.set(try JSONEncoder.api.encode(state), forKey: "timer-state-v2")
+        return AppModel(defaults: defaults, now: { noon }, uptime: { 100 })
+    }
+
+    private func node(labelled label: String, in host: NSView) async -> NSObject? {
+        for _ in 0..<40 {
+            host.layoutSubtreeIfNeeded()
+            if let found = accessibilityNode(labelled: label, under: host) { return found }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        return nil
+    }
+
+    /// SwiftUI's nodes answer these selectors but do not conform to `NSAccessibilityProtocol`.
+    private func accessibilityNode(labelled label: String, under node: NSObject) -> NSObject? {
+        if node.responds(to: #selector(NSAccessibilityProtocol.accessibilityLabel)),
+           node.value(forKey: "accessibilityLabel") as? String == label { return node }
+        guard node.responds(to: #selector(NSAccessibilityProtocol.accessibilityChildren)) else { return nil }
+        let children = node.value(forKey: "accessibilityChildren") as? [NSObject] ?? []
+        return children.lazy.compactMap { accessibilityNode(labelled: label, under: $0) }.first
+    }
+
+    @Test func macInlineRowActionsNeedAWidePlan() {
+        let fullScreen = MacTodayLayout(size: CGSize(width: 1512, height: 920), taskCount: 4)
+        let defaultWindow = MacTodayLayout(size: CGSize(width: 920, height: 760), taskCount: 4)
+        let quarter = MacTodayLayout(size: CGSize(width: 756, height: 390), taskCount: 4)
+        #expect(fullScreen.showsInlineActions)
+        #expect(!defaultWindow.showsInlineActions)
+        #expect(!quarter.showsInlineActions)
+    }
+
+    @Test func macRowsShrinkAsThePlanGrows() {
+        let size = CGSize(width: 1512, height: 920)
+        let few = MacTodayLayout(size: size, taskCount: 4)
+        let many = MacTodayLayout(size: size, taskCount: 40)
+        #expect(few.rowHeight > many.rowHeight)
+        #expect(few.titleSize > many.titleSize)
+        #expect(many.rowHeight == MacTodayLayout.minimumRowHeight)
     }
 #endif
 
