@@ -57,9 +57,11 @@ struct TodayTaskRow: View {
         .padding(.horizontal, 10)
         .background(rowBackground, in: .rect(cornerRadius: 12))
         .contentShape(.rect)
+#if os(macOS)
         .onHover { isHovering = $0 }
         .focusable()
         .focused($isFocused)
+#endif
         .draggable(task.id.uuidString)
         .contextMenu { rowMenuItems }
         .accessibilityElement(children: .contain)

@@ -300,7 +300,7 @@ struct FlowModeAndIrohV2Tests {
     }
 
     @Test func helloCapabilitiesInteroperateAcrossFamiliesAndIgnoreUnknownNames() throws {
-        #expect(IrohCapabilities.advertised == ["retarget-v1", "task-plans-v1"])
+        #expect(IrohCapabilities.advertised == ["retarget-v1", "task-plans-v1", "peer-gossip-v1"])
         let roomID = try IrohProtocolV1.roomID(for: Data(0...31))
         let requestID = try IrohProtocolV1.makeRequestID(at: Date(timeIntervalSince1970: 1_000))
 

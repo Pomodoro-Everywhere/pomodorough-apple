@@ -10,6 +10,7 @@ struct IrohPeer: Codable, Equatable, Sendable {
 
     var supportsRetarget: Bool { IrohCapabilities.supportsRetarget(capabilities) }
     var supportsTaskPlans: Bool { IrohCapabilities.supportsTaskPlans(capabilities) }
+    var supportsPeerGossip: Bool { IrohCapabilities.supportsPeerGossip(capabilities) }
 }
 
 struct IrohConflictEvidence: Codable, Equatable, Sendable {

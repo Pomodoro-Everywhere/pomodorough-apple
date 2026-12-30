@@ -432,16 +432,34 @@ final class IrohRoomStore: @unchecked Sendable {
                 throw IrohProtocolError.roomAlreadyActive
             }
             if state.activeRoomID == roomID { return state.rooms[index].roomState }
-            let projected = Self.inheritingAccountIdentity(
+            var projected = Self.inheritingAccountIdentity(
                 try IrohRoomProjection.project(state.rooms[index], at: self.now()),
                 from: returnState
             )
+            projected.hasExplicitPhaseSelection = false
+            projected.settings.selectedPhase = Self.joinedSelectedPhase(for: projected)
             return try committingLocked {
                 state.rooms[index].returnState = returnState
                 state.rooms[index].roomState = projected
                 state.activeRoomID = roomID
                 return projected
             }
+        }
+    }
+
+    static func joinedSelectedPhase(for state: PersistedTimerState) -> TimerPhase {
+        guard let timer = state.canonicalTimer else { return .focus }
+        switch timer.status {
+        case .running, .paused:
+            return timer.phase
+        case .completed:
+            if timer.phase.isBreak { return .focus }
+            return TimerSessionController.derivedNextPhase(
+                from: state.history,
+                on: timer.anchorAt
+            ) ?? .shortBreak
+        case .cancelled, .superseded:
+            return .focus
         }
     }
 
@@ -711,6 +729,43 @@ final class IrohRoomStore: @unchecked Sendable {
             }
             try committingLocked { state.rooms[index] = workspace }
         }
+    }
+
+    func upsertGossipPeers(_ peers: [IrohPeer], roomID: String) throws {
+        guard !peers.isEmpty else { return }
+        try lock.withLock {
+            try ensureAvailableLocked()
+            guard let index = roomIndexLocked(roomID) else {
+                throw IrohProtocolError.notFound
+            }
+            var workspace = state.rooms[index]
+            let originalPeers = workspace.peers
+            for peer in peers {
+                mergeGossipPeerLocked(peer, into: &workspace)
+            }
+            guard workspace.peers != originalPeers else { return }
+            try committingLocked { state.rooms[index] = workspace }
+        }
+    }
+
+    private func mergeGossipPeerLocked(_ peer: IrohPeer, into workspace: inout IrohRoomWorkspace) {
+        guard !peer.endpointID.isEmpty,
+              peer.endpointTicket.utf8.count <= IrohProtocolV1.maxEndpointTicketBytes,
+              IrohProtocolV1.isValidDisplayName(peer.displayName),
+              IrohCapabilities.isValidList(peer.capabilities) else { return }
+        if let peerIndex = workspace.peers.firstIndex(where: { $0.endpointID == peer.endpointID }) {
+            // Never overwrite a peer we have already authenticated with directly.
+            guard workspace.peers[peerIndex].lastSeenAt == nil else { return }
+            if workspace.peers[peerIndex].deviceID == nil {
+                workspace.peers[peerIndex].deviceID = peer.deviceID
+            }
+            if workspace.peers[peerIndex].displayName == nil {
+                workspace.peers[peerIndex].displayName = peer.displayName
+            }
+            return
+        }
+        guard workspace.peers.count < IrohProtocolV1.maxPeers else { return }
+        workspace.peers.append(peer)
     }
 
     func replaceActiveReturnState(_ returnState: PersistedTimerState) throws {
@@ -1117,9 +1172,12 @@ final class IrohRoomStore: @unchecked Sendable {
         anonymous.bootstrapUser = nil
         anonymous.pendingBootstrapResolution = nil
         anonymous.projectionCheckpoint = nil
+        var roomState = makeRoomDeviceState(from: anonymous)
+        roomState.hasExplicitPhaseSelection = false
+        roomState.settings.selectedPhase = .focus
         return IrohRoomWorkspace(
             roomID: roomID, roomSecret: roomSecret, roomName: name,
-            returnState: anonymous, roomState: makeRoomDeviceState(from: anonymous),
+            returnState: anonymous, roomState: roomState,
             peers: [], records: [], conflict: nil, createdAt: now
         )
     }

@@ -222,6 +222,12 @@ struct NetworkSectionView: View {
                 join: { join() },
                 leave: { model.requestIrohRoomLeave() }
             )
+            if model.replicationMode == .iroh {
+                Text(RoomMembershipActions.leaveBeforeJoiningGuidance)
+                    .font(.footnote)
+                    .foregroundStyle(PomodoroughTheme.panelDetail)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 

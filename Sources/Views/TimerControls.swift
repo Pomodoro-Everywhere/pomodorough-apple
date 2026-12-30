@@ -419,11 +419,23 @@ struct TimerControls: View {
     }
 
 
+    static func preservesFullLabelWidth(
+        prominent: Bool,
+        hasBackToItOffer: Bool,
+        isAccessibilitySize: Bool
+    ) -> Bool {
+        prominent && !hasBackToItOffer && !isAccessibilitySize
+    }
+
     /// At accessibility sizes the icon is dropped and the title may take
     /// two lines: icon + headline text no longer fits side by side, and a
     /// clipped "…" label (Finish/Cancel) is worse than a taller button.
     @ViewBuilder
-    private func controlLabel(title: String, symbol: String) -> some View {
+    private func controlLabel(
+        title: String,
+        symbol: String,
+        preservesFullWidth: Bool = false
+    ) -> some View {
         // Hidden from accessibility: the button carries the label. The
         // iOS 26 glass style otherwise exposes this inner text as a
         // second small element under the same title.
@@ -433,6 +445,10 @@ struct TimerControls: View {
                     .lineLimit(2)
                     .multilineTextAlignment(.center)
                     .minimumScaleFactor(0.5)
+            } else if preservesFullWidth {
+                Label(title, systemImage: symbol)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
             } else {
                 Label(title, systemImage: symbol)
                     .lineLimit(1)
@@ -497,8 +513,17 @@ struct TimerControls: View {
         glass: Bool,
         action: @escaping () -> Void
     ) -> some View {
+        let preservesWidth = Self.preservesFullLabelWidth(
+            prominent: prominent,
+            hasBackToItOffer: backToIt != nil,
+            isAccessibilitySize: dynamicTypeSize.isAccessibilitySize
+        )
         let button = Button(action: action) {
-            controlLabel(title: title, symbol: symbol)
+            controlLabel(
+                title: title,
+                symbol: symbol,
+                preservesFullWidth: preservesWidth
+            )
                 // AP117: this inner floor is what the glass style sizes from
                 // (.regular padding contributes ~14pt: 28 + 14 measured 42 on
                 // SE2, below the 44pt floor), so compact carries 32 to land
