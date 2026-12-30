@@ -1838,6 +1838,12 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
                 && pathAttempt == 1:
             client?.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost))
             return
+        case "bootstrap-empty-uncovered-conflict"
+            where request.httpMethod == "POST"
+                && path == "/api/v1/bootstrap/resolve"
+                && pathAttempt == 1:
+            statusCode = 409
+            body = Data(#"{"error":"revision conflict"}"#.utf8)
         case "bootstrap-cas-conflict"
             where request.httpMethod == "POST"
                 && path == "/api/v1/bootstrap/resolve":

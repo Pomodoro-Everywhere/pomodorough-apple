@@ -53,7 +53,7 @@ struct BootstrapLocalContentTests {
     func usingThisDeviceUploadsUncoveredTasksAndSettings() async throws {
         var state = try uncoveredState()
         state.settings.setMinutes(40, for: .focus)
-        state.settings.autoStartBreaks = true
+        state.autoStartBreaks = true
         state.selectedTaskID = state.tasks.first?.id
         try await withModel("bootstrap-empty-uncovered-replace", state: state) { model, _ in
             model.requestHistoryResolution(.replaceRemote)
@@ -64,8 +64,44 @@ struct BootstrapLocalContentTests {
             #expect(uploadedTitles(body) == ["Room task"])
             let durations = try #require(body["durationOperations"] as? [[String: Any]])
             #expect(durations.map { $0["durationMs"] as? Int } == [40 * 60_000])
-            #expect((body["autoStartOperations"] as? [Any])?.count == 1)
+            let autoStart = try #require(body["autoStartOperations"] as? [[String: Any]])
+            #expect(autoStart.map { $0["enabled"] as? Bool } == [true])
             #expect((body["selectedTaskOperations"] as? [Any])?.count == 1)
+        }
+    }
+
+    @Test(.exclusiveScenarios("bootstrap-empty-uncovered-conflict"))
+    func mergeAfterARejectedReplaceSendsOnlyWhatMergePromises() async throws {
+        let scenario = "bootstrap-empty-uncovered-conflict"
+        var state = try uncoveredState()
+        state.settings.setMinutes(40, for: .focus)
+        state.autoStartBreaks = true
+        state.selectedTaskID = state.tasks.first?.id
+        state.pendingDurationOperations = [DurationOperation(
+            id: "duration-operation-queued", phase: .shortBreak, durationMs: 7 * 60_000,
+            occurredAt: TestFixtures.anchor, hlcWallMs: 1, hlcCounter: 0
+        )]
+        try await withModel(scenario, state: state) { model, defaults in
+            model.requestHistoryResolution(.replaceRemote)
+            await model.confirmHistoryResolution()
+
+            #expect(model.historyResolutionState == .choosing)
+            #expect(try resolveBody(scenario, at: 0)["strategy"] as? String == "replace_remote")
+            let saved = try persistedState(defaults)
+            #expect(saved.pendingBootstrapResolution == nil)
+            #expect(saved.pendingTaskOperations.isEmpty)
+            #expect(saved.pendingDurationOperations.map(\.id) == ["duration-operation-queued"])
+
+            model.requestHistoryResolution(.merge)
+            await model.confirmHistoryResolution()
+
+            let merged = try resolveBody(scenario, at: 1)
+            #expect(merged["strategy"] as? String == "merge")
+            #expect(uploadedTitles(merged) == ["Room task"])
+            let durations = try #require(merged["durationOperations"] as? [[String: Any]])
+            #expect(durations.map { $0["id"] as? String } == ["duration-operation-queued"])
+            #expect((merged["autoStartOperations"] as? [Any])?.isEmpty == true)
+            #expect((merged["selectedTaskOperations"] as? [Any])?.isEmpty == true)
         }
     }
 
@@ -157,7 +193,13 @@ struct BootstrapLocalContentTests {
     }
 
     private func submittedBody(_ scenario: String) throws -> [String: Any] {
-        let data = try #require(resolveRequests(scenario).first?.body)
+        try resolveBody(scenario, at: 0)
+    }
+
+    private func resolveBody(_ scenario: String, at index: Int) throws -> [String: Any] {
+        let requests = resolveRequests(scenario)
+        try #require(requests.indices.contains(index))
+        let data = try #require(requests[index].body)
         return try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
     }
 
