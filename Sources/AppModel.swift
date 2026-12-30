@@ -4208,8 +4208,9 @@ final class AppModel {
         case .synchronize:
             let installed = await syncForForegroundGate()
             guard installed || isExplicitForegroundGateReleaseAllowed else { return }
-            // The scene left meanwhile: its return syncs again.
-            guard changeCount == sceneChangeCount else { return }
+            // The scene left meanwhile, or a wake holds the gate: the next
+            // return syncs again.
+            guard changeCount == sceneChangeCount, !wakeHoldsForegroundGate else { return }
             clearForegroundSyncGate()
             reconcileTimerCompletion()
         case .irohRefreshed(let roomID, let modeGeneration):
@@ -4229,7 +4230,8 @@ final class AppModel {
     // R50-AP03: room-fenced Iroh release. Backend-owner check only;
     // never clears the centralized stale-completion gate.
     private func releaseIrohForegroundGate(roomID: String, modeGeneration: Int) -> Bool {
-        guard ownsIrohForegroundGate(roomID: roomID, modeGeneration: modeGeneration) else { return false }
+        guard !wakeHoldsForegroundGate,
+              ownsIrohForegroundGate(roomID: roomID, modeGeneration: modeGeneration) else { return false }
         clearForegroundSyncGate()
         reconcileTimerCompletion()
         return true

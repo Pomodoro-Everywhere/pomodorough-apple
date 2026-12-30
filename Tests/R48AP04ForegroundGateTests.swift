@@ -646,6 +646,35 @@ struct R48AP04ForegroundGateTests {
         #expect(model.canonicalTimer?.status == .running)
     }
 
+    /// The scene can leave before the refresh of its return runs, so that
+    /// refresh sees no later scene change when a wake arrives during its sync.
+    @Test @MainActor
+    func refreshDelayedPastDepartureKeepsTheGateHeldByAWake() async throws {
+        let fixture = try R48AP04Fixture(mode: .running)
+        defer { fixture.cleanUp() }
+        try fixture.seedRunningTimer()
+        let model = fixture.makeModel(alarms: RecordingAlarmScheduler())
+        model.setSceneActive(false)
+        await model.restore()
+        fixture.clock.elapsed = 40
+        R48AP04StubState.shared.configure(scenario: fixture.scenario, mode: .blockFirstRunning)
+        model.setSceneActive(true)
+        model.setSceneActive(false)
+        let refresh = Task { await model.refreshAfterForeground() }
+        try #require(await R48AP04StubState.shared.waitForPosts(scenario: fixture.scenario, count: 1))
+
+        let wake = Task { await model.performBackgroundSync() }
+        for _ in 0..<20 { await Task.yield() }
+        fixture.clock.elapsed = 90
+        R48AP04StubState.shared.release(fixture.scenario)
+        await refresh.value
+        #expect(await wake.value)
+
+        #expect(model.testForegroundSyncPending == true)
+        #expect(model.completedFocusCount == 0)
+        #expect(model.canonicalTimer?.status == .paused)
+    }
+
     @Test @MainActor
     func expiredTimerFinishesWhenRetryReleasesGate() async throws {
         let fixture = try R48AP04Fixture(mode: .running)

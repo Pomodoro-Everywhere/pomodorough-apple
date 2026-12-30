@@ -158,6 +158,27 @@ struct R50AP03IrohForegroundGateTests {
     }
 
     @Test @MainActor
+    func refreshDelayedPastDepartureKeepsTheGateHeldByAWake() async throws {
+        let fixture = try R50AP03Fixture()
+        defer { fixture.cleanUp() }
+        try fixture.seedRunningFocus()
+        let model = fixture.makeModel()
+        model.setSceneActive(false)
+        model.setSceneActive(true)
+        model.setSceneActive(false)
+        _ = await model.performBackgroundSync()
+        fixture.clock.elapsed = 90
+        await model.refreshAfterForeground()
+        #expect(await fixture.service.synced >= 1)
+        #expect(model.testForegroundSyncPending == true)
+        #expect(model.history.isEmpty)
+
+        model.setSceneActive(true)
+        await model.refreshAfterForeground()
+        #expect(model.testForegroundSyncPending == false)
+    }
+
+    @Test @MainActor
     func failedStartRetainsGate() async throws {
         let fixture = try R50AP03Fixture()
         defer { fixture.cleanUp() }
