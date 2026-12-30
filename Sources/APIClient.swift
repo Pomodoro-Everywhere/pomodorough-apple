@@ -208,6 +208,17 @@ actor APIClient: LogoutRevoking, LogoutSessionDetaching {
         )
     }
 
+    func reportSyncV2Divergence(deviceID: String, mismatch: EventLogFingerprintMismatch) async {
+        guard let token = try? await validAccessToken() else { return }
+        await BackgroundSyncCoordinator.reportDivergence(
+            baseURL: baseURL,
+            accessToken: token,
+            deviceID: deviceID,
+            mismatch: mismatch,
+            session: session
+        )
+    }
+
     func eventLogHeadEvents() async throws -> AsyncThrowingStream<EventLogHeadHint, Error> {
         var request = URLRequest(url: baseURL.appending(path: "/api/v2/stream"))
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")

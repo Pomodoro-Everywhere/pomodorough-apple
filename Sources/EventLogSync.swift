@@ -13,6 +13,10 @@ struct PersistedEventLogState: Codable, Equatable, Sendable {
     var syncedEventsJSON: String
     var pendingEventsJSON: String
     var peerCursorsJSON: String
+    var rejectedEventsJSON: String?
+    var restampAttemptsJSON: String?
+    var divergenceHealing: Bool?
+    var healingStagingJSON: String?
 
     var pendingEventCount: Int {
         guard let data = pendingEventsJSON.data(using: .utf8),
@@ -39,14 +43,25 @@ struct PersistedEventLogState: Codable, Equatable, Sendable {
             snapshotJSON: nil,
             syncedEventsJSON: "{}",
             pendingEventsJSON: "{}",
-            peerCursorsJSON: "{}"
+            peerCursorsJSON: "{}",
+            rejectedEventsJSON: "[]",
+            restampAttemptsJSON: "{}",
+            divergenceHealing: false,
+            healingStagingJSON: nil
         )
     }
 }
 
-/// Unified append-only event log sync engine shared by HTTP Sync v2 and Iroh v3.
-/// All deterministic reduction, compaction, CRDT snapshot joins, and peer delta
-/// plans delegate directly to `pomodorough-core`.
+struct EventLogFingerprintMismatch: Equatable, Sendable {
+    let expected: String
+    let actual: String
+    let logEpoch: Int64
+    let headSeq: Int64
+}
+
+/// Unified append-only event log sync engine delegating all deterministic state
+/// transitions, compaction, CRDT joins, clock-skew restamping, and peer delta
+/// planning to `pomodorough-core`.
 final class EventLogSyncEngine {
     typealias CoreCall = (_ operation: String, _ inputJSON: String) throws -> String
 
@@ -67,9 +82,12 @@ final class EventLogSyncEngine {
         let hasMore: Bool
         let headSeq: Int64
         var displaced: [String: NSDictionary] = [:]
+        var restampedCount: Int = 0
+        var retrySuggested: Bool = false
+        var fingerprintMismatch: EventLogFingerprintMismatch?
     }
 
-    let deviceID: String
+    private(set) var deviceID: String
     private let coreCall: CoreCall
 
     private(set) var logEpoch: Int64 = 1
@@ -80,7 +98,9 @@ final class EventLogSyncEngine {
 
     private var syncedEvents: [String: [String: Any]] = [:]
     private var pendingEvents: [String: [String: Any]] = [:]
+    private var rejectedEvents: [[String: Any]] = []
     private var peerCursors: [String: PeerCursor] = [:]
+    private var restampAttempts: [String: Int] = [:]
 
     init(deviceID: String, coreCall: @escaping CoreCall) {
         self.deviceID = deviceID
@@ -100,20 +120,24 @@ final class EventLogSyncEngine {
         self.syncedEvents = try Self.decodeEventMap(persisted.syncedEventsJSON)
         self.pendingEvents = try Self.decodeEventMap(persisted.pendingEventsJSON)
         self.peerCursors = try Self.decodePeerCursors(persisted.peerCursorsJSON)
+        if let rawRejected = persisted.rejectedEventsJSON {
+            self.rejectedEvents = try Self.decodeArray(rawRejected)
+        }
+        if let rawRestamps = persisted.restampAttemptsJSON {
+            self.restampAttempts = Self.parseIntMap(try Self.decodeObject(rawRestamps))
+        }
     }
 
     func persistedState(
         ownerID: String?,
         active: Bool,
-        cutoverRevision: Int64?
+        cutoverRevision: Int64?,
+        divergenceHealing: Bool,
+        healingStagingJSON: String?
     ) throws -> PersistedEventLogState {
-        let snapJSON = try snapshot.map { try Self.encodeJSON($0) }
-        let syncedJSON = try Self.encodeJSON(syncedEvents)
-        let pendingJSON = try Self.encodeJSON(pendingEvents)
         let peersDict: [String: Any] = peerCursors.mapValues { cursor in
             ["vectorClock": cursor.vectorClock, "lastSeenAtMs": cursor.lastSeenAtMs]
         }
-        let peersJSON = try Self.encodeJSON(peersDict)
         return PersistedEventLogState(
             ownerID: ownerID,
             active: active,
@@ -123,15 +147,20 @@ final class EventLogSyncEngine {
             lastSeq: lastSeq,
             nextOriginSeq: nextOriginSeq,
             maxAtMs: maxAtMs,
-            snapshotJSON: snapJSON,
-            syncedEventsJSON: syncedJSON,
-            pendingEventsJSON: pendingJSON,
-            peerCursorsJSON: peersJSON
+            snapshotJSON: try snapshot.map { try Self.encodeJSON($0) },
+            syncedEventsJSON: try Self.encodeJSON(syncedEvents),
+            pendingEventsJSON: try Self.encodeJSON(pendingEvents),
+            peerCursorsJSON: try Self.encodeJSON(peersDict),
+            rejectedEventsJSON: try Self.encodeJSON(rejectedEvents),
+            restampAttemptsJSON: try Self.encodeJSON(restampAttempts),
+            divergenceHealing: divergenceHealing,
+            healingStagingJSON: healingStagingJSON
         )
     }
 
     var syncedEventCount: Int { syncedEvents.count }
     var pendingEventCount: Int { pendingEvents.count }
+    var archivedRejectedEvents: [[String: Any]] { rejectedEvents }
 
     @discardableResult
     func recordLocalAction(
@@ -139,13 +168,30 @@ final class EventLogSyncEngine {
         wallNowMs: Int64,
         eventID: String = UUID().uuidString.lowercased()
     ) -> [String: Any] {
+        // Core only needs identity/counters to mint and validate a local event (O(1) wire payload).
+        let input: [String: Any] = [
+            "state": [
+                "deviceId": deviceID,
+                "logEpoch": logEpoch,
+                "lastSeq": lastSeq,
+                "nextOriginSeq": nextOriginSeq,
+                "maxAtMs": maxAtMs,
+            ],
+            "action": action,
+            "nowMs": max(wallNowMs, 1),
+            "eventId": eventID,
+        ]
+        if let out = try? callCore("eventLog.engine.recordAction.v1", input: input),
+           let nextState = out["state"] as? [String: Any],
+           let event = out["event"] as? [String: Any] {
+            nextOriginSeq = Self.int64(nextState["nextOriginSeq"], fallback: nextOriginSeq + 1)
+            maxAtMs = Self.int64(nextState["maxAtMs"], fallback: max(wallNowMs, maxAtMs + 1, 1))
+            pendingEvents[eventID] = event
+            return event
+        }
         let atMs = max(wallNowMs, maxAtMs + 1, 1)
         let event: [String: Any] = [
-            "id": eventID,
-            "deviceId": deviceID,
-            "originSeq": nextOriginSeq,
-            "atMs": atMs,
-            "action": action,
+            "id": eventID, "deviceId": deviceID, "originSeq": nextOriginSeq, "atMs": atMs, "action": action,
         ]
         nextOriginSeq += 1
         maxAtMs = atMs
@@ -153,230 +199,267 @@ final class EventLogSyncEngine {
         return event
     }
 
-    func buildSyncRequest(limit: Int = 500) -> [String: Any] {
+    func buildSyncRequest(limit: Int = 500, includeFingerprint: Bool = false) -> [String: Any] {
         let orderedPending = pendingEvents.values.sorted {
             Self.int64($0["originSeq"]) < Self.int64($1["originSeq"])
         }
-        return [
+        var request: [String: Any] = [
             "deviceId": deviceID,
             "afterSeq": lastSeq,
             "expectedLogEpoch": logEpoch,
             "limit": limit,
             "push": Array(orderedPending.prefix(500)),
         ]
-    }
-
-    private func replaceEpoch(_ acks: [[String: Any]]) -> [String: NSDictionary] {
-        let accepted = Set(acks.compactMap { ack in
-            ack["status"] as? String == "accepted" ? ack["id"] as? String : nil
-        })
-        let displaced = pendingEvents.filter { !accepted.contains($0.key) }
-        for id in displaced.keys { pendingEvents.removeValue(forKey: id) }
-        peerCursors.removeAll()
-        return displaced.mapValues { $0 as NSDictionary }
+        if includeFingerprint { request["includeFingerprint"] = true }
+        return request
     }
 
     func applySyncResponse(_ response: [String: Any]) -> ApplyOutcome {
-        let reset = (response["reset"] as? Bool) ?? false
-        let hasMore = response["hasMore"] as? Bool ?? false
-        let acks = (response["acks"] as? [[String: Any]]) ?? []
-        let replaced = reset && Self.int64(response["logEpoch"], fallback: logEpoch) != logEpoch
-        let displaced = replaced ? replaceEpoch(acks) : [:]
-        if reset && (!hasMore || replaced) { nextOriginSeq = Self.int64(response["originHead"]) + 1 }
-        let incomingSnapshot = response["snapshot"] as? [String: Any]
-        if reset || incomingSnapshot != nil {
-            snapshot = incomingSnapshot
-            syncedEvents.removeAll()
-            pruneCoveredEvents(serverConfirmed: true)
-            logEpoch = Self.int64(response["logEpoch"], fallback: logEpoch)
-            lastSeq = Self.int64(response["baseSeq"])
-            let compactedAt = Self.int64(incomingSnapshot?["compactedAtMs"])
-            if compactedAt > maxAtMs { maxAtMs = compactedAt }
+        (try? applySyncResponseChecked(response))
+            ?? ApplyOutcome(rejectedIDs: [], hasMore: false, headSeq: lastSeq)
+    }
+
+    func applySyncResponseChecked(_ response: [String: Any]) throws -> ApplyOutcome {
+        let input: [String: Any] = [
+            "state": exportCoreState(),
+            "response": normalizeResponseForCore(response),
+        ]
+        let out = try callCore("eventLog.engine.applySyncResponse.v1", input: input)
+        guard let nextState = out["state"] as? [String: Any],
+              let outcome = out["outcome"] as? [String: Any] else {
+            throw AppError.invalidResponse
         }
-        for ev in (response["events"] as? [[String: Any]]) ?? [] {
-            guard let id = ev["id"] as? String else { continue }
-            syncedEvents[id] = ev
-            if let pending = pendingEvents[id],
-               ev["deviceId"] as? String == deviceID,
-               Self.int64(ev["originSeq"]) == Self.int64(pending["originSeq"]) {
-                pendingEvents.removeValue(forKey: id)
-            }
-            lastSeq = max(lastSeq, Self.int64(ev["seq"]))
-            maxAtMs = max(maxAtMs, Self.int64(ev["atMs"]))
+        importCoreState(nextState)
+        let rejectedList = (outcome["rejected"] as? [[String: Any]]) ?? []
+        let rejectedIDs = rejectedList.compactMap { $0["id"] as? String }
+        var displaced: [String: NSDictionary] = [:]
+        for ev in (outcome["displaced"] as? [[String: Any]]) ?? [] {
+            if let id = ev["id"] as? String { displaced[id] = ev as NSDictionary }
         }
-        var rejectedIDs: [String] = []
-        let emptyReset = reset && !hasMore && Self.int64(response["headSeq"], fallback: -1) == 0
-        for ack in acks {
-            guard let id = ack["id"] as? String else { continue }
-            let status = ack["status"] as? String
-            guard status == "rejected" || (emptyReset && status == "accepted") else { continue }
-            if status == "rejected" { rejectedIDs.append(id) }
-            pendingEvents.removeValue(forKey: id)
+        var mismatch: EventLogFingerprintMismatch?
+        if let raw = outcome["fingerprintMismatch"] as? [String: Any],
+           let expected = raw["expected"] as? String,
+           let actual = raw["actual"] as? String {
+            mismatch = EventLogFingerprintMismatch(
+                expected: expected,
+                actual: actual,
+                logEpoch: Self.int64(raw["logEpoch"], fallback: logEpoch),
+                headSeq: Self.int64(raw["headSeq"], fallback: lastSeq)
+            )
         }
-        advanceNextOriginSeq()
         return ApplyOutcome(
-            rejectedIDs: rejectedIDs + Set(displaced.keys).subtracting(rejectedIDs).sorted(),
-            hasMore: hasMore,
-            headSeq: Self.int64(response["headSeq"], fallback: lastSeq),
-            displaced: displaced
+            rejectedIDs: rejectedIDs,
+            hasMore: (outcome["hasMore"] as? Bool) ?? false,
+            headSeq: Self.int64(outcome["headSeq"], fallback: lastSeq),
+            displaced: displaced,
+            restampedCount: Int(Self.int64(outcome["restampedCount"])),
+            retrySuggested: (outcome["retrySuggested"] as? Bool) ?? false,
+            fingerprintMismatch: mismatch
         )
     }
 
-    func reduce(nowMs: Int64) throws -> [String: Any] {
+    func restoreRejectedEdit(
+        eventID: String,
+        wallNowMs: Int64,
+        newEventID: String = UUID().uuidString.lowercased()
+    ) throws -> [String: Any] {
+        let out = try callCore("eventLog.engine.restoreRejected.v1", input: [
+            "state": exportCoreState(),
+            "eventId": eventID,
+            "newEventId": newEventID,
+            "nowMs": max(wallNowMs, 1),
+        ])
+        guard let nextState = out["state"] as? [String: Any],
+              let restored = out["restoredEvent"] as? [String: Any] else {
+            throw NSError(domain: "EventLogSyncEngine", code: 3)
+        }
+        importCoreState(nextState)
+        return restored
+    }
+
+    @discardableResult
+    func dismissRejectedEdit(eventID: String) throws -> Bool {
+        let out = try callCore("eventLog.engine.dismissRejected.v1", input: [
+            "state": exportCoreState(),
+            "eventId": eventID,
+        ])
+        if let nextState = out["state"] as? [String: Any] { importCoreState(nextState) }
+        return (out["dismissed"] as? Bool) ?? false
+    }
+
+    @discardableResult
+    func rotateDeviceID(_ newDeviceID: String) throws -> Int {
+        let out = try callCore("eventLog.engine.rotateDeviceId.v1", input: [
+            "state": exportCoreState(),
+            "newDeviceId": newDeviceID,
+        ])
+        if let nextState = out["state"] as? [String: Any] { importCoreState(nextState) }
+        return Int(Self.int64(out["rebasedCount"]))
+    }
+
+    func resetConfirmedCursorForHeal() {
+        lastSeq = 0
+        snapshot = nil
+        syncedEvents.removeAll()
+    }
+
+    func reduce(nowMs: Int64, includeFingerprint: Bool = false) throws -> [String: Any] {
         var req: [String: Any] = ["events": mergedEvents(), "nowMs": nowMs]
+        if includeFingerprint { req["includeFingerprint"] = true }
         if let snapshot { req["snapshot"] = snapshot }
         return try callCore("eventLog.reduce.v1", input: req)
     }
 
     func vectorClock() -> [String: Int64] {
-        var clock = snapshotVectorClock()
-        var byDevice: [String: Set<Int64>] = [:]
-        for ev in mergedEvents() {
-            guard let dev = ev["deviceId"] as? String else { continue }
-            byDevice[dev, default: []].insert(Self.int64(ev["originSeq"]))
+        if let out = try? callCore("eventLog.engine.vectorClock.v1", input: ["state": exportCoreState()]) {
+            return Self.parseClock(out["vectorClock"])
         }
-        for (dev, seqs) in byDevice {
-            var head = clock[dev] ?? 0
-            while seqs.contains(head + 1) { head += 1 }
-            if head > 0 { clock[dev] = head }
-        }
-        return clock
+        return snapshotVectorClock()
     }
 
-    func buildIrohHello(roomID: String) -> [String: Any] {
-        [
-            "type": "event_log_hello",
-            "roomId": roomID,
-            "deviceId": deviceID,
-            "vectorClock": vectorClock(),
-            "compactedClock": snapshotVectorClock(),
+    func buildIrohHello(roomID: String, keyEpoch: UInt64? = nil) -> [String: Any] {
+        var input: [String: Any] = ["state": exportCoreState(), "roomId": roomID]
+        if let keyEpoch { input["keyEpoch"] = keyEpoch }
+        if let out = try? callCore("eventLog.engine.buildIrohHello.v1", input: input),
+           let hello = out["hello"] as? [String: Any] {
+            return hello
+        }
+        return [
+            "type": "event_log_hello", "roomId": roomID, "deviceId": deviceID,
+            "vectorClock": vectorClock(), "compactedClock": snapshotVectorClock(),
         ]
     }
 
-    func buildIrohDelta(roomID: String, remoteHello: [String: Any]) throws -> [String: Any] {
-        let localClock = vectorClock()
-        let localCompacted = snapshotVectorClock()
-        let plan = try callCore("eventLog.planPeerDelta.v1", input: [
-            "localClock": localClock,
-            "localCompactedClock": localCompacted,
-            "remoteClock": Self.parseClock(remoteHello["vectorClock"]),
-            "remoteCompactedClock": Self.parseClock(remoteHello["compactedClock"]),
-        ])
-        let sendSnapshot = (plan["sendSnapshot"] as? Bool) ?? false
-        let sendAfter = Self.parseClock(plan["sendAfter"])
-        let deltaEvents = mergedEvents().filter { ev in
-            guard let dev = ev["deviceId"] as? String, let floor = sendAfter[dev] else { return false }
-            return Self.int64(ev["originSeq"]) > floor
-        }.sorted { lhs, rhs in
-            let ld = (lhs["deviceId"] as? String) ?? "", rd = (rhs["deviceId"] as? String) ?? ""
-            if ld != rd { return ld < rd }
-            let ls = Self.int64(lhs["originSeq"]), rs = Self.int64(rhs["originSeq"])
-            if ls != rs { return ls < rs }
-            return ((lhs["id"] as? String) ?? "") < ((rhs["id"] as? String) ?? "")
-        }
-        var delta: [String: Any] = [
-            "type": "event_log_delta",
+    func buildIrohDelta(
+        roomID: String,
+        remoteHello: [String: Any],
+        keyEpoch: UInt64? = nil
+    ) throws -> [String: Any] {
+        var input: [String: Any] = [
+            "state": exportCoreState(),
             "roomId": roomID,
-            "deviceId": deviceID,
-            "events": deltaEvents,
-            "vectorClock": localClock,
-            "compactedClock": localCompacted,
+            "remoteHello": remoteHello,
         ]
-        if sendSnapshot, let snapshot { delta["snapshot"] = snapshot }
-        return delta
+        if let keyEpoch { input["keyEpoch"] = keyEpoch }
+        let out = try callCore("eventLog.engine.buildIrohDelta.v1", input: input)
+        return (out["delta"] as? [String: Any]) ?? [:]
     }
 
     func applyIrohDelta(_ delta: [String: Any], nowMs: Int64) throws {
-        if let incoming = delta["snapshot"] as? [String: Any] {
-            if let existing = snapshot {
-                let merged = try callCore("eventLog.mergeSnapshots.v1", input: [
-                    "left": existing, "right": incoming,
-                ])
-                snapshot = merged["snapshot"] as? [String: Any]
-            } else {
-                snapshot = incoming
-            }
-            maxAtMs = max(maxAtMs, Self.int64(snapshot?["compactedAtMs"]))
-            pruneCoveredEvents()
+        var normalized: [String: Any] = [
+            "type": (delta["type"] as? String) ?? "event_log_delta",
+            "roomId": (delta["roomId"] as? String) ?? "",
+            "deviceId": (delta["deviceId"] as? String) ?? "",
+            "events": ((delta["events"] as? [[String: Any]]) ?? []).map(Self.normalizeEvent),
+            "vectorClock": Self.parseClock(delta["vectorClock"]),
+            "compactedClock": Self.parseClock(delta["compactedClock"]),
+        ]
+        if let snap = delta["snapshot"] as? [String: Any] {
+            normalized["snapshot"] = Self.normalizeSnapshot(snap)
         }
-        let compacted = snapshotVectorClock()
-        for ev in (delta["events"] as? [[String: Any]]) ?? [] {
-            guard let id = ev["id"] as? String, let dev = ev["deviceId"] as? String else { continue }
-            if Self.int64(ev["originSeq"]) <= (compacted[dev] ?? 0) { continue }
-            syncedEvents[id] = ev
-            maxAtMs = max(maxAtMs, Self.int64(ev["atMs"]))
-        }
-        if let peerID = delta["deviceId"] as? String {
-            peerCursors[peerID] = PeerCursor(
-                vectorClock: Self.parseClock(delta["vectorClock"]),
-                lastSeenAtMs: nowMs
-            )
-        }
-        advanceNextOriginSeq()
+        let out = try callCore("eventLog.engine.applyIrohDelta.v1", input: [
+            "state": exportCoreState(),
+            "delta": normalized,
+            "nowMs": max(nowMs, 1),
+        ])
+        if let nextState = out["state"] as? [String: Any] { importCoreState(nextState) }
     }
 
     @discardableResult
     func maybeCompactLocal(nowMs: Int64, policy: CompactionPolicy = CompactionPolicy()) throws -> Bool {
-        let sorted = syncedEvents.values.sorted {
-            let l = Self.int64($0["atMs"]), r = Self.int64($1["atMs"])
-            if l != r { return l < r }
-            return (($0["id"] as? String) ?? "") < (($1["id"] as? String) ?? "")
+        let out = try callCore("eventLog.engine.maybeCompact.v1", input: [
+            "state": exportCoreState(),
+            "nowMs": max(nowMs, 1),
+            "policy": [
+                "triggerRowCount": policy.triggerRowCount,
+                "minTailEvents": policy.minTailEvents,
+                "maxUncompactedRows": policy.maxUncompactedRows,
+                "activeWindowMs": policy.activeWindowMs,
+            ],
+        ])
+        if (out["compacted"] as? Bool) == true, let nextState = out["state"] as? [String: Any] {
+            importCoreState(nextState)
+            return true
         }
-        guard sorted.count >= policy.triggerRowCount, sorted.count > policy.minTailEvents else { return false }
-        let force = sorted.count >= policy.maxUncompactedRows
-        let safeClock = force ? nil : computePeerSafeClock(nowMs: nowMs, activeWindowMs: policy.activeWindowMs)
-        let prefix = sorted.prefix(sorted.count - policy.minTailEvents)
-        let candidates = prefix.filter { ev in
-            if force { return true }
-            guard let dev = ev["deviceId"] as? String else { return false }
-            return Self.int64(ev["originSeq"]) <= (safeClock?[dev] ?? 0)
+        return false
+    }
+
+    private func exportCoreState() -> [String: Any] {
+        var state: [String: Any] = [
+            "deviceId": deviceID,
+            "logEpoch": logEpoch,
+            "lastSeq": lastSeq,
+            "nextOriginSeq": nextOriginSeq,
+            "maxAtMs": maxAtMs,
+            "syncedEvents": syncedEvents.mapValues(Self.normalizeEvent),
+            "pendingEvents": pendingEvents.mapValues(Self.normalizeEvent),
+            "rejectedEvents": rejectedEvents,
+            "peerCursors": peerCursors.mapValues { ["vectorClock": $0.vectorClock, "lastSeenAtMs": $0.lastSeenAtMs] },
+            "restampAttempts": restampAttempts,
+        ]
+        if let snapshot { state["snapshot"] = Self.normalizeSnapshot(snapshot) }
+        return state
+    }
+
+    private func importCoreState(_ raw: [String: Any]) {
+        if let dev = raw["deviceId"] as? String { deviceID = dev }
+        logEpoch = Self.int64(raw["logEpoch"], fallback: logEpoch)
+        lastSeq = Self.int64(raw["lastSeq"], fallback: lastSeq)
+        nextOriginSeq = Self.int64(raw["nextOriginSeq"], fallback: nextOriginSeq)
+        maxAtMs = Self.int64(raw["maxAtMs"], fallback: maxAtMs)
+        snapshot = raw["snapshot"] as? [String: Any]
+        syncedEvents = (raw["syncedEvents"] as? [String: [String: Any]]) ?? [:]
+        pendingEvents = (raw["pendingEvents"] as? [String: [String: Any]]) ?? [:]
+        rejectedEvents = (raw["rejectedEvents"] as? [[String: Any]]) ?? []
+        restampAttempts = Self.parseIntMap(raw["restampAttempts"] as? [String: Any])
+        var peers: [String: PeerCursor] = [:]
+        for (id, value) in (raw["peerCursors"] as? [String: [String: Any]]) ?? [:] {
+            peers[id] = PeerCursor(
+                vectorClock: Self.parseClock(value["vectorClock"]),
+                lastSeenAtMs: Self.int64(value["lastSeenAtMs"])
+            )
         }
-        guard !candidates.isEmpty else { return false }
-        var req: [String: Any] = ["events": Array(candidates), "compactedUpToSeq": lastSeq, "nowMs": nowMs]
-        if let snapshot { req["snapshot"] = snapshot }
-        let out = try callCore("eventLog.compact.v1", input: req)
-        snapshot = out["snapshot"] as? [String: Any]
-        pruneCoveredEvents()
-        return true
+        peerCursors = peers
+    }
+
+    private func normalizeResponseForCore(_ response: [String: Any]) -> [String: Any] {
+        var norm: [String: Any] = [
+            "serverTimeMs": max(Self.int64(response["serverTimeMs"], fallback: max(maxAtMs, 1)), 1),
+            "logEpoch": Self.int64(response["logEpoch"], fallback: logEpoch),
+            "reset": (response["reset"] as? Bool) ?? false,
+            "headSeq": Self.int64(response["headSeq"], fallback: lastSeq),
+            "baseSeq": Self.int64(response["baseSeq"]),
+            "hasMore": (response["hasMore"] as? Bool) ?? false,
+            "acks": (response["acks"] as? [[String: Any]]) ?? [],
+            "events": ((response["events"] as? [[String: Any]]) ?? []).map(Self.normalizeEvent),
+        ]
+        if let originHead = response["originHead"] { norm["originHead"] = Self.int64(originHead) }
+        if let snap = response["snapshot"] as? [String: Any] { norm["snapshot"] = Self.normalizeSnapshot(snap) }
+        if let fp = response["fingerprint"] as? String { norm["fingerprint"] = fp }
+        return norm
+    }
+
+    private static func normalizeSnapshot(_ snap: [String: Any]) -> [String: Any] {
+        var out = snap
+        if out["version"] == nil { out["version"] = 2 }
+        if out["compactedUpToSeq"] == nil { out["compactedUpToSeq"] = 0 }
+        if out["compactedAtMs"] == nil { out["compactedAtMs"] = 0 }
+        return out
+    }
+
+    private static func normalizeEvent(_ ev: [String: Any]) -> [String: Any] {
+        var out = ev
+        if out["deviceId"] == nil { out["deviceId"] = "remote" }
+        if out["originSeq"] == nil { out["originSeq"] = 1 }
+        if out["atMs"] == nil { out["atMs"] = 1 }
+        if out["action"] == nil { out["action"] = ["type": "unknown"] }
+        return out
     }
 
     private func mergedEvents() -> [[String: Any]] {
         var byID = syncedEvents
         for (id, ev) in pendingEvents { byID[id] = ev }
         return Array(byID.values)
-    }
-
-    private func computePeerSafeClock(nowMs: Int64, activeWindowMs: Int64) -> [String: Int64] {
-        let active = peerCursors.values.filter { $0.lastSeenAtMs >= nowMs - activeWindowMs }
-        var safe: [String: Int64] = [:]
-        for (dev, seq) in vectorClock() {
-            safe[dev] = active.reduce(seq) { min($0, $1.vectorClock[dev] ?? 0) }
-        }
-        return safe
-    }
-
-    private func pruneCoveredEvents(serverConfirmed: Bool = false) {
-        let compacted = snapshotVectorClock()
-        syncedEvents = syncedEvents.filter { _, ev in
-            guard let dev = ev["deviceId"] as? String else { return true }
-            return Self.int64(ev["originSeq"]) > (compacted[dev] ?? 0)
-        }
-        guard serverConfirmed else { return }
-        pendingEvents = pendingEvents.filter { _, ev in
-            guard let dev = ev["deviceId"] as? String else { return true }
-            return Self.int64(ev["originSeq"]) > (compacted[dev] ?? 0)
-        }
-    }
-
-    private func advanceNextOriginSeq() {
-        var maxOwn = snapshotVectorClock()[deviceID] ?? 0
-        for ev in syncedEvents.values where (ev["deviceId"] as? String) == deviceID {
-            maxOwn = max(maxOwn, Self.int64(ev["originSeq"]))
-        }
-        for ev in pendingEvents.values where (ev["deviceId"] as? String) == deviceID {
-            maxOwn = max(maxOwn, Self.int64(ev["originSeq"]))
-        }
-        if maxOwn + 1 > nextOriginSeq { nextOriginSeq = maxOwn + 1 }
     }
 
     private func snapshotVectorClock() -> [String: Int64] {
@@ -401,6 +484,13 @@ final class EventLogSyncEngine {
         return out
     }
 
+    private static func parseIntMap(_ raw: [String: Any]?) -> [String: Int] {
+        guard let raw else { return [:] }
+        var out: [String: Int] = [:]
+        for (k, v) in raw { out[k] = Int(int64(v)) }
+        return out
+    }
+
     private static func int64(_ value: Any?, fallback: Int64 = 0) -> Int64 {
         if let n = value as? Int64 { return n }
         if let n = value as? Int { return Int64(n) }
@@ -418,6 +508,10 @@ final class EventLogSyncEngine {
             throw NSError(domain: "EventLogSyncEngine", code: 2, userInfo: [NSLocalizedDescriptionKey: "Invalid event log JSON object"])
         }
         return object
+    }
+
+    private static func decodeArray(_ json: String) throws -> [[String: Any]] {
+        (try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [[String: Any]]) ?? []
     }
 
     private static func decodeEventMap(_ json: String) throws -> [String: [String: Any]] {

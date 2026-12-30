@@ -120,7 +120,10 @@ struct EventLogSyncOutcome: Equatable, Sendable {
     let rejectedIDs: [String]
     let taskCompletions: [EventLogProjectedTaskCompletion]
     let taskPlans: [TaskPlan]
-    var more: Bool { hasMore || pendingCount > 0 }
+    var restampedCount: Int = 0
+    var retrySuggested: Bool = false
+    var divergence: EventLogFingerprintMismatch? = nil
+    var more: Bool { hasMore || retrySuggested || pendingCount > 0 }
 }
 
 enum EventLogRuntime {
@@ -161,6 +164,24 @@ enum EventLogRuntime {
         return true
     }
 
+    private struct HealingStaging: Codable {
+        var lastSeq: Int64
+        var snapshotJSON: String?
+        var syncedEventsJSON: String
+
+        static let initial = Self(lastSeq: 0, snapshotJSON: nil, syncedEventsJSON: "{}")
+
+        func encoded() throws -> String {
+            let data = try JSONEncoder().encode(self)
+            return String(decoding: data, as: UTF8.self)
+        }
+
+        static func decoded(from raw: String?) -> Self? {
+            guard let raw, let data = raw.data(using: .utf8) else { return nil }
+            return try? JSONDecoder().decode(Self.self, from: data)
+        }
+    }
+
     static func buildSyncRequestData(
         state: PersistedTimerState,
         coreCall: @escaping EventLogSyncEngine.CoreCall
@@ -168,14 +189,27 @@ enum EventLogRuntime {
         guard let persisted = state.eventLogState else {
             throw AppError.invalidResponse
         }
-        let engine = try EventLogSyncEngine(persisted: persisted, coreCall: coreCall)
-        var request = engine.buildSyncRequest()
+        let source = persistedForSyncRequest(persisted)
+        let engine = try EventLogSyncEngine(persisted: source, coreCall: coreCall)
+        let wantFingerprint = persisted.active && persisted.pendingEventCount == 0
+        var request = engine.buildSyncRequest(includeFingerprint: wantFingerprint)
         if !persisted.active {
             guard let rev = persisted.cutoverRevision else { throw AppError.invalidResponse }
             request["cutoverRevision"] = rev
         }
         let body = try JSONSerialization.data(withJSONObject: request, options: [.sortedKeys])
         return (request, body)
+    }
+
+    private static func persistedForSyncRequest(_ persisted: PersistedEventLogState) -> PersistedEventLogState {
+        guard let staging = HealingStaging.decoded(from: persisted.healingStagingJSON) else {
+            return persisted
+        }
+        var copy = persisted
+        copy.lastSeq = staging.lastSeq
+        copy.snapshotJSON = staging.snapshotJSON
+        copy.syncedEventsJSON = staging.syncedEventsJSON
+        return copy
     }
 
     static func validatePage(_ page: [String: Any], request: [String: Any]) throws {
@@ -223,20 +257,140 @@ enum EventLogRuntime {
             throw AppError.invalidResponse
         }
         try validatePage(page, request: request)
+        if let staging = HealingStaging.decoded(from: persisted.healingStagingJSON) {
+            return try applyHealingSyncResponse(
+                page, persisted: persisted, staging: staging, state: &state, coreCall: coreCall
+            )
+        }
+        return try applyNormalSyncResponse(page, persisted: persisted, state: &state, coreCall: coreCall)
+    }
+
+    private static func applyNormalSyncResponse(
+        _ page: [String: Any],
+        persisted: PersistedEventLogState,
+        state: inout PersistedTimerState,
+        coreCall: @escaping EventLogSyncEngine.CoreCall
+    ) throws -> EventLogSyncOutcome {
         let engine = try EventLogSyncEngine(persisted: persisted, coreCall: coreCall)
-        let outcome = engine.applySyncResponse(page)
+        let outcome = try engine.applySyncResponseChecked(page)
         let serverTimeMs = strictInt64(page["serverTimeMs"]) ?? 1
-        let rawProjection = try engine.reduce(nowMs: serverTimeMs)
-        let projection = try decodeProjection(rawProjection)
+        let projection = try decodeProjection(try engine.reduce(nowMs: serverTimeMs))
+        var healing = persisted.divergenceHealing ?? false
+        var stagingJSON: String?
+        var healed = false
+        if outcome.fingerprintMismatch != nil && !healing {
+            // Keep live confirmed snapshot/events intact while replacement catch-up stages.
+            healing = true
+            healed = true
+            stagingJSON = try HealingStaging.initial.encoded()
+        } else if outcome.fingerprintMismatch == nil && !outcome.hasMore && (page["fingerprint"] as? String) != nil {
+            healing = false
+        }
         let nowActive = persisted.active || !outcome.hasMore
         state.eventLogState = try engine.persistedState(
             ownerID: persisted.ownerID,
             active: nowActive,
-            cutoverRevision: persisted.cutoverRevision
+            cutoverRevision: persisted.cutoverRevision,
+            divergenceHealing: healing,
+            healingStagingJSON: stagingJSON
         )
         installProjection(projection, into: &state)
-        return EventLogSyncOutcome(
-            hasMore: outcome.hasMore,
+        return makeOutcome(outcome, engine: engine, persisted: persisted, nowActive: nowActive,
+                           serverTimeMs: serverTimeMs, extraHasMore: healed, projection: projection)
+    }
+
+    private static func applyHealingSyncResponse(
+        _ page: [String: Any],
+        persisted: PersistedEventLogState,
+        staging: HealingStaging,
+        state: inout PersistedTimerState,
+        coreCall: @escaping EventLogSyncEngine.CoreCall
+    ) throws -> EventLogSyncOutcome {
+        let stagingEngine = try EventLogSyncEngine(persisted: persistedForSyncRequest(persisted), coreCall: coreCall)
+        let outcome = try stagingEngine.applySyncResponseChecked(page)
+        let serverTimeMs = strictInt64(page["serverTimeMs"]) ?? 1
+        let nowActive = persisted.active || !outcome.hasMore
+        if !outcome.hasMore {
+            let projection = try decodeProjection(try stagingEngine.reduce(nowMs: serverTimeMs))
+            let stillHealing = outcome.fingerprintMismatch != nil || (page["fingerprint"] as? String) == nil
+            state.eventLogState = try stagingEngine.persistedState(
+                ownerID: persisted.ownerID,
+                active: nowActive,
+                cutoverRevision: persisted.cutoverRevision,
+                divergenceHealing: stillHealing,
+                healingStagingJSON: nil
+            )
+            installProjection(projection, into: &state)
+            return makeOutcome(outcome, engine: stagingEngine, persisted: persisted, nowActive: nowActive,
+                               serverTimeMs: serverTimeMs, extraHasMore: false, projection: projection)
+        }
+        let nextPersisted = try stagingEngine.persistedState(
+            ownerID: persisted.ownerID,
+            active: nowActive,
+            cutoverRevision: persisted.cutoverRevision,
+            divergenceHealing: true,
+            healingStagingJSON: nil
+        )
+        let nextStaging = HealingStaging(
+            lastSeq: nextPersisted.lastSeq,
+            snapshotJSON: nextPersisted.snapshotJSON,
+            syncedEventsJSON: nextPersisted.syncedEventsJSON
+        )
+        var preserved = nextPersisted
+        preserved.lastSeq = persisted.lastSeq
+        preserved.snapshotJSON = persisted.snapshotJSON
+        preserved.syncedEventsJSON = mergePromotedSyncedEvents(
+            baseSyncedJSON: persisted.syncedEventsJSON,
+            stagedSyncedJSON: nextPersisted.syncedEventsJSON,
+            previousPendingJSON: persisted.pendingEventsJSON
+        )
+        preserved.healingStagingJSON = try nextStaging.encoded()
+        let liveEngine = try EventLogSyncEngine(persisted: preserved, coreCall: coreCall)
+        let projection = try decodeProjection(try liveEngine.reduce(nowMs: serverTimeMs))
+        state.eventLogState = preserved
+        installProjection(projection, into: &state)
+        return makeOutcome(outcome, engine: liveEngine, persisted: persisted, nowActive: nowActive,
+                           serverTimeMs: serverTimeMs, extraHasMore: true, projection: projection)
+    }
+
+    private static func mergePromotedSyncedEvents(
+        baseSyncedJSON: String,
+        stagedSyncedJSON: String,
+        previousPendingJSON: String
+    ) -> String {
+        guard let baseData = baseSyncedJSON.data(using: .utf8),
+              var merged = (try? JSONSerialization.jsonObject(with: baseData)) as? [String: Any],
+              let stagedData = stagedSyncedJSON.data(using: .utf8),
+              let staged = (try? JSONSerialization.jsonObject(with: stagedData)) as? [String: Any],
+              let pendingData = previousPendingJSON.data(using: .utf8),
+              let pending = (try? JSONSerialization.jsonObject(with: pendingData)) as? [String: Any] else {
+            return baseSyncedJSON
+        }
+        var changed = false
+        for id in pending.keys {
+            if let promoted = staged[id] {
+                merged[id] = promoted
+                changed = true
+            }
+        }
+        guard changed,
+              let encoded = try? JSONSerialization.data(withJSONObject: merged, options: [.sortedKeys]) else {
+            return baseSyncedJSON
+        }
+        return String(decoding: encoded, as: UTF8.self)
+    }
+
+    private static func makeOutcome(
+        _ outcome: EventLogSyncEngine.ApplyOutcome,
+        engine: EventLogSyncEngine,
+        persisted: PersistedEventLogState,
+        nowActive: Bool,
+        serverTimeMs: Int64,
+        extraHasMore: Bool,
+        projection: EventLogReduceProjection
+    ) -> EventLogSyncOutcome {
+        EventLogSyncOutcome(
+            hasMore: outcome.hasMore || extraHasMore,
             pendingCount: engine.pendingEventCount,
             activated: !persisted.active && nowActive,
             logEpoch: engine.logEpoch,
@@ -244,8 +398,51 @@ enum EventLogRuntime {
             serverTimeMs: serverTimeMs,
             rejectedIDs: outcome.rejectedIDs,
             taskCompletions: projection.taskCompletions ?? [],
-            taskPlans: projection.taskPlans ?? []
+            taskPlans: projection.taskPlans ?? [],
+            restampedCount: outcome.restampedCount,
+            retrySuggested: outcome.retrySuggested,
+            divergence: outcome.fingerprintMismatch
         )
+    }
+
+    static func restoreRejectedEdit(
+        eventID: String,
+        state: inout PersistedTimerState,
+        coreCall: @escaping EventLogSyncEngine.CoreCall,
+        nowMs: Int64
+    ) throws -> EventLogReduceProjection {
+        guard let persisted = state.eventLogState else { throw AppError.invalidResponse }
+        let engine = try EventLogSyncEngine(persisted: persisted, coreCall: coreCall)
+        let restored = try engine.restoreRejectedEdit(eventID: eventID, wallNowMs: nowMs)
+        let rawProjection = try engine.reduce(nowMs: strictInt64(restored["atMs"]) ?? max(nowMs, 1))
+        let projection = try decodeProjection(rawProjection)
+        state.eventLogState = try engine.persistedState(
+            ownerID: persisted.ownerID,
+            active: persisted.active,
+            cutoverRevision: persisted.cutoverRevision,
+            divergenceHealing: persisted.divergenceHealing ?? false,
+            healingStagingJSON: persisted.healingStagingJSON
+        )
+        installProjection(projection, into: &state)
+        return projection
+    }
+
+    static func dismissRejectedEdit(
+        eventID: String,
+        state: inout PersistedTimerState,
+        coreCall: @escaping EventLogSyncEngine.CoreCall
+    ) throws -> Bool {
+        guard let persisted = state.eventLogState else { return false }
+        let engine = try EventLogSyncEngine(persisted: persisted, coreCall: coreCall)
+        let dismissed = try engine.dismissRejectedEdit(eventID: eventID)
+        state.eventLogState = try engine.persistedState(
+            ownerID: persisted.ownerID,
+            active: persisted.active,
+            cutoverRevision: persisted.cutoverRevision,
+            divergenceHealing: persisted.divergenceHealing ?? false,
+            healingStagingJSON: persisted.healingStagingJSON
+        )
+        return dismissed
     }
 
     static func reduceBoardProjection(
@@ -295,7 +492,9 @@ enum EventLogRuntime {
         state.eventLogState = try engine.persistedState(
             ownerID: persisted.ownerID,
             active: true,
-            cutoverRevision: nil
+            cutoverRevision: nil,
+            divergenceHealing: persisted.divergenceHealing ?? false,
+            healingStagingJSON: persisted.healingStagingJSON
         )
         installProjection(projection, into: &state)
         return projection
@@ -522,7 +721,7 @@ enum EventLogRuntime {
         for ack in (page["acks"] as? [[String: Any]]) ?? [] {
             guard let id = ack["id"] as? String,
                   let status = ack["status"] as? String,
-                  ["accepted", "duplicate", "rejected"].contains(status),
+                  ["accepted", "duplicate", "rejected", "unverified_compacted"].contains(status),
                   pending.remove(id) != nil else {
                 throw AppError.invalidResponse
             }

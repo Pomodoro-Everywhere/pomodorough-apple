@@ -74,6 +74,7 @@ struct PomodoroughApp: App {
 #endif
         appModel.registerWidgetActions()
         appModel.registerStartFocusIntent()
+        appModel.registerBackgroundSync()
         _model = State(initialValue: appModel)
 #endif
     }
@@ -178,6 +179,7 @@ struct PomodoroughApp: App {
         let isActive = phase == .active
         if phase == .background {
             model.completeTaskDeletionLeavingForeground()
+            model.scheduleBackgroundSync()
         }
         model.setSceneActive(isActive)
         if isActive {

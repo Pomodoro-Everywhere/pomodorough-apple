@@ -3606,6 +3606,48 @@
         "value": "‏⟦Sends an alert when a focus run or break ends, including while Pomodorough is not open. Delivery is controlled by iOS.⟧"
       }
     },
+    "Server rejected %lld queued changes.": {
+      "variations": {
+        "plural": {
+          "zero": {
+            "stringUnit": {
+              "state": "translated",
+              "value": "‏⟦Server rejected %lld queued changes.⟧"
+            }
+          },
+          "one": {
+            "stringUnit": {
+              "state": "translated",
+              "value": "‏⟦Server rejected %lld queued change.⟧"
+            }
+          },
+          "two": {
+            "stringUnit": {
+              "state": "translated",
+              "value": "‏⟦Server rejected %lld queued changes.⟧"
+            }
+          },
+          "few": {
+            "stringUnit": {
+              "state": "translated",
+              "value": "‏⟦Server rejected %lld queued changes.⟧"
+            }
+          },
+          "many": {
+            "stringUnit": {
+              "state": "translated",
+              "value": "‏⟦Server rejected %lld queued changes.⟧"
+            }
+          },
+          "other": {
+            "stringUnit": {
+              "state": "translated",
+              "value": "‏⟦Server rejected %lld queued changes.⟧"
+            }
+          }
+        }
+      }
+    },
     "Server resolved a duration change.": {
       "stringUnit": {
         "state": "translated",
