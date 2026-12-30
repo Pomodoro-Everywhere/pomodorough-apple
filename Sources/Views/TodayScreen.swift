@@ -185,6 +185,12 @@ struct TodayScreen: View {
         }
     }
 
+    // The Mac field stays visible, so there is only a draft to dismiss.
+    private var clearTypedDraft: (() -> Void)? {
+        guard !typedStart.text.isEmpty else { return nil }
+        return closeTypedStart
+    }
+
     private func macPlan(_ layout: MacTodayLayout) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             TypedStartField(
@@ -195,8 +201,7 @@ struct TodayScreen: View {
                     typedStart.handleExecuted(output)
                     typedFieldFocused = false
                 },
-                // The field stays visible, so there is only a draft to dismiss.
-                onClose: typedStart.text.isEmpty ? nil : closeTypedStart
+                onClose: clearTypedDraft
             )
             .font(.system(size: layout.titleSize))
             TodayFinishedSection(model: model, today: today)
