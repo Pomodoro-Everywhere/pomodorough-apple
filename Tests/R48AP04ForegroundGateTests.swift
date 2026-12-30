@@ -7,6 +7,7 @@ enum R48AP04Mode: Sendable {
     case timeoutFirst
     case staleFirst
     case blockFirst
+    case running
     case succeed
 }
 
@@ -131,6 +132,9 @@ final class R48AP04StubProtocol: URLProtocol, @unchecked Sendable {
         case (.blockFirst, 1):
             DispatchQueue.global().async { self.loadBlocked(scenario: scenario) }
             return
+        case (.running, _):
+            respond(data: Self.timerResponse(status: "running", revision: 10), status: 200)
+            return
         default:
             respond(data: Self.pausedResponse(revision: 11), status: 200)
             return
@@ -178,6 +182,10 @@ final class R48AP04StubProtocol: URLProtocol, @unchecked Sendable {
     }
 
     static func pausedResponse(revision: Int64) -> Data {
+        timerResponse(status: "paused", revision: revision)
+    }
+
+    static func timerResponse(status: String, revision: Int64) -> Data {
         let object: [String: Any] = [
             "acknowledgements": [],
             "taskAcknowledgements": [],
@@ -192,7 +200,7 @@ final class R48AP04StubProtocol: URLProtocol, @unchecked Sendable {
                 "id": "alarm-correction-timer",
                 "taskId": NSNull(),
                 "phase": "focus",
-                "status": "paused",
+                "status": status,
                 "plannedDurationMs": 60_000,
                 "elapsedAtAnchorMs": 10_000,
                 "anchorAt": "2026-07-21T08:00:00.000Z",
@@ -463,6 +471,33 @@ struct R48AP04ForegroundGateTests {
         #expect(model.testForegroundSyncPending == false)
         #expect(model.canonicalTimer?.status == .paused)
         #expect(R48AP04StubState.shared.postCount(for: fixture.scenario) == 2)
+    }
+
+    @Test @MainActor
+    func returningAfterSilentWakeSyncsBeforeExpiredTimerFinishes() async throws {
+        let fixture = try R48AP04Fixture(mode: .running)
+        defer { fixture.cleanUp() }
+        try fixture.seedRunningTimer()
+        let model = fixture.makeModel(alarms: RecordingAlarmScheduler())
+        model.setSceneActive(false)
+        await model.restore()
+        #expect(await model.performBackgroundSync())
+        #expect(model.canonicalTimer?.status == .running)
+        #expect(model.testForegroundSyncPending == false)
+
+        // Another device pauses the timer and its wake never arrives here.
+        // The local timer passes its end before the person returns.
+        R48AP04StubState.shared.setMode(scenario: fixture.scenario, mode: .succeed)
+        fixture.clock.elapsed = 90
+        model.setSceneActive(true)
+        #expect(model.testForegroundSyncPending == true)
+        #expect(model.completedFocusCount == 0)
+        #expect(model.canonicalTimer?.status == .running)
+
+        await model.refreshAfterForeground()
+        try await mainActorEventually { model.testForegroundSyncPending == false }
+        #expect(model.completedFocusCount == 0)
+        #expect(model.canonicalTimer?.status == .paused)
     }
 
     @Test @MainActor

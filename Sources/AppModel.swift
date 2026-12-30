@@ -338,6 +338,7 @@ final class AppModel {
     private var projectedSelectedTaskID: UUID?
     @ObservationIgnored private var sceneIsActive = false
     @ObservationIgnored private var foregroundSyncPending = false
+    @ObservationIgnored private var hasLeftForeground = false
     @ObservationIgnored private var activeRestoreTask: Task<Void, Never>?
     @ObservationIgnored private var installIdentityResolved = false
     @ObservationIgnored private lazy var backgroundSyncCoordinator = BackgroundSyncCoordinator { [weak self] in
@@ -4209,12 +4210,19 @@ final class AppModel {
         }
         guard snapshotLoadFailure == nil else { return }
         guard accountDeletionPurgeState == nil else { return }
-        if !active {
+        // A sync that succeeds while the scene is inactive clears the gate,
+        // but the remote timer may change after it. A returning scene sets
+        // the gate again, so `refreshAfterForeground()` syncs before an
+        // expired timer finishes.
+        let isReturning = active && hasLeftForeground
+        hasLeftForeground = !active
+        if !active || isReturning {
             foregroundSyncPending = true
-        } else if foregroundSyncPending, needsForegroundSync {
+        }
+        if active, foregroundSyncPending, needsForegroundSync {
             cancelTimerCompletion()
             scheduleTimerCompletion()
-        } else {
+        } else if active {
             reconcileTimerCompletion()
         }
         roomReplicationController.setSceneActive(active, environment: roomReplicationEnvironment)
