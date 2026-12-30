@@ -34,6 +34,9 @@ struct TodayScreen: View {
     @State private var selectedTaskID: UUID?
     @State private var renameDraft: TaskRenameDraft?
     @State private var estimateTask: FocusTask?
+    // Kept here so expanded lists survive a switch between layouts.
+    @State private var showsEarlier = false
+    @State private var showsDone = false
     @FocusState private var typedFieldFocused: Bool
 
     init(
@@ -204,7 +207,7 @@ struct TodayScreen: View {
                 onClose: clearTypedDraft
             )
             .font(.system(size: layout.titleSize))
-            TodayFinishedSection(model: model, today: today)
+            TodayFinishedSection(model: model, today: today, showsEarlier: $showsEarlier)
             nowLine
             planLists(wide: true)
         }
@@ -269,7 +272,7 @@ struct TodayScreen: View {
     private func phoneBody(size: CGSize, sideControls: Bool) -> some View {
         ScrollView {
             VStack(spacing: 12) {
-                TodayFinishedSection(model: model, today: today)
+                TodayFinishedSection(model: model, today: today, showsEarlier: $showsEarlier)
                 dialSection(size: size, wide: false, sideControls: sideControls)
                 planLists(wide: false)
             }
@@ -292,7 +295,7 @@ struct TodayScreen: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    TodayFinishedSection(model: model, today: today)
+                    TodayFinishedSection(model: model, today: today, showsEarlier: $showsEarlier)
                     nowLine
                     planLists(wide: true)
                 }
@@ -411,6 +414,7 @@ struct TodayScreen: View {
             model: model,
             today: today,
             isWideLayout: wide,
+            showsDone: $showsDone,
             selectedTaskID: $selectedTaskID,
             onRename: { task in renameDraft = TaskRenameDraft(id: task.id, title: task.title) },
             onEstimate: { task in estimateTask = task }

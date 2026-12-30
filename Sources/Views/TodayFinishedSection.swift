@@ -40,7 +40,7 @@ enum TodayFinishedSessions {
 struct TodayFinishedSection: View {
     let model: AppModel
     let today: Date
-    @State private var showsEarlier = false
+    @Binding var showsEarlier: Bool
 
     private var allItems: [HistoryItem] {
         TodayFinishedSessions.items(from: model.history, on: today)

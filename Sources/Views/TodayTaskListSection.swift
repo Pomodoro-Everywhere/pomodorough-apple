@@ -4,6 +4,7 @@ struct TodayTaskListSection: View {
     let model: AppModel
     let today: Date
     var isWideLayout = false
+    @Binding var showsDone: Bool
     @Binding var selectedTaskID: UUID?
     let onRename: (FocusTask) -> Void
     let onEstimate: (FocusTask) -> Void
@@ -23,7 +24,6 @@ struct TodayTaskListSection: View {
     private let promptFont = Font.subheadline
 #endif
     @Environment(PendingTaskDeletion.self) private var pendingDeletion
-    @State private var showsDone = false
 
     private var tasksByID: [String: FocusTask] {
         let hidden = pendingDeletion.entry?.id
