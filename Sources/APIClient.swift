@@ -219,13 +219,16 @@ actor APIClient: LogoutRevoking, LogoutSessionDetaching {
         )
     }
 
-    func registerPushToken(deviceID: String, apnsTokenHex: String, sandbox: Bool) async -> Bool {
+    func registerPushToken(
+        with coordinator: BackgroundSyncCoordinator,
+        deviceID: String,
+        sandbox: Bool
+    ) async -> Bool {
         guard let token = try? await validAccessToken() else { return false }
-        return await BackgroundSyncCoordinator.registerPushToken(
+        return await coordinator.registerCurrentTokenIfNeeded(
             baseURL: baseURL,
             accessToken: token,
             deviceID: deviceID,
-            apnsTokenHex: apnsTokenHex,
             sandbox: sandbox,
             session: session
         )

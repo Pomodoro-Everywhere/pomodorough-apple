@@ -24,6 +24,18 @@ final class BackgroundSyncCoordinator {
         data.map { String(format: "%02x", $0) }.joined()
     }
 
+    @discardableResult
+    func storeAPNsToken(_ tokenData: Data) -> String? {
+        let hex = Self.hexEncodedToken(tokenData)
+        guard hex.count >= 32 else { return nil }
+        currentTokenHex = hex
+        return hex
+    }
+
+    func clearRegistrationState() {
+        lastRegisteredKey = nil
+    }
+
     func updateAPNsToken(
         _ tokenData: Data,
         baseURL: URL?,
@@ -32,9 +44,7 @@ final class BackgroundSyncCoordinator {
         sandbox: Bool,
         session: URLSession = .shared
     ) async -> Bool {
-        let hex = Self.hexEncodedToken(tokenData)
-        guard hex.count >= 32 else { return false }
-        currentTokenHex = hex
+        guard storeAPNsToken(tokenData) != nil else { return false }
         guard let baseURL, let accessToken, !accessToken.isEmpty else { return false }
         return await registerCurrentTokenIfNeeded(
             baseURL: baseURL,

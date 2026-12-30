@@ -2028,17 +2028,23 @@ final class AppModel {
         backgroundSyncCoordinator.scheduleNextBackgroundSync()
     }
 
+    @discardableResult
     func handleRemoteNotificationToken(_ tokenData: Data) async -> Bool {
+        guard backgroundSyncCoordinator.storeAPNsToken(tokenData) != nil else { return false }
+        return await registerStoredPushTokenIfSignedIn()
+    }
+
+    @discardableResult
+    private func registerStoredPushTokenIfSignedIn() async -> Bool {
+        guard isSignedIn else { return false }
         #if DEBUG
         let sandbox = true
         #else
         let sandbox = false
         #endif
-        let hex = BackgroundSyncCoordinator.hexEncodedToken(tokenData)
-        guard hex.count >= 32, isSignedIn else { return false }
         return await api.registerPushToken(
+            with: backgroundSyncCoordinator,
             deviceID: timerState.deviceId,
-            apnsTokenHex: hex,
             sandbox: sandbox
         )
     }
@@ -2330,6 +2336,7 @@ final class AppModel {
             errorMessage = failure
             return false
         }
+        backgroundSyncCoordinator.clearRegistrationState()
         finishSignedOutPublication(
             preservesBootstrapResolution: preservesBootstrapResolution,
             proposal: proposal,
@@ -5197,6 +5204,7 @@ final class AppModel {
                 await preflightBootstrapResolution(generation: operation.generation)
             }
         }
+        await registerStoredPushTokenIfSignedIn()
     }
 
     private func preflightBootstrapResolution(generation: Int, autoSubmits: Bool = true) async {
