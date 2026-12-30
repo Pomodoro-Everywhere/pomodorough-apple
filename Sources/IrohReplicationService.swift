@@ -443,12 +443,9 @@ actor IrohReplicationService {
     ) async {
         var connection: Connection?
         do {
-            guard try await incoming.remoteAddrValidated() else {
-                try await incoming.retry()
-                pendingHandshakeIDs.remove(id)
-                incomingTasks[id] = nil
-                return
-            }
+            // Do not answer with a QUIC Retry. A dialing peer sends its first
+            // packets to every address in our ticket, and a Retry is valid for
+            // one address only, so a copy on another path aborts the dial.
             let accepting = try await incoming.accept()
             let accepted = try await connectIncoming(accepting)
             connection = accepted
