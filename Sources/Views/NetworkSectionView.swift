@@ -219,11 +219,12 @@ struct NetworkSectionView: View {
             RoomMembershipActions(
                 canLeave: model.replicationMode == .iroh,
                 isLeaving: model.isLeavingIrohRoom,
+                hasConflict: room.conflict != nil,
                 join: { join() },
                 leave: { model.requestIrohRoomLeave() }
             )
             if model.replicationMode == .iroh {
-                Text(RoomMembershipActions.leaveBeforeJoiningGuidance)
+                Text(RoomMembershipActions.joinDisabledGuidance(hasConflict: room.conflict != nil))
                     .font(.footnote)
                     .foregroundStyle(PomodoroughTheme.panelDetail)
                     .fixedSize(horizontal: false, vertical: true)

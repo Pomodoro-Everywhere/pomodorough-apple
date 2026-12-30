@@ -3206,8 +3206,11 @@ final class AppModel {
         return overdue >= 0 && overdue <= freshCompletionAlertWindow
     }
 
-    func clearCompletionAlert(for timerID: String) {
+    func clearCompletionAlert(for timerID: String, cancelsAlarm: Bool = false) {
         guard completionAlertTimerID == timerID else { return }
+        if cancelsAlarm {
+            cancelAlarm(timerID: timerID)
+        }
         completionAlertTimerID = nil
     }
 
@@ -4961,7 +4964,7 @@ final class AppModel {
         completionAlertTimerID = timerID
         guard CompletionChimePlayer.isForeground else { return }
         CompletionChimePlayer.shared.play { [weak self] in
-            self?.clearCompletionAlert(for: timerID)
+            self?.clearCompletionAlert(for: timerID, cancelsAlarm: true)
         }
     }
 
