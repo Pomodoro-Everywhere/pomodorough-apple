@@ -2055,8 +2055,18 @@ final class AppModel {
         } else if sessionState == .restoring {
             await restore()
         }
-        if let ongoingSync = centralizedSyncTask {
-            return await ongoingSync.value
+        // A sync that already runs may have read the server before this wake was
+        // sent. Only a sync that starts after it covers the wake.
+        if let earlierSync = centralizedSyncTask {
+            _ = await earlierSync.value
+            if centralizedSyncTask == earlierSync {
+                centralizedSyncTask = nil
+                centralizedSyncTaskID = nil
+            }
+            guard !Task.isCancelled else { return false }
+        }
+        if let laterSync = centralizedSyncTask {
+            return await laterSync.value
         }
         let started = await sync(force: true)
         if !started, let ongoingSync = centralizedSyncTask {

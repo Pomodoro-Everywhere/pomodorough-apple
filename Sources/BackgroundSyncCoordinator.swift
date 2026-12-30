@@ -19,6 +19,7 @@ final class BackgroundSyncCoordinator {
     private var currentTokenHex: String?
     private var lastRegisteredKey: String?
     private var registrationGeneration: UInt64 = 0
+    private var lastRegistration: Task<Bool, Never>?
 
     init(syncHandler: @escaping @MainActor () async -> Bool) {
         self.syncHandler = syncHandler
@@ -107,6 +108,9 @@ final class BackgroundSyncCoordinator {
         )
     }
 
+    /// Registrations run one at a time, in call order, and each sends the token
+    /// that is current when its turn comes. Overlapping requests could reach the
+    /// server in any order and leave an obsolete token there.
     func registerCurrentTokenIfNeeded(
         baseURL: URL,
         accessToken: String,
@@ -115,10 +119,37 @@ final class BackgroundSyncCoordinator {
         sandbox: Bool,
         session: URLSession = .shared
     ) async -> Bool {
-        guard let hex = currentTokenHex, !accessToken.isEmpty, !deviceID.isEmpty else { return false }
+        guard currentTokenHex != nil, !accessToken.isEmpty, !deviceID.isEmpty else { return false }
+        let generation = registrationGeneration
+        let previous = lastRegistration
+        let registration = Task {
+            _ = await previous?.value
+            return await sendCurrentToken(
+                baseURL: baseURL,
+                accessToken: accessToken,
+                accountID: accountID,
+                deviceID: deviceID,
+                sandbox: sandbox,
+                session: session,
+                generation: generation
+            )
+        }
+        lastRegistration = registration
+        return await registration.value
+    }
+
+    private func sendCurrentToken(
+        baseURL: URL,
+        accessToken: String,
+        accountID: String,
+        deviceID: String,
+        sandbox: Bool,
+        session: URLSession,
+        generation: UInt64
+    ) async -> Bool {
+        guard registrationGeneration == generation, let hex = currentTokenHex else { return false }
         let key = "\(baseURL.absoluteString)|\(accountID)|\(deviceID)|\(sandbox)|\(hex)"
         if lastRegisteredKey == key { return true }
-        let generation = registrationGeneration
         let ok = await Self.registerPushToken(
             baseURL: baseURL,
             accessToken: accessToken,

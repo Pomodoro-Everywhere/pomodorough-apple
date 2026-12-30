@@ -189,6 +189,28 @@ struct R48AP01DurableAdmissionTests {
 @Suite("In-flight timer control deferral")
 struct InFlightTimerControlDeferralTests {
     @Test @MainActor
+    func wakesDuringASyncShareOneLaterSync() async throws {
+        let fixture = try InFlightControlFixture()
+        defer { fixture.cleanUp() }
+        let model = try await fixture.signedInModel(initialStatus: .running)
+        InFlightControlProtocol.holdNextPull(fixture.scenario)
+        let pull = Task { await model.sync(force: true) }
+        let stale = try await fixture.waitForSync(index: 0)
+        InFlightControlProtocol.holdNextPull(fixture.scenario)
+        let wakes = (0..<2).map { _ in Task { await model.performBackgroundSync() } }
+        for _ in 0..<20 { await Task.yield() }
+        try stale.respond(canonicalStatus: .running, elapsedMs: 10_000)
+        let fresh = try await fixture.waitForSync(index: 1)
+        try fresh.respond(canonicalStatus: .paused, elapsedMs: 20_000)
+        #expect(await pull.value)
+        for wake in wakes { #expect(await wake.value) }
+        // A third pull would answer with the initial running status.
+        #expect(model.canonicalTimer?.status == .paused)
+        #expect(fixture.syncCount == 2)
+        await model.stopCentralizedReplicationForTesting()
+    }
+
+    @Test @MainActor
     func rejectedClaimRevokesPauseEvenIfRenameRollsBack() async throws {
         let fixture = try InFlightControlFixture()
         defer { fixture.cleanUp() }

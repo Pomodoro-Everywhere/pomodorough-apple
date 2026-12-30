@@ -150,6 +150,61 @@ struct BackgroundSyncCoordinatorTests {
         #expect(recorder.requestCount == 2)
     }
 
+    @Test(.timeLimit(.minutes(1)))
+    func overlappingRegistrationsLeaveTheCurrentTokenOnTheServer() async throws {
+        let recorder = PushRequestRecorder(holdsFirstResponse: true)
+        let session = recorder.makeSession()
+        let coordinator = BackgroundSyncCoordinator { true }
+        let baseURL = URL(string: "https://push-test.invalid")!
+        let register = { @MainActor (byte: UInt8) in
+            await coordinator.updateAPNsToken(
+                Data(repeating: byte, count: 16), baseURL: baseURL, accessToken: "access-1",
+                accountID: "acct-1", deviceID: "dev-1", sandbox: true, session: session
+            )
+        }
+
+        let old = Task { await register(0xaa) }
+        while recorder.requestCount == 0 { try await Task.sleep(for: .milliseconds(1)) }
+        let current = Task { await register(0xbb) }
+        // Overlapping requests would let the new token commit first here.
+        try await Task.sleep(for: .milliseconds(200))
+        recorder.releaseHeldResponse()
+
+        #expect(await old.value)
+        #expect(await current.value)
+        let committed = recorder.committedTokens
+        #expect(committed == [String(repeating: "aa", count: 16), String(repeating: "bb", count: 16)])
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func registrationQueuedBeforeSignOutIsNotSent() async throws {
+        let recorder = PushRequestRecorder(holdsFirstResponse: true)
+        let session = recorder.makeSession()
+        let coordinator = BackgroundSyncCoordinator { true }
+        let baseURL = URL(string: "https://push-test.invalid")!
+        coordinator.storeAPNsToken(Data(repeating: 0xaa, count: 16))
+        let register = { @MainActor (account: String) in
+            await coordinator.registerCurrentTokenIfNeeded(
+                baseURL: baseURL, accessToken: account, accountID: account,
+                deviceID: "dev-1", sandbox: true, session: session
+            )
+        }
+
+        let sent = Task { await register("acct-A") }
+        while recorder.requestCount == 0 { try await Task.sleep(for: .milliseconds(1)) }
+        let queued = Task { await register("acct-A") }
+        for _ in 0..<20 { await Task.yield() }
+        coordinator.clearRegistrationState()
+        let nextAccount = Task { await register("acct-B") }
+        for _ in 0..<20 { await Task.yield() }
+        recorder.releaseHeldResponse()
+
+        #expect(await sent.value)
+        #expect(await !queued.value)
+        #expect(await nextAccount.value)
+        #expect(recorder.authorizations == ["Bearer acct-A", "Bearer acct-B"])
+    }
+
     @Test func detectsAPNsSandboxFromProvisioningProfileEntitlements() {
         let devProfile = Data(
             "CMS_PREFIX<plist version=\"1.0\"><dict><key>Entitlements</key><dict><key>aps-environment</key><string>development</string></dict></dict></plist>CMS_SUFFIX".utf8
@@ -197,9 +252,42 @@ private final class PushRequestRecorder: @unchecked Sendable {
     private let lock = NSLock()
     private var requests: [URLRequest] = []
     private var statusQueue: [Int]
+    private var holdsNextResponse: Bool
+    private var heldResponse: (@Sendable () -> Void)?
+    private var tokens: [String] = []
 
-    init(statusCodes: [Int] = []) {
+    init(statusCodes: [Int] = [], holdsFirstResponse: Bool = false) {
         self.statusQueue = statusCodes
+        self.holdsNextResponse = holdsFirstResponse
+    }
+
+    /// Tokens in the order the server stored them, which is response order.
+    var committedTokens: [String] { lock.withLock { tokens } }
+
+    var authorizations: [String] {
+        lock.withLock { requests.compactMap { $0.value(forHTTPHeaderField: "Authorization") } }
+    }
+
+    func commit(token: String, respond: @escaping @Sendable () -> Void) {
+        let finish: @Sendable () -> Void = { [self] in
+            lock.withLock { tokens.append(token) }
+            respond()
+        }
+        let held = lock.withLock {
+            guard holdsNextResponse else { return false }
+            holdsNextResponse = false
+            heldResponse = finish
+            return true
+        }
+        if !held { finish() }
+    }
+
+    func releaseHeldResponse() {
+        let finish = lock.withLock {
+            defer { heldResponse = nil }
+            return heldResponse
+        }
+        finish?()
     }
 
     var requestCount: Int {
@@ -228,7 +316,7 @@ private final class PushRequestRecorder: @unchecked Sendable {
     }
 }
 
-private final class PushRecordingURLProtocol: URLProtocol {
+private final class PushRecordingURLProtocol: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) private static var recorders: [String: PushRequestRecorder] = [:]
     private static let lock = NSLock()
 
@@ -246,7 +334,24 @@ private final class PushRecordingURLProtocol: URLProtocol {
         Self.lock.lock()
         let recorder = Self.recorders[id]
         Self.lock.unlock()
-        let status = recorder?.record(request) ?? 200
+        guard let recorder else {
+            respond(status: 200)
+            return
+        }
+        let token = Self.registeredToken(in: request)
+        let status = recorder.record(request)
+        recorder.commit(token: token) { [self] in respond(status: status) }
+    }
+
+    private static func registeredToken(in request: URLRequest) -> String {
+        guard let stream = request.httpBodyStream else { return "" }
+        stream.open()
+        defer { stream.close() }
+        let body = try? JSONSerialization.jsonObject(with: stream) as? [String: Any]
+        return body?["token"] as? String ?? ""
+    }
+
+    private func respond(status: Int) {
         let response = HTTPURLResponse(
             url: request.url ?? URL(string: "https://push-test.invalid")!,
             statusCode: status,
