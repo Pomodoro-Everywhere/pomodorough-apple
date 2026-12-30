@@ -689,10 +689,15 @@ final class RoomReplicationController {
         guard !state.hasExplicitPhaseSelection,
               let timer = state.canonicalTimer,
               timer.status == .completed else { return false }
-        guard let nextPhase = TimerSessionController.derivedNextPhase(
-            from: state.history,
-            on: timer.anchorAt
-        ), state.settings.selectedPhase != nextPhase else { return false }
+        let nextPhase: TimerPhase? = if timer.phase.isBreak {
+            .focus
+        } else {
+            TimerSessionController.derivedNextPhase(
+                from: state.history,
+                on: timer.anchorAt
+            )
+        }
+        guard let nextPhase, state.settings.selectedPhase != nextPhase else { return false }
         state.settings.selectedPhase = nextPhase
         return true
     }

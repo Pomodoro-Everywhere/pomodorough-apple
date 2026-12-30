@@ -3239,6 +3239,23 @@ final class AppModel {
         _ = performWorkspaceMutation(.clearTimer)
     }
 
+    static let freshCompletionAlertWindow: TimeInterval = 60
+
+    static func isFreshCompletionAlert(for timer: CanonicalTimer, at date: Date) -> Bool {
+        let anchored = TimeInterval(timer.elapsedAtAnchorMs) / 1_000
+        let deadline = timer.anchorAt.addingTimeInterval(max(0, timer.elapsedLimit - anchored))
+        let overdue = date.timeIntervalSince(deadline)
+        return overdue >= 0 && overdue <= freshCompletionAlertWindow
+    }
+
+    func clearCompletionAlert(for timerID: String, cancelsAlarm: Bool = false) {
+        guard completionAlertTimerID == timerID else { return }
+        if cancelsAlarm {
+            cancelAlarm(timerID: timerID)
+        }
+        completionAlertTimerID = nil
+    }
+
     func stopSound() {
         CompletionChimePlayer.shared.stop()
         guard let alertTimerID = completionAlertTimerID else { return }
@@ -3264,7 +3281,10 @@ final class AppModel {
             return
         }
         if finish(at: date, cancelsAlarm: false, timer: timer, automatic: true) {
-            noteCompletionAlert(timerID: timer.id)
+            noteCompletionAlert(
+                timerID: timer.id,
+                isFresh: Self.isFreshCompletionAlert(for: timer, at: date)
+            )
             stopCompletionAlertIfTimerStarted()
             completionQueuedFor = canonicalTimer?.status == .running ? timer.id : nil
         } else {
@@ -3293,15 +3313,17 @@ final class AppModel {
                 physicalNow: physicalNow,
                 autoStartsBreak: autoStartBreaks
             ) else { return }
+            let isFresh = Self.isFreshCompletionAlert(for: timer, at: date)
             switch plan {
             case .persist(let state, let timerID):
-                persistCompletedIrohTimer(state, timerID: timerID)
+                persistCompletedIrohTimer(state, timerID: timerID, isFreshCompletion: isFresh)
             case .automaticBreak(let state, let timer, let completedAt, let nextPhase):
                 startAutomaticIrohBreak(
                     after: timer,
                     completedAt: completedAt,
                     nextPhase: nextPhase,
-                    state: state
+                    state: state,
+                    isFreshCompletion: isFresh
                 )
             }
         } catch {
@@ -3312,7 +3334,11 @@ final class AppModel {
         }
     }
 
-    private func persistCompletedIrohTimer(_ state: PersistedTimerState, timerID: String) {
+    private func persistCompletedIrohTimer(
+        _ state: PersistedTimerState,
+        timerID: String,
+        isFreshCompletion: Bool
+    ) {
         timerState = state
         rebuildOptimisticState()
         guard persist() else {
@@ -3321,7 +3347,7 @@ final class AppModel {
             scheduleTimerCompletion(minimumDelay: 5)
             return
         }
-        noteCompletionAlert(timerID: timerID)
+        noteCompletionAlert(timerID: timerID, isFresh: isFreshCompletion)
         stopCompletionAlertIfTimerStarted()
         watchSync.push()
     }
@@ -3330,7 +3356,8 @@ final class AppModel {
         after timer: CanonicalTimer,
         completedAt: Date?,
         nextPhase: TimerPhase,
-        state: PersistedTimerState
+        state: PersistedTimerState,
+        isFreshCompletion: Bool
     ) {
         guard let completedAt else { return }
         let preparation: TimerSessionController.AutomaticBreakTransition?
@@ -3359,7 +3386,7 @@ final class AppModel {
             scheduleTimerCompletion(minimumDelay: 5)
             return
         }
-        noteCompletionAlert(timerID: timer.id)
+        noteCompletionAlert(timerID: timer.id, isFresh: isFreshCompletion)
         stopCompletionAlertIfTimerStarted()
         scheduleAlarm(for: preparation.automaticBreak)
     }
@@ -5006,10 +5033,16 @@ final class AppModel {
     /// Stopping the pending system alarm stays with stopCompletionAlertIfTimerStarted:
     /// every call site pairs the two, and both cancels would traverse the
     /// same serialized alarm queue, so cancelling here only duplicates it.
-    private func noteCompletionAlert(timerID: String) {
+    private func noteCompletionAlert(timerID: String, isFresh: Bool = true) {
+        guard isFresh else {
+            cancelAlarm(timerID: timerID)
+            return
+        }
         completionAlertTimerID = timerID
         guard CompletionChimePlayer.isForeground else { return }
-        CompletionChimePlayer.shared.play()
+        CompletionChimePlayer.shared.play { [weak self] in
+            self?.clearCompletionAlert(for: timerID, cancelsAlarm: true)
+        }
     }
 
     private func stopCompletionAlertIfTimerStarted() {

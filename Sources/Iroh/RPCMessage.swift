@@ -6,6 +6,8 @@ enum IrohRPCMessage: Equatable, Sendable {
     case inventoryResult(IrohInventoryResult)
     case operations(IrohOperationsRequest)
     case operationsResult(IrohOperationsResult)
+    case peers(IrohPeersRequest)
+    case peersResult(IrohPeersResult)
     case error(IrohErrorResponse)
 
     var requestID: String {
@@ -15,6 +17,8 @@ enum IrohRPCMessage: Equatable, Sendable {
         case .inventoryResult(let value): value.requestId
         case .operations(let value): value.requestId
         case .operationsResult(let value): value.requestId
+        case .peers(let value): value.requestId
+        case .peersResult(let value): value.requestId
         case .error(let value): value.requestId
         }
     }
@@ -35,6 +39,8 @@ enum IrohRPCMessage: Equatable, Sendable {
                     try JSONSerialization.jsonObject(with: $0.canonicalBytes())
                 }
             ])
+        case .peers(let value): try JSONEncoder.api.encode(value)
+        case .peersResult(let value): try JSONEncoder.api.encode(value)
         case .error(let value): try JSONEncoder.api.encode(value)
         }
     }

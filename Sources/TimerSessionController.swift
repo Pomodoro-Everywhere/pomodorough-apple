@@ -589,7 +589,7 @@ extension TimerSessionController {
         generation == .max ? 0 : generation + 1
     }
 
-    static func derivedNextPhase(
+    nonisolated static func derivedNextPhase(
         from history: [HistoryItem],
         on referenceDate: Date,
         calendar: Calendar = .current,
@@ -662,7 +662,7 @@ extension TimerSessionController {
         )
     }
 
-    private static func selectedPhase(
+    private nonisolated static func selectedPhase(
         after source: HistoryItem,
         in history: [HistoryItem],
         at date: Date,

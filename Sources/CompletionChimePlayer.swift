@@ -54,6 +54,9 @@ final class CompletionChimeController {
     private var session: CompletionChimeSession?
     private var sound: CompletionChimeSound?
     private var sessionActive = false
+    private var onFinish: (@MainActor () -> Void)?
+
+    var isPlaying: Bool { sound != nil }
 
     init(
         resourceURL: @escaping () -> URL?,
@@ -67,12 +70,12 @@ final class CompletionChimeController {
         self.report = report
     }
 
-    func play() {
+    func play(onFinish: (@MainActor () -> Void)? = nil) {
         releaseResources()
+        self.onFinish = onFinish
         guard let url = resourceURL() else {
             Self.logger.error("CompletionChime.wav missing from bundle")
-            report(.resourceMissing)
-            releaseResources()
+            failPlayback(.resourceMissing)
             return
         }
         let sound: CompletionChimeSound
@@ -80,8 +83,7 @@ final class CompletionChimeController {
             sound = try makePlayer(url)
         } catch {
             Self.logger.error("completion chime decode failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
-            report(.playerCreationFailed)
-            releaseResources()
+            failPlayback(.playerCreationFailed)
             return
         }
         let session = makeSession()
@@ -91,16 +93,14 @@ final class CompletionChimeController {
             try session.activate()
         } catch {
             Self.logger.error("completion chime session failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
-            report(.sessionActivationFailed)
-            releaseResources()
+            failPlayback(.sessionActivationFailed)
             return
         }
         sessionActive = true
         sound.onFinish = { [weak self] in self?.handleFinish() }
         guard sound.play() else {
             Self.logger.error("completion chime playback rejected")
-            report(.playbackRejected)
-            releaseResources()
+            failPlayback(.playbackRejected)
             return
         }
     }
@@ -110,10 +110,18 @@ final class CompletionChimeController {
     }
 
     func handleFinish() {
+        let finish = onFinish
+        releaseResources()
+        finish?()
+    }
+
+    private func failPlayback(_ failure: CompletionChimeFailure) {
+        report(failure)
         releaseResources()
     }
 
     private func releaseResources() {
+        onFinish = nil
         if let sound {
             sound.onFinish = nil
             sound.stop()
@@ -231,15 +239,17 @@ final class CompletionChimePlayer: NSObject {
 #endif
     }
 
-    func playIfForeground() {
+    var isPlaying: Bool { controller.isPlaying }
+
+    func playIfForeground(onFinish: (@MainActor () -> Void)? = nil) {
         guard Self.isForeground else { return }
-        play()
+        play(onFinish: onFinish)
     }
 
-    func play() {
+    func play(onFinish: (@MainActor () -> Void)? = nil) {
         guard !TestAudioSuppression.isEnabled else { return }
 #if os(iOS)
-        controller.play()
+        controller.play(onFinish: onFinish)
 #else
         // macOS already loops the chime through its notification coordinator.
         return

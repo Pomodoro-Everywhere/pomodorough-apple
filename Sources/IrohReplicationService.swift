@@ -54,9 +54,20 @@ actor IrohReplicationService {
     typealias ProjectionHandler = @MainActor @Sendable (String, PersistedTimerState) -> Void
     typealias TicketHandler = @MainActor @Sendable (String, String) -> Void
 
+    private struct PeerCapabilities: Sendable {
+        let supportsTaskPlans: Bool
+        let supportsPeerGossip: Bool
+    }
+
     private struct AuthenticatedPeerSession: Sendable {
         let context: IrohServiceContext
-        let supportsTaskPlans: Bool
+        let capabilities: PeerCapabilities
+    }
+
+    private enum PeerSyncOutcome: Sendable {
+        case synchronized
+        case conflict
+        case failed
     }
 
     // AP33 triage: endpoint close failures capture (resource leak affects the
@@ -88,8 +99,10 @@ actor IrohReplicationService {
 
     private static let maxPendingHandshakes = 8
     private static let maxAuthenticatedConnections = 16
+    private static let maxConcurrentPeerSyncs = 4
     private static let handshakeTimeout: Duration = .seconds(10)
     private static let requestTimeout: Duration = .seconds(30)
+    private static let connectionIdleTimeout: Duration = .seconds(2)
     private static let onlineWaitTimeout: Duration = .seconds(6)
 
     private enum IncomingHandshakeResult: Sendable {
@@ -350,7 +363,7 @@ actor IrohReplicationService {
         }
         let ticket = try validatedInviteTicket(invite)
         try saveInvitedPeer(invite)
-        let (connection, supportsTaskPlans) = try await connectAndPerformHello(
+        let (connection, capabilities) = try await connectAndPerformHello(
             endpoint: endpoint,
             ticket: ticket,
             expectedEndpointID: invite.endpointID,
@@ -361,7 +374,7 @@ actor IrohReplicationService {
             connection,
             invite: invite,
             context: context,
-            supportsTaskPlans: supportsTaskPlans,
+            capabilities: capabilities,
             generation: owner
         )
     }
@@ -401,13 +414,14 @@ actor IrohReplicationService {
         _ connection: Connection,
         invite: IrohRoomInvite,
         context: IrohServiceContext,
-        supportsTaskPlans: Bool,
+        capabilities: PeerCapabilities,
         generation owner: Int
     ) async throws {
         let serving = serveAuthenticatedDial(
             connection,
             context: context,
-            supportsTaskPlans: supportsTaskPlans,
+            supportsTaskPlans: capabilities.supportsTaskPlans,
+            idleTimeout: Self.requestTimeout,
             generation: owner
         )
         defer {
@@ -415,6 +429,9 @@ actor IrohReplicationService {
             try? connection.close(errorCode: 0, reason: Data("sync complete".utf8))
         }
         try await pullUntilConverged(connection: connection, context: context, generation: owner)
+        if capabilities.supportsPeerGossip {
+            await pullPeersBestEffort(connection: connection, context: context, generation: owner)
+        }
         guard owns(owner, roomID: context.roomID),
               store.roomSnapshot(roomID: invite.roomID)?.operationCount ?? 0 > 0 else {
             throw IrohProtocolError.invalidMessage("room returned no genesis")
@@ -461,8 +478,7 @@ actor IrohReplicationService {
             authenticatedConnectionIDs.insert(id)
             try await handleAuthenticatedConnection(
                 accepted,
-                context: session.context,
-                supportsTaskPlans: session.supportsTaskPlans,
+                session: session,
                 generation: owner
             )
         } catch {
@@ -557,27 +573,94 @@ actor IrohReplicationService {
         }
         return AuthenticatedPeerSession(
             context: context,
-            supportsTaskPlans: hello.supportsTaskPlans
+            capabilities: PeerCapabilities(
+                supportsTaskPlans: hello.supportsTaskPlans,
+                supportsPeerGossip: hello.supportsPeerGossip
+            )
         )
     }
 
     private func handleAuthenticatedConnection(
         _ connection: Connection,
-        context: IrohServiceContext,
-        supportsTaskPlans: Bool,
+        session: AuthenticatedPeerSession,
         generation owner: Int
     ) async throws {
+        let reversePullDone = OutboundCompletionSignal()
+        let pullTask = Task { [weak self] in
+            defer { reversePullDone.signal() }
+            await self?.pullFromIncomingPeer(
+                connection,
+                session: session,
+                generation: owner
+            )
+        }
+        defer {
+            reversePullDone.signal()
+            pullTask.cancel()
+        }
+        await serveIncomingRequests(
+            connection,
+            context: session.context,
+            supportsTaskPlans: session.capabilities.supportsTaskPlans,
+            idleTimeout: Self.requestTimeout,
+            waitBeforeIdleTimeout: { try await reversePullDone.wait() },
+            generation: owner
+        )
+        await pullTask.value
+    }
+
+    private func pullFromIncomingPeer(
+        _ connection: Connection,
+        session: AuthenticatedPeerSession,
+        generation owner: Int
+    ) async {
+        do {
+            try await pullUntilConverged(
+                connection: connection,
+                context: session.context,
+                generation: owner
+            )
+            if session.capabilities.supportsPeerGossip {
+                await pullPeersBestEffort(
+                    connection: connection,
+                    context: session.context,
+                    generation: owner
+                )
+            }
+        } catch IrohProtocolError.immutableConflict {
+            await stopForConflict(generation: owner)
+            try? connection.close(errorCode: 1, reason: Data("immutable conflict".utf8))
+        } catch {
+            // Expected if peer closes after its own pull or does not serve inbound streams.
+        }
+    }
+
+    private func serveIncomingRequests(
+        _ connection: Connection,
+        context: IrohServiceContext,
+        supportsTaskPlans: Bool,
+        idleTimeout: Duration,
+        waitBeforeIdleTimeout: (@Sendable () async throws -> Void)? = nil,
+        generation owner: Int
+    ) async {
         while !Task.isCancelled, owner == generation, connection.closeReason() == nil {
             do {
+                let stream = try await withTimeout(
+                    after: idleTimeout,
+                    waitBeforeTimeout: waitBeforeIdleTimeout
+                ) {
+                    try await connection.acceptBi()
+                } onTimeout: {
+                    try? connection.close(errorCode: 0, reason: Data("idle timeout".utf8))
+                }
                 try await withTimeout(after: Self.requestTimeout) { [self] in
-                    let stream = try await connection.acceptBi()
                     try await handleAuthenticatedRequest(
                         stream,
                         context: context,
                         supportsTaskPlans: supportsTaskPlans
                     )
                 } onTimeout: {
-                    try? connection.close(errorCode: 1, reason: Data("request timed out".utf8))
+                    try? connection.close(errorCode: 0, reason: Data("request timeout".utf8))
                 }
             } catch {
                 try? connection.close(errorCode: 0, reason: Data("connection ended".utf8))
@@ -588,12 +671,14 @@ actor IrohReplicationService {
 
     private func withTimeout<Value: Sendable>(
         after timeout: Duration,
+        waitBeforeTimeout: (@Sendable () async throws -> Void)? = nil,
         operation: @escaping @Sendable () async throws -> Value,
         onTimeout: @escaping @Sendable () async -> Void
     ) async throws -> Value {
         try await withThrowingTaskGroup(of: Value.self) { group in
             group.addTask { try await operation() }
             group.addTask {
+                if let waitBeforeTimeout { try await waitBeforeTimeout() }
                 try await Task.sleep(for: timeout)
                 await onTimeout()
                 throw IrohProtocolError.unavailable("Iroh hello timed out.")
@@ -667,9 +752,69 @@ actor IrohReplicationService {
                     includeTaskPlans: supportsTaskPlans
                 )
             ))
+        case .peers(let request):
+            return try peersResultResponse(for: request, context: context)
         default:
             throw IrohProtocolError.invalidMessage("request kind is not accepted after hello")
         }
+    }
+
+    private func peersResultResponse(
+        for request: IrohPeersRequest,
+        context: IrohServiceContext
+    ) throws -> IrohRPCMessage {
+        guard request.roomId == context.roomID else { throw IrohProtocolError.wrongRoom }
+        let descriptors = try store.peers(roomID: context.roomID)
+            .compactMap(Self.peerDescriptor(from:))
+            .prefix(IrohProtocolV1.maxPeers)
+        return .peersResult(IrohPeersResult(
+            protocolVersion: IrohProtocolV1.version,
+            roomId: context.roomID,
+            requestId: request.requestId,
+            kind: "peersResult",
+            peers: Array(descriptors)
+        ))
+    }
+
+    nonisolated static func peerDescriptor(from peer: IrohPeer) -> IrohPeerDescriptor? {
+        guard !peer.endpointID.isEmpty,
+              let deviceID = peer.deviceID,
+              IrohProtocolV1.isValidIdentifier(deviceID),
+              peer.endpointTicket.utf8.count <= IrohProtocolV1.maxEndpointTicketBytes,
+              IrohProtocolV1.isValidDisplayName(peer.displayName) else {
+            return nil
+        }
+        return IrohPeerDescriptor(
+            endpointId: peer.endpointID,
+            endpointTicket: peer.endpointTicket,
+            deviceId: deviceID,
+            displayName: peer.displayName
+        )
+    }
+
+    nonisolated static func validatedGossipPeers(
+        _ descriptors: [IrohPeerDescriptor],
+        localEndpointID: String?
+    ) -> [IrohPeer] {
+        var accepted: [IrohPeer] = []
+        var seen: Set<String> = []
+        for descriptor in descriptors {
+            guard descriptor.endpointId != localEndpointID,
+                  let ticket = try? EndpointTicket.fromString(str: descriptor.endpointTicket),
+                  ticket.endpointAddr().id().description == descriptor.endpointId,
+                  seen.insert(descriptor.endpointId).inserted else {
+                continue
+            }
+            accepted.append(IrohPeer(
+                endpointID: descriptor.endpointId,
+                endpointTicket: descriptor.endpointTicket,
+                deviceID: descriptor.deviceId,
+                displayName: descriptor.displayName,
+                lastSeenAt: nil,
+                capabilities: nil
+            ))
+        }
+        return accepted
     }
 
     private func periodicSyncLoop(generation owner: Int) async {
@@ -760,27 +905,13 @@ actor IrohReplicationService {
             await statusHandler(.waitingForPeers)
             return .noSavedPeer
         }
-        var synchronized = false
-        for peer in peers where !Task.isCancelled && owner == generation {
-            do {
-                try await synchronize(
-                    peer: peer,
-                    endpoint: endpoint,
-                    context: context,
-                    generation: owner
-                )
-                synchronized = true
-            } catch IrohProtocolError.immutableConflict {
-                await stopForConflict(generation: owner)
-                return .conflict
-            } catch is CancellationError {
-                // Expected silent: generation superseded or task cancelled.
-                continue
-            } catch {
-                Self.peerSyncFailed(error)
-                continue
-            }
-        }
+        let (synchronized, hadConflict) = await synchronizeAllPeers(
+            peers,
+            endpoint: endpoint,
+            context: context,
+            generation: owner
+        )
+        if hadConflict { return .conflict }
         // A stopped or superseded sync is no answer, even after an exchange:
         // what it read predates the stop.
         let answered = owns(owner, roomID: context.roomID) && !Task.isCancelled
@@ -790,6 +921,66 @@ actor IrohReplicationService {
         }
         await statusHandler(.waitingForPeers)
         return answered ? .noPeerReachable : .roomUnavailable
+    }
+
+    private func synchronizeAllPeers(
+        _ peers: [IrohPeer],
+        endpoint: Endpoint,
+        context: IrohServiceContext,
+        generation owner: Int
+    ) async -> (synchronized: Bool, conflict: Bool) {
+        await withTaskGroup(of: PeerSyncOutcome.self) { group in
+            var iterator = peers.makeIterator()
+            var synchronized = false
+            for _ in 0..<Self.maxConcurrentPeerSyncs {
+                guard !Task.isCancelled, owner == generation, let peer = iterator.next() else { break }
+                group.addTask { [self] in
+                    await self.synchronizeSinglePeer(
+                        peer, endpoint: endpoint, context: context, generation: owner
+                    )
+                }
+            }
+            while let outcome = await group.next() {
+                if outcome == .conflict {
+                    group.cancelAll()
+                    await stopForConflict(generation: owner)
+                    return (false, true)
+                }
+                if outcome == .synchronized { synchronized = true }
+                if !Task.isCancelled, owner == generation, let peer = iterator.next() {
+                    group.addTask { [self] in
+                        await self.synchronizeSinglePeer(
+                            peer, endpoint: endpoint, context: context, generation: owner
+                        )
+                    }
+                }
+            }
+            return (synchronized, false)
+        }
+    }
+
+    private func synchronizeSinglePeer(
+        _ peer: IrohPeer,
+        endpoint: Endpoint,
+        context: IrohServiceContext,
+        generation owner: Int
+    ) async -> PeerSyncOutcome {
+        do {
+            try await synchronize(
+                peer: peer,
+                endpoint: endpoint,
+                context: context,
+                generation: owner
+            )
+            return .synchronized
+        } catch IrohProtocolError.immutableConflict {
+            return .conflict
+        } catch is CancellationError {
+            return .failed
+        } catch {
+            Self.peerSyncFailed(error)
+            return .failed
+        }
     }
 
     private func synchronize(
@@ -803,24 +994,33 @@ actor IrohReplicationService {
             throw IrohProtocolError.invalidMessage("saved peer ticket identity changed")
         }
         await statusHandler(.syncing(peerMark: ticket.endpointAddr().id().fmtShort()))
-        let (connection, supportsTaskPlans) = try await connectAndPerformHello(
+        let (connection, capabilities) = try await connectAndPerformHello(
             endpoint: endpoint,
             ticket: ticket,
             expectedEndpointID: peer.endpointID,
             context: context,
             generation: owner
         )
+        let outboundDone = OutboundCompletionSignal()
         let serving = serveAuthenticatedDial(
             connection,
             context: context,
-            supportsTaskPlans: supportsTaskPlans,
+            supportsTaskPlans: capabilities.supportsTaskPlans,
+            idleTimeout: Self.connectionIdleTimeout,
+            waitBeforeIdleTimeout: { try await outboundDone.wait() },
             generation: owner
         )
         defer {
+            outboundDone.signal()
             serving.cancel()
             try? connection.close(errorCode: 0, reason: Data("sync complete".utf8))
         }
         try await pullUntilConverged(connection: connection, context: context, generation: owner)
+        if capabilities.supportsPeerGossip {
+            await pullPeersBestEffort(connection: connection, context: context, generation: owner)
+        }
+        outboundDone.signal()
+        await serving.value
         guard owns(owner, roomID: context.roomID) else { throw CancellationError() }
     }
 
@@ -833,16 +1033,16 @@ actor IrohReplicationService {
         expectedEndpointID: String,
         context: IrohServiceContext,
         generation owner: Int
-    ) async throws -> (Connection, Bool) {
+    ) async throws -> (Connection, PeerCapabilities) {
         let connection = try await verifiedConnection(
             endpoint: endpoint, ticket: ticket, expectedEndpointID: expectedEndpointID,
             context: context, generation: owner
         )
         do {
-            let supportsTaskPlans = try await performHello(
+            let capabilities = try await performHello(
                 connection: connection, context: context, generation: owner, includeCapabilities: true
             )
-            return (connection, supportsTaskPlans)
+            return (connection, capabilities)
         } catch {
             try? connection.close(errorCode: 0, reason: Data("retry legacy hello".utf8))
             guard owns(owner, roomID: context.roomID), Self.shouldRetryLegacyHello(after: error) else {
@@ -853,10 +1053,10 @@ actor IrohReplicationService {
                 context: context, generation: owner
             )
             do {
-                let supportsTaskPlans = try await performHello(
+                let capabilities = try await performHello(
                     connection: retry, context: context, generation: owner, includeCapabilities: false
                 )
-                return (retry, supportsTaskPlans)
+                return (retry, capabilities)
             } catch {
                 try? retry.close(errorCode: 0, reason: Data("hello failed".utf8))
                 throw error
@@ -907,7 +1107,7 @@ actor IrohReplicationService {
         context: IrohServiceContext,
         generation owner: Int,
         includeCapabilities: Bool = true
-    ) async throws -> Bool {
+    ) async throws -> PeerCapabilities {
         let requestID = try IrohProtocolV1.makeRequestID()
         let response = try await request(
             .hello(try localHello(
@@ -934,23 +1134,71 @@ actor IrohReplicationService {
             ),
             roomID: context.roomID
         )
-        return hello.supportsTaskPlans
+        return PeerCapabilities(
+            supportsTaskPlans: hello.supportsTaskPlans,
+            supportsPeerGossip: hello.supportsPeerGossip
+        )
     }
 
     private func serveAuthenticatedDial(
         _ connection: Connection,
         context: IrohServiceContext,
         supportsTaskPlans: Bool,
+        idleTimeout: Duration,
+        waitBeforeIdleTimeout: (@Sendable () async throws -> Void)? = nil,
         generation owner: Int
     ) -> Task<Void, Never> {
         Task { [weak self] in
-            try? await self?.handleAuthenticatedConnection(
+            await self?.serveIncomingRequests(
                 connection,
                 context: context,
                 supportsTaskPlans: supportsTaskPlans,
+                idleTimeout: idleTimeout,
+                waitBeforeIdleTimeout: waitBeforeIdleTimeout,
                 generation: owner
             )
         }
+    }
+
+    private func pullPeersBestEffort(
+        connection: Connection,
+        context: IrohServiceContext,
+        generation owner: Int
+    ) async {
+        do {
+            try await pullPeers(connection: connection, context: context, generation: owner)
+        } catch is CancellationError {
+            return
+        } catch {
+            Self.logger.notice("peer gossip pull failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
+        }
+    }
+
+    private func pullPeers(
+        connection: Connection,
+        context: IrohServiceContext,
+        generation owner: Int
+    ) async throws {
+        let requestID = try IrohProtocolV1.makeRequestID()
+        let response = try await request(
+            .peers(IrohPeersRequest(
+                protocolVersion: IrohProtocolV1.version,
+                roomId: context.roomID,
+                requestId: requestID,
+                kind: "peers"
+            )),
+            on: connection,
+            secret: context.roomSecret
+        )
+        guard case .peersResult(let result) = response,
+              result.requestId == requestID,
+              result.roomId == context.roomID else {
+            throw IrohProtocolError.invalidMessage("peer returned the wrong peers result")
+        }
+        guard owns(owner, roomID: context.roomID) else { throw CancellationError() }
+        let localID = endpoint?.id().description
+        let discovered = Self.validatedGossipPeers(result.peers, localEndpointID: localID)
+        try store.upsertGossipPeers(discovered, roomID: context.roomID)
     }
 
     private func pullUntilConverged(
@@ -1256,5 +1504,42 @@ actor IrohReplicationService {
             message: error.diagnosticDetail,
             retryable: code == .internal
         )
+    }
+}
+
+private final class OutboundCompletionSignal: @unchecked Sendable {
+    private let lock = NSLock()
+    private var completed = false
+    private var waiters: [UUID: CheckedContinuation<Void, Error>] = [:]
+
+    func signal() {
+        let pending: [CheckedContinuation<Void, Error>] = lock.withLock {
+            guard !completed else { return [] }
+            completed = true
+            let values = Array(waiters.values)
+            waiters.removeAll()
+            return values
+        }
+        pending.forEach { $0.resume() }
+    }
+
+    func wait() async throws {
+        let token = UUID()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                let immediate: Result<Void, Error>? = lock.withLock {
+                    if completed { return .success(()) }
+                    if Task.isCancelled { return .failure(CancellationError()) }
+                    waiters[token] = continuation
+                    return nil
+                }
+                if let immediate { continuation.resume(with: immediate) }
+            }
+        } onCancel: {
+            let continuation: CheckedContinuation<Void, Error>? = lock.withLock {
+                waiters.removeValue(forKey: token)
+            }
+            continuation?.resume(throwing: CancellationError())
+        }
     }
 }

@@ -15,6 +15,8 @@ enum IrohRPCMessageCodec {
         case "inventoryResult": return try decodeInventoryResult(data, object: object)
         case "operations": return try decodeOperations(data, object: object)
         case "operationsResult": return try decodeOperationsResult(data, object: object)
+        case "peers": return try decodePeers(data, object: object)
+        case "peersResult": return try decodePeersResult(data, object: object)
         case "error": return try decodeError(data, object: object)
         default:
             throw IrohProtocolError.invalidMessage("unknown message kind")
@@ -112,6 +114,33 @@ enum IrohRPCMessageCodec {
             throw IrohProtocolError.limit("operation exceeds 64 KiB")
         }
         return .operationsResult(value)
+    }
+
+    private static func decodePeers(_ data: Data, object: [String: Any]) throws -> IrohRPCMessage {
+        try IrohRPCMessageValidation.exactKeys(object, required: [
+            "protocolVersion", "roomId", "requestId", "kind"
+        ])
+        let value = try JSONDecoder.api.decode(IrohPeersRequest.self, from: data)
+        guard value.kind == "peers" else {
+            throw IrohProtocolError.invalidMessage("peers request is invalid")
+        }
+        return .peers(value)
+    }
+
+    private static func decodePeersResult(
+        _ data: Data,
+        object: [String: Any]
+    ) throws -> IrohRPCMessage {
+        try IrohRPCMessageValidation.exactKeys(object, required: [
+            "protocolVersion", "roomId", "requestId", "kind", "peers"
+        ])
+        try IrohRPCMessageValidation.validatePeerDescriptors(object["peers"])
+        let value = try JSONDecoder.api.decode(IrohPeersResult.self, from: data)
+        guard value.kind == "peersResult",
+              value.peers.count <= IrohProtocolV1.maxPeers else {
+            throw IrohProtocolError.invalidMessage("peers result is invalid")
+        }
+        return .peersResult(value)
     }
 
     private static func decodeError(_ data: Data, object: [String: Any]) throws -> IrohRPCMessage {
