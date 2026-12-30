@@ -78,6 +78,14 @@ final class RemoteNotificationAppDelegate: NSObject, UIApplicationDelegate {
 
     func application(
         _ application: UIApplication,
+        didFailToRegisterForRemoteNotificationsWithError error: Error
+    ) {
+        Logger(subsystem: "me.egigoka.pomodorough", category: "PomodoroughApp")
+            .error("APNs registration failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
+    }
+
+    func application(
+        _ application: UIApplication,
         didReceiveRemoteNotification userInfo: [AnyHashable: Any],
         fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void
     ) {
