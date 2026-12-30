@@ -2028,6 +2028,25 @@ final class AppModel {
         backgroundSyncCoordinator.scheduleNextBackgroundSync()
     }
 
+    func handleRemoteNotificationToken(_ tokenData: Data) async -> Bool {
+        #if DEBUG
+        let sandbox = true
+        #else
+        let sandbox = false
+        #endif
+        let hex = BackgroundSyncCoordinator.hexEncodedToken(tokenData)
+        guard hex.count >= 32, isSignedIn else { return false }
+        return await api.registerPushToken(
+            deviceID: timerState.deviceId,
+            apnsTokenHex: hex,
+            sandbox: sandbox
+        )
+    }
+
+    func handleSilentWakeNotification(userInfo: [AnyHashable: Any]) async -> Bool {
+        await backgroundSyncCoordinator.handleSilentWakeNotification(userInfo: userInfo)
+    }
+
     func performBackgroundSync() async -> Bool {
         if let ongoingRestore = activeRestoreTask {
             await ongoingRestore.value

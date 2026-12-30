@@ -13,9 +13,74 @@ final class BackgroundSyncCoordinator {
     private static let logger = Logger(subsystem: "me.egigoka.pomodorough", category: "BackgroundSync")
     private let syncHandler: @MainActor () async -> Bool
     private var hasRegistered = false
+    private var currentTokenHex: String?
+    private var lastRegisteredKey: String?
 
     init(syncHandler: @escaping @MainActor () async -> Bool) {
         self.syncHandler = syncHandler
+    }
+
+    static func hexEncodedToken(_ data: Data) -> String {
+        data.map { String(format: "%02x", $0) }.joined()
+    }
+
+    func updateAPNsToken(
+        _ tokenData: Data,
+        baseURL: URL?,
+        accessToken: String?,
+        deviceID: String,
+        sandbox: Bool,
+        session: URLSession = .shared
+    ) async -> Bool {
+        let hex = Self.hexEncodedToken(tokenData)
+        guard hex.count >= 32 else { return false }
+        currentTokenHex = hex
+        guard let baseURL, let accessToken, !accessToken.isEmpty else { return false }
+        return await registerCurrentTokenIfNeeded(
+            baseURL: baseURL,
+            accessToken: accessToken,
+            deviceID: deviceID,
+            sandbox: sandbox,
+            session: session
+        )
+    }
+
+    func registerCurrentTokenIfNeeded(
+        baseURL: URL,
+        accessToken: String,
+        deviceID: String,
+        sandbox: Bool,
+        session: URLSession = .shared
+    ) async -> Bool {
+        guard let hex = currentTokenHex, !accessToken.isEmpty, !deviceID.isEmpty else { return false }
+        let key = "\(baseURL.absoluteString)|\(deviceID)|\(sandbox)|\(hex)"
+        if lastRegisteredKey == key { return true }
+        let ok = await Self.registerPushToken(
+            baseURL: baseURL,
+            accessToken: accessToken,
+            deviceID: deviceID,
+            apnsTokenHex: hex,
+            sandbox: sandbox,
+            session: session
+        )
+        if ok { lastRegisteredKey = key }
+        return ok
+    }
+
+    func unregisterCurrentToken(
+        baseURL: URL?,
+        accessToken: String?,
+        deviceID: String,
+        session: URLSession = .shared
+    ) async {
+        lastRegisteredKey = nil
+        guard let baseURL, let accessToken, !accessToken.isEmpty, !deviceID.isEmpty else { return }
+        await Self.unregisterPushToken(
+            baseURL: baseURL,
+            accessToken: accessToken,
+            deviceID: deviceID,
+            session: session
+        )
     }
 
     @discardableResult
@@ -51,6 +116,7 @@ final class BackgroundSyncCoordinator {
         return await syncHandler()
     }
 
+    @discardableResult
     static func registerPushToken(
         baseURL: URL,
         accessToken: String,
@@ -58,14 +124,14 @@ final class BackgroundSyncCoordinator {
         apnsTokenHex: String,
         sandbox: Bool,
         session: URLSession = .shared
-    ) async {
+    ) async -> Bool {
         let payload: [String: Any] = [
             "deviceId": deviceID,
             "platform": "apns",
             "token": apnsTokenHex,
             "sandbox": sandbox,
         ]
-        await postAuthorizedJSON(
+        return await postAuthorizedJSON(
             url: baseURL.appendingPathComponent("api/v2/push/register"),
             method: "POST",
             accessToken: accessToken,
@@ -74,13 +140,14 @@ final class BackgroundSyncCoordinator {
         )
     }
 
+    @discardableResult
     static func unregisterPushToken(
         baseURL: URL,
         accessToken: String,
         deviceID: String,
         session: URLSession = .shared
-    ) async {
-        await postAuthorizedJSON(
+    ) async -> Bool {
+        return await postAuthorizedJSON(
             url: baseURL.appendingPathComponent("api/v2/push/register"),
             method: "DELETE",
             accessToken: accessToken,
@@ -134,13 +201,14 @@ final class BackgroundSyncCoordinator {
     }
     #endif
 
+    @discardableResult
     private static func postAuthorizedJSON(
         url: URL,
         method: String,
         accessToken: String,
         payload: [String: Any],
         session: URLSession
-    ) async {
+    ) async -> Bool {
         do {
             let body = try JSONSerialization.data(withJSONObject: payload)
             var request = URLRequest(url: url)
@@ -149,11 +217,15 @@ final class BackgroundSyncCoordinator {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
             let (_, response) = try await session.data(for: request)
-            if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            if let http = response as? HTTPURLResponse {
+                if (200..<300).contains(http.statusCode) { return true }
                 Self.logger.warning("Background endpoint \(url.path, privacy: .public) returned \(http.statusCode)")
+                return false
             }
+            return false
         } catch {
             Self.logger.warning("Background endpoint \(url.path, privacy: .public) failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
+            return false
         }
     }
 }
