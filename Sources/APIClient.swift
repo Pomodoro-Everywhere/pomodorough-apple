@@ -219,6 +219,25 @@ actor APIClient: LogoutRevoking, LogoutSessionDetaching {
         )
     }
 
+    func registerPushToken(
+        with coordinator: BackgroundSyncCoordinator,
+        accountID: String,
+        deviceID: String,
+        sandbox: Bool
+    ) async -> Bool {
+        // Reading the credentials may refresh them over the network.
+        guard await coordinator.hasAPNsToken else { return false }
+        guard let token = try? await validAccessToken() else { return false }
+        return await coordinator.registerCurrentTokenIfNeeded(
+            baseURL: baseURL,
+            accessToken: token,
+            accountID: accountID,
+            deviceID: deviceID,
+            sandbox: sandbox,
+            session: session
+        )
+    }
+
     func eventLogHeadEvents() async throws -> AsyncThrowingStream<EventLogHeadHint, Error> {
         var request = URLRequest(url: baseURL.appending(path: "/api/v2/stream"))
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")

@@ -197,7 +197,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: me.egigoka.pomodorough
-        CODE_SIGN_ENTITLEMENTS: Supporting/TimerWidget.entitlements
+        CODE_SIGN_ENTITLEMENTS: Supporting/Pomodorough-iOS.entitlements
         PRODUCT_NAME: Pomodorough
         TARGETED_DEVICE_FAMILY: "1,2"
         DEVELOPMENT_TEAM: PTT6GCQ699

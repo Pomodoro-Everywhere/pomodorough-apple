@@ -270,7 +270,7 @@ struct R49AP01SyncFailureTests {
             try await fixture.waitForDelivery()
             let retired = try fixture.readState()
             let claim = try #require(retired.outgoingSyncClaim)
-            let wire = try #require(R49AP01Protocol.deliveries.value[fixture.scenario]?.requestBody())
+            let wire = try #require(R49AP01Protocol.delivery(fixture.scenario)?.requestBody())
             #expect(try JSONDecoder.api.decode(SyncRequest.self, from: wire) == claim)
             #expect(claim.durationOperations == fixture.seed.pendingDurationOperations)
             #expect(retired.neverSentDurationOperationIDs.isEmpty)
@@ -343,7 +343,7 @@ struct R49AP01SyncFailureTests {
             let initialRestore = Task { await first.restore() }
             defer { initialRestore.cancel() }
             try await fixture.waitForDelivery()
-            let firstBody = try #require(R49AP01Protocol.deliveries.value[fixture.scenario]?.requestBody())
+            let firstBody = try #require(R49AP01Protocol.delivery(fixture.scenario)?.requestBody())
             try await fixture.apply(.mixed, to: first)
             let during = try fixture.readState()
             fixture.finish(.invalidRevision)
@@ -353,7 +353,7 @@ struct R49AP01SyncFailureTests {
             let retry = Task { await reopened.restore() }
             defer { retry.cancel() }
             try await fixture.waitForDelivery()
-            #expect(R49AP01Protocol.deliveries.value[fixture.scenario]?.requestBody() == firstBody)
+            #expect(R49AP01Protocol.delivery(fixture.scenario)?.requestBody() == firstBody)
             #expect(try fixture.readState() == during)
             fixture.finish(.invalidDecode)
             await retry.value
@@ -423,7 +423,7 @@ struct R49AP01SyncFailureTests {
             }
             defer { try? fixture.permissions(0o700) }
             await model.restore()
-            #expect(R49AP01Protocol.deliveries.value[fixture.scenario] == nil)
+            #expect(R49AP01Protocol.delivery(fixture.scenario) == nil)
             let retiredState = try #require(retired)
             #expect(retiredState.outgoingSyncClaim != nil)
             #expect(retiredState.neverSentDurationOperationIDs.isEmpty)
@@ -581,10 +581,10 @@ private struct R49AP01Fixture {
 
     func waitForDelivery() async throws {
         let deadline = ContinuousClock.now.advanced(by: .seconds(10))
-        while R49AP01Protocol.deliveries.value[scenario] == nil, ContinuousClock.now < deadline {
+        while R49AP01Protocol.delivery(scenario) == nil, ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(1))
         }
-        _ = try #require(R49AP01Protocol.deliveries.value[scenario])
+        _ = try #require(R49AP01Protocol.delivery(scenario))
     }
 
     func apply(_ edit: R49AP01Edit, to model: AppModel) async throws {
@@ -626,7 +626,7 @@ private struct R49AP01Fixture {
 
     func finish(_ failure: R49AP01Failure) {
         coreFailure.value = failure == .core
-        R49AP01Protocol.deliveries.value[scenario]?.finish(failure)
+        R49AP01Protocol.delivery(scenario)?.finish(failure)
     }
 
     func pendingCount(_ state: PersistedTimerState) -> Int {
@@ -653,8 +653,9 @@ private struct R49AP01Fixture {
 }
 
 private final class R49AP01Protocol: URLProtocol, @unchecked Sendable {
-    static let deliveries = LockedTestValue<[String: R49AP01Protocol]>([:])
     private static let registryLock = NSLock()
+    // Guarded by registryLock. URLProtocol is explicitly non-Sendable, so the registry cannot be a LockedTestValue.
+    nonisolated(unsafe) private static var deliveries: [String: R49AP01Protocol] = [:]
     private let lock = NSRecursiveLock()
     private var stopped = false
     private var body: Data?
@@ -671,11 +672,15 @@ private final class R49AP01Protocol: URLProtocol, @unchecked Sendable {
             return
         }
         lock.withLock { body = Self.body(request) }
-        Self.registryLock.withLock {
-            var deliveries = Self.deliveries.value
-            deliveries[scenario] = self
-            Self.deliveries.value = deliveries
-        }
+        Self.registryLock.lock()
+        defer { Self.registryLock.unlock() }
+        Self.deliveries[scenario] = self
+    }
+
+    static func delivery(_ scenario: String) -> R49AP01Protocol? {
+        registryLock.lock()
+        defer { registryLock.unlock() }
+        return deliveries[scenario]
     }
 
     func requestBody() -> Data? { lock.withLock { body } }
@@ -695,11 +700,9 @@ private final class R49AP01Protocol: URLProtocol, @unchecked Sendable {
     }
 
     static func remove(_ scenario: String) {
-        registryLock.withLock {
-            var current = deliveries.value
-            current.removeValue(forKey: scenario)
-            deliveries.value = current
-        }
+        registryLock.lock()
+        defer { registryLock.unlock() }
+        deliveries.removeValue(forKey: scenario)
     }
 
     func finish(_ failure: R49AP01Failure) {

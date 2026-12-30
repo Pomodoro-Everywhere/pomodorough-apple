@@ -525,6 +525,75 @@ final class EventLogRuntimeTests: XCTestCase {
     }
 
     @MainActor
+    private static func seedActiveEventLog(in defaults: UserDefaults) throws {
+        var seed = PersistedTimerState.fresh()
+        seed.cachedUser = TestFixtures.user
+        seed.eventLogState = PersistedEventLogState(
+            ownerID: TestFixtures.user.id, active: true, cutoverRevision: nil,
+            deviceID: seed.deviceId, logEpoch: 1, lastSeq: 0, nextOriginSeq: 1,
+            maxAtMs: 0, snapshotJSON: nil, syncedEventsJSON: "{}",
+            pendingEventsJSON: "{}", peerCursorsJSON: "{}"
+        )
+        defaults.set(try JSONEncoder.api.encode(seed), forKey: PersistedStateLoader.storageKey)
+        defaults.set(ReplicationMode.centralized.rawValue, forKey: "replication-mode-v1")
+    }
+
+    private static func persistedPendingEvents(in defaults: UserDefaults) throws -> String? {
+        let data = try XCTUnwrap(defaults.data(forKey: PersistedStateLoader.storageKey))
+        return try JSONDecoder.api.decode(PersistedTimerState.self, from: data).eventLogState?.pendingEventsJSON
+    }
+
+    /// The pause of another device may be on the page that fails. Core shows the
+    /// expired timer as completed until then, but nothing may record a finish.
+    @MainActor
+    func testFailedLaterPageKeepsForegroundGateUntilRemotePauseArrives() async throws {
+        let scenario = "appmodel-page-failure-\(UUID().uuidString)"
+        let suite = "EventLogPageFailure-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer {
+            EventLogV2URLProtocol.remove(scenario)
+            defaults.removePersistentDomain(forName: suite)
+        }
+        try Self.seedActiveEventLog(in: defaults)
+
+        let elapsed = LockedTestValue<TimeInterval>(20)
+        let lastPageAvailable = LockedTestValue(false)
+        let server = PagedTimerServer(elapsed: elapsed, lastPageAvailable: lastPageAvailable)
+        let now: @Sendable () -> Date = { PagedTimerServer.start.addingTimeInterval(elapsed.value) }
+        let model = AppModel(
+            api: APIClient(
+                session: EventLogV2URLProtocol.session(for: scenario, handler: server.respond),
+                keychain: StaticTokenStore(), wallNow: now, uptime: { elapsed.value }
+            ),
+            defaults: defaults,
+            alarmScheduler: RecordingAlarmScheduler(),
+            googleIdentityProvider: RecordingGoogleIdentityProvider(),
+            now: now,
+            uptime: { elapsed.value }
+        )
+        model.setSceneActive(false)
+        await model.restore()
+        XCTAssertEqual(model.tasks, [])
+        XCTAssertEqual(model.canonicalTimer?.status, .running)
+
+        elapsed.value = 90
+        model.setSceneActive(true)
+        await model.refreshAfterForeground()
+
+        XCTAssertEqual(model.tasks.map(\.title), ["Page One"])
+        XCTAssertTrue(model.testForegroundSyncPending)
+        XCTAssertEqual(try Self.persistedPendingEvents(in: defaults), "{}")
+
+        lastPageAvailable.value = true
+        _ = await model.sync(force: true)
+
+        XCTAssertFalse(model.testForegroundSyncPending)
+        XCTAssertEqual(model.canonicalTimer?.status, .paused)
+        XCTAssertEqual(model.completedFocusCount, 0)
+        await model.stopCentralizedReplicationForTesting()
+    }
+
+    @MainActor
     func testIrohRoomClearsEventLogStateAndIgnoresV2Routing() throws {
         var centralized = PersistedTimerState.fresh()
         try EventLogRuntime.beginAdoption(state: &centralized, cutoverRevision: 1, hasPendingBoardEdits: false)
@@ -720,6 +789,58 @@ final class EventLogRuntimeTests: XCTestCase {
         XCTAssertTrue(model.hasEventLogState)
         XCTAssertEqual(model.tasks.map(\.title), ["Cloud V2 Task"])
         XCTAssertNil(model.errorMessage)
+    }
+}
+
+/// Serves a running 60-second timer and, once it has expired, a page that
+/// promises more. The last page pauses the timer, and its request fails until
+/// `lastPageAvailable`.
+private struct PagedTimerServer {
+    static let start = Date(timeIntervalSince1970: 1_750_000_000)
+    let elapsed: LockedTestValue<TimeInterval>
+    let lastPageAvailable: LockedTestValue<Bool>
+
+    func respond(to request: URLRequest) throws -> (Int, Data) {
+        switch request.url?.path {
+        case "/api/v1/me":
+            let user = TestFixtures.user
+            return (200, Data("""
+            {"user":{"id":"\(user.id)","email":"\(user.email)","name":"\(user.name)","avatarUrl":"\(user.avatarUrl)"},"csrfToken":"csrf"}
+            """.utf8))
+        case "/api/v2/sync":
+            let body = EventLogV2URLProtocol.bodyData(from: request)
+            let input = try JSONSerialization.jsonObject(with: body) as? [String: Any]
+            return (200, try page(after: (input?["afterSeq"] as? NSNumber)?.int64Value ?? 0))
+        default:
+            return (404, Data(#"{"error":"not found"}"#.utf8))
+        }
+    }
+
+    private func page(after seq: Int64) throws -> Data {
+        let action: [String: Any]
+        switch seq {
+        case 0:
+            action = [
+                "type": "timer.start", "timerId": "paged-timer", "phase": "focus",
+                "plannedDurationMs": 60_000, "taskId": NSNull(),
+            ]
+        case 1 where elapsed.value >= 60:
+            let task = try XCTUnwrap(FocusTask(title: "Page One"))
+            action = ["type": "task.upsert", "taskId": task.id.uuidString.lowercased(), "title": task.title]
+        case 2 where lastPageAvailable.value:
+            action = ["type": "timer.pause", "timerId": "paged-timer", "observedElapsedMs": 2_000]
+        default:
+            throw URLError(.networkConnectionLost)
+        }
+        let startMs = Int64(Self.start.timeIntervalSince1970 * 1_000)
+        return try JSONSerialization.data(withJSONObject: [
+            "logEpoch": 1, "baseSeq": seq, "headSeq": seq == 0 ? 1 : 3,
+            "serverTimeMs": startMs + Int64(elapsed.value * 1_000), "hasMore": seq == 1, "reset": false,
+            "acks": [], "events": [[
+                "id": UUID().uuidString.lowercased(), "seq": seq + 1, "deviceId": "peer-mac",
+                "originSeq": seq + 1, "atMs": startMs + 1_000 * (seq + 1), "hlcCounter": 0, "action": action,
+            ]],
+        ])
     }
 }
 

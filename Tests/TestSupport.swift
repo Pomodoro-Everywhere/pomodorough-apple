@@ -1739,6 +1739,12 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
             return
         }
 
+        if let scenario, scenario.hasPrefix(Self.heldPushRegistrationPrefix),
+           request.httpMethod == "POST", path == "/api/v1/sync" {
+            loadSeededAccountSync()
+            return
+        }
+
         if scenario == "sync-account-deletion-stale",
            request.httpMethod == "POST", path == "/api/v1/sync" {
             DispatchQueue.global().async { self.loadGatedAccountDeletionSync() }
@@ -2097,6 +2103,9 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
     // when the request is not held (R55-AP12).
     private static func heldResponseBody(scenario: String, path: String?, requestBody: Data?) -> Data? {
         if scenario.hasPrefix(heldVerificationPrefix), path == "/api/v1/me" { return meBody }
+        if scenario.hasPrefix(heldPushRegistrationPrefix), path == "/api/v2/push/register" {
+            return Data(#"{"ok":true}"#.utf8)
+        }
         guard scenario.hasPrefix(heldResolutionPrefix), path == "/api/v1/bootstrap/resolve" else { return nil }
         let request = requestObject(requestBody)
         return bootstrapResolveResponse(
@@ -2139,6 +2148,9 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
         }
     }
 
+    // Holds the push registration; every sync gets the account's server state.
+    static let heldPushRegistrationPrefix = "apple-api-coverage-model-local-signout-held-push"
+
     /// The first sync of a stale-unauthorized scenario waits for the test,
     /// then answers 401: the late reply to a session that a newer sign-in
     /// replaced. Later syncs answer with the seeded workspace, and every
@@ -2148,6 +2160,10 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
 
     private func loadStaleUnauthorizedScenarioSync(_ scenario: String, pathAttempt: Int) {
         guard pathAttempt > 1 else { return loadGatedUnauthorizedSync(scenario: scenario) }
+        loadSeededAccountSync()
+    }
+
+    private func loadSeededAccountSync() {
         let body = Self.seededAccountSyncResponse(request: Self.requestObject(Self.bodyData(request)))
         let response = HTTPURLResponse(
             url: request.url!, statusCode: 200, httpVersion: nil,
@@ -2308,6 +2324,9 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
             || scenario.hasPrefix("apple-api-coverage-model-sign-in"):
             statusCode = 200
             body = Self.syncResponse(revision: 0, history: [])
+        case let (scenario, "/api/v2/push/register") where scenario.hasPrefix("apple-api-coverage-model-local-signout"):
+            statusCode = 200
+            body = Data("{}".utf8)
         case let (scenario, "/api/v1/auth/logout") where scenario.hasPrefix("apple-api-coverage-model-local-signout")
             || scenario.hasPrefix("apple-api-coverage-model-sign-in"):
             statusCode = 204

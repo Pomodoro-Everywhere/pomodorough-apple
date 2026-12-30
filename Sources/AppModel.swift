@@ -338,6 +338,14 @@ final class AppModel {
     private var projectedSelectedTaskID: UUID?
     @ObservationIgnored private var sceneIsActive = false
     @ObservationIgnored private var foregroundSyncPending = false
+    @ObservationIgnored private var hasLeftForeground = false
+    /// Counts departures from and returns to the foreground. A sync releases the
+    /// gate only if it started after the latest of them.
+    @ObservationIgnored private var sceneChangeCount = 0
+    @ObservationIgnored private var syncStartSceneChangeCount = 0
+    /// True from a background wake until the scene is active again. Later remote
+    /// changes may not wake the app, so no sync releases the gate in that time.
+    @ObservationIgnored private var wakeHoldsForegroundGate = false
     @ObservationIgnored private var activeRestoreTask: Task<Void, Never>?
     @ObservationIgnored private var installIdentityResolved = false
     @ObservationIgnored private lazy var backgroundSyncCoordinator = BackgroundSyncCoordinator { [weak self] in
@@ -2028,14 +2036,59 @@ final class AppModel {
         backgroundSyncCoordinator.scheduleNextBackgroundSync()
     }
 
+    @discardableResult
+    func handleRemoteNotificationToken(_ tokenData: Data) async -> Bool {
+        guard backgroundSyncCoordinator.storeAPNsToken(tokenData) != nil else { return false }
+        return await registerStoredPushTokenIfSignedIn()
+    }
+
+    @discardableResult
+    private func registerStoredPushTokenIfSignedIn() async -> Bool {
+        guard let currentUser = user else { return false }
+        return await api.registerPushToken(
+            with: backgroundSyncCoordinator,
+            accountID: currentUser.id,
+            deviceID: timerState.deviceId,
+            sandbox: BackgroundSyncCoordinator.isAPNsSandbox()
+        )
+    }
+
+    func handleSilentWakeNotification(userInfo: [AnyHashable: Any]) async -> Bool {
+        await backgroundSyncCoordinator.handleSilentWakeNotification(userInfo: userInfo)
+    }
+
     func performBackgroundSync() async -> Bool {
+        holdForegroundGateUntilActive()
         if let ongoingRestore = activeRestoreTask {
             await ongoingRestore.value
         } else if sessionState == .restoring {
             await restore()
         }
-        if let ongoingSync = centralizedSyncTask {
-            return await ongoingSync.value
+        // A sync that already runs may have read the server before this wake was
+        // sent. Only a sync that starts after it covers the wake.
+        return await syncStartingAfterRunningSync()
+    }
+
+    /// A process launched by a wake has never left the foreground, so this also
+    /// makes the first activation count as a return.
+    private func holdForegroundGateUntilActive() {
+        guard !sceneIsActive else { return }
+        wakeHoldsForegroundGate = true
+        hasLeftForeground = true
+        foregroundSyncPending = true
+    }
+
+    private func syncStartingAfterRunningSync() async -> Bool {
+        if let earlierSync = centralizedSyncTask {
+            _ = await earlierSync.value
+            if centralizedSyncTask == earlierSync {
+                centralizedSyncTask = nil
+                centralizedSyncTaskID = nil
+            }
+            guard !Task.isCancelled else { return false }
+        }
+        if let laterSync = centralizedSyncTask {
+            return await laterSync.value
         }
         let started = await sync(force: true)
         if !started, let ongoingSync = centralizedSyncTask {
@@ -2227,6 +2280,7 @@ final class AppModel {
             reportAccountSwitchCancelFailure(stage: .credentials)
             return
         }
+        backgroundSyncCoordinator.clearRegistrationState()
         var proposed = timerState
         proposed.pendingAccountSwitchUser = nil
         let previous = timerState
@@ -2311,6 +2365,7 @@ final class AppModel {
             errorMessage = failure
             return false
         }
+        backgroundSyncCoordinator.clearRegistrationState()
         finishSignedOutPublication(
             preservesBootstrapResolution: preservesBootstrapResolution,
             proposal: proposal,
@@ -3532,11 +3587,18 @@ final class AppModel {
             }
             centralizedSyncTaskID = taskID
             centralizedSyncTask = task
+            syncStartSceneChangeCount = sceneChangeCount
+            let gateWasPending = foregroundSyncPending
             return await withTaskCancellationHandler {
                 let installed = await task.value
                 if centralizedSyncTaskID == taskID {
                     centralizedSyncTask = nil
                     centralizedSyncTaskID = nil
+                }
+                // The deadline may have fired while the gate was set, and
+                // an unchanged timer is not scheduled again.
+                if gateWasPending, !foregroundSyncPending, sceneIsActive {
+                    reconcileTimerCompletion()
                 }
                 return installed
             } onCancel: {
@@ -3761,8 +3823,11 @@ final class AppModel {
             conflictMessage = String(localized: "Server rejected \(outcome.rejectedIDs.count) queued changes.")
         }
         errorMessage = nil
-        foregroundSyncPending = false
-        if !outcome.more { lastAccountSync = now() }
+        if !outcome.more {
+            // An earlier page may stop short of a remote pause.
+            releaseForegroundGateAfterSync()
+            lastAccountSync = now()
+        }
     }
 
     private func restoreEventLogBoardProjection() {
@@ -4071,7 +4136,7 @@ final class AppModel {
         reconcileAlarm(from: previousTimer, to: activeTimer, at: effectivePhysicalNow() ?? receivedAt)
         applyCoordinatorPublication(accountSessionCoordinator.markSyncSucceeded())
         errorMessage = nil
-        foregroundSyncPending = false
+        releaseForegroundGateAfterSync()
     }
 
     private func handleSyncFailure(
@@ -4101,6 +4166,20 @@ final class AppModel {
         replicationMode == .offline
     }
 
+    /// A sync that started before the scene left or returned may have read the
+    /// server before a remote change, so its commit must not release the gate.
+    private func releaseForegroundGateAfterSync() {
+        guard syncStartSceneChangeCount == sceneChangeCount, !wakeHoldsForegroundGate else { return }
+        foregroundSyncPending = false
+    }
+
+    private func syncForForegroundGate() async -> Bool {
+        guard centralizedSyncTask != nil, syncStartSceneChangeCount != sceneChangeCount else {
+            return await sync(force: true)
+        }
+        return await syncStartingAfterRunningSync()
+    }
+
     private func clearForegroundSyncGate() {
         foregroundSyncPending = false
         completionQueuedFor = nil
@@ -4109,6 +4188,9 @@ final class AppModel {
     func refreshAfterForeground() async {
         guard snapshotLoadFailure == nil else { return }
         guard accountDeletionPurgeState == nil else { return }
+        Task { [weak self] in
+            _ = await self?.registerStoredPushTokenIfSignedIn()
+        }
         guard needsForegroundSync else {
             clearForegroundSyncGate()
             reconcileTimerCompletion()
@@ -4118,13 +4200,17 @@ final class AppModel {
             if action == .synchronize { _ = await sync(force: true) }
             return
         }
+        let changeCount = sceneChangeCount
         let action = await roomReplicationController.refreshAfterForeground(
             environment: roomReplicationEnvironment
         )
         switch action {
         case .synchronize:
-            let installed = await sync(force: true)
+            let installed = await syncForForegroundGate()
             guard installed || isExplicitForegroundGateReleaseAllowed else { return }
+            // The scene left meanwhile, or a wake holds the gate: the next
+            // return syncs again.
+            guard changeCount == sceneChangeCount, !wakeHoldsForegroundGate else { return }
             clearForegroundSyncGate()
             reconcileTimerCompletion()
         case .irohRefreshed(let roomID, let modeGeneration):
@@ -4144,7 +4230,8 @@ final class AppModel {
     // R50-AP03: room-fenced Iroh release. Backend-owner check only;
     // never clears the centralized stale-completion gate.
     private func releaseIrohForegroundGate(roomID: String, modeGeneration: Int) -> Bool {
-        guard ownsIrohForegroundGate(roomID: roomID, modeGeneration: modeGeneration) else { return false }
+        guard !wakeHoldsForegroundGate,
+              ownsIrohForegroundGate(roomID: roomID, modeGeneration: modeGeneration) else { return false }
         clearForegroundSyncGate()
         reconcileTimerCompletion()
         return true
@@ -4192,6 +4279,7 @@ final class AppModel {
 
     func setSceneActive(_ active: Bool) {
         sceneIsActive = active
+        if active { wakeHoldsForegroundGate = false }
         // The undo window outlasts `.inactive` (Control Center, a system
         // sheet, the app switcher); it ends at `.background` or quit. A
         // process killed from the switcher replays the marker here.
@@ -4200,12 +4288,20 @@ final class AppModel {
         }
         guard snapshotLoadFailure == nil else { return }
         guard accountDeletionPurgeState == nil else { return }
-        if !active {
+        // A sync that succeeds while the scene is inactive clears the gate,
+        // but the remote timer may change after it. A returning scene sets
+        // the gate again, so `refreshAfterForeground()` syncs before an
+        // expired timer finishes.
+        let isReturning = active && hasLeftForeground
+        if active == hasLeftForeground { sceneChangeCount += 1 }
+        hasLeftForeground = !active
+        if !active || isReturning {
             foregroundSyncPending = true
-        } else if foregroundSyncPending, needsForegroundSync {
+        }
+        if active, foregroundSyncPending, needsForegroundSync {
             cancelTimerCompletion()
             scheduleTimerCompletion()
-        } else {
+        } else if active {
             reconcileTimerCompletion()
         }
         roomReplicationController.setSceneActive(active, environment: roomReplicationEnvironment)
@@ -5211,6 +5307,9 @@ final class AppModel {
                 await preflightBootstrapResolution(generation: operation.generation)
             }
         }
+        // Not awaited: a wake waits for the restore that runs this, and a slow
+        // registration must not use up the wake's time before its sync starts.
+        Task { [weak self] in _ = await self?.registerStoredPushTokenIfSignedIn() }
     }
 
     private func preflightBootstrapResolution(generation: Int, autoSubmits: Bool = true) async {
@@ -5596,6 +5695,9 @@ final class AppModel {
             preservesBootstrapResolution: preservesBootstrapResolution,
             pendingStrategy: timerState.pendingBootstrapResolution?.strategy
         ) else { return }
+        // The server deletes a revoked session's registration, so the next
+        // sign-in has to register again even for the same account.
+        backgroundSyncCoordinator.clearRegistrationState()
         applyAccountReset(transition)
         signInExpired = true
         clearForegroundSyncGate()

@@ -271,17 +271,21 @@ private final class DeletionRetryURLProtocol: URLProtocol, @unchecked Sendable {
 
     override func startLoading() {
         let scenario = Self.lock.withLock { Self.scenarios[request.url?.host ?? ""] }
-        Task {
-            do {
-                guard let scenario, let url = request.url else { throw URLError(.badURL) }
-                let (status, body) = try await scenario.respond(to: request)
-                let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil)!
-                client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-                client?.urlProtocol(self, didLoad: body)
-                client?.urlProtocolDidFinishLoading(self)
-            } catch {
-                client?.urlProtocol(self, didFailWithError: error)
-            }
+        // URLProtocol is explicitly non-Sendable; only this task uses the loader after startLoading returns.
+        nonisolated(unsafe) let loader = self
+        Task { await loader.respond(scenario) }
+    }
+
+    private func respond(_ scenario: DeletionRetryScenario?) async {
+        do {
+            guard let scenario, let url = request.url else { throw URLError(.badURL) }
+            let (status, body) = try await scenario.respond(to: request)
+            let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil)!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: body)
+            client?.urlProtocolDidFinishLoading(self)
+        } catch {
+            client?.urlProtocol(self, didFailWithError: error)
         }
     }
 
