@@ -498,6 +498,58 @@ struct SynchronizedMutationCoverageBehaviorTests {
         #expect(transition.effects == [.persistAtomically(previous: state, rebuildsOnRollback: true)])
     }
 
+    /// The peers that share this room still show the finished focus.
+    @Test @MainActor
+    func skipToABreakKeepsTheFinishedFocusForTheRoom() throws {
+        let state = endedFocusState(.completed, selected: .focus)
+
+        let transition = try #require(try makeController().plan(
+            .skipToPhase(.shortBreak), from: snapshot(state)
+        ))
+
+        #expect(transition.state.pendingCommands.isEmpty)
+        #expect(transition.state.canonicalTimer == state.canonicalTimer)
+        #expect(transition.state.settings.selectedPhase == .shortBreak)
+        #expect(transition.state.hasExplicitPhaseSelection)
+        #expect(transition.projection == nil)
+        #expect(transition.effects == [
+            .persistAtomically(previous: state, rebuildsOnRollback: true),
+            .alarm(.init(actions: [.cancel(timerID: "timer-test0001")]))
+        ])
+    }
+
+    @Test(arguments: [
+        (CanonicalTimer.Status.completed, TimerPhase.shortBreak, TimerPhase.focus),
+        (.cancelled, .focus, .shortBreak)
+    ])
+    @MainActor
+    func skipClearsAnEndedTimerThatNoBreakFollows(
+        status: CanonicalTimer.Status, selected: TimerPhase, destination: TimerPhase
+    ) throws {
+        let state = endedFocusState(status, selected: selected)
+
+        let transition = try #require(try makeController().plan(
+            .skipToPhase(destination), from: snapshot(state)
+        ))
+
+        #expect(transition.state.pendingCommands.map(\.type) == [.clear])
+        #expect(transition.state.settings.selectedPhase == destination)
+        #expect(transition.projection?.canonicalTimer == nil)
+    }
+
+    private func endedFocusState(
+        _ status: CanonicalTimer.Status, selected: TimerPhase
+    ) -> PersistedTimerState {
+        var state = PersistedTimerState.fresh()
+        state.settings.selectedPhase = selected
+        state.canonicalTimer = TestFixtures.terminalTimer(status: status, elapsed: 60_000)
+        state.history = [TestFixtures.history(
+            id: "timer-test0001", status: status.rawValue, durationMs: 60_000,
+            elapsedMs: 60_000, date: TestFixtures.anchor
+        )]
+        return state
+    }
+
     @Test @MainActor
     func selectedTaskAutoStartAndTaskDeleteProduceWinningSynchronizedOperations() throws {
         let controller = makeController()
@@ -692,7 +744,8 @@ struct SynchronizedMutationCoverageBehaviorTests {
             replicationMode: .centralized,
             localDate: Date(timeIntervalSince1970: 1_710_000_001 + dateOffset),
             trustedClockUptime: 100 + dateOffset,
-            isWorkspaceMutationBlocked: blocked
+            isWorkspaceMutationBlocked: blocked,
+            history: state.history
         )
     }
 }

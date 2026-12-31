@@ -87,7 +87,7 @@ extension SynchronizedWorkspaceMutationController {
 
     func intentKind(for intent: Intent) -> (WorkspaceIntentKind?, WorkspaceIntentCategory?) {
         switch intent {
-        case .selectPhase(let phase):
+        case .selectPhase(let phase), .skipToPhase(let phase):
             return (.selectPhase(phase), .phase)
         case .selectTask(let taskID):
             return (.selectTask(taskID?.uuidString.lowercased()), .selectTask)
