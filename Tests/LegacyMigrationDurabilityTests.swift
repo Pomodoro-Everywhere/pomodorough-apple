@@ -253,6 +253,29 @@ struct LegacyMigrationDurabilityTests {
     }
 
     @Test @MainActor
+    func launchThatMovesARoomToTheLogKeepsTheLegacyTasks() throws {
+        let fixture = try LegacyMigrationFixture()
+        defer { fixture.cleanup() }
+        let roomStore = fixture.roomStore()
+        try fixture.createRoom(in: roomStore, onRecords: true)
+        fixture.defaults.set(ReplicationMode.iroh.rawValue, forKey: "replication-mode-v1")
+
+        let model = AppModel(
+            api: APIClient(keychain: EmptyTokenStore()), defaults: fixture.defaults, roomStore: roomStore,
+            alarmScheduler: RecordingAlarmScheduler(),
+            googleIdentityProvider: RecordingGoogleIdentityProvider(),
+            now: { TestFixtures.anchor }, uptime: { 100 }
+        )
+
+        let stored = try #require(roomStore.activeRoomState)
+        #expect(stored.eventLogState?.belongsToRoom == true)
+        #expect(Set(model.tasks.map(\.id)) == Set(fixture.legacy.tasks.map(\.id)))
+        #expect(Set(stored.tasks.map(\.id)) == Set(fixture.legacy.tasks.map(\.id)))
+        #expect(model.selectedTaskID == fixture.legacy.selectedTaskID)
+        #expect(fixture.legacyBytesOnDisk == nil)
+    }
+
+    @Test @MainActor
     func migrationCannotConsumeCaptureInDifferentRoom() throws {
         let fixture = try LegacyMigrationFixture()
         defer { fixture.cleanup() }
@@ -401,14 +424,16 @@ private struct LegacyMigrationFixture {
         )
     }
 
-    func createRoom(in roomStore: IrohRoomStore, secret: Data = Data(0...31)) throws {
-        _ = try roomStore.createRoom(
-            roomID: IrohProtocolV1.roomID(for: secret), roomSecret: secret, name: nil,
-            returnState: .fresh(),
-            genesis: IrohGenesis(
+    func createRoom(
+        in roomStore: IrohRoomStore, secret: Data = Data(0...31), onRecords: Bool = false
+    ) throws {
+        let create = onRecords ? roomStore.createRecordRoom : roomStore.createRoom
+        _ = try create(
+            IrohProtocolV1.roomID(for: secret), secret, nil, .fresh(),
+            IrohGenesis(
                 canonicalTimer: nil, history: [], tasks: [], durationsMs: .defaults,
                 autoStartBreaks: false, hlcWallMs: 0, hlcCounter: 0
-            ), now: TestFixtures.anchor
+            ), TestFixtures.anchor
         )
     }
 

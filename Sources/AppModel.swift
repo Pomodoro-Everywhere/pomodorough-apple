@@ -705,7 +705,7 @@ final class AppModel {
             return
         }
         loadTaskBoardPreferences()
-        startOpenRoomLog()
+        let transition = startOpenRoomLog(after: transition)
         applyCoordinatorPublication(accountSessionCoordinator.publication)
         let projectionSucceeded = rebuildOptimisticState()
         applyCoordinatorEffects(accountSessionCoordinator.loadCompletionEffects(
@@ -720,18 +720,29 @@ final class AppModel {
     }
 
     /// Moves a room that an older app version left open to the event log.
-    private func startOpenRoomLog() {
-        guard replicationMode == .iroh, !isRoomOnEventLog else { return }
+    /// A legacy task migration was staged on the state without a log, so it is staged again on the log.
+    private func startOpenRoomLog(
+        after transition: AppStatePersistenceCoordinator.LoadTransition
+    ) -> AppStatePersistenceCoordinator.LoadTransition {
+        guard replicationMode == .iroh, !isRoomOnEventLog else { return transition }
         do {
             guard let shown = try roomStore.startOpenRoomLog(
                 completions: taskBoardPlan.completionEdits, core: SharedCore.bundled(), now: now()
-            ) else { return }
+            ) else { return transition }
             timerState = shown
+            guard transition.legacyTaskSource != nil else { return transition }
+            let restaged = persistence.load(
+                replicationMode: .iroh, roomStore: roomStore, wallDate: now(), uptime: uptime()
+            )
+            guard restaged.snapshotLoadFailure == nil, restaged.replicationMode == .iroh else { return transition }
+            timerState = restaged.state
+            return restaged
         } catch {
             // The records stay, and the next launch tries again.
             Self.logger.error("startOpenRoomLog failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
             SentryCapture.capture(error)
             errorMessage = UserFacingFailure.sentence(for: error, during: .recoverSavedWorkspace)
+            return transition
         }
     }
 
