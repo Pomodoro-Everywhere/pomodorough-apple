@@ -178,6 +178,14 @@ extension XCUIElement {
             last = next
         }
     }
+
+    /// `isHittable` once the element stopped moving. Asking while the screen
+    /// still turns fails the test instead of answering no.
+    @MainActor
+    var isHittableAtRest: Bool {
+        waitUntilFrameSettles()
+        return isHittable
+    }
 }
 
 @MainActor
@@ -191,7 +199,7 @@ func waitUntilHittable(
         let frame = element.frame
         guard frame.width > 0, frame.height > 0 else { return false }
         if let app, !app.windows.firstMatch.frame.intersects(frame) { return false }
-        return element.isHittable
+        return element.isHittableAtRest
     }
 }
 
@@ -208,7 +216,7 @@ func isElementHittable(_ element: XCUIElement) -> Bool {
     guard element.exists else { return false }
     let frame = element.frame
     guard frame.width > 0, frame.height > 0 else { return false }
-    return element.isHittable
+    return element.isHittableAtRest
 }
 
 @MainActor
@@ -280,7 +288,7 @@ func revealWholly(_ element: XCUIElement, in app: XCUIApplication) -> Bool {
     if waitUntil(timeout: 2, {
         let window = app.windows.firstMatch.frame
         let frame = element.frame
-        return !window.isEmpty && !frame.isEmpty && window.contains(frame) && element.isHittable
+        return !window.isEmpty && !frame.isEmpty && window.contains(frame) && element.isHittableAtRest
     }) {
         return true
     }
@@ -288,7 +296,7 @@ func revealWholly(_ element: XCUIElement, in app: XCUIApplication) -> Bool {
     for _ in 0..<6 {
         let window = app.windows.firstMatch.frame
         let frame = element.frame
-        if !window.isEmpty && !frame.isEmpty && window.contains(frame) && element.isHittable {
+        if !window.isEmpty && !frame.isEmpty && window.contains(frame) && element.isHittableAtRest {
             return true
         }
         let delta = frame.midY - window.midY
@@ -303,7 +311,7 @@ func revealWholly(_ element: XCUIElement, in app: XCUIApplication) -> Bool {
         )
     }
     let window = app.windows.firstMatch.frame
-    return !window.isEmpty && window.contains(element.frame) && element.isHittable
+    return !window.isEmpty && window.contains(element.frame) && element.isHittableAtRest
 }
 
 /// Taps a point given in app points through the element's own normalised

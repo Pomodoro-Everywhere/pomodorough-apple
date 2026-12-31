@@ -173,9 +173,8 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
         app.buttons["Start focus"].tap()
         XCTAssertTrue(app.buttons["Pause"].waitQuickly(timeout: 5))
         XCUIDevice.shared.orientation = .landscapeLeft
-        XCTAssertTrue(waitUntil(timeout: 10) {
-            app.frame.width > app.frame.height && app.buttons["today.settings-button"].isHittable
-        })
+        XCTAssertTrue(waitUntil(timeout: 10) { app.frame.width > app.frame.height })
+        XCTAssertTrue(waitUntilHittable(app.buttons["today.settings-button"], in: app))
         XCTAssertTrue(revealWholly(app.buttons["Pause"], in: app))
         _ = toggleTimerPrimaryControl(expectedCurrent: "Pause", in: app)
         attachNavigationEvidence("AP01-phone-landscape", in: app)

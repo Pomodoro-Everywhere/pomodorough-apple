@@ -30,12 +30,11 @@ final class PomodoroughLandscapeChromeUITests: XCTestCase {
         app.buttons["Start focus"].tap()
         XCTAssertTrue(app.buttons["Pause"].waitQuickly(timeout: 10))
         XCUIDevice.shared.orientation = .landscapeLeft
-        XCTAssertTrue(waitUntil(timeout: 10) {
-            app.frame.width > app.frame.height && app.buttons["today.settings-button"].isHittable
-        })
+        XCTAssertTrue(waitUntil(timeout: 10) { app.frame.width > app.frame.height })
+        XCTAssertTrue(waitUntilHittable(app.buttons["today.settings-button"], in: app))
         let countdown = app.descendants(matching: .any)["Focus timer"].firstMatch
         XCTAssertTrue(countdown.waitQuickly(timeout: 10))
-        assertSettled(countdown)
+        XCTAssertTrue(waitUntilHittable(countdown, in: app), "the rotated control must settle and accept taps")
         countdown.tap()
         XCTAssertTrue(app.buttons["today.settings-button"].isHittable)
         XCTAssertTrue(app.tabBars.buttons["Mountains"].isHittable)
@@ -63,9 +62,6 @@ final class PomodoroughLandscapeChromeUITests: XCTestCase {
             return true
         }
         XCTAssertEqual(ready, true, "landscape Today controls must settle inside rotated window")
-        // The controls report their landscape frames while the screen still
-        // turns, and asking whether one is hittable then fails the test.
-        app.buttons["Finish timer"].waitUntilFrameSettles()
         XCTAssertTrue(revealWholly(app.buttons["Finish timer"], in: app))
         assertControlsApart(["Pause", "Finish timer", "Cancel timer"], state: "running", in: app)
         tapControl("Pause", expecting: "Resume", in: app)
@@ -82,15 +78,6 @@ final class PomodoroughLandscapeChromeUITests: XCTestCase {
         if checkComposer {
             XCTAssertTrue(revealWholly(app.openTypedStart(), in: app))
         }
-    }
-
-    private func assertSettled(_ element: XCUIElement) {
-        var previous = CGRect.zero
-        XCTAssertTrue(waitUntil {
-            let frame = element.frame
-            defer { previous = frame }
-            return !frame.isEmpty && frame == previous && element.isHittable
-        }, "The rotated control must settle and accept taps")
     }
 
     private func tapControl(_ label: String, expecting successor: String, in app: XCUIApplication) {
