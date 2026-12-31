@@ -18,9 +18,9 @@ enum StrictJSON {
     }
 
     private struct Scanner {
-        /// As deep as JSONSerialization reads. Without a limit, a peer could
-        /// exhaust the stack.
-        private static let maxDepth = 512
+        /// Far deeper than any message. JSONSerialization recurses too, and
+        /// about 480 nested objects exhaust the stack of a concurrency thread.
+        private static let maxDepth = 64
 
         private let scalars: [Unicode.Scalar]
         private var index = 0
