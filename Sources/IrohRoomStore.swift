@@ -641,10 +641,13 @@ final class IrohRoomStore: @unchecked Sendable {
     private func recordLocked(_ actions: [(String?, [String: Any])], index: Int) throws -> PersistedTimerState {
         var workspace = state.rooms[index]
         try workspace.record(actions, core: SharedCore.bundled(), now: self.now())
-        return try committingLocked {
+        let shown = try committingLocked {
             state.rooms[index] = workspace
             return workspace.roomState
         }
+        // A newer choice replaces the saved mark of a legacy task.
+        unrecordedLegacyDoneTasks.subtract(EventLogRuntime.completedOrReopenedTaskIDs(in: actions))
+        return shown
     }
 
     func taskPlanOperations(roomID: String? = nil) -> [IrohTaskPlanOperation] {

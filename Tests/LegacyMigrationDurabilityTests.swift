@@ -301,7 +301,8 @@ struct LegacyMigrationDurabilityTests {
         #expect(fixture.legacyBytesOnDisk == nil)
     }
 
-    @Test(arguments: 1...8) @MainActor
+    // A launch writes twice: it starts the room log, then adds the legacy tasks.
+    @Test(arguments: 1...2) @MainActor
     func doneMarkOfALegacyTaskSurvivesARoomStorageFailure(failedSynchronization: Int) throws {
         let fixture = try LegacyMigrationFixture()
         defer { fixture.cleanup() }
@@ -315,11 +316,38 @@ struct LegacyMigrationDurabilityTests {
                 throw CocoaError(.fileWriteUnknown)
             }
         }))
+        #expect(count.withLock { $0 } >= failedSynchronization)
         let relaunched = fixture.roomModel(fixture.roomStore())
 
         #expect(Set(relaunched.tasks.map(\.id)) == Set(fixture.legacy.tasks.map(\.id)))
         #expect(relaunched.taskBoardDone == [done])
         #expect(fixture.legacyBytesOnDisk == nil)
+    }
+
+    @Test @MainActor
+    func reopenedTaskStaysOpenWhenItsLegacyMarkWasNotRecorded() throws {
+        let fixture = try LegacyMigrationFixture()
+        defer { fixture.cleanup() }
+        let roomStore = fixture.roomStore()
+        try fixture.createRoom(in: roomStore)
+        let task = fixture.legacy.tasks[1]
+        try fixture.saveDoneMark(of: task.id)
+        try fixture.setDirectoryWritable(false)
+        let model = fixture.roomModel(roomStore)
+        try fixture.setDirectoryWritable(true)
+        #expect(roomStore.legacyDoneTasks == [task.id])
+        // The room gets the same task without the migration.
+        #expect(model.recordEventLogBoardActions([(nil, [
+            "type": "task.upsert", "taskId": task.id.uuidString.lowercased(), "title": task.title,
+        ])], nowMs: 1))
+        #expect(model.taskBoardDone == [task.id])
+
+        model.setTaskBoardDone(false, id: task.id)
+
+        #expect(model.tasks.map(\.id).contains(task.id))
+        #expect(model.taskBoardDone.isEmpty)
+        #expect(roomStore.legacyDoneTasks.isEmpty)
+        #expect(fixture.roomModel(fixture.roomStore()).taskBoardDone.isEmpty)
     }
 
     @Test @MainActor
@@ -445,6 +473,13 @@ private struct LegacyMigrationFixture {
         var board = TaskBoardPlan()
         board.setDone(true, id: taskID, at: 1)
         defaults.set(try JSONEncoder().encode(board), forKey: TaskBoardPlan.storageKey)
+    }
+
+    /// A write fails before it replaces a file in a directory that is not writable.
+    func setDirectoryWritable(_ writable: Bool) throws {
+        try FileManager.default.setAttributes(
+            [.posixPermissions: writable ? 0o700 : 0o500], ofItemAtPath: directory.path
+        )
     }
 
     /// The app as it starts with an open room.
