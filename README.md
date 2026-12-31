@@ -145,8 +145,9 @@ python3 scripts/fleet_ci.py --mode full
 ```
 
 `fast` also runs the iOS UI tests when the branch changes the interface (views,
-other SwiftUI sources, interface text, images or the UI tests themselves), and
-when it cannot read `main` to find out. `full` always runs them.
+other SwiftUI sources of the app, interface text, images or the UI tests
+themselves), and when it cannot read `main` to find out. `full` always runs
+them.
 
 ## Configuration
 

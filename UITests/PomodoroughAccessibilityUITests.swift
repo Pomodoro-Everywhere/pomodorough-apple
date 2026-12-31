@@ -858,7 +858,9 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
             attachment.lifetime = .keepAlways
             add(attachment)
         }
-        app.buttons["Undo"].tap()
+        let undo = app.buttons["Undo"]
+        undo.waitUntilFrameSettles()
+        undo.tap()
         let deleteID = "More actions, \(title)"
         let restored = waitForSnapshot(timeout: 5, in: app) { snap in
             snap.button(matching: "Undo") == nil && snap.button(matching: title) != nil ? snap : nil

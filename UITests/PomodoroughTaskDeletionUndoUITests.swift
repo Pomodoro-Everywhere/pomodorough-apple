@@ -62,7 +62,7 @@ final class PomodoroughTaskDeletionUndoUITests: XCTestCase {
 
         let undo = undoButton(in: app)
         let deleteNow = deleteNowButton(in: app)
-        guard let snap = settledBannerSnapshot(in: app) else { return XCTFail("Missing XXXL undo banner snapshot") }
+        guard let snap = UITestSnapshot.capture(app) else { return XCTFail("Missing XXXL undo banner snapshot") }
         let undoFrame = assertSnapshotReachable(id: "task-deletion.undo", button: undo, in: snap)
         let dismissFrame = assertSnapshotReachable(id: "task-deletion.delete-now", button: deleteNow, in: snap)
         XCTAssertFalse(undoFrame.intersects(dismissFrame), "Undo and Delete now must not overlap")
@@ -156,7 +156,7 @@ final class PomodoroughTaskDeletionUndoUITests: XCTestCase {
     }
 
     /// Expands a seeded Today task row, deletes it from its row menu, and
-    /// waits for the undo banner to appear and hide the row.
+    /// waits for the undo banner to hide the row and stop moving.
     private func deleteSeededTask(named title: String, in app: XCUIApplication) {
         let row = app.buttons[title]
         for _ in 0..<8 where !isElementHittable(row) { app.swipeUp() }
@@ -179,17 +179,7 @@ final class PomodoroughTaskDeletionUndoUITests: XCTestCase {
                 && snap.button(matching: title) == nil ? true : nil
         }
         XCTAssertNotNil(deleted, "a pending deletion must open the undo banner and leave the list immediately")
-    }
-
-    /// The banner slides in from below the window, so its frames count only
-    /// once two snapshots in a row agree.
-    private func settledBannerSnapshot(in app: XCUIApplication) -> UITestSnapshot? {
-        var previous: CGRect?
-        return waitForSnapshot(timeout: 5, in: app) { snap in
-            guard let frame = snap.button(matching: "task-deletion.undo")?.frame else { return nil }
-            defer { previous = frame }
-            return frame == previous ? snap : nil
-        }
+        undoButton(in: app).waitUntilFrameSettles()
     }
 
     private func undoButton(in app: XCUIApplication) -> XCUIElement {

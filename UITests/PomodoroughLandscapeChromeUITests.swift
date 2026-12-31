@@ -63,6 +63,9 @@ final class PomodoroughLandscapeChromeUITests: XCTestCase {
             return true
         }
         XCTAssertEqual(ready, true, "landscape Today controls must settle inside rotated window")
+        // The controls report their landscape frames while the screen still
+        // turns, and asking whether one is hittable then fails the test.
+        app.buttons["Finish timer"].waitUntilFrameSettles()
         XCTAssertTrue(revealWholly(app.buttons["Finish timer"], in: app))
         assertControlsApart(["Pause", "Finish timer", "Cancel timer"], state: "running", in: app)
         tapControl("Pause", expecting: "Resume", in: app)

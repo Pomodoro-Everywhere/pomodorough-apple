@@ -117,10 +117,10 @@ def changes_ui(path: str) -> bool:
     if path.startswith(UI_PATHS):
         return True
     source = ROOT / path
-    return (
-        path.startswith("Sources/") and source.suffix == ".swift" and source.is_file()
-        and "import SwiftUI" in source.read_text(encoding="utf-8")
-    )
+    if not path.startswith("Sources/") or source.suffix != ".swift":
+        return False
+    # A deleted source can no longer say whether it was interface.
+    return not source.is_file() or "import SwiftUI" in source.read_text(encoding="utf-8")
 
 
 def ui_tests_needed(mode: str) -> bool:

@@ -164,6 +164,20 @@ extension XCUIElement {
     func waitQuickly(timeout: TimeInterval) -> Bool {
         waitUntil(timeout: timeout) { self.exists }
     }
+
+    /// Returns once two consecutive samples match, or after ten seconds. A
+    /// view that slides in first reports frames it does not keep.
+    @MainActor
+    func waitUntilFrameSettles() {
+        let deadline = Date().addingTimeInterval(10)
+        var last = frame
+        while Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+            let next = frame
+            if next == last { return }
+            last = next
+        }
+    }
 }
 
 @MainActor

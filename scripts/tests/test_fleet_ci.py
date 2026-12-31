@@ -54,6 +54,7 @@ class FleetCITests(unittest.TestCase):
             (["UITests/ResetTestApplication.swift"], True),
             (["Resources/Localizable.xcstrings"], True),
             (["README.md", "Sources/PomodoroughTheme.swift"], True),
+            (["Sources/DeletedSource.swift"], True),
             (["Sources/APIClient.swift", "Tests/TodayScreenTests.swift", "README.md"], False),
             ([], False),
             (None, True),
@@ -82,8 +83,9 @@ class FleetCITests(unittest.TestCase):
                 self.assertIsNone(fleet_ci.branch_changes())
 
     def git(self, directory: Path | str, *arguments: str) -> None:
-        identity = ["-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "core.hooksPath=/dev/null"]
-        subprocess.run(["git", *identity, *arguments], cwd=directory, check=True, capture_output=True)
+        settings = ["user.name=Test", "user.email=test@example.invalid", "core.hooksPath=/dev/null", "commit.gpgSign=false"]
+        options = [option for setting in settings for option in ("-c", setting)]
+        subprocess.run(["git", *options, *arguments], cwd=directory, check=True, capture_output=True)
 
     def commit(self, repository: Path, name: str) -> None:
         (repository / name).write_text(name, encoding="utf-8")

@@ -49,7 +49,7 @@ final class PomodoroughInputRulesUITests: XCTestCase {
         XCTAssertTrue(waitUntilHittable(cancel))
         cancel.tap()
         XCTAssertTrue(app.buttons["Start focus"].waitQuickly(timeout: 10))
-        XCTAssertFalse(unassignedFocusRow(in: app).exists, "Today lists only completed sessions")
+        XCTAssertFalse(unassignedFocusRows(in: app).firstMatch.exists, "Today lists only completed sessions")
     }
 
     private func assertFinishedFocusRowSpeaksRecordedMinutes(in app: XCUIApplication) {
@@ -59,8 +59,10 @@ final class PomodoroughInputRulesUITests: XCTestCase {
         finish.tap()
         let skip = app.buttons["Skip to Focus"]
         XCTAssertTrue(waitUntilHittable(skip))
-        let row = unassignedFocusRow(in: app)
+        let rows = unassignedFocusRows(in: app)
+        let row = rows.firstMatch
         XCTAssertTrue(row.waitQuickly(timeout: 10), "the finished focus is listed on Today")
+        XCTAssertEqual(rows.count, 1, "the focus cancelled before it is still not listed")
         XCTAssertTrue(row.label.contains("1m"), "the row speaks its recorded minutes, got \(row.label)")
         XCTAssertFalse(row.label.contains("planned"), "a recorded row is not worded as planned, got \(row.label)")
         XCTAssertFalse(row.label.contains("25m"), "the row does not speak its 25m plan, got \(row.label)")
@@ -73,9 +75,8 @@ final class PomodoroughInputRulesUITests: XCTestCase {
     }
 
     /// A finished row speaks its time, task and minutes as one element.
-    private func unassignedFocusRow(in app: XCUIApplication) -> XCUIElement {
+    private func unassignedFocusRows(in app: XCUIApplication) -> XCUIElementQuery {
         app.descendants(matching: .any)
             .matching(NSPredicate(format: "label CONTAINS %@ AND label MATCHES %@", "Unassigned", ".*[0-9]+m.*"))
-            .firstMatch
     }
 }
