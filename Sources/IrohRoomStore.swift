@@ -32,6 +32,7 @@ final class IrohRoomStore: @unchecked Sendable {
     private var state: IrohReplicationState
     private var persistedPeerLastSeen: [PeerLastSeenKey: Date] = [:]
     private var loadError: String?
+    private var unrecordedLegacyDoneTasks: Set<UUID> = []
 
     init(
         fileURL: URL = IrohRoomStore.defaultFileURL(),
@@ -529,6 +530,13 @@ final class IrohRoomStore: @unchecked Sendable {
         }
     }
 
+    /// Done marks of legacy tasks that the open room does not have yet.
+    /// The capture that adds the tasks to the room records the marks in the same write.
+    var legacyDoneTasks: Set<UUID> {
+        get { lock.withLock { unrecordedLegacyDoneTasks } }
+        set { lock.withLock { unrecordedLegacyDoneTasks = newValue } }
+    }
+
     func captureLocalOperations(from stateToCapture: PersistedTimerState) throws -> PersistedTimerState {
         try lock.withLock {
             try ensureAvailableLocked()
@@ -536,10 +544,12 @@ final class IrohRoomStore: @unchecked Sendable {
                 throw IrohProtocolError.unavailable("No Iroh room is active.")
             }
             let workspace = try capturedWorkspaceLocked(from: stateToCapture, index: index)
-            return try committingLocked {
+            let captured = try committingLocked {
                 state.rooms[index] = workspace
                 return workspace.roomState
             }
+            unrecordedLegacyDoneTasks.subtract(captured.tasks.map(\.id))
+            return captured
         }
     }
 
@@ -1085,7 +1095,10 @@ final class IrohRoomStore: @unchecked Sendable {
         let existingWorkspace = state.rooms[index]
         guard existingWorkspace.roomLog == nil else {
             var workspace = existingWorkspace
-            try workspace.recordPending(from: stateToCapture, core: SharedCore.bundled(), now: self.now())
+            try workspace.recordPending(
+                from: stateToCapture, legacyDoneTasks: unrecordedLegacyDoneTasks,
+                core: SharedCore.bundled(), now: self.now()
+            )
             try validateCapturedMigration(workspace, existing: existingWorkspace)
             return workspace
         }

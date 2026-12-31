@@ -301,6 +301,27 @@ struct LegacyMigrationDurabilityTests {
         #expect(fixture.legacyBytesOnDisk == nil)
     }
 
+    @Test(arguments: 1...8) @MainActor
+    func doneMarkOfALegacyTaskSurvivesARoomStorageFailure(failedSynchronization: Int) throws {
+        let fixture = try LegacyMigrationFixture()
+        defer { fixture.cleanup() }
+        try fixture.createRoom(in: fixture.roomStore(), onRecords: true)
+        let done = fixture.legacy.tasks[1].id
+        try fixture.saveDoneMark(of: done)
+        let count = OSAllocatedUnfairLock(initialState: 0)
+
+        _ = fixture.roomModel(fixture.roomStore(beforeSynchronization: {
+            guard count.withLock({ $0 += 1; return $0 }) != failedSynchronization else {
+                throw CocoaError(.fileWriteUnknown)
+            }
+        }))
+        let relaunched = fixture.roomModel(fixture.roomStore())
+
+        #expect(Set(relaunched.tasks.map(\.id)) == Set(fixture.legacy.tasks.map(\.id)))
+        #expect(relaunched.taskBoardDone == [done])
+        #expect(fixture.legacyBytesOnDisk == nil)
+    }
+
     @Test @MainActor
     func migrationCannotConsumeCaptureInDifferentRoom() throws {
         let fixture = try LegacyMigrationFixture()
@@ -461,10 +482,13 @@ private struct LegacyMigrationFixture {
         )
     }
 
-    func roomStore() -> IrohRoomStore {
-        IrohRoomStore(
-            fileURL: directory.appendingPathComponent("rooms.json"), secretStore: roomSecrets,
-            now: { TestFixtures.anchor }
+    func roomStore(beforeSynchronization: @escaping @Sendable () throws -> Void = {}) -> IrohRoomStore {
+        let file = directory.appendingPathComponent("rooms.json")
+        return IrohRoomStore(
+            fileURL: file, secretStore: roomSecrets, now: { TestFixtures.anchor },
+            durableStore: AtomicDurableFileStore(
+                fileURL: file, beforeSynchronization: beforeSynchronization, afterReplacement: {}
+            )
         )
     }
 

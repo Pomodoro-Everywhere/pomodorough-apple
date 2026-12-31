@@ -42,11 +42,16 @@ extension IrohRoomWorkspace {
 
     /// Records what `captured` still has to publish. The stored log counts,
     /// because a peer can have changed it since `captured` was read.
-    mutating func recordPending(from captured: PersistedTimerState, core: SharedCore, now: Date) throws {
+    mutating func recordPending(
+        from captured: PersistedTimerState, legacyDoneTasks: Set<UUID>, core: SharedCore, now: Date
+    ) throws {
         guard let log = roomLog else { throw IrohProtocolError.notFound }
         let committed = roomState.irohLegacyTaskMigration
         let coreCall = EventLogRuntime.makeCoreCall(core)
-        let actions = try EventLogRuntime.extractActions(from: captured, coreCall: coreCall)
+        let doneMarks = captured.tasks.map(\.id).filter(legacyDoneTasks.contains).map {
+            EventLogRuntime.taskCompletionAction(taskID: $0, done: true)
+        }
+        let actions = try EventLogRuntime.extractActions(from: captured, coreCall: coreCall) + doneMarks
         roomState = captured
         // A new install identity must not write under the old one, whose
         // sequence numbers another device can still use.
