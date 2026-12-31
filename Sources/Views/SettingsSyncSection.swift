@@ -70,6 +70,11 @@ struct SettingsSyncCard: View {
             Text(user.email)
                 .font(.subheadline)
                 .foregroundStyle(PomodoroughTheme.secondaryText)
+            if Self.showsCloudSyncOffHint(isSignedIn: model.isSignedIn, mode: model.replicationMode) {
+                Text("You are signed in, but cloud sync is off. Choose Pomodorough Cloud in Sync & rooms to sync.")
+                    .font(.subheadline)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         } else {
             GoogleSignInPrompt(isOpening: model.isWorking, signIn: model.signIn)
         }
@@ -91,6 +96,12 @@ struct SettingsSyncCard: View {
                 .font(.caption)
                 .foregroundStyle(PomodoroughTheme.secondaryText)
         }
+    }
+
+    /// Signing in does not choose a sync mode. A room is a deliberate choice,
+    /// so only the on-device mode explains why the account does not sync.
+    static func showsCloudSyncOffHint(isSignedIn: Bool, mode: ReplicationMode) -> Bool {
+        isSignedIn && mode == .offline
     }
 
     static func showsSavedIrohRow(mode: ReplicationMode, preferredRoom: IrohRoomSnapshot?) -> Bool {

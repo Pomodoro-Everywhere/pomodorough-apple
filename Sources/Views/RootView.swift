@@ -39,6 +39,7 @@ struct RootView: View {
         }
 #endif
         .modifier(ErrorMessageAlert(model: model, host: .root))
+        .modifier(AccountSwitchPrompt(model: model))
         .sheet(isPresented: historyResolutionPresented) {
             HistoryResolutionView(model: model)
                 .interactiveDismissDisabled()
