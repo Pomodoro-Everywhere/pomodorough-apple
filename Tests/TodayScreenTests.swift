@@ -418,10 +418,9 @@ struct TodayScreenTests {
         let snapshot = try InProcessUIHost.render(view, size: size)
         let label = "len:\("Type to start".count)"
         #expect(snapshot.drawnTexts.contains(label), "Button text is cut at \(size); got \(snapshot.drawnTexts)")
-        #expect(snapshot.drawnTexts.contains("len:\("Pause".count)"), "Pause is cut at \(size); got \(snapshot.drawnTexts)")
-        // Finish and Cancel have the same length.
-        let sixLetterTitles = snapshot.drawnTexts.filter { $0 == "len:\("Finish".count)" }
-        #expect(sixLetterTitles.count >= 2, "Finish or Cancel is cut at \(size); got \(snapshot.drawnTexts)")
+        // "Today" is as long as "Pause", so only the order of the buttons identifies them.
+        let titles = ["Finish", "Cancel", "Pause"].map { "len:\($0.count)" }
+        #expect(snapshot.drawnTexts.contains(titles), "Finish, Cancel or Pause is cut at \(size); got \(snapshot.drawnTexts)")
     }
 
     @Test(arguments: [
