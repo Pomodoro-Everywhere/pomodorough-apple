@@ -107,6 +107,23 @@ struct DayPlanState: Codable, Equatable, Sendable {
         }
     }
 
+    /// Keeps edits that the room log does not hold yet, unless the log has a
+    /// newer plan for the task. `plans` is what the log shows.
+    mutating func keepUncaptured(_ edits: [String: TaskPlan], liveTaskIDs: Set<UUID>) {
+        let live = Set(liveTaskIDs.map { $0.uuidString.lowercased() })
+        for (key, edit) in edits where live.contains(key) {
+            let index = plans.firstIndex { $0.taskId.lowercased() == key }
+            if let index {
+                let logged = plans[index]
+                guard (logged.updatedAtMs, logged.editId) < (edit.updatedAtMs, edit.editId) else { continue }
+                plans[index] = edit
+            } else {
+                plans.append(edit)
+            }
+            pendingEdits[key] = edit
+        }
+    }
+
     mutating func mergeIrohPlans(
         _ remoteEdits: [TaskPlan],
         liveTaskIDs: Set<String>,

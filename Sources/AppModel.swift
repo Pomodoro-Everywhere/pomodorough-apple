@@ -1933,6 +1933,9 @@ final class AppModel {
         guard performWorkspaceMutation(.renameTask(task, renamed.title)) else { return false }
         if !hasEventLogState {
             applyDayPlanRename(oldID: task.id, newID: renamed.id)
+        } else if isRoomOnEventLog {
+            // Core returns the board without the rename when there is no server head.
+            showRoomLog(timerState)
         }
         return true
     }
@@ -3849,6 +3852,8 @@ final class AppModel {
                 completions: projection.taskCompletions ?? [],
                 plans: projection.taskPlans ?? []
             )
+            // The Watch leaves out done tasks.
+            watchSync.push()
         } catch {
             Self.logger.error("restoreEventLogBoardProjection failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
         }
@@ -3915,9 +3920,11 @@ final class AppModel {
     }
 
     private func showRoomLog(_ state: PersistedTimerState) {
+        let previous = activeTimer
         timerState = state
         rebuildOptimisticState()
         restoreEventLogBoardProjection()
+        reconcileAlarm(from: previous, to: activeTimer, at: effectivePhysicalNow() ?? now())
     }
 
     private func installEventLogBoardProjection(
@@ -3927,7 +3934,9 @@ final class AppModel {
         let liveIDs = Set(tasks.map(\.id))
         EventLogRuntime.applyTaskCompletions(completions, liveTaskIDs: liveIDs, to: &taskBoardPlan)
         saveTaskBoardPreferences()
+        let edits = isRoomOnEventLog ? dayPlanState.pendingEdits : [:]
         EventLogRuntime.applyTaskPlans(plans, to: &dayPlanState)
+        dayPlanState.keepUncaptured(edits, liveTaskIDs: liveIDs)
         saveDayPlanState()
     }
 
@@ -4452,15 +4461,14 @@ final class AppModel {
 
     func mergeIrohRoomTaskPlans() {
         guard replicationMode == .iroh else { return }
-        let captured = retryPendingIrohDayPlanCapture()
         if isRoomOnEventLog {
-            if captured, let state = roomStore.activeRoomState {
-                showRoomLog(state)
-            } else {
-                restoreEventLogBoardProjection()
-            }
+            // Drops the edits that a newer plan in the log has replaced, so
+            // that the retry does not record them over it.
+            restoreEventLogBoardProjection()
+            if retryPendingIrohDayPlanCapture(), let state = roomStore.activeRoomState { showRoomLog(state) }
             return
         }
+        retryPendingIrohDayPlanCapture()
         let operations = roomStore.taskPlanOperations()
         guard !operations.isEmpty || !dayPlanState.pendingEdits.isEmpty else { return }
         do {
@@ -4480,10 +4488,14 @@ final class AppModel {
     }
 
     /// Whether edits were captured, which changes the state of a log room.
+    @discardableResult
     private func retryPendingIrohDayPlanCapture() -> Bool {
         let pending = pendingIrohEditsToCapture(including: [])
         guard !pending.isEmpty else { return false }
-        guard (try? roomStore.captureTaskPlanEdits(pending, deviceID: timerState.deviceId)) != nil else {
+        do {
+            try roomStore.captureTaskPlanEdits(pending, deviceID: timerState.deviceId)
+        } catch {
+            Self.logger.error("retry of day plan edits failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
             return false
         }
         dayPlanState.markIrohEditsCaptured(pending)
@@ -4915,12 +4927,22 @@ final class AppModel {
                 deferred.append(effect)
             }
         }
-        installPreparedPublication(publication)
-        installEventLogBoardProjectionIfPresent(from: transition)
+        installMutationPublication(publication, from: transition)
         for effect in deferred {
             guard applyWorkspaceMutationEffect(effect) else { return false }
         }
         return true
+    }
+
+    private func installMutationPublication(
+        _ publication: AppStatePublisher.Publication?,
+        from transition: SynchronizedWorkspaceMutationController.Transition
+    ) {
+        let shownTasks = tasks
+        installPreparedPublication(publication)
+        installEventLogBoardProjectionIfPresent(from: transition)
+        // The log of a room can hold a mark or a plan of a task that came back.
+        if isRoomOnEventLog, tasks != shownTasks { restoreEventLogBoardProjection() }
     }
 
     private func installEventLogBoardProjectionIfPresent(
