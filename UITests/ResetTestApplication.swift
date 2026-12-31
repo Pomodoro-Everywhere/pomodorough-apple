@@ -164,6 +164,28 @@ extension XCUIElement {
     func waitQuickly(timeout: TimeInterval) -> Bool {
         waitUntil(timeout: timeout) { self.exists }
     }
+
+    /// Returns once two consecutive samples match, or after ten seconds. A
+    /// view that slides in first reports frames it does not keep.
+    @MainActor
+    func waitUntilFrameSettles() {
+        let deadline = Date().addingTimeInterval(10)
+        var last = frame
+        while Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+            let next = frame
+            if next == last { return }
+            last = next
+        }
+    }
+
+    /// `isHittable` once the element stopped moving. Asking while the screen
+    /// still turns fails the test instead of answering no.
+    @MainActor
+    var isHittableAtRest: Bool {
+        waitUntilFrameSettles()
+        return isHittable
+    }
 }
 
 @MainActor
@@ -177,7 +199,7 @@ func waitUntilHittable(
         let frame = element.frame
         guard frame.width > 0, frame.height > 0 else { return false }
         if let app, !app.windows.firstMatch.frame.intersects(frame) { return false }
-        return element.isHittable
+        return element.isHittableAtRest
     }
 }
 
@@ -194,7 +216,7 @@ func isElementHittable(_ element: XCUIElement) -> Bool {
     guard element.exists else { return false }
     let frame = element.frame
     guard frame.width > 0, frame.height > 0 else { return false }
-    return element.isHittable
+    return element.isHittableAtRest
 }
 
 @MainActor
@@ -204,6 +226,49 @@ extension XCUIApplication {
         XCTAssertTrue(waitUntilHittable(settings))
         settings.tap()
         XCTAssertTrue(navigationBars["Settings"].waitQuickly(timeout: 5))
+    }
+
+    func openMountainsTab() {
+        openTab("Mountains")
+        XCTAssertTrue(navigationBars["Mountains"].waitQuickly(timeout: 10))
+    }
+
+    func openTodayTab() {
+        openTab("Today")
+        XCTAssertTrue(buttons["today.settings-button"].waitQuickly(timeout: 10))
+    }
+
+    private func openTab(_ name: String) {
+        let tab = tabBars.buttons[name]
+        XCTAssertTrue(waitUntilHittable(tab, in: self), "Missing \(name) tab")
+        tab.tap()
+    }
+
+    /// Opens the typed start field from its button on Today. The field takes
+    /// the keyboard focus by itself.
+    @discardableResult
+    func openTypedStart() -> XCUIElement {
+        let trigger = buttons["today.typed-start-button"]
+        XCTAssertTrue(trigger.waitQuickly(timeout: 10))
+        XCTAssertTrue(revealWholly(trigger, in: self))
+        trigger.tap()
+        let field = textFields["typed-start-field"]
+        XCTAssertTrue(field.waitQuickly(timeout: 10))
+        XCTAssertTrue(
+            waitUntil(predicate: NSPredicate(format: "hasKeyboardFocus == true"), object: field),
+            "opening the typed start field must focus it"
+        )
+        // The rising keyboard pushes the field up; a tap aimed before that
+        // lands on the keyboard.
+        field.waitUntilFrameSettles()
+        return field
+    }
+
+    func closeTypedStart() {
+        let close = buttons["typed-start-close"]
+        XCTAssertTrue(waitUntilHittable(close, in: self))
+        close.tap()
+        XCTAssertTrue(buttons["today.typed-start-button"].waitQuickly(timeout: 5))
     }
 
     func openTodayAccount() {
@@ -233,7 +298,7 @@ func revealWholly(_ element: XCUIElement, in app: XCUIApplication) -> Bool {
     if waitUntil(timeout: 2, {
         let window = app.windows.firstMatch.frame
         let frame = element.frame
-        return !window.isEmpty && !frame.isEmpty && window.contains(frame) && element.isHittable
+        return !window.isEmpty && !frame.isEmpty && window.contains(frame) && element.isHittableAtRest
     }) {
         return true
     }
@@ -241,7 +306,7 @@ func revealWholly(_ element: XCUIElement, in app: XCUIApplication) -> Bool {
     for _ in 0..<6 {
         let window = app.windows.firstMatch.frame
         let frame = element.frame
-        if !window.isEmpty && !frame.isEmpty && window.contains(frame) && element.isHittable {
+        if !window.isEmpty && !frame.isEmpty && window.contains(frame) && element.isHittableAtRest {
             return true
         }
         let delta = frame.midY - window.midY
@@ -256,7 +321,7 @@ func revealWholly(_ element: XCUIElement, in app: XCUIApplication) -> Bool {
         )
     }
     let window = app.windows.firstMatch.frame
-    return !window.isEmpty && window.contains(element.frame) && element.isHittable
+    return !window.isEmpty && window.contains(element.frame) && element.isHittableAtRest
 }
 
 /// Taps a point given in app points through the element's own normalised

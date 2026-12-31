@@ -181,9 +181,9 @@ final class PomodoroughTaskRowSwipeUITests: XCTestCase {
     }
 
     private func activeTaskLabel(in app: XCUIApplication) -> String {
-        let active = app.staticTexts["today.active-task"]
+        let active = app.staticTexts["dial.task-title"]
         for _ in 0..<4 where !active.exists { app.swipeDown() }
-        XCTAssertTrue(active.waitQuickly(timeout: 10), "active task caption must appear on Today")
+        XCTAssertTrue(active.waitQuickly(timeout: 10), "the dial must show the active task")
         return active.label
     }
 

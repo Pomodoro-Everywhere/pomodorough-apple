@@ -110,11 +110,8 @@ final class PomodoroughTaskDeletionUndoUITests: XCTestCase {
 
     private func assertLeavingTodayCommits(named title: String, in app: XCUIApplication) {
         deleteSeededTask(named: title, in: app)
-        let strip = app.buttons["today.mountains-strip"]
-        XCTAssertTrue(waitUntilHittable(strip, in: app, timeout: 5))
-        strip.tap()
-        XCTAssertTrue(app.navigationBars["Mountains"].waitQuickly(timeout: 10))
-        app.navigationBars["Mountains"].buttons.firstMatch.tap()
+        app.openMountainsTab()
+        app.openTodayTab()
         let afterLeave = waitForSnapshot(timeout: 10, in: app) { next in
             next.button(matching: "Start focus") != nil ? next : nil
         }
@@ -159,7 +156,7 @@ final class PomodoroughTaskDeletionUndoUITests: XCTestCase {
     }
 
     /// Expands a seeded Today task row, deletes it from its row menu, and
-    /// waits for the undo banner to appear and hide the row.
+    /// waits for the undo banner to hide the row and stop moving.
     private func deleteSeededTask(named title: String, in app: XCUIApplication) {
         let row = app.buttons[title]
         for _ in 0..<8 where !isElementHittable(row) { app.swipeUp() }
@@ -182,6 +179,7 @@ final class PomodoroughTaskDeletionUndoUITests: XCTestCase {
                 && snap.button(matching: title) == nil ? true : nil
         }
         XCTAssertNotNil(deleted, "a pending deletion must open the undo banner and leave the list immediately")
+        undoButton(in: app).waitUntilFrameSettles()
     }
 
     private func undoButton(in app: XCUIApplication) -> XCUIElement {

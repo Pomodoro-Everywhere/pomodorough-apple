@@ -30,15 +30,14 @@ final class PomodoroughLandscapeChromeUITests: XCTestCase {
         app.buttons["Start focus"].tap()
         XCTAssertTrue(app.buttons["Pause"].waitQuickly(timeout: 10))
         XCUIDevice.shared.orientation = .landscapeLeft
-        XCTAssertTrue(waitUntil(timeout: 10) {
-            app.frame.width > app.frame.height && app.buttons["today.settings-button"].isHittable
-        })
+        XCTAssertTrue(waitUntil(timeout: 10) { app.frame.width > app.frame.height })
+        XCTAssertTrue(waitUntilHittable(app.buttons["today.settings-button"], in: app))
         let countdown = app.descendants(matching: .any)["Focus timer"].firstMatch
         XCTAssertTrue(countdown.waitQuickly(timeout: 10))
-        assertSettled(countdown)
+        XCTAssertTrue(waitUntilHittable(countdown, in: app), "the rotated control must settle and accept taps")
         countdown.tap()
         XCTAssertTrue(app.buttons["today.settings-button"].isHittable)
-        XCTAssertTrue(app.buttons["today.mountains-strip"].isHittable)
+        XCTAssertTrue(app.tabBars.buttons["Mountains"].isHittable)
         XCTAssertTrue(revealWholly(app.buttons["Pause"], in: app))
     }
 
@@ -77,19 +76,8 @@ final class PomodoroughLandscapeChromeUITests: XCTestCase {
         XCTAssertTrue(revealWholly(app.buttons["Skip to Focus"], in: app))
         assertControlsApart(["Start short break", "Skip to Focus"], state: "idle", in: app)
         if checkComposer {
-            let field = app.textFields["typed-start-field"]
-            XCTAssertTrue(field.waitQuickly(timeout: 10))
-            XCTAssertTrue(revealWholly(field, in: app))
+            XCTAssertTrue(revealWholly(app.openTypedStart(), in: app))
         }
-    }
-
-    private func assertSettled(_ element: XCUIElement) {
-        var previous = CGRect.zero
-        XCTAssertTrue(waitUntil {
-            let frame = element.frame
-            defer { previous = frame }
-            return !frame.isEmpty && frame == previous && element.isHittable
-        }, "The rotated control must settle and accept taps")
     }
 
     private func tapControl(_ label: String, expecting successor: String, in app: XCUIApplication) {
