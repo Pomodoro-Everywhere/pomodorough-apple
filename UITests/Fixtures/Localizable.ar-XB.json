@@ -1026,48 +1026,6 @@
         }
       }
     },
-    "%lld records": {
-      "variations": {
-        "plural": {
-          "zero": {
-            "stringUnit": {
-              "state": "translated",
-              "value": "‏⟦%lld records⟧"
-            }
-          },
-          "one": {
-            "stringUnit": {
-              "state": "translated",
-              "value": "‏⟦%lld record⟧"
-            }
-          },
-          "two": {
-            "stringUnit": {
-              "state": "translated",
-              "value": "‏⟦%lld records⟧"
-            }
-          },
-          "few": {
-            "stringUnit": {
-              "state": "translated",
-              "value": "‏⟦%lld records⟧"
-            }
-          },
-          "many": {
-            "stringUnit": {
-              "state": "translated",
-              "value": "‏⟦%lld records⟧"
-            }
-          },
-          "other": {
-            "stringUnit": {
-              "state": "translated",
-              "value": "‏⟦%lld records⟧"
-            }
-          }
-        }
-      }
-    },
     "%lld runs": {
       "variations": {
         "plural": {
@@ -1920,12 +1878,6 @@
         "value": "‏⟦Create a new sync request?⟧"
       }
     },
-    "Create a replacement room above to repair this conflict before joining another room.": {
-      "stringUnit": {
-        "state": "translated",
-        "value": "‏⟦Create a replacement room above to repair this conflict before joining another room.⟧"
-      }
-    },
     "Create another room": {
       "stringUnit": {
         "state": "translated",
@@ -1948,12 +1900,6 @@
       "stringUnit": {
         "state": "translated",
         "value": "‏⟦Create or join an Iroh room before selecting Iroh mode.⟧"
-      }
-    },
-    "Create replacement room": {
-      "stringUnit": {
-        "state": "translated",
-        "value": "‏⟦Create replacement room⟧"
       }
     },
     "Creating room": {
@@ -2406,12 +2352,6 @@
         "value": "‏⟦Idle⟧"
       }
     },
-    "Immutable-ID conflict. Iroh sync is stopped; rotate to a new room to repair.": {
-      "stringUnit": {
-        "state": "translated",
-        "value": "‏⟦Immutable-ID conflict. Iroh sync is stopped; rotate to a new room to repair.⟧"
-      }
-    },
     "In sync": {
       "stringUnit": {
         "state": "translated",
@@ -2502,10 +2442,10 @@
         "value": "‏⟦Join with invite⟧"
       }
     },
-    "Joining saves your current workspace, downloads the room's fixed genesis and operations, then switches views. Leaving restores your previous workspace unchanged.": {
+    "Joining saves your current workspace, downloads the room's tasks and sessions, then switches views. Leaving restores your previous workspace unchanged.": {
       "stringUnit": {
         "state": "translated",
-        "value": "‏⟦Joining saves your current workspace, downloads the room's fixed genesis and operations, then switches views. Leaving restores your previous workspace unchanged.⟧"
+        "value": "‏⟦Joining saves your current workspace, downloads the room's tasks and sessions, then switches views. Leaving restores your previous workspace unchanged.⟧"
       }
     },
     "Keep Both": {
@@ -3366,12 +3306,6 @@
         "value": "‏⟦Reopen %@⟧"
       }
     },
-    "Repair required": {
-      "stringUnit": {
-        "state": "translated",
-        "value": "‏⟦Repair required⟧"
-      }
-    },
     "Repeat focus": {
       "stringUnit": {
         "state": "translated",
@@ -3388,12 +3322,6 @@
       "stringUnit": {
         "state": "translated",
         "value": "‏⟦Replace this device's timer, history, tasks, settings, and queued changes with account data.⟧"
-      }
-    },
-    "Replacement room name (optional)": {
-      "stringUnit": {
-        "state": "translated",
-        "value": "‏⟦Replacement room name (optional)⟧"
       }
     },
     "Replication mode": {
@@ -3510,22 +3438,10 @@
         "value": "‏⟦Room name must be 64 characters or fewer.⟧"
       }
     },
-    "Room repair needed": {
-      "stringUnit": {
-        "state": "translated",
-        "value": "‏⟦Room repair needed⟧"
-      }
-    },
     "Room secret cleanup failed: %@": {
       "stringUnit": {
         "state": "translated",
         "value": "‏⟦Room secret cleanup failed: %@⟧"
-      }
-    },
-    "Rotating room": {
-      "stringUnit": {
-        "state": "translated",
-        "value": "‏⟦Rotating room⟧"
       }
     },
     "Run typed command": {

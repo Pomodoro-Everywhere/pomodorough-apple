@@ -266,10 +266,10 @@ final class EventLogRuntimeTests: XCTestCase {
                 centralizedState: { stateBox.value },
                 workspaceSnapshot: {
                     let s = PersistedTimerState.fresh()
-                    return .init(state: s, genesis: IrohGenesis(
+                    return .init(state: s, seed: RoomLogSeed(
                         canonicalTimer: nil, history: [], tasks: [],
                         durationsMs: s.settings.durationsMs, autoStartBreaks: false,
-                        selectedTaskId: nil, hlcWallMs: 0, hlcCounter: 0
+                        selectedTaskId: nil
                     ))
                 },
                 revisionEvents: { AsyncThrowingStream { $0.finish() } },
@@ -607,10 +607,10 @@ final class EventLogRuntimeTests: XCTestCase {
         let roomID = try IrohProtocolV1.roomID(for: secret)
         let roomState = try roomStore.createRoom(
             roomID: roomID, roomSecret: secret, name: "Desk", returnState: centralized,
-            genesis: IrohGenesis(
+            seed: RoomLogSeed(
                 canonicalTimer: nil, history: [], tasks: [],
                 durationsMs: centralized.settings.durationsMs, autoStartBreaks: false,
-                selectedTaskId: nil, hlcWallMs: 0, hlcCounter: 0
+                selectedTaskId: nil
             )
         )
         XCTAssertEqual(roomState.eventLogState?.belongsToRoom, true)

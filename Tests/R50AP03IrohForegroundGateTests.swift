@@ -40,7 +40,6 @@ private actor R50AP03RoomService: RoomReplicationServing {
         }
         return syncOutcome
     }
-    func markConflict(roomID: String?) async {}
     func join(invite: IrohRoomInvite) async throws {}
 }
 
@@ -102,10 +101,9 @@ private struct R50AP03Fixture {
         _ = try roomStore.createRoom(
             roomID: IrohProtocolV1.roomID(for: secret), roomSecret: secret,
             name: nil, returnState: base,
-            genesis: IrohGenesis(
+            seed: RoomLogSeed(
                 canonicalTimer: timer, history: [], tasks: [],
-                durationsMs: .defaults, autoStartBreaks: true,
-                hlcWallMs: 0, hlcCounter: 0
+                durationsMs: .defaults, autoStartBreaks: true
             ),
             now: clock.anchor
         )
@@ -205,10 +203,10 @@ struct R50AP03IrohForegroundGateTests {
         #expect(model.canonicalTimer?.status == .running)
     }
 
-    // R55-AP01: the sync outcome is typed. A conflict, a service that is
-    // not running and a sync without an answer keep the gate. Before, every
+    // R55-AP01: the sync outcome is typed. A service that is not
+    // running and a sync without an answer keep the gate. Before, every
     // `false` kept it, including "no saved peer is reachable".
-    @Test(arguments: [RoomSyncOutcome.conflict, .startFailed, .roomUnavailable])
+    @Test(arguments: [RoomSyncOutcome.startFailed, .roomUnavailable])
     @MainActor
     func retainingSyncOutcomeRetainsGate(outcome: RoomSyncOutcome) async throws {
         let fixture = try R50AP03Fixture()
@@ -325,10 +323,9 @@ struct R50AP03IrohForegroundGateTests {
         _ = try store.createRoom(
             roomID: IrohProtocolV1.roomID(for: secretA), roomSecret: secretA,
             name: nil, returnState: .fresh(),
-            genesis: IrohGenesis(
+            seed: RoomLogSeed(
                 canonicalTimer: nil, history: [], tasks: [],
-                durationsMs: .defaults, autoStartBreaks: false,
-                hlcWallMs: 0, hlcCounter: 0
+                durationsMs: .defaults, autoStartBreaks: false
             )
         )
         let service = R50AP03RoomService()
@@ -340,10 +337,9 @@ struct R50AP03IrohForegroundGateTests {
         ))
         let workspace = LockedTestValue(RoomReplicationWorkspaceSnapshot(
             state: .fresh(),
-            genesis: IrohGenesis(
+            seed: RoomLogSeed(
                 canonicalTimer: nil, history: [], tasks: [],
-                durationsMs: .defaults, autoStartBreaks: false,
-                hlcWallMs: 0, hlcCounter: 0
+                durationsMs: .defaults, autoStartBreaks: false
             )
         ))
         let controller = RoomReplicationController(
@@ -373,10 +369,9 @@ struct R50AP03IrohForegroundGateTests {
         _ = try store.createRoom(
             roomID: IrohProtocolV1.roomID(for: secretB), roomSecret: secretB,
             name: nil, returnState: .fresh(),
-            genesis: IrohGenesis(
+            seed: RoomLogSeed(
                 canonicalTimer: nil, history: [], tasks: [],
-                durationsMs: .defaults, autoStartBreaks: false,
-                hlcWallMs: 0, hlcCounter: 0
+                durationsMs: .defaults, autoStartBreaks: false
             )
         )
         await service.releaseStart()
@@ -406,10 +401,9 @@ struct R50AP04IrohForegroundSyncDiagnosticsTests {
         _ = try store.createRoom(
             roomID: IrohProtocolV1.roomID(for: secret), roomSecret: secret,
             name: nil, returnState: .fresh(),
-            genesis: IrohGenesis(
+            seed: RoomLogSeed(
                 canonicalTimer: nil, history: [], tasks: [],
-                durationsMs: .defaults, autoStartBreaks: false,
-                hlcWallMs: 0, hlcCounter: 0
+                durationsMs: .defaults, autoStartBreaks: false
             )
         )
         let state = LockedTestValue(RoomReplicationCentralizedState(
@@ -420,10 +414,9 @@ struct R50AP04IrohForegroundSyncDiagnosticsTests {
         ))
         let workspace = LockedTestValue(RoomReplicationWorkspaceSnapshot(
             state: .fresh(),
-            genesis: IrohGenesis(
+            seed: RoomLogSeed(
                 canonicalTimer: nil, history: [], tasks: [],
-                durationsMs: .defaults, autoStartBreaks: false,
-                hlcWallMs: 0, hlcCounter: 0
+                durationsMs: .defaults, autoStartBreaks: false
             )
         ))
         let controller = RoomReplicationController(
@@ -465,7 +458,7 @@ struct R50AP04IrohForegroundSyncDiagnosticsTests {
         let recorded = record()
         defer { SentryCapture.resetForTesting() }
         let service = R50AP03RoomService()
-        await service.setSyncOutcome(.conflict)
+        await service.setSyncOutcome(.roomUnavailable)
         let (controller, store, env) = try makeController(service: service)
         let roomID = try #require(store.activeRoomID)
         let action = await controller.refreshAfterForeground(environment: env)
@@ -481,7 +474,7 @@ struct R50AP04IrohForegroundSyncDiagnosticsTests {
         let recorded = record()
         defer { SentryCapture.resetForTesting() }
         let service = R50AP03RoomService()
-        await service.setSyncOutcome(.conflict)
+        await service.setSyncOutcome(.roomUnavailable)
         let (controller, _, env) = try makeController(service: service)
         for _ in 0..<5 {
             let action = await controller.refreshAfterForeground(environment: env)
@@ -509,7 +502,7 @@ struct R50AP04IrohForegroundSyncDiagnosticsTests {
         defer { SentryCapture.resetForTesting() }
         let service = R50AP03RoomService()
         await service.setStartError(.endpointUnavailable)
-        await service.setSyncOutcome(.conflict)
+        await service.setSyncOutcome(.roomUnavailable)
         let (controller, _, env) = try makeController(service: service)
         let action = await controller.refreshAfterForeground(environment: env)
         #expect(action == .none)

@@ -388,7 +388,6 @@ private actor AXIconBoxStubRoomService: RoomReplicationServing {
     func currentEndpointTicket() async throws -> String { ticket }
     func syncNow() async {}
     func foregroundSync() async -> RoomSyncOutcome { .synchronizedWithPeer }
-    func markConflict(roomID: String?) async {}
     func join(invite: IrohRoomInvite) async throws {}
 }
 #endif

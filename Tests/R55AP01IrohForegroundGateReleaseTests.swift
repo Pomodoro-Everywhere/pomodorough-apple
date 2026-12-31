@@ -33,7 +33,6 @@ private actor R55AP01RoomService: RoomReplicationServing {
 
     func stop() async {}
     func currentEndpointTicket() async throws -> String { "endpoint-ticket" }
-    func markConflict(roomID: String?) async {}
     func join(invite: IrohRoomInvite) async throws {}
 
     func syncNow() async {
@@ -136,10 +135,9 @@ private struct R55AP01Fixture {
         )
         _ = try roomStore.createRoom(
             roomID: roomID, roomSecret: secret, name: nil, returnState: base,
-            genesis: IrohGenesis(
+            seed: RoomLogSeed(
                 canonicalTimer: timer, history: [], tasks: [],
-                durationsMs: .defaults, autoStartBreaks: true,
-                hlcWallMs: 0, hlcCounter: 0
+                durationsMs: .defaults, autoStartBreaks: true
             ),
             now: clock.anchor
         )
@@ -261,7 +259,7 @@ struct R55AP01IrohForegroundGateReleaseTests {
         await expectFocusCompletedOnce(model)
     }
 
-    @Test(arguments: [RoomSyncOutcome.conflict, .roomUnavailable])
+    @Test(arguments: [RoomSyncOutcome.startFailed, .roomUnavailable])
     @MainActor
     func retainingOutcomeKeepsGateUntilManualSync(outcome: RoomSyncOutcome) async throws {
         let fixture = try R55AP01Fixture()
@@ -335,7 +333,7 @@ struct R55AP01RunningRoomSyncsTests {
         async let first = slot.outcome(of: periodic)
         async let second = slot.outcome(of: periodic)
         await waitUntil { await slot.waiters() >= 2 }
-        await slot.finish(other, outcome: .conflict)
+        await slot.finish(other, outcome: .startFailed)
         #expect(await slot.isRunning(periodic))
         await slot.finish(periodic, outcome: .noPeerReachable)
         #expect(await first == .noPeerReachable)
@@ -352,8 +350,8 @@ struct R55AP01RunningRoomSyncsTests {
     @Test
     func onlyAnsweredSyncsReleaseTheForegroundGate() {
         let releasing: [RoomSyncOutcome] = [.synchronizedWithPeer, .noSavedPeer, .noPeerReachable]
-        let retaining: [RoomSyncOutcome] = [.conflict, .startFailed, .roomUnavailable]
+        let retaining: [RoomSyncOutcome] = [.startFailed, .roomUnavailable]
         #expect(releasing.map(\.releasesForegroundGate) == [true, true, true])
-        #expect(retaining.map(\.releasesForegroundGate) == [false, false, false])
+        #expect(retaining.map(\.releasesForegroundGate) == [false, false])
     }
 }

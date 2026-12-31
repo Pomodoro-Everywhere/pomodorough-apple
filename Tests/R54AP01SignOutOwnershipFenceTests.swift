@@ -307,7 +307,6 @@ private final class R54AP01RoomService: RoomReplicationServing {
 
     func currentEndpointTicket() async throws -> String { ticket }
     func syncNow() async {}
-    func markConflict(roomID: String?) async {}
 
     func hold(_ step: Step) { held.insert(step) }
 
@@ -368,21 +367,19 @@ private final class R54AP01Fixture {
             fileURL: directory.appendingPathComponent("iroh-rooms.json"), secretStore: secrets
         )
         logout = LogoutDrainingSession(scenario: scenario, obligations: tokens)
-        let genesis = try Self.peerGenesisRecord()
+        let shared = try Self.peerSharedState()
         service.deliverJoinedRoom = { [roomStore, deliveries] invite in
-            _ = try roomStore.insertRemoteRecords([genesis], roomID: invite.roomID)
+            try roomStore.receiveSharedState(shared, roomID: invite.roomID)
             deliveries.value += 1
         }
     }
 
-    static func peerGenesisRecord() throws -> IrohOperationRecord {
+    static func peerSharedState() throws -> RoomLogSeed {
         let task = try #require(FocusTask(title: "Joined room task"))
-        let genesis = IrohGenesis(
+        return RoomLogSeed(
             canonicalTimer: nil, history: [], tasks: [task], durationsMs: .defaults,
-            autoStartBreaks: false, selectedTaskId: task.id.uuidString.lowercased(),
-            hlcWallMs: 0, hlcCounter: 0
+            autoStartBreaks: false, selectedTaskId: task.id.uuidString.lowercased()
         )
-        return IrohOperationRecord(domain: .genesis, deviceId: "r54ap01-peer", payload: .genesis(genesis))
     }
 
     // Runs one test body with a fixture it owns and tears the fixture down on
@@ -421,10 +418,9 @@ private final class R54AP01Fixture {
         let roomID = try IrohProtocolV1.roomID(for: secret)
         _ = try roomStore.createRoom(
             roomID: roomID, roomSecret: secret, name: nil, returnState: .fresh(),
-            genesis: IrohGenesis(
+            seed: RoomLogSeed(
                 canonicalTimer: nil, history: [], tasks: [roomTask], durationsMs: .defaults,
-                autoStartBreaks: false, selectedTaskId: roomTask.id.uuidString.lowercased(),
-                hlcWallMs: 0, hlcCounter: 0
+                autoStartBreaks: false, selectedTaskId: roomTask.id.uuidString.lowercased()
             )
         )
         return roomID
@@ -710,8 +706,8 @@ private final class R54AP06StoreFixture {
     func retainRoom(stamping identity: R54AP06RoomIdentity?) throws -> PersistedTimerState {
         var roomState = try store.createRoom(
             roomID: roomID, roomSecret: secret, name: nil, returnState: .fresh(),
-            genesis: IrohGenesis(canonicalTimer: nil, history: [], tasks: [], durationsMs: .defaults,
-                                 autoStartBreaks: false, hlcWallMs: 0, hlcCounter: 0),
+            seed: RoomLogSeed(canonicalTimer: nil, history: [], tasks: [], durationsMs: .defaults,
+                                 autoStartBreaks: false),
             now: Self.date
         )
         identity?.stamp(Self.user("owner"), on: &roomState)

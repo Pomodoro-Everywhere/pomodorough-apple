@@ -203,7 +203,7 @@ struct LegacyMigrationDurabilityTests {
         let coordinator = fixture.coordinator(persistence, roomStore: roomStore)
         _ = coordinator.loadCompletionEffects(for: loaded, projectionSucceeded: true)
         let failed = coordinator.persist(
-            loaded.state, to: .iroh(.captureFailed(nil, message: "failed capture", quarantined: true))
+            loaded.state, to: .iroh(.captureFailed(nil, message: "failed capture"))
         )
         #expect(!failed.action.succeeded)
         #expect(!failed.effects.contains(.removeLegacyTasks))
@@ -533,9 +533,9 @@ private struct LegacyMigrationFixture {
         let create = onRecords ? roomStore.createRecordRoom : roomStore.createRoom
         _ = try create(
             IrohProtocolV1.roomID(for: secret), secret, nil, .fresh(),
-            IrohGenesis(
+            RoomLogSeed(
                 canonicalTimer: nil, history: [], tasks: [], durationsMs: .defaults,
-                autoStartBreaks: false, hlcWallMs: 0, hlcCounter: 0
+                autoStartBreaks: false
             ), TestFixtures.anchor
         )
     }

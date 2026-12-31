@@ -48,14 +48,12 @@ struct IrohReplicationTests {
             roomSecret: secret,
             name: "Deleted account room",
             returnState: localState,
-            genesis: IrohGenesis(
+            seed: RoomLogSeed(
                 canonicalTimer: nil,
                 history: [],
                 tasks: [roomTask],
                 durationsMs: .defaults,
-                autoStartBreaks: false,
-                hlcWallMs: 0,
-                hlcCounter: 0
+                autoStartBreaks: false
             )
         )
         let tokenStore = RecordingTokenStore(tokens: TokenPair(
@@ -178,14 +176,12 @@ struct IrohReplicationTests {
             roomSecret: secret,
             name: "Hidden deletion room",
             returnState: .fresh(),
-            genesis: IrohGenesis(
+            seed: RoomLogSeed(
                 canonicalTimer: nil,
                 history: [],
                 tasks: [],
                 durationsMs: .defaults,
-                autoStartBreaks: false,
-                hlcWallMs: 0,
-                hlcCounter: 0
+                autoStartBreaks: false
             )
         )
         defaults.set("prepared", forKey: "account-deletion-state-v1")
@@ -247,14 +243,12 @@ struct IrohReplicationTests {
             roomSecret: secret,
             name: "Partially purged room",
             returnState: .fresh(),
-            genesis: IrohGenesis(
+            seed: RoomLogSeed(
                 canonicalTimer: nil,
                 history: [],
                 tasks: [],
                 durationsMs: .defaults,
-                autoStartBreaks: false,
-                hlcWallMs: 0,
-                hlcCounter: 0
+                autoStartBreaks: false
             )
         )
         secretStore.setDeleteFailure(true, roomID: roomID)
@@ -306,14 +300,12 @@ struct IrohReplicationTests {
             roomSecret: secret,
             name: "Leave confirmation",
             returnState: returnState,
-            genesis: IrohGenesis(
+            seed: RoomLogSeed(
                 canonicalTimer: nil,
                 history: [],
                 tasks: [roomTask],
                 durationsMs: .defaults,
-                autoStartBreaks: false,
-                hlcWallMs: 0,
-                hlcCounter: 0
+                autoStartBreaks: false
             )
         )
         let model = try isolatedModel(
@@ -353,14 +345,12 @@ struct IrohReplicationTests {
             roomSecret: secret,
             name: "Retained room log",
             returnState: returnState,
-            genesis: IrohGenesis(
+            seed: RoomLogSeed(
                 canonicalTimer: nil,
                 history: [],
                 tasks: [roomTask],
                 durationsMs: .defaults,
-                autoStartBreaks: false,
-                hlcWallMs: 0,
-                hlcCounter: 0
+                autoStartBreaks: false
             )
         )
         let model = try isolatedModel(
@@ -455,9 +445,9 @@ struct IrohReplicationTests {
             roomSecret: secret,
             name: "Dismissed dialog room",
             returnState: returnState,
-            genesis: IrohGenesis(
+            seed: RoomLogSeed(
                 canonicalTimer: nil, history: [], tasks: [], durationsMs: .defaults,
-                autoStartBreaks: false, hlcWallMs: 0, hlcCounter: 0
+                autoStartBreaks: false
             )
         )
         let model = try isolatedModel(api: stubAPI(suiteName), defaults: defaults, roomStore: store)
@@ -525,14 +515,12 @@ struct IrohReplicationTests {
             roomSecret: secret,
             name: "Stale response test",
             returnState: centralState,
-            genesis: IrohGenesis(
+            seed: RoomLogSeed(
                 canonicalTimer: nil,
                 history: [],
                 tasks: [roomTask],
                 durationsMs: .defaults,
-                autoStartBreaks: false,
-                hlcWallMs: 0,
-                hlcCounter: 0
+                autoStartBreaks: false
             )
         )
         let centralTaskJSON = [
@@ -647,372 +635,6 @@ struct IrohReplicationTests {
         #expect(TestFixtures.recordedRequests(for: scenario).contains { $0.path == "/api/v1/bootstrap" })
     }
 
-    @Test func roomProjectionReplaysClearThenPauseAsOneTimerBatchAndSurvivesRestart() async throws {
-        let url = temporaryURL()
-        let secretStore = MemoryIrohRoomSecretStore()
-        let secret = Data(0...31)
-        let roomID = try IrohProtocolV1.roomID(for: secret)
-        let store = IrohRoomStore(fileURL: url, secretStore: secretStore)
-        _ = try store.createRecordRoom(
-            roomID: roomID,
-            roomSecret: secret,
-            name: nil,
-            returnState: .fresh(),
-            genesis: emptyGenesis()
-        )
-        func command(
-            _ type: CommandType,
-            id: String,
-            wallMs: Int64
-        ) -> TimerCommand {
-            TimerCommand(
-                id: id,
-                deviceSequence: 1,
-                timerId: "timer-clear-pause",
-                taskId: nil,
-                type: type,
-                phase: .focus,
-                plannedDurationMs: 60_000,
-                occurredAt: Date(timeIntervalSince1970: TimeInterval(wallMs) / 1_000),
-                hlcWallMs: wallMs,
-                hlcCounter: 0,
-                observedElapsedMs: type == .pause ? 10_000 : 0
-            )
-        }
-        let records = [
-            IrohOperationRecord(
-                domain: .timer,
-                deviceId: "device-c-pause",
-                payload: .timer(command(.pause, id: "command-c-pause", wallMs: 1_002_000))
-            ),
-            IrohOperationRecord(
-                domain: .timer,
-                deviceId: "device-b-clear",
-                payload: .timer(command(.clear, id: "command-b-clear", wallMs: 1_001_000))
-            ),
-            IrohOperationRecord(
-                domain: .timer,
-                deviceId: "device-a-start",
-                payload: .timer(command(.start, id: "command-a-start", wallMs: 1_000_000))
-            ),
-        ]
-
-        let projected = try store.insertRemoteRecords(records, roomID: roomID)
-
-        #expect(projected.canonicalTimer?.id == "timer-clear-pause")
-        #expect(projected.canonicalTimer?.status == .paused)
-        #expect(projected.canonicalTimer?.startedByDeviceId == "device-a-start")
-        #expect(projected.canonicalTimer?.startedAt == Date(timeIntervalSince1970: 1_000))
-        let projectedLastIntentDeviceID = projected.canonicalTimer?.lastIntent?.deviceId
-        #expect(projectedLastIntentDeviceID == "device-c-pause")
-
-        let orderedRecords = records.sorted {
-            guard case .timer(let left) = $0.payload,
-                  case .timer(let right) = $1.payload else { return false }
-            if left.hlcWallMs != right.hlcWallMs { return left.hlcWallMs < right.hlcWallMs }
-            if left.hlcCounter != right.hlcCounter { return left.hlcCounter < right.hlcCounter }
-            if $0.deviceId != $1.deviceId { return $0.deviceId < $1.deviceId }
-            return left.id < right.id
-        }
-        let wireCommands = try orderedRecords.map { record -> [String: Any] in
-            guard case .timer(let timerCommand) = record.payload,
-                  var object = try JSONSerialization.jsonObject(
-                    with: JSONEncoder.api.encode(timerCommand)
-                  ) as? [String: Any] else {
-                throw IrohProtocolError.invalidMessage("timer fixture encoding failed")
-            }
-            object["deviceId"] = record.deviceId
-            return object
-        }
-        let input = try JSONSerialization.data(withJSONObject: [
-            "canonicalTimer": NSNull(),
-            "history": [],
-            "commands": wireCommands,
-            "now": "1970-01-01T00:16:43Z",
-        ])
-        let core = try SharedCore.bundled()
-        let coreProjection = try core.dispatch(
-            "timer.reduce.v1",
-            inputJSON: input,
-            as: CoreTimerProjection.self
-        )
-        let projectedForCore = projected.canonicalTimer.map { timer in
-            CanonicalTimer(
-                id: timer.id,
-                taskId: timer.taskId,
-                phase: timer.phase,
-                status: timer.status,
-                plannedDurationMs: timer.plannedDurationMs,
-                elapsedAtAnchorMs: timer.elapsedAtAnchorMs,
-                anchorAt: timer.anchorAt,
-                startedByDeviceId: timer.startedByDeviceId,
-                lastIntent: timer.lastIntent.map {
-                    TimerIntent(
-                        type: $0.type,
-                        commandId: $0.commandId,
-                        occurredAt: $0.occurredAt,
-                        deviceId: nil
-                    )
-                },
-                openEnded: timer.openEnded,
-                startedAt: timer.startedAt,
-                startEstimated: timer.startEstimated
-            )
-        }
-        #expect(coreProjection.canonicalTimer == projectedForCore)
-        #expect(coreProjection.history == projected.history)
-
-        let restarted = IrohRoomStore(fileURL: url, secretStore: secretStore)
-        #expect(restarted.activeRoomState?.canonicalTimer == projected.canonicalTimer)
-        #expect(restarted.activeRoomState?.history == projected.history)
-
-        for first in records.indices {
-            for second in records.indices where second != first {
-                let third = records.indices.first { $0 != first && $0 != second }!
-                let permutationURL = temporaryURL()
-                let permutationSecrets = MemoryIrohRoomSecretStore()
-                let permutationStore = IrohRoomStore(
-                    fileURL: permutationURL,
-                    secretStore: permutationSecrets
-                )
-                _ = try permutationStore.createRecordRoom(
-                    roomID: roomID,
-                    roomSecret: secret,
-                    name: nil,
-                    returnState: .fresh(),
-                    genesis: emptyGenesis()
-                )
-                let permutationProjection = try permutationStore.insertRemoteRecords(
-                    [records[first], records[second], records[third]],
-                    roomID: roomID
-                )
-                #expect(permutationProjection.canonicalTimer == projected.canonicalTimer)
-                #expect(permutationProjection.history == projected.history)
-                let permutationRestart = IrohRoomStore(
-                    fileURL: permutationURL,
-                    secretStore: permutationSecrets
-                )
-                #expect(permutationRestart.activeRoomState?.canonicalTimer == projected.canonicalTimer)
-                #expect(permutationRestart.activeRoomState?.history == projected.history)
-            }
-        }
-    }
-
-    @Test func roomProjectionPreservesHistoricalIdentityAcrossReactivationAndSwitch() throws {
-        let url = temporaryURL()
-        let secretStore = MemoryIrohRoomSecretStore()
-        let secret = Data(0...31)
-        let roomID = try IrohProtocolV1.roomID(for: secret)
-        let historical = HistoryItem(
-            id: "history-custom",
-            timerId: "timer-a0001",
-            commandId: "finish-a",
-            taskId: nil,
-            phase: .focus,
-            status: CanonicalTimer.Status.completed.rawValue,
-            plannedDurationMs: 60_000,
-            completedAt: Date(timeIntervalSince1970: 900),
-            endedAt: Date(timeIntervalSince1970: 900)
-        )
-        let store = IrohRoomStore(fileURL: url, secretStore: secretStore)
-        _ = try store.createRecordRoom(
-            roomID: roomID,
-            roomSecret: secret,
-            name: nil,
-            returnState: .fresh(),
-            genesis: IrohGenesis(
-                canonicalTimer: nil,
-                history: [historical],
-                tasks: [],
-                durationsMs: .defaults,
-                autoStartBreaks: false,
-                hlcWallMs: 900_000,
-                hlcCounter: 0
-            )
-        )
-        func command(
-            _ type: CommandType,
-            id: String,
-            timerID: String,
-            wallMs: Int64
-        ) -> TimerCommand {
-            TimerCommand(
-                id: id,
-                deviceSequence: 1,
-                timerId: timerID,
-                taskId: nil,
-                type: type,
-                phase: .focus,
-                plannedDurationMs: 60_000,
-                occurredAt: Date(timeIntervalSince1970: TimeInterval(wallMs) / 1_000),
-                hlcWallMs: wallMs,
-                hlcCounter: 0,
-                observedElapsedMs: 10_000
-            )
-        }
-        let projected = try store.insertRemoteRecords([
-            IrohOperationRecord(
-                domain: .timer,
-                deviceId: "device-b-switch",
-                payload: .timer(command(
-                    .start,
-                    id: "command-b-switch",
-                    timerID: "timer-b0001",
-                    wallMs: 1_001_000
-                ))
-            ),
-            IrohOperationRecord(
-                domain: .timer,
-                deviceId: "device-a-reactivate",
-                payload: .timer(command(
-                    .pause,
-                    id: "command-a-reactivate",
-                    timerID: "timer-a0001",
-                    wallMs: 1_000_000
-                ))
-            ),
-        ], roomID: roomID)
-
-        #expect(projected.canonicalTimer?.id == "timer-b0001")
-        #expect(projected.history.first(where: { $0.timerId == "timer-a0001" })?.id == "history-custom")
-        let restarted = IrohRoomStore(fileURL: url, secretStore: secretStore)
-        #expect(restarted.activeRoomState?.canonicalTimer == projected.canonicalTimer)
-        #expect(restarted.activeRoomState?.history == projected.history)
-    }
-
-    @Test func canonicalProtocolFixtureDecodesIrohSelectedTaskRecords() throws {
-        let fixtureURL = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent()
-            .appendingPathComponent("Fixtures/protocol-fixtures-v1.json")
-        let data = try Data(contentsOf: fixtureURL)
-        let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
-        #expect(digest == "544fa8a8f33361e80421e1f8395223c6a1e1ff243f9583b6baee6d2a1f1112d0")
-        let fixture = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        func decodeRecord(_ record: [String: Any]) throws -> IrohOperationRecord {
-            try JSONDecoder.api.decode(
-                IrohOperationRecord.self, from: JSONSerialization.data(withJSONObject: record)
-            )
-        }
-
-        let genesisRecord = try #require(fixture["irohGenesisRecord"] as? [String: Any])
-        let genesis = try decodeRecord(genesisRecord)
-        guard case .genesis(let genesisValue) = genesis.payload else {
-            Issue.record("Expected canonical fixture genesis")
-            return
-        }
-        #expect(genesisValue.selectedTaskId == nil)
-        #expect(genesis.isValid)
-        var legacyGenesisRecord = genesisRecord
-        var legacyGenesisOperation = try #require(legacyGenesisRecord["operation"] as? [String: Any])
-        legacyGenesisOperation.removeValue(forKey: "selectedTaskId")
-        legacyGenesisRecord["operation"] = legacyGenesisOperation
-        guard case .genesis(let legacyGenesis) = try decodeRecord(legacyGenesisRecord).payload else {
-            Issue.record("Expected pre-selected-task genesis compatibility")
-            return
-        }
-        #expect(legacyGenesis.selectedTaskId == nil)
-
-        let selectedRecord = try #require(fixture["irohSelectedTaskRecord"] as? [String: Any])
-        let selected = try decodeRecord(selectedRecord)
-        guard case .selectedTask(let selectedValue) = selected.payload else {
-            Issue.record("Expected canonical fixture selected-task operation")
-            return
-        }
-        #expect(selectedValue.id == "01a0219e-0800-7006-8000-000000000006")
-        #expect(selectedValue.taskId == nil)
-        #expect(selected.isValid)
-    }
-
-    @Test func selectedTaskRecordWritesAClearedTaskAsNull() throws {
-        let localClear = IrohOperationRecord(
-            domain: .selectedTask,
-            deviceId: "device-test0001",
-            payload: .selectedTask(IrohSelectedTaskOperation(
-                id: "selected-task-operation-local-clear",
-                taskId: nil,
-                occurredAt: Date(timeIntervalSince1970: 1_000),
-                hlcWallMs: 1_000_000,
-                hlcCounter: 0
-            ))
-        )
-        let encodedClear = try #require(
-            (JSONSerialization.jsonObject(with: JSONEncoder.api.encode(localClear)) as? [String: Any])?["operation"]
-                as? [String: Any]
-        )
-        #expect(encodedClear["taskId"] is NSNull)
-    }
-
-    @Test func roomProjectionReducesSelectedTaskByHLCDeviceAndOperationAndSurvivesRestart() throws {
-        let url = temporaryURL()
-        let secretStore = MemoryIrohRoomSecretStore()
-        let secret = Data(0...31)
-        let roomID = try IrohProtocolV1.roomID(for: secret)
-        let first = try #require(FocusTask(title: "First selected task"))
-        let second = try #require(FocusTask(title: "Second selected task"))
-        let store = IrohRoomStore(fileURL: url, secretStore: secretStore)
-        _ = try store.createRecordRoom(
-            roomID: roomID,
-            roomSecret: secret,
-            name: nil,
-            returnState: .fresh(),
-            genesis: IrohGenesis(
-                canonicalTimer: nil,
-                history: [],
-                tasks: [first, second],
-                durationsMs: .defaults,
-                autoStartBreaks: false,
-                selectedTaskId: first.id.uuidString.lowercased(),
-                hlcWallMs: 1_000_000,
-                hlcCounter: 0
-            )
-        )
-        let lowerDeviceLaterID = IrohOperationRecord(
-            domain: .selectedTask,
-            deviceId: "device-a0001",
-            payload: .selectedTask(IrohSelectedTaskOperation(
-                id: "selected-task-operation-z",
-                taskId: nil,
-                occurredAt: Date(timeIntervalSince1970: 1_001),
-                hlcWallMs: 1_001_000,
-                hlcCounter: 0
-            ))
-        )
-        let higherDeviceEarlierID = IrohOperationRecord(
-            domain: .selectedTask,
-            deviceId: "device-z0001",
-            payload: .selectedTask(IrohSelectedTaskOperation(
-                id: "selected-task-operation-a",
-                taskId: second.id.uuidString.lowercased(),
-                occurredAt: Date(timeIntervalSince1970: 1_001),
-                hlcWallMs: 1_001_000,
-                hlcCounter: 0
-            ))
-        )
-        let deletion = TaskOperation(
-            id: "task-operation-delete-selected",
-            taskId: second.id.uuidString.lowercased(),
-            type: .delete,
-            title: nil,
-            occurredAt: Date(timeIntervalSince1970: 1_002),
-            hlcWallMs: 1_002_000,
-            hlcCounter: 0
-        )
-
-        let projected = try store.insertRemoteRecords([
-            higherDeviceEarlierID,
-            lowerDeviceLaterID,
-            IrohOperationRecord(domain: .task, deviceId: "device-a0001", payload: .task(deletion)),
-        ], roomID: roomID)
-
-        #expect(projected.selectedTaskID == nil)
-        #expect(!projected.tasks.contains(second))
-        #expect(projected.knownTasks.contains(second))
-        #expect(projected.hlcWallMs == 1_002_000)
-        let restarted = IrohRoomStore(fileURL: url, secretStore: secretStore)
-        #expect(restarted.activeRoomState?.selectedTaskID == nil)
-        #expect(restarted.activeRoomState?.knownTasks.contains(second) == true)
-    }
-
     @Test func roomCaptureDurablyStoresSelectedTaskOperationsIncludingClear() throws {
         let secret = Data(0...31)
         let roomID = try IrohProtocolV1.roomID(for: secret)
@@ -1031,19 +653,17 @@ struct IrohReplicationTests {
         )]
         state.legacyTimerDependencyUpgrade = true
         state.legacyUnresolvedCommandIDs = Set(state.pendingCommands.map(\.id))
-        state = try store.createRecordRoom(
+        state = try store.createRoom(
             roomID: roomID,
             roomSecret: secret,
             name: nil,
             returnState: state,
-            genesis: IrohGenesis(
+            seed: RoomLogSeed(
                 canonicalTimer: nil,
                 history: [],
                 tasks: [task],
                 durationsMs: .defaults,
-                autoStartBreaks: false,
-                hlcWallMs: 0,
-                hlcCounter: 0
+                autoStartBreaks: false
             )
         )
         #expect(state.pendingCommands.isEmpty)
@@ -1071,18 +691,9 @@ struct IrohReplicationTests {
         #expect(!selected.legacyTimerDependencyUpgrade)
         #expect(selected.legacyUnresolvedCommandIDs.isEmpty)
         #expect(store.activeReturnState?.legacyTimerDependencyUpgrade == true)
-        let records = try store.operations(
-            roomID: roomID,
-            references: [IrohInventoryReference(
-                domain: .selectedTask,
-                id: "01a0219e-0800-7006-8000-000000000006"
-            )]
-        )
-        guard case .selectedTask(let captured) = records.first?.payload else {
-            Issue.record("Expected captured selected-task operation")
-            return
-        }
-        #expect(captured.taskId == task.id.uuidString.lowercased())
+        #expect(try store.eventIDs(roomID: roomID).contains("01a0219e-0800-7006-8000-000000000006"))
+        let captured = try store.logActions(roomID: roomID).filter { $0["type"] as? String == "pref.selectedTask" }
+        #expect(captured.map { $0["taskId"] as? String } == [task.id.uuidString.lowercased()])
     }
 
     @Test @MainActor
@@ -1100,14 +711,12 @@ struct IrohReplicationTests {
             roomSecret: secret,
             name: nil,
             returnState: .fresh(),
-            genesis: IrohGenesis(
+            seed: RoomLogSeed(
                 canonicalTimer: nil,
                 history: [],
                 tasks: [task],
                 durationsMs: .defaults,
-                autoStartBreaks: false,
-                hlcWallMs: 0,
-                hlcCounter: 0
+                autoStartBreaks: false
             )
         )
         let model = try isolatedModel(
@@ -1161,14 +770,12 @@ struct IrohReplicationTests {
             roomSecret: secret,
             name: nil,
             returnState: .fresh(),
-            genesis: IrohGenesis(
+            seed: RoomLogSeed(
                 canonicalTimer: roomTimer,
                 history: [],
                 tasks: [],
                 durationsMs: .defaults,
-                autoStartBreaks: false,
-                hlcWallMs: 0,
-                hlcCounter: 0
+                autoStartBreaks: false
             )
         )
         let scheduler = RecordingAlarmScheduler()
@@ -1220,7 +827,7 @@ struct IrohReplicationTests {
             roomSecret: secret,
             name: nil,
             returnState: returnState,
-            genesis: IrohGenesis(
+            seed: RoomLogSeed(
                 canonicalTimer: roomTimer,
                 history: [TestFixtures.history(
                     id: roomTimer.id,
@@ -1230,9 +837,7 @@ struct IrohReplicationTests {
                 )],
                 tasks: [],
                 durationsMs: .defaults,
-                autoStartBreaks: false,
-                hlcWallMs: 0,
-                hlcCounter: 0
+                autoStartBreaks: false
             )
         )
         let scheduler = RecordingAlarmScheduler()
@@ -1285,7 +890,7 @@ struct IrohReplicationTests {
         let secret = Data(0...31)
         _ = try store.createRoom(
             roomID: IrohProtocolV1.roomID(for: secret), roomSecret: secret,
-            name: nil, returnState: account, genesis: emptyGenesis()
+            name: nil, returnState: account, seed: emptyGenesis()
         )
         let tokens = RecordingTokenStore(tokens: TokenPair(
             accessToken: "return-access", accessTokenExpiresAt: .distantFuture,
@@ -1352,15 +957,13 @@ struct IrohReplicationTests {
             roomSecret: secret,
             name: nil,
             returnState: returnState,
-            genesis: IrohGenesis(
+            seed: RoomLogSeed(
                 canonicalTimer: nil,
                 history: [],
                 tasks: [roomTask],
                 durationsMs: .defaults,
                 autoStartBreaks: false,
-                selectedTaskId: roomTask.id.uuidString.lowercased(),
-                hlcWallMs: 0,
-                hlcCounter: 0
+                selectedTaskId: roomTask.id.uuidString.lowercased()
             )
         )
         let model = try isolatedModel(
@@ -1425,72 +1028,6 @@ struct IrohReplicationTests {
         #expect(largest?["b"] as? Int64 == 9_007_199_254_740_991)
     }
 
-    @Test func canonicalDigestMatchesCrossClientVector() throws {
-        let recordJSON = Data(#"{"domain":"autoStart","deviceId":"device-test0001","operation":{"id":"auto-start-operation-peer0001","enabled":true,"occurredAt":"1970-01-01T00:16:40Z","hlcWallMs":1000000,"hlcCounter":0}}"#.utf8)
-        let record = try JSONSerialization.jsonObject(with: recordJSON)
-        let digest = Base64URL.encode(Data(SHA256.hash(
-            data: try JSONCanonicalizer.encodeJSONObject(record)
-        )))
-        #expect(digest == "ViRTrF---kkCpXCRyxUvXbeZSas4Iyal_dtSbi4TTzE")
-    }
-
-    @Test func timerOperationUsesCentralizedProtocolBounds() {
-        let command = validStartCommand(
-            id: "command-fourhours",
-            elapsed: -1,
-            plannedDurationMs: 14_400_000
-        )
-        let record = IrohOperationRecord(
-            domain: .timer,
-            deviceId: "device-test0001",
-            payload: .timer(command)
-        )
-
-        #expect(!command.isValid)
-        #expect(record.isValid)
-    }
-
-    @Test func autoStartRecordUsesWrapperOriginOnly() throws {
-        let operation = TestFixtures.autoStartOperation(
-            deviceID: "device-test0001",
-            enabled: true,
-            wallMs: 1_000_000
-        )
-        let record = IrohOperationRecord(
-            domain: .autoStart,
-            deviceId: operation.deviceId,
-            payload: .autoStart(IrohAutoStartOperation(operation))
-        )
-
-        let data = try JSONEncoder.api.encode(record)
-        let object = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        let encodedOperation = try #require(object["operation"] as? [String: Any])
-        #expect(object["deviceId"] as? String == operation.deviceId)
-        #expect(encodedOperation["deviceId"] == nil)
-        #expect(try JSONDecoder.api.decode(IrohOperationRecord.self, from: data) == record)
-    }
-
-    @Test func autoStartRecordAcceptsNonUUIDProtocolIdentifier() throws {
-        let operation = IrohAutoStartOperation(
-            id: "auto-start-operation-peer0001",
-            enabled: true,
-            occurredAt: Date(timeIntervalSince1970: 1_000),
-            hlcWallMs: 1_000_000,
-            hlcCounter: 0
-        )
-        let record = IrohOperationRecord(
-            domain: .autoStart,
-            deviceId: "device-test0001",
-            payload: .autoStart(operation)
-        )
-
-        #expect(record.isValid)
-        #expect(try JSONDecoder.api.decode(
-            IrohOperationRecord.self,
-            from: JSONEncoder.api.encode(record)
-        ) == record)
-    }
-
     @Test func endpointBindsListensDialsNegotiatesALPNAndCloses() async throws {
         let server = try await Endpoint.bind(options: EndpointOptions(
             preset: presetMinimal(),
@@ -1540,103 +1077,6 @@ struct IrohReplicationTests {
         _ = await connection.closed()
     }
 
-    @Test func roomStoreIsIdempotentAndPersistsImmutableConflict() throws {
-        let secret = Data(0...31)
-        let roomID = try IrohProtocolV1.roomID(for: secret)
-        let store = temporaryStore()
-        let genesis = emptyGenesis()
-        let local = PersistedTimerState.fresh()
-        _ = try store.createRecordRoom(
-            roomID: roomID,
-            roomSecret: secret,
-            name: "Test room",
-            returnState: local,
-            genesis: genesis,
-            now: TestFixtures.anchor
-        )
-        let firstCommand = validStartCommand(id: "command-test0001", elapsed: 0)
-        let first = IrohOperationRecord(
-            domain: .timer,
-            deviceId: "device-test0001",
-            payload: .timer(firstCommand)
-        )
-
-        _ = try store.insertRemoteRecords([first], roomID: roomID)
-        _ = try store.insertRemoteRecords([first], roomID: roomID)
-
-        #expect(store.activeSnapshot?.operationCount == 2)
-        let conflicting = IrohOperationRecord(
-            domain: .timer,
-            deviceId: "device-test0001",
-            payload: .timer(validStartCommand(id: firstCommand.id, elapsed: 1))
-        )
-        #expect(throws: IrohProtocolError.self) {
-            try store.insertRemoteRecords([conflicting], roomID: roomID)
-        }
-        let conflict = try #require(store.activeSnapshot?.conflict)
-        #expect(conflict.domain == .timer)
-        #expect(conflict.id == firstCommand.id)
-        #expect(conflict.localDigest != conflict.receivedDigest)
-        #expect(store.activeSnapshot?.operationCount == 2)
-    }
-
-    @Test func failedJoinCleanupPreservesImmutableConflictEvidence() throws {
-        let secret = Data(0...31)
-        let roomID = try IrohProtocolV1.roomID(for: secret)
-        let store = temporaryStore()
-        try store.prepareJoinedRoom(
-            roomID: roomID,
-            roomSecret: secret,
-            name: nil,
-            returnState: .fresh(),
-            initialPeer: IrohPeer(
-                endpointID: "endpoint-test0001",
-                endpointTicket: "endpoint-ticket-test0001",
-                deviceID: nil,
-                displayName: nil,
-                lastSeenAt: nil
-            )
-        )
-        let first = IrohOperationRecord(
-            domain: .timer,
-            deviceId: "device-test0001",
-            payload: .timer(validStartCommand(id: "command-conflict01", elapsed: 0))
-        )
-        let conflicting = IrohOperationRecord(
-            domain: .timer,
-            deviceId: "device-test0001",
-            payload: .timer(validStartCommand(id: "command-conflict01", elapsed: 1))
-        )
-        _ = try store.insertRemoteRecords([first], roomID: roomID)
-        #expect(throws: IrohProtocolError.self) {
-            try store.insertRemoteRecords([conflicting], roomID: roomID)
-        }
-
-        try store.discardUnconflictedInactiveRoom(roomID: roomID)
-
-        let conflicted = try #require(store.roomSnapshot(roomID: roomID))
-        #expect(conflicted.conflict?.id == first.id)
-        #expect(conflicted.operationCount == 1)
-
-        let cleanSecret = Data(repeating: 42, count: 32)
-        let cleanRoomID = try IrohProtocolV1.roomID(for: cleanSecret)
-        try store.prepareJoinedRoom(
-            roomID: cleanRoomID,
-            roomSecret: cleanSecret,
-            name: nil,
-            returnState: .fresh(),
-            initialPeer: IrohPeer(
-                endpointID: "endpoint-test0002",
-                endpointTicket: "endpoint-ticket-test0002",
-                deviceID: nil,
-                displayName: nil,
-                lastSeenAt: nil
-            )
-        )
-        try store.discardUnconflictedInactiveRoom(roomID: cleanRoomID)
-        #expect(store.roomSnapshot(roomID: cleanRoomID) == nil)
-    }
-
     @Test func roomSwitchRestoresIndependentWorkspaceWithoutDrainingCentralQueue() throws {
         let secret = Data(0...31)
         let roomID = try IrohProtocolV1.roomID(for: secret)
@@ -1645,14 +1085,12 @@ struct IrohReplicationTests {
         let pending = validStartCommand(id: "command-central0001", elapsed: 0)
         local.pendingCommands = [pending]
         local.localCommandDates = [pending.id: pending.occurredAt]
-        let genesis = IrohGenesis(
+        let genesis = RoomLogSeed(
             canonicalTimer: nil,
             history: [],
             tasks: [],
             durationsMs: .defaults,
-            autoStartBreaks: false,
-            hlcWallMs: 0,
-            hlcCounter: 0
+            autoStartBreaks: false
         )
 
         let roomState = try store.createRoom(
@@ -1660,7 +1098,7 @@ struct IrohReplicationTests {
             roomSecret: secret,
             name: nil,
             returnState: local,
-            genesis: genesis
+            seed: genesis
         )
         #expect(roomState.pendingCommands.isEmpty)
 
@@ -1681,7 +1119,7 @@ struct IrohReplicationTests {
             roomSecret: secret,
             name: nil,
             returnState: returnState,
-            genesis: emptyGenesis()
+            seed: emptyGenesis()
         )
         var mutatedRoomState = roomState
         let local = validStartCommand(
@@ -1696,83 +1134,6 @@ struct IrohReplicationTests {
         #expect(restored.pendingCommands == [central])
         #expect(store.activeRoomID == nil)
         #expect(try store.eventIDs(roomID: roomID) == [local.id])
-    }
-
-    @Test func roomProjectionUsesHLCDeviceAndIDInsteadOfDeviceSequence() throws {
-        let secret = Data(0...31)
-        let roomID = try IrohProtocolV1.roomID(for: secret)
-        let store = temporaryStore()
-        _ = try store.createRecordRoom(
-            roomID: roomID,
-            roomSecret: secret,
-            name: nil,
-            returnState: .fresh(),
-            genesis: emptyGenesis()
-        )
-        let laterSequenceEarlierClock = validStartCommand(
-            id: "command-earlier1",
-            sequence: 99,
-            timerID: "timer-earlier001",
-            wallMs: 1_000_000
-        )
-        let earlierSequenceLaterClock = validStartCommand(
-            id: "command-later001",
-            sequence: 1,
-            timerID: "timer-later0001",
-            wallMs: 1_000_001
-        )
-        let projected = try store.insertRemoteRecords([
-            IrohOperationRecord(
-                domain: .timer,
-                deviceId: "device-z0001",
-                payload: .timer(laterSequenceEarlierClock)
-            ),
-            IrohOperationRecord(
-                domain: .timer,
-                deviceId: "device-a0001",
-                payload: .timer(earlierSequenceLaterClock)
-            ),
-        ], roomID: roomID)
-
-        #expect(projected.canonicalTimer?.id == earlierSequenceLaterClock.timerId)
-        let projectedLastIntentDeviceID = projected.canonicalTimer?.lastIntent?.deviceId
-        #expect(projectedLastIntentDeviceID == "device-a0001")
-    }
-
-    @Test func roomProjectionPersistsStartAndFinish() throws {
-        let secret = Data(0...31)
-        let roomID = try IrohProtocolV1.roomID(for: secret)
-        let store = temporaryStore()
-        _ = try store.createRecordRoom(
-            roomID: roomID,
-            roomSecret: secret,
-            name: nil,
-            returnState: .fresh(),
-            genesis: emptyGenesis()
-        )
-        let start = validStartCommand(id: "command-start001", sequence: 1)
-        let finish = TimerCommand(
-            id: "command-finish01",
-            deviceSequence: 2,
-            timerId: start.timerId,
-            taskId: nil,
-            type: .finish,
-            phase: .focus,
-            plannedDurationMs: start.plannedDurationMs,
-            occurredAt: Date(timeIntervalSince1970: 1_001),
-            hlcWallMs: 1_001_000,
-            hlcCounter: 0,
-            observedElapsedMs: start.plannedDurationMs
-        )
-
-        let projected = try store.insertRemoteRecords([
-            IrohOperationRecord(domain: .timer, deviceId: "device-test0001", payload: .timer(start)),
-            IrohOperationRecord(domain: .timer, deviceId: "device-test0001", payload: .timer(finish)),
-        ], roomID: roomID)
-
-        #expect(projected.canonicalTimer?.status == .completed)
-        #expect(projected.history.first?.completedAt == finish.occurredAt)
-        #expect(projected.history.first?.endedAt == finish.occurredAt)
     }
 
     @Test(arguments: [CommandType.cancel, .finish])
@@ -1797,14 +1158,12 @@ struct IrohReplicationTests {
             completedAt: terminalType == .finish ? endedAt : nil,
             endedAt: endedAt
         )
-        let genesis = IrohGenesis(
+        let genesis = RoomLogSeed(
             canonicalTimer: nil,
             history: [history],
             tasks: [],
             durationsMs: .defaults,
-            autoStartBreaks: false,
-            hlcWallMs: 0,
-            hlcCounter: 0
+            autoStartBreaks: false
         )
         let store = IrohRoomStore(fileURL: url, secretStore: secretStore)
 
@@ -1813,7 +1172,7 @@ struct IrohReplicationTests {
             roomSecret: secret,
             name: nil,
             returnState: .fresh(),
-            genesis: genesis
+            seed: genesis
         )
 
         // Core fills a genesis row stored without `elapsedMs` by its old-row
@@ -1867,14 +1226,12 @@ struct IrohReplicationTests {
             completedAt: terminalType == .finish ? endedAt : nil,
             endedAt: endedAt
         )
-        let genesis = IrohGenesis(
+        let genesis = RoomLogSeed(
             canonicalTimer: terminal,
             history: [history],
             tasks: [],
             durationsMs: .defaults,
-            autoStartBreaks: false,
-            hlcWallMs: 0,
-            hlcCounter: 0
+            autoStartBreaks: false
         )
         let store = IrohRoomStore(fileURL: url, secretStore: secretStore)
 
@@ -1883,7 +1240,7 @@ struct IrohReplicationTests {
             roomSecret: secret,
             name: nil,
             returnState: .fresh(),
-            genesis: genesis
+            seed: genesis
         )
 
         // Core 0.56.0 pairs this pre-field row with the terminal timer and
@@ -1908,7 +1265,7 @@ struct IrohReplicationTests {
     /// room is never created.
     @Test @MainActor
     func roomCreationFromAnOffsetAccountKeepsTheTerminalPairInOneClock() async throws {
-        let suiteName = "PomodoroughTests.IrohGenesisClock.\(UUID().uuidString)"
+        let suiteName = "PomodoroughTests.RoomLogSeedClock.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suiteName))
         defer { defaults.removePersistentDomain(forName: suiteName) }
         let url = temporaryURL()
@@ -1938,11 +1295,10 @@ struct IrohReplicationTests {
         #expect(restarted.history.map(\.timerId) == [timer.id])
     }
 
-    /// A pre-0.56 room genesis can hold a terminal timer whose anchorAt was
-    /// shifted to the physical clock while its row kept trusted time. Core
-    /// 0.56 rejects that pair, so the client drops the timer and the room
-    /// still projects and syncs.
-    @Test func roomGenesisWithAShiftedTerminalAnchorStillProjects() throws {
+    /// A workspace saved before 0.56 can hold a terminal timer whose anchorAt
+    /// was shifted to the physical clock while its row kept trusted time. The
+    /// room still starts from it and keeps the one row.
+    @Test func roomStartsFromATimerWithAShiftedTerminalAnchor() throws {
         let url = temporaryURL()
         let secretStore = MemoryIrohRoomSecretStore()
         let secret = Data(0...31)
@@ -1957,21 +1313,21 @@ struct IrohReplicationTests {
             )
         )
         let row = TestFixtures.history(id: "genesis-shifted-timer", durationMs: 60_000, date: completedAt)
-        let genesis = IrohGenesis(
+        let genesis = RoomLogSeed(
             canonicalTimer: shifted, history: [row], tasks: [], durationsMs: .defaults,
-            autoStartBreaks: false, hlcWallMs: 0, hlcCounter: 0
+            autoStartBreaks: false
         )
         let store = IrohRoomStore(fileURL: url, secretStore: secretStore)
 
         let projected = try store.createRoom(
-            roomID: roomID, roomSecret: secret, name: nil, returnState: .fresh(), genesis: genesis
+            roomID: roomID, roomSecret: secret, name: nil, returnState: .fresh(), seed: genesis
         )
 
-        #expect(projected.canonicalTimer == nil)
+        #expect(projected.canonicalTimer?.status == .completed)
         #expect(projected.history.map(\.id) == [row.id])
         #expect(projected.history.first?.completedAt == completedAt)
         let restarted = IrohRoomStore(fileURL: url, secretStore: secretStore)
-        #expect(restarted.activeRoomState?.canonicalTimer == nil)
+        #expect(restarted.activeRoomState?.canonicalTimer?.id == shifted.id)
         #expect(restarted.activeRoomState?.history.map(\.id) == [row.id])
     }
 
@@ -2066,289 +1422,6 @@ struct IrohReplicationTests {
         )).description
     }
 
-    /// A room record renames the task of a terminal genesis timer. Core
-    /// carries the rename into the timer and its row; the room keeps both.
-    @Test func roomRenameCarriesTheTerminalGenesisTimerTask() throws {
-        let url = temporaryURL()
-        let secretStore = MemoryIrohRoomSecretStore()
-        let secret = Data(0...31)
-        let roomID = try IrohProtocolV1.roomID(for: secret)
-        let old = try #require(FocusTask(title: "Old title"))
-        let renamed = try #require(FocusTask(title: "New title"))
-        let oldID = old.id.uuidString.lowercased()
-        let newID = renamed.id.uuidString.lowercased()
-        let endedAt = Date(timeIntervalSince1970: 1_001)
-        let terminal = CanonicalTimer(
-            id: "timer-genesis-renamed",
-            taskId: oldID,
-            phase: .focus,
-            status: .cancelled,
-            plannedDurationMs: 60_000,
-            elapsedAtAnchorMs: 10_000,
-            anchorAt: endedAt,
-            startedByDeviceId: "device-test0001",
-            lastIntent: TimerIntent(type: .cancel, commandId: "command-genesis-renamed", occurredAt: endedAt, deviceId: nil)
-        )
-        let store = IrohRoomStore(fileURL: url, secretStore: secretStore)
-        _ = try store.createRecordRoom(
-            roomID: roomID,
-            roomSecret: secret,
-            name: nil,
-            returnState: .fresh(),
-            genesis: IrohGenesis(
-                canonicalTimer: terminal,
-                history: [HistoryItem(
-                    id: "history-genesis-renamed",
-                    timerId: terminal.id,
-                    commandId: "command-genesis-renamed",
-                    taskId: oldID,
-                    phase: .focus,
-                    status: "cancelled",
-                    plannedDurationMs: 60_000,
-                    completedAt: nil,
-                    endedAt: endedAt
-                )],
-                tasks: [old],
-                durationsMs: .defaults,
-                autoStartBreaks: false,
-                hlcWallMs: 1_000_000,
-                hlcCounter: 0
-            )
-        )
-        // Core's rename plan: the new identity's upsert, then the rename.
-        let operations = [
-            (TaskOperationType.upsert, newID, "task-operation-renamed-upsert", Int64(0)),
-            (.rename, oldID, "task-operation-renamed-rename", 1),
-        ].map { type, taskID, operationID, counter in
-            IrohOperationRecord(domain: .task, deviceId: "device-a0001", payload: .task(TaskOperation(
-                id: operationID,
-                taskId: taskID,
-                type: type,
-                title: renamed.title,
-                occurredAt: Date(timeIntervalSince1970: 1_002),
-                hlcWallMs: 1_002_000,
-                hlcCounter: counter
-            )))
-        }
-
-        let projected = try store.insertRemoteRecords(operations, roomID: roomID)
-
-        #expect(projected.tasks == [renamed])
-        #expect(projected.canonicalTimer?.taskId == newID, "Core carries the rename into the timer")
-        #expect(projected.canonicalTimer?.elapsedAtAnchorMs == 10_000)
-        #expect(projected.history.map(\.taskId) == [newID])
-        #expect(projected.history.map(\.elapsedMs) == [10_000])
-        let restarted = IrohRoomStore(fileURL: url, secretStore: secretStore)
-        #expect(restarted.activeRoomState?.canonicalTimer?.taskId == newID)
-        #expect(restarted.activeRoomState?.history.map(\.taskId) == [newID])
-    }
-
-    @Test(arguments: [CommandType.cancel, .finish])
-    func roomProjectionDoesNotRestoreFinalClearedTerminalTimerAfterRestart(
-        _ terminalType: CommandType
-    ) throws {
-        let url = temporaryURL()
-        let secretStore = MemoryIrohRoomSecretStore()
-        let secret = Data(0...31)
-        let roomID = try IrohProtocolV1.roomID(for: secret)
-        let store = IrohRoomStore(fileURL: url, secretStore: secretStore)
-        _ = try store.createRecordRoom(
-            roomID: roomID,
-            roomSecret: secret,
-            name: nil,
-            returnState: .fresh(),
-            genesis: emptyGenesis()
-        )
-        let timerID = "timer-cleared-\(terminalType.rawValue)"
-        let start = validStartCommand(
-            id: "command-start-\(terminalType.rawValue)",
-            sequence: 1,
-            timerID: timerID
-        )
-        let terminalElapsedMs: Int64 = terminalType == .finish ? 60_000 : 10_000
-        let terminal = TimerCommand(
-            id: "command-terminal-\(terminalType.rawValue)",
-            deviceSequence: 2,
-            timerId: timerID,
-            taskId: nil,
-            type: terminalType,
-            phase: .focus,
-            plannedDurationMs: 60_000,
-            occurredAt: Date(timeIntervalSince1970: 1_001),
-            hlcWallMs: 1_001_000,
-            hlcCounter: 0,
-            observedElapsedMs: terminalElapsedMs
-        )
-        let clear = TimerCommand(
-            id: "command-clear-\(terminalType.rawValue)",
-            deviceSequence: 3,
-            timerId: timerID,
-            taskId: nil,
-            type: .clear,
-            phase: .focus,
-            plannedDurationMs: 60_000,
-            occurredAt: Date(timeIntervalSince1970: 1_002),
-            hlcWallMs: 1_002_000,
-            hlcCounter: 0,
-            observedElapsedMs: terminalElapsedMs
-        )
-
-        let projected = try store.insertRemoteRecords([
-            IrohOperationRecord(domain: .timer, deviceId: "device-test0001", payload: .timer(start)),
-            IrohOperationRecord(domain: .timer, deviceId: "device-test0001", payload: .timer(terminal)),
-            IrohOperationRecord(domain: .timer, deviceId: "device-test0001", payload: .timer(clear)),
-        ], roomID: roomID)
-
-        #expect(projected.canonicalTimer == nil)
-        #expect(projected.history.count == 1)
-        #expect(projected.history.first?.commandId == terminal.id)
-        #expect(projected.history.first?.status == (terminalType == .finish ? "completed" : "cancelled"))
-
-        let restarted = IrohRoomStore(fileURL: url, secretStore: secretStore)
-        #expect(restarted.activeRoomState?.canonicalTimer == nil)
-        #expect(restarted.activeRoomState?.history == projected.history)
-    }
-
-    @Test(arguments: [false, true])
-    func roomProjectionUsesLastAppliedTimerCommandUnderClockSkew(
-        _ clearsNewestTimer: Bool
-    ) throws {
-        let secret = Data(0...31)
-        let roomID = try IrohProtocolV1.roomID(for: secret)
-        let store = temporaryStore(now: { Date(timeIntervalSince1970: 1_300) })
-        _ = try store.createRecordRoom(
-            roomID: roomID,
-            roomSecret: secret,
-            name: nil,
-            returnState: .fresh(),
-            genesis: emptyGenesis()
-        )
-        let olderStart = validStartCommand(
-            id: "command-skew-start-older",
-            sequence: 1,
-            timerID: "timer-skew-older",
-            wallMs: 1_000_000
-        )
-        let olderFinish = TimerCommand(
-            id: "command-skew-finish-older",
-            deviceSequence: 2,
-            timerId: olderStart.timerId,
-            taskId: nil,
-            type: .finish,
-            phase: .focus,
-            plannedDurationMs: 60_000,
-            occurredAt: Date(timeIntervalSince1970: 1_250),
-            hlcWallMs: 1_001_000,
-            hlcCounter: 0,
-            observedElapsedMs: 60_000
-        )
-        let newestStart = validStartCommand(
-            id: "command-skew-start-newest",
-            sequence: 3,
-            timerID: "timer-skew-newest",
-            wallMs: 1_002_000
-        )
-        let newestFinish = TimerCommand(
-            id: "command-skew-finish-newest",
-            deviceSequence: 4,
-            timerId: newestStart.timerId,
-            taskId: nil,
-            type: .finish,
-            phase: .focus,
-            plannedDurationMs: 60_000,
-            occurredAt: Date(timeIntervalSince1970: 1_003),
-            hlcWallMs: 1_003_000,
-            hlcCounter: 0,
-            observedElapsedMs: 60_000
-        )
-        let clear = TimerCommand(
-            id: "command-skew-clear-newest",
-            deviceSequence: 5,
-            timerId: newestStart.timerId,
-            taskId: nil,
-            type: .clear,
-            phase: .focus,
-            plannedDurationMs: 60_000,
-            occurredAt: Date(timeIntervalSince1970: 1_004),
-            hlcWallMs: 1_004_000,
-            hlcCounter: 0,
-            observedElapsedMs: 60_000
-        )
-        var records = [olderStart, olderFinish, newestStart, newestFinish].map {
-            IrohOperationRecord(domain: .timer, deviceId: "device-test0001", payload: .timer($0))
-        }
-        if clearsNewestTimer {
-            records.append(
-                IrohOperationRecord(
-                    domain: .timer,
-                    deviceId: "device-test0001",
-                    payload: .timer(clear)
-                )
-            )
-        }
-
-        let projected = try store.insertRemoteRecords(records, roomID: roomID)
-
-        if clearsNewestTimer {
-            #expect(projected.canonicalTimer == nil)
-        } else {
-            #expect(projected.canonicalTimer?.id == newestStart.timerId)
-            #expect(projected.canonicalTimer?.lastIntent?.commandId == newestFinish.id)
-        }
-    }
-
-    @Test(arguments: [CommandType.cancel, .finish])
-    func roomProjectionRetainsNonClearedTerminalTimerAfterRestart(
-        _ terminalType: CommandType
-    ) throws {
-        let url = temporaryURL()
-        let secretStore = MemoryIrohRoomSecretStore()
-        let secret = Data(0...31)
-        let roomID = try IrohProtocolV1.roomID(for: secret)
-        let store = IrohRoomStore(fileURL: url, secretStore: secretStore)
-        _ = try store.createRecordRoom(
-            roomID: roomID,
-            roomSecret: secret,
-            name: nil,
-            returnState: .fresh(),
-            genesis: emptyGenesis()
-        )
-        let timerID = "timer-terminal-\(terminalType.rawValue)"
-        let start = validStartCommand(
-            id: "command-start-only-\(terminalType.rawValue)",
-            sequence: 1,
-            timerID: timerID
-        )
-        let terminal = TimerCommand(
-            id: "command-terminal-only-\(terminalType.rawValue)",
-            deviceSequence: 2,
-            timerId: timerID,
-            taskId: nil,
-            type: terminalType,
-            phase: .focus,
-            plannedDurationMs: 60_000,
-            occurredAt: Date(timeIntervalSince1970: 1_001),
-            hlcWallMs: 1_001_000,
-            hlcCounter: 0,
-            observedElapsedMs: terminalType == .finish ? 60_000 : 10_000
-        )
-
-        let projected = try store.insertRemoteRecords([
-            IrohOperationRecord(domain: .timer, deviceId: "device-test0001", payload: .timer(start)),
-            IrohOperationRecord(domain: .timer, deviceId: "device-test0001", payload: .timer(terminal)),
-        ], roomID: roomID)
-        let expectedStatus: CanonicalTimer.Status = terminalType == .finish ? .completed : .cancelled
-
-        #expect(projected.canonicalTimer?.id == timerID)
-        #expect(projected.canonicalTimer?.status == expectedStatus)
-        #expect(projected.canonicalTimer?.lastIntent?.commandId == terminal.id)
-        #expect(projected.history.first?.commandId == terminal.id)
-
-        let restarted = IrohRoomStore(fileURL: url, secretStore: secretStore)
-        #expect(restarted.activeRoomState?.canonicalTimer == projected.canonicalTimer)
-        #expect(restarted.activeRoomState?.history == projected.history)
-    }
-
     @Test @MainActor
     func incomingPeerFirstFocusCompletionAdvancesDefaultSelectionToShortBreak() throws {
         let fixture = try incomingPeerCompletionFixture(
@@ -2439,14 +1512,12 @@ struct IrohReplicationTests {
             roomSecret: secret,
             name: nil,
             returnState: state,
-            genesis: IrohGenesis(
+            seed: RoomLogSeed(
                 canonicalTimer: timer,
                 history: [],
                 tasks: [],
                 durationsMs: .defaults,
-                autoStartBreaks: true,
-                hlcWallMs: 0,
-                hlcCounter: 0
+                autoStartBreaks: true
             )
         )
         let scheduler = RecordingAlarmScheduler()
@@ -2509,14 +1580,12 @@ struct IrohReplicationTests {
             roomSecret: secret,
             name: nil,
             returnState: state,
-            genesis: IrohGenesis(
+            seed: RoomLogSeed(
                 canonicalTimer: timer,
                 history: [],
                 tasks: [],
                 durationsMs: .defaults,
-                autoStartBreaks: false,
-                hlcWallMs: 0,
-                hlcCounter: 0
+                autoStartBreaks: false
             )
         )
         let model = try isolatedModel(
@@ -2535,29 +1604,6 @@ struct IrohReplicationTests {
         #expect(try store.logActions(roomID: roomID).allSatisfy { $0["type"] as? String != "timer.start" })
     }
 
-    @Test func roomProjectionAcceptsFourHourTimerOperation() throws {
-        let secret = Data(0...31)
-        let roomID = try IrohProtocolV1.roomID(for: secret)
-        let store = temporaryStore()
-        _ = try store.createRecordRoom(
-            roomID: roomID,
-            roomSecret: secret,
-            name: nil,
-            returnState: .fresh(),
-            genesis: emptyGenesis()
-        )
-        let start = validStartCommand(
-            id: "command-fourhours",
-            plannedDurationMs: 14_400_000
-        )
-
-        let projected = try store.insertRemoteRecords([
-            IrohOperationRecord(domain: .timer, deviceId: "device-test0001", payload: .timer(start)),
-        ], roomID: roomID)
-
-        #expect(projected.canonicalTimer?.plannedDurationMs == 14_400_000)
-    }
-
     @Test func roomProjectionUsesServerTaskAndHistoryOrdering() throws {
         let earlier = TestFixtures.anchor
         let later = earlier.addingTimeInterval(60)
@@ -2571,7 +1617,7 @@ struct IrohReplicationTests {
             roomSecret: secret,
             name: nil,
             returnState: .fresh(),
-            genesis: IrohGenesis(
+            seed: RoomLogSeed(
                 canonicalTimer: nil,
                 history: [
                     HistoryItem(
@@ -2610,9 +1656,7 @@ struct IrohReplicationTests {
                 ],
                 tasks: [accentedTask, zTask],
                 durationsMs: .defaults,
-                autoStartBreaks: false,
-                hlcWallMs: 0,
-                hlcCounter: 0
+                autoStartBreaks: false
             )
         )
 
@@ -2641,7 +1685,7 @@ struct IrohReplicationTests {
                 roomSecret: secret,
                 name: nil,
                 returnState: .fresh(),
-                genesis: emptyGenesis()
+                seed: emptyGenesis()
             )
         }
         #expect(store.activeRoomID == nil)
@@ -2651,7 +1695,7 @@ struct IrohReplicationTests {
         try FileManager.default.createDirectory(at: parentFile, withIntermediateDirectories: false)
         _ = try store.createRoom(
             roomID: roomID, roomSecret: secret, name: nil,
-            returnState: .fresh(), genesis: emptyGenesis()
+            returnState: .fresh(), seed: emptyGenesis()
         )
         #expect(store.activeRoomID == roomID)
     }
@@ -2721,7 +1765,7 @@ struct IrohReplicationTests {
             roomSecret: secret,
             name: nil,
             returnState: .fresh(),
-            genesis: emptyGenesis()
+            seed: emptyGenesis()
         )
 
         var object = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
@@ -2754,7 +1798,7 @@ struct IrohReplicationTests {
             roomSecret: secret,
             name: nil,
             returnState: .fresh(),
-            genesis: emptyGenesis()
+            seed: emptyGenesis()
         )
 
         let unavailable = IrohRoomStore(fileURL: url, secretStore: MemoryIrohRoomSecretStore())
@@ -2767,7 +1811,7 @@ struct IrohReplicationTests {
                 roomSecret: Data(repeating: 42, count: 32),
                 name: nil,
                 returnState: .fresh(),
-                genesis: emptyGenesis()
+                seed: emptyGenesis()
             )
         }
     }
@@ -2827,9 +1871,9 @@ struct IrohReplicationTests {
             _ = try store.createRoom(
                 roomID: roomID, roomSecret: secret, name: "Durable room",
                 returnState: .fresh(),
-                genesis: IrohGenesis(
+                seed: RoomLogSeed(
                     canonicalTimer: nil, history: [], tasks: [], durationsMs: .defaults,
-                    autoStartBreaks: false, hlcWallMs: 0, hlcCounter: 0
+                    autoStartBreaks: false
                 )
             )
         }
@@ -2889,41 +1933,27 @@ struct IrohReplicationTests {
         let secret = Data(0...31)
         let roomID = try IrohProtocolV1.roomID(for: secret)
         let store = temporaryStore()
-        _ = try store.createRecordRoom(
+        let startedAt = TestFixtures.anchor.addingTimeInterval(30)
+        let finishedAt = TestFixtures.anchor.addingTimeInterval(60)
+        _ = try store.createRoom(
             roomID: roomID,
             roomSecret: secret,
             name: nil,
             returnState: state,
-            genesis: IrohGenesis(
+            seed: RoomLogSeed(
                 canonicalTimer: timer,
                 history: priorHistory,
                 tasks: [],
                 durationsMs: .defaults,
-                autoStartBreaks: false,
-                hlcWallMs: 0,
-                hlcCounter: 0
-            )
+                autoStartBreaks: false
+            ),
+            now: startedAt
         )
-        let finish = TimerCommand(
-            id: "command-peer-finish",
-            deviceSequence: 1,
-            timerId: timerID,
-            taskId: nil,
-            type: .finish,
-            phase: phase,
-            plannedDurationMs: 60_000,
-            occurredAt: TestFixtures.anchor.addingTimeInterval(60),
-            hlcWallMs: 1_060_000,
-            hlcCounter: 0,
-            observedElapsedMs: 60_000
-        )
-        _ = try store.insertRemoteRecords([
-            IrohOperationRecord(
-                domain: .timer,
-                deviceId: "device-peer0001",
-                payload: .timer(finish)
-            )
-        ], roomID: roomID)
+        let peer = try LogRoom("device-peer0001", now: { startedAt })
+        defer { peer.remove() }
+        try peer.store.pullRoomLog(from: store, roomID: roomID, core: peer.core, at: startedAt)
+        try peer.record(["type": "timer.finish", "timerId": timerID], at: finishedAt)
+        try store.pullRoomLog(from: peer, at: finishedAt)
         let model = try isolatedModel(
             api: stubAPI(suiteName),
             defaults: defaults,
@@ -2957,15 +1987,13 @@ struct IrohReplicationTests {
         )
     }
 
-    private func emptyGenesis() -> IrohGenesis {
-        IrohGenesis(
+    private func emptyGenesis() -> RoomLogSeed {
+        RoomLogSeed(
             canonicalTimer: nil,
             history: [],
             tasks: [],
             durationsMs: .defaults,
-            autoStartBreaks: false,
-            hlcWallMs: 0,
-            hlcCounter: 0
+            autoStartBreaks: false
         )
     }
 
@@ -3010,6 +2038,5 @@ private actor GenesisClockRoomService: RoomReplicationServing {
     func stop() async {}
     func currentEndpointTicket() async throws -> String { ticket }
     func syncNow() async {}
-    func markConflict(roomID: String?) async {}
     func join(invite: IrohRoomInvite) async throws {}
 }

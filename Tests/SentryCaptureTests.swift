@@ -531,7 +531,7 @@ struct SentryCaptureTests {
             roomSecret: secret,
             name: "Secret Start Room",
             returnState: local,
-            genesis: sentryRoomGenesis(from: local)
+            seed: sentryRoomGenesis(from: local)
         )
         await fixture.service.setStartError(SentryRoomServiceError.endpointUnavailable)
         let roomState = try #require(fixture.store.activeRoomState)
@@ -1044,8 +1044,8 @@ struct SentryCaptureTests {
         base.irohLegacyTaskMigration = IrohLegacyTaskMigration(roomID: roomID, source: source, state: base)
         let store = IrohRoomStore(fileURL: dir.appendingPathComponent("rooms.json"),
             secretStore: MemoryIrohRoomSecretStore())
-        _ = try store.createRecordRoom(roomID: roomID, roomSecret: secret, name: "Secret Room",
-            returnState: base, genesis: sentryEmptyGenesis())
+        _ = try store.createRoom(roomID: roomID, roomSecret: secret, name: "Secret Room",
+            returnState: base, seed: sentryEmptyGenesis())
         // Capture the receipt-bearing local state into the room: roomState
         // gains the receipt and op1 is committed, so the later extra op2 is
         // the only missing record when the coordinator re-checks.
@@ -1358,7 +1358,7 @@ struct SentryCaptureTests {
         local.deviceId = "device-sentry-invite"
         _ = try fixture.store.createRoom(
             roomID: roomID, roomSecret: secret, name: "Secret Invite Room",
-            returnState: local, genesis: sentryRoomGenesis(from: local)
+            returnState: local, seed: sentryRoomGenesis(from: local)
         )
         let roomState = try #require(fixture.store.activeRoomState)
         fixture.workspace.value = sentryRoomWorkspace(from: roomState)
@@ -1642,7 +1642,7 @@ struct SentryCaptureTests {
         let secret = Data(repeating: 9, count: 32)
         let roomID = try IrohProtocolV1.roomID(for: secret)
         let store = IrohRoomStore(fileURL: dir.appendingPathComponent("rooms.json"), secretStore: MemoryIrohRoomSecretStore())
-        _ = try store.createRoom(roomID: roomID, roomSecret: secret, name: nil, returnState: .fresh(), genesis: sentryEmptyGenesis())
+        _ = try store.createRoom(roomID: roomID, roomSecret: secret, name: nil, returnState: .fresh(), seed: sentryEmptyGenesis())
         try store.upsertPeer(IrohPeer(endpointID: "peer-bad-0001", endpointTicket: "not-a-ticket", deviceID: nil, displayName: nil, lastSeenAt: nil), roomID: roomID)
         try store.upsertPeer(IrohPeer(endpointID: "peer-bad-0002", endpointTicket: "not-a-ticket", deviceID: nil, displayName: nil, lastSeenAt: nil), roomID: roomID)
         let context = IrohServiceContext(roomID: roomID, roomSecret: secret, displayName: nil)
@@ -1746,26 +1746,6 @@ struct SentryCaptureTests {
         #expect(CoreProjectionOutput.projectedTasksByID([first, renamed]) == nil)
     }
 
-    @Test
-    func duplicateGenesisTaskIDsReject() throws {
-        let first = try duplicateIDTask(title: "First task")
-        let second = try duplicateIDTask(title: "Second task")
-        let distinct = try IrohRoomProjection.knownTasksByID([first, second])
-        #expect(distinct.count == 2)
-        #expect(distinct[first.id]?.title == "First task")
-        #expect(try IrohRoomProjection.knownTasksByID([first]).count == 1)
-        #expect(try IrohRoomProjection.knownTasksByID([]).isEmpty)
-        let renamed = try duplicateIDTask(id: first.id, title: "Renamed task")
-        do {
-            _ = try IrohRoomProjection.knownTasksByID([first, renamed])
-            Issue.record("Duplicate genesis task IDs must reject")
-        } catch IrohProtocolError.invalidMessage(let reason) {
-            #expect(reason.contains("duplicate"))
-        } catch {
-            Issue.record("Duplicate genesis IDs must throw invalidMessage, got \(error)")
-        }
-    }
-
     private func duplicateIDTask(id: UUID = UUID(), title: String) throws -> FocusTask {
         let payload = ["id": id.uuidString.lowercased(), "title": title]
         let data = try JSONEncoder.api.encode(payload)
@@ -1844,7 +1824,7 @@ struct SentryCaptureTests {
         local.deviceId = "device-sentry-join-active"
         _ = try fixture.store.createRoom(
             roomID: roomID, roomSecret: secret, name: "Secret Active",
-            returnState: local, genesis: sentryRoomGenesis(from: local)
+            returnState: local, seed: sentryRoomGenesis(from: local)
         )
         let roomState = try #require(fixture.store.activeRoomState)
         fixture.workspace.value = sentryRoomWorkspace(from: roomState)
@@ -1872,7 +1852,7 @@ struct SentryCaptureTests {
         local.deviceId = "device-sentry-join-second"
         _ = try fixture.store.createRoom(
             roomID: roomA, roomSecret: secretA, name: "Secret Room A",
-            returnState: local, genesis: sentryRoomGenesis(from: local)
+            returnState: local, seed: sentryRoomGenesis(from: local)
         )
         let roomState = try #require(fixture.store.activeRoomState)
         fixture.workspace.value = sentryRoomWorkspace(from: roomState)
@@ -1929,7 +1909,7 @@ struct SentryCaptureTests {
         let setup = IrohRoomStore(fileURL: fileURL, secretStore: secrets)
         _ = try setup.createRoom(
             roomID: roomID, roomSecret: secret, name: "Secret Room",
-            returnState: .fresh(), genesis: sentryEmptyGenesis()
+            returnState: .fresh(), seed: sentryEmptyGenesis()
         )
         let changedSource = Data("receipt-source-changed".utf8)
         var saved = try JSONDecoder.api.decode(IrohReplicationState.self, from: Data(contentsOf: fileURL))
@@ -2021,9 +2001,9 @@ struct SentryCaptureTests {
         return try JSONSerialization.data(withJSONObject: dict)
     }
 
-    private func sentryEmptyGenesis() -> IrohGenesis {
-        IrohGenesis(canonicalTimer: nil, history: [], tasks: [], durationsMs: .defaults,
-            autoStartBreaks: false, hlcWallMs: 0, hlcCounter: 0)
+    private func sentryEmptyGenesis() -> RoomLogSeed {
+        RoomLogSeed(canonicalTimer: nil, history: [], tasks: [], durationsMs: .defaults,
+            autoStartBreaks: false)
     }
 
     // AP29: compact room fixture mirroring RoomReplicationControllerTests so
@@ -2083,19 +2063,17 @@ struct SentryCaptureTests {
     }
 
     private func sentryRoomWorkspace(from state: PersistedTimerState) -> RoomReplicationWorkspaceSnapshot {
-        RoomReplicationWorkspaceSnapshot(state: state, genesis: sentryRoomGenesis(from: state))
+        RoomReplicationWorkspaceSnapshot(state: state, seed: sentryRoomGenesis(from: state))
     }
 
-    private func sentryRoomGenesis(from state: PersistedTimerState) -> IrohGenesis {
-        IrohGenesis(
+    private func sentryRoomGenesis(from state: PersistedTimerState) -> RoomLogSeed {
+        RoomLogSeed(
             canonicalTimer: state.canonicalTimer,
             history: state.history,
             tasks: state.tasks,
             durationsMs: state.settings.durationsMs,
             autoStartBreaks: state.autoStartBreaks,
-            selectedTaskId: state.selectedTaskID?.uuidString.lowercased(),
-            hlcWallMs: state.hlcWallMs,
-            hlcCounter: state.hlcCounter
+            selectedTaskId: state.selectedTaskID?.uuidString.lowercased()
         )
     }
 }
@@ -2129,7 +2107,6 @@ private actor SentryRoomServiceStub: RoomReplicationServing {
         return "endpoint-ticket"
     }
     func syncNow() async {}
-    func markConflict(roomID: String?) async {}
     func join(invite: IrohRoomInvite) async throws {}
 }
 

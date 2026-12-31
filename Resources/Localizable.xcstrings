@@ -791,28 +791,6 @@
         }
       }
     },
-    "%lld records": {
-      "localizations": {
-        "en": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld record"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld records"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "%lld runs": {
       "localizations": {
         "en": {
@@ -1952,16 +1930,6 @@
         }
       }
     },
-    "Create a replacement room above to repair this conflict before joining another room.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Create a replacement room above to repair this conflict before joining another room."
-          }
-        }
-      }
-    },
     "Create another room": {
       "localizations": {
         "en": {
@@ -1998,16 +1966,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Create or join an Iroh room before selecting Iroh mode."
-          }
-        }
-      }
-    },
-    "Create replacement room": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Create replacement room"
           }
         }
       }
@@ -2716,16 +2674,6 @@
         }
       }
     },
-    "Immutable-ID conflict. Iroh sync is stopped; rotate to a new room to repair.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Immutable-ID conflict. Iroh sync is stopped; rotate to a new room to repair."
-          }
-        }
-      }
-    },
     "In sync": {
       "localizations": {
         "en": {
@@ -2876,12 +2824,12 @@
         }
       }
     },
-    "Joining saves your current workspace, downloads the room's fixed genesis and operations, then switches views. Leaving restores your previous workspace unchanged.": {
+    "Joining saves your current workspace, downloads the room's tasks and sessions, then switches views. Leaving restores your previous workspace unchanged.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Joining saves your current workspace, downloads the room's fixed genesis and operations, then switches views. Leaving restores your previous workspace unchanged."
+            "value": "Joining saves your current workspace, downloads the room's tasks and sessions, then switches views. Leaving restores your previous workspace unchanged."
           }
         }
       }
@@ -4319,16 +4267,6 @@
         }
       }
     },
-    "Repair required": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Repair required"
-          }
-        }
-      }
-    },
     "Repeat focus": {
       "localizations": {
         "en": {
@@ -4355,16 +4293,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Replace this device's timer, history, tasks, settings, and queued changes with account data."
-          }
-        }
-      }
-    },
-    "Replacement room name (optional)": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Replacement room name (optional)"
           }
         }
       }
@@ -4559,32 +4487,12 @@
         }
       }
     },
-    "Room repair needed": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Room repair needed"
-          }
-        }
-      }
-    },
     "Room secret cleanup failed: %@": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Room secret cleanup failed: %@"
-          }
-        }
-      }
-    },
-    "Rotating room": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Rotating room"
           }
         }
       }

@@ -275,25 +275,6 @@ private extension sockaddr_in {
     }
 }
 
-@Suite("Iroh service negative integration")
-@MainActor
-struct IrohServiceNegativeIntegrationCoverageTests {
-    @Test func conflictCancellationIgnoresStaleRoomsThenQuarantinesCurrentRoom() async throws {
-        let fixture = try IrohServiceFixture()
-        let ticket = try await fixture.service.start(fixture.context)
-
-        await fixture.service.markConflict(roomID: nil)
-        await fixture.service.markConflict(roomID: "stale-room")
-        #expect(try await fixture.service.currentEndpointTicket() == ticket)
-
-        await fixture.service.markConflict(roomID: fixture.context.roomID)
-        #expect(fixture.statuses.last == .conflict)
-        await #expect(throws: IrohProtocolError.self) {
-            try await fixture.service.currentEndpointTicket()
-        }
-    }
-}
-
 @MainActor
 private final class IrohServiceFixture {
     let context: IrohServiceContext
@@ -309,12 +290,12 @@ private final class IrohServiceFixture {
             fileURL: Self.temporaryURL(),
             secretStore: MemoryIrohRoomSecretStore()
         )
-        _ = try store.createRecordRoom(
+        _ = try store.createRoom(
             roomID: roomID,
             roomSecret: secret,
             name: "Coverage room",
             returnState: .fresh(),
-            genesis: Self.emptyGenesis()
+            seed: Self.emptyGenesis()
         )
         let recorder = IrohStatusRecorder()
         context = IrohServiceContext(
@@ -339,15 +320,13 @@ private final class IrohServiceFixture {
             .appendingPathComponent("rooms.json")
     }
 
-    private static func emptyGenesis() -> IrohGenesis {
-        IrohGenesis(
+    private static func emptyGenesis() -> RoomLogSeed {
+        RoomLogSeed(
             canonicalTimer: nil,
             history: [],
             tasks: [],
             durationsMs: .defaults,
-            autoStartBreaks: false,
-            hlcWallMs: 0,
-            hlcCounter: 0
+            autoStartBreaks: false
         )
     }
 }

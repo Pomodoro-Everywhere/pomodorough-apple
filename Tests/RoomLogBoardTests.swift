@@ -1,4 +1,5 @@
 import Foundation
+import IrohLib
 import Testing
 #if os(iOS)
 import WatchConnectivity
@@ -10,13 +11,17 @@ private actor BoardRoomService: RoomReplicationServing {
 
     init(_ handlers: RoomReplicationController.ServiceHandlers) { self.handlers = handlers }
 
-    func start(_ context: IrohServiceContext) async throws -> String { "endpoint-ticket" }
+    func start(_ context: IrohServiceContext) async throws -> String { try Self.ticket() }
     func stop() async {}
-    func currentEndpointTicket() async throws -> String { "endpoint-ticket" }
+    func currentEndpointTicket() async throws -> String { try Self.ticket() }
     func syncNow() async {}
     func foregroundSync() async -> RoomSyncOutcome { .synchronizedWithPeer }
-    func markConflict(roomID: String?) async {}
     func join(invite: IrohRoomInvite) async throws {}
+
+    private static func ticket() throws -> String {
+        let id = try SecretKey.fromBytes(bytes: Data(repeating: 41, count: 32)).public()
+        return try EndpointTicket.fromAddr(addr: EndpointAddr(id: id, relayUrl: nil, addresses: [])).description
+    }
 }
 
 private final class BoardClock: @unchecked Sendable {
@@ -87,6 +92,7 @@ private final class BoardApp {
         )]
         state.localTimerOwners[timerID] = state.deviceId
         _ = try room.store.captureLocalOperations(from: state)
+        try room.store.dropRoomLog(room.roomID)
     }
 
     /// What the replication service does after an exchange with the peer.
@@ -424,7 +430,77 @@ struct RoomLogBoardTests {
         #expect(try app.boardOfPeer().taskPlans?.map(\.estimate) == [4])
     }
 
+    // MARK: - A new room
+
+    @Test @MainActor
+    func newRoomKeepsTheMarksAndPlansOfTheWorkspace() async throws {
+        let app = try BoardApp()
+        defer { app.cleanUp() }
+        _ = try app.room.store.captureAndSuspendActiveRoom(from: app.room.state)
+        app.defaults.set(ReplicationMode.offline.rawValue, forKey: "replication-mode-v1")
+        let model = app.launch()
+        #expect(await model.addTask("Write"))
+        let task = try #require(model.tasks.first)
+        app.clock.advance(1)
+        model.setTaskBoardDone(true, id: task.id)
+        #expect(model.setPlanEstimate(3, for: task.id))
+        app.clock.advance(1)
+
+        #expect(await model.createIrohRoom(name: "Desk"))
+
+        #expect(model.taskBoardDone == [task.id])
+        #expect(model.dayPlanState.plans.map(\.estimate) == [3])
+        let state = try #require(app.room.store.activeRoomState)
+        let shared = try #require(try EventLogRuntime.reduceBoardProjection(
+            state: state,
+            coreCall: EventLogRuntime.makeCoreCall(app.room.core), nowMs: 1_780_000_100_000
+        ))
+        #expect(shared.taskCompletions?.map(\.taskId) == [task.id])
+        #expect(shared.taskCompletions?.map(\.done) == [true])
+        #expect(app.launch().taskBoardDone == [task.id])
+    }
+
+    @Test
+    func markOfAMigratedTaskIsRecordedOnceWhenTheRoomCloses() throws {
+        let room = try LogRoom("device-room-a001")
+        defer { room.remove() }
+        try room.record(upsertTask("Write"), at: Date(timeIntervalSince1970: 1_780_000_000))
+        let state = try room.state
+        let task = try #require(state.tasks.first), elsewhere = UUID()
+        room.store.legacyDoneTasks = [task.id, elsewhere]
+
+        _ = try room.store.captureAndSuspendActiveRoom(from: state)
+
+        #expect(room.store.legacyDoneTasks == [elsewhere])
+        _ = try room.store.activateExistingRoom(roomID: room.roomID, returnState: state)
+        #expect(try room.store.logActions(roomID: room.roomID).filter {
+            $0["type"] as? String == "task.complete"
+        }.count == 1)
+    }
+
     // MARK: - A room from an older version of the app
+
+    @Test @MainActor
+    func marksWaitForTheLogOfAnOlderRoomThatCouldNotStart() async throws {
+        let app = try BoardApp(hasLog: false)
+        defer { app.cleanUp() }
+        let task = try #require(FocusTask(title: "Write"))
+        try app.captureOldRecords(task: task, focusMs: 60_000)
+        app.clock.advance(100)
+        var plan = TaskBoardPlan()
+        plan.setDone(true, id: task.id, at: Int64(app.clock.now.timeIntervalSince1970 * 1_000))
+        app.defaults.set(try JSONEncoder().encode(plan), forKey: TaskBoardPlan.storageKey)
+        app.clock.advance(1)
+        let model = try app.withBlockedRoomFile { app.launch() }
+        #expect(!app.room.store.hasOpenRoomLog(app.room.roomID))
+
+        #expect(await model.addTask("Read"))
+
+        #expect(app.room.store.hasOpenRoomLog(app.room.roomID))
+        let shared = try app.boardOfPeer()
+        #expect(Set(shared.tasks.map(\.title)) == ["Write", "Read"])
+        #expect(shared.taskCompletions?.filter(\.done).map(\.taskId) == [task.id])
+    }
 
     @Test @MainActor
     func openRoomWithOldRecordsStartsItsLogWithTheMarksOfTheBoard() async throws {
@@ -443,7 +519,6 @@ struct RoomLogBoardTests {
 
         let room = try app.room.store.openRoom(app.room.roomID)
         #expect(room.roomLog != nil)
-        #expect(room.records.isEmpty)
         #expect(model.tasks.map(\.title) == ["Write"])
         #expect(model.taskBoardDone == [task.id])
         #expect(try app.boardOfPeer().taskCompletions?.map(\.done) == [true])

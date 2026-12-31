@@ -77,7 +77,6 @@ private final class R55AP04CountingService: RoomReplicationServing {
     func observeSyncOutcomes(_ observer: @escaping RoomSyncObserver) async {
         await real.observeSyncOutcomes(observer)
     }
-    func markConflict(roomID: String?) async { await real.markConflict(roomID: roomID) }
     func join(invite: IrohRoomInvite) async throws { try await real.join(invite: invite) }
 }
 
@@ -168,9 +167,9 @@ private struct R55AP04ModelFixture {
         let base = PersistedTimerState.fresh()
         _ = try roomStore.createRoom(
             roomID: context.roomID, roomSecret: context.roomSecret, name: nil, returnState: base,
-            genesis: IrohGenesis(
+            seed: RoomLogSeed(
                 canonicalTimer: nil, history: [], tasks: [], durationsMs: .defaults,
-                autoStartBreaks: false, hlcWallMs: 0, hlcCounter: 0
+                autoStartBreaks: false
             )
         )
         defaults.set(ReplicationMode.iroh.rawValue, forKey: "replication-mode-v1")
@@ -512,7 +511,6 @@ private final class R55AP04FailingStartService: RoomReplicationServing {
     func stop() async {}
     func currentEndpointTicket() async throws -> String { "endpoint-ticket" }
     func syncNow() async {}
-    func markConflict(roomID: String?) async {}
     func join(invite: IrohRoomInvite) async throws {}
 }
 
@@ -544,14 +542,14 @@ private struct R55AP04ControllerFixture {
         )
         let context = try r55AP04Context(secretByte: 31)
         let base = PersistedTimerState.fresh()
-        let genesis = IrohGenesis(
+        let genesis = RoomLogSeed(
             canonicalTimer: nil, history: [], tasks: [], durationsMs: .defaults,
-            autoStartBreaks: false, hlcWallMs: 0, hlcCounter: 0
+            autoStartBreaks: false
         )
         if mode == .iroh {
             _ = try store.createRoom(
                 roomID: context.roomID, roomSecret: context.roomSecret, name: nil,
-                returnState: base, genesis: genesis
+                returnState: base, seed: genesis
             )
         }
         let service = R55AP04FailingStartService(error: startError)
@@ -559,7 +557,7 @@ private struct R55AP04ControllerFixture {
         let events = events
         controller = RoomReplicationController(
             mode: mode,
-            dependencies: Self.dependencies(store: store, service: service, base: base, genesis: genesis),
+            dependencies: Self.dependencies(store: store, service: service, base: base, seed: genesis),
             eventHandler: { event in events.value.append(event) },
             operationHandler: { _ in }
         )
@@ -567,7 +565,7 @@ private struct R55AP04ControllerFixture {
 
     private static func dependencies(
         store: IrohRoomStore, service: R55AP04FailingStartService,
-        base: PersistedTimerState, genesis: IrohGenesis
+        base: PersistedTimerState, seed: RoomLogSeed
     ) -> RoomReplicationController.Dependencies {
         RoomReplicationController.Dependencies(
             roomStore: store,
@@ -579,7 +577,7 @@ private struct R55AP04ControllerFixture {
                     isTimerActive: false, isHistoryResolutionBlocking: false
                 )
             },
-            workspaceSnapshot: { RoomReplicationWorkspaceSnapshot(state: base, genesis: genesis) },
+            workspaceSnapshot: { RoomReplicationWorkspaceSnapshot(state: base, seed: seed) },
             revisionEvents: { AsyncThrowingStream { $0.finish() } },
             sleep: { _ in throw CancellationError() },
             secureRandomBytes: { _ in Data(repeating: 7, count: 32) },

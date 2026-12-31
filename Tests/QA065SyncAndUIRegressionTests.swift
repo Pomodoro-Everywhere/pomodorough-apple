@@ -10,9 +10,9 @@ struct QA065SyncAndUIRegressionTests {
     @Test func inboundAuthenticatedPeerSharesItsChangesAndKnownPeers() async throws {
         let secret = Data(0...31)
         let roomID = try IrohProtocolV1.roomID(for: secret)
-        let (storeA, _, cleanupA) = try makeRoomStore(secret: secret, genesis: emptyGenesis())
+        let (storeA, _, cleanupA) = try makeRoomStore(secret: secret, seed: emptyGenesis())
         defer { cleanupA() }
-        let (storeB, _, cleanupB) = try makeRoomStore(secret: secret, genesis: emptyGenesis())
+        let (storeB, _, cleanupB) = try makeRoomStore(secret: secret, seed: emptyGenesis())
         defer { cleanupB() }
 
         let task = try #require(FocusTask(title: "Inbound NAT write"))
@@ -69,9 +69,9 @@ struct QA065SyncAndUIRegressionTests {
     @Test func unreachablePeerDoesNotBlockConcurrentSyncWithHealthyPeer() async throws {
         let secret = Data(2...33)
         let roomID = try IrohProtocolV1.roomID(for: secret)
-        let (storeA, _, cleanupA) = try makeRoomStore(secret: secret, genesis: emptyGenesis())
+        let (storeA, _, cleanupA) = try makeRoomStore(secret: secret, seed: emptyGenesis())
         defer { cleanupA() }
-        let (storeHealthy, _, cleanupH) = try makeRoomStore(secret: secret, genesis: emptyGenesis())
+        let (storeHealthy, _, cleanupH) = try makeRoomStore(secret: secret, seed: emptyGenesis())
         defer { cleanupH() }
 
         let task = try #require(FocusTask(title: "Healthy peer write"))
@@ -170,19 +170,14 @@ struct QA065SyncAndUIRegressionTests {
             completedAt: Date(timeIntervalSince1970: 1_779_999_000),
             endedAt: Date(timeIntervalSince1970: 1_779_999_000)
         )
-        let genesis = IrohGenesis(
+        let genesis = RoomLogSeed(
             canonicalTimer: completedBreak,
             history: [focusHistory],
             tasks: [],
             durationsMs: .defaults,
-            autoStartBreaks: false,
-            hlcWallMs: 1_780_000_000_000,
-            hlcCounter: 1
+            autoStartBreaks: false
         )
-        _ = try store.insertRemoteRecords(
-            [IrohOperationRecord(domain: .genesis, deviceId: "device-android01", payload: .genesis(genesis))],
-            roomID: roomID
-        )
+        try store.receiveSharedState(genesis, roomID: roomID)
 
         let joined = try store.activateJoinedRoom(roomID: roomID, returnState: preJoin)
         #expect(joined.settings.selectedPhase == .focus)
@@ -304,27 +299,19 @@ struct QA065SyncAndUIRegressionTests {
         #expect(!RoomMembershipActions.canJoinAnotherRoom(canLeave: true))
         #expect(RoomMembershipActions.canJoinAnotherRoom(canLeave: false))
         #expect(RoomMembershipActions.leaveBeforeJoiningGuidance == "Leave the current room before joining another room.")
-        #expect(RoomMembershipActions.joinAccessibilityHint(canLeave: false, hasConflict: false).isEmpty)
+        #expect(RoomMembershipActions.joinAccessibilityHint(canLeave: false).isEmpty)
         #expect(
-            RoomMembershipActions.joinAccessibilityHint(canLeave: true, hasConflict: false)
+            RoomMembershipActions.joinAccessibilityHint(canLeave: true)
                 == RoomMembershipActions.leaveBeforeJoiningGuidance
-        )
-        #expect(
-            RoomMembershipActions.joinAccessibilityHint(canLeave: true, hasConflict: true)
-                == RoomMembershipActions.joinDisabledGuidance(hasConflict: true)
-        )
-        #expect(
-            RoomMembershipActions.joinDisabledGuidance(hasConflict: true)
-                != RoomMembershipActions.leaveBeforeJoiningGuidance
         )
     }
 
     // MARK: - Helpers
 
-    private func emptyGenesis() -> IrohGenesis {
-        IrohGenesis(
+    private func emptyGenesis() -> RoomLogSeed {
+        RoomLogSeed(
             canonicalTimer: nil, history: [], tasks: [], durationsMs: .defaults,
-            autoStartBreaks: false, hlcWallMs: 0, hlcCounter: 0
+            autoStartBreaks: false
         )
     }
 
@@ -334,16 +321,16 @@ struct QA065SyncAndUIRegressionTests {
 
     private func makeRoomStore(
         secret: Data = Data(0...31),
-        genesis: IrohGenesis,
-        onRecords: Bool = false
+        seed: RoomLogSeed
     ) throws -> (IrohRoomStore, String, () -> Void) {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("qa065-\(UUID().uuidString)")
         let store = IrohRoomStore(fileURL: dir.appendingPathComponent("rooms.json"), secretStore: MemoryIrohRoomSecretStore())
         let roomID = try IrohProtocolV1.roomID(for: secret)
         var returnState = PersistedTimerState.fresh()
         returnState.deviceId = "device-genesis01"
-        let create = onRecords ? store.createRecordRoom : store.createRoom
-        _ = try create(roomID, secret, "QA Room", returnState, genesis, .now)
+        _ = try store.createRoom(
+            roomID: roomID, roomSecret: secret, name: "QA Room", returnState: returnState, seed: seed
+        )
         return (store, roomID, { try? FileManager.default.removeItem(at: dir) })
     }
 

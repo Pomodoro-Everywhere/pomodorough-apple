@@ -47,7 +47,6 @@ private actor R55AP02RoomService: RoomReplicationServing {
         if holdsSync { await withCheckedContinuation { heldSyncs.append($0) } }
         return syncOutcome
     }
-    func markConflict(roomID: String?) async {}
     func join(invite: IrohRoomInvite) async throws {}
 }
 
@@ -116,10 +115,9 @@ private struct R55AP02RoomPhone {
         _ = try roomStore.createRoom(
             roomID: IrohProtocolV1.roomID(for: secret), roomSecret: secret,
             name: nil, returnState: base,
-            genesis: IrohGenesis(
+            seed: RoomLogSeed(
                 canonicalTimer: timer, history: [], tasks: [],
-                durationsMs: .defaults, autoStartBreaks: false,
-                hlcWallMs: 0, hlcCounter: 0
+                durationsMs: .defaults, autoStartBreaks: false
             ),
             now: clock.anchor
         )
@@ -173,7 +171,7 @@ struct R55AP02RoomWatchFinishTests {
 #endif
     }
 
-    @Test(arguments: [RoomSyncOutcome.conflict, .startFailed])
+    @Test(arguments: [RoomSyncOutcome.roomUnavailable, .startFailed])
     @MainActor
     func retainingOutcomeRefusesWithTypedReason(outcome: RoomSyncOutcome) async throws {
         let phone = try R55AP02RoomPhone()

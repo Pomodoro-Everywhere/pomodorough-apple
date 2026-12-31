@@ -299,7 +299,7 @@ private struct InviteOrderFixture {
         let priorRoomID = try IrohProtocolV1.roomID(for: priorSecret)
         _ = try store.createRoom(
             roomID: priorRoomID, roomSecret: priorSecret, name: "Earlier room",
-            returnState: .fresh(), genesis: Self.emptyGenesis
+            returnState: .fresh(), seed: Self.emptyGenesis
         )
         let roomState = try #require(store.activeRoomState)
         _ = try store.captureAndSuspendActiveRoom(from: roomState)
@@ -318,9 +318,9 @@ private struct InviteOrderFixture {
         ).encoded()
     }
 
-    private static let emptyGenesis = IrohGenesis(
+    private static let emptyGenesis = RoomLogSeed(
         canonicalTimer: nil, history: [], tasks: [], durationsMs: .defaults,
-        autoStartBreaks: false, selectedTaskId: nil, hlcWallMs: 0, hlcCounter: 0
+        autoStartBreaks: false, selectedTaskId: nil
     )
 
     // The revision stream never yields, so the only operation a test sees
@@ -343,7 +343,7 @@ private struct InviteOrderFixture {
                     isTimerActive: false, isHistoryResolutionBlocking: false
                 )
             },
-            workspaceSnapshot: { RoomReplicationWorkspaceSnapshot(state: local, genesis: emptyGenesis) },
+            workspaceSnapshot: { RoomReplicationWorkspaceSnapshot(state: local, seed: emptyGenesis) },
             revisionEvents: {
                 revisionRequests.value += 1
                 return AsyncThrowingStream { _ in }
@@ -437,6 +437,5 @@ private actor InviteOrderRoomService: RoomReplicationServing {
     func currentEndpointTicket() async throws -> String { ticket }
     func syncNow() async {}
     func foregroundSync() async -> RoomSyncOutcome { .synchronizedWithPeer }
-    func markConflict(roomID: String?) async {}
     func join(invite: IrohRoomInvite) async throws {}
 }

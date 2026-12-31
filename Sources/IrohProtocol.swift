@@ -22,7 +22,6 @@ enum IrohConnectionStatus: Equatable, Sendable {
     case listening(endpointMark: String)
     case syncing(peerMark: String)
     case waitingForPeers
-    case conflict
     case unavailable(String)
 
     var label: String {
@@ -32,7 +31,6 @@ enum IrohConnectionStatus: Equatable, Sendable {
         case .listening: String(localized: "Ready for peers")
         case .syncing: String(localized: "Exchanging changes")
         case .waitingForPeers: String(localized: "Waiting for peers")
-        case .conflict: String(localized: "Repair required")
         case .unavailable: String(localized: "Unavailable")
         }
     }
@@ -154,5 +152,3 @@ extension IrohProtocolError: FixedTaxonomyDiagnostic {
         }
     }
 }
-
-typealias JSONCanonicalizer = IrohCanonicalRecordCodec

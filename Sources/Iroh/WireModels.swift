@@ -2,9 +2,7 @@ import CryptoKit
 import Foundation
 
 enum IrohProtocolV1 {
-    static let maxOperationBytes = 64 * 1_024
     static let maxEndpointTicketBytes = 16 * 1_024
-    static let maxOperationReferences = 255
     static let maxPeers = 64
 
     static func roomID(for secret: Data) throws -> String {
@@ -39,10 +37,6 @@ enum IrohProtocolV1 {
         guard let value else { return true }
         return (1...64).contains(value.unicodeScalars.count)
     }
-
-    static func utf8Precedes(_ lhs: String, _ rhs: String) -> Bool {
-        lhs.utf8.lexicographicallyPrecedes(rhs.utf8)
-    }
 }
 
 enum Base64URL {
@@ -74,19 +68,4 @@ enum Base64URL {
         }
         return data
     }
-}
-
-enum IrohDomain: String, Codable, CaseIterable, Sendable {
-    case genesis
-    case timer
-    case task
-    case duration
-    case autoStart
-    case selectedTask
-    case taskPlan
-}
-
-struct IrohInventoryReference: Codable, Equatable, Hashable, Sendable {
-    let domain: IrohDomain
-    let id: String
 }

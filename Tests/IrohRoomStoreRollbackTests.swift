@@ -32,7 +32,7 @@ struct IrohRoomStoreRollbackTests {
                 roomSecret: secret,
                 name: "Rollback room",
                 returnState: .fresh(),
-                genesis: Self.genesis()
+                seed: Self.genesis()
             )
         }
         #expect(secrets.contains(roomID: roomID))
@@ -65,7 +65,7 @@ struct IrohRoomStoreRollbackTests {
                 roomSecret: secret,
                 name: "Rollback room",
                 returnState: .fresh(),
-                genesis: Self.genesis()
+                seed: Self.genesis()
             )
         }
         #expect(!secrets.contains(roomID: roomID))
@@ -79,15 +79,13 @@ struct IrohRoomStoreRollbackTests {
         return directory
     }
 
-    private static func genesis() -> IrohGenesis {
-        IrohGenesis(
+    private static func genesis() -> RoomLogSeed {
+        RoomLogSeed(
             canonicalTimer: nil,
             history: [],
             tasks: [],
             durationsMs: .defaults,
-            autoStartBreaks: false,
-            hlcWallMs: 0,
-            hlcCounter: 0
+            autoStartBreaks: false
         )
     }
 }
@@ -287,14 +285,12 @@ struct IrohRoomStorePeerLastSeenPersistenceTests {
                 roomSecret: secret,
                 name: "Sync room",
                 returnState: .fresh(),
-                genesis: IrohGenesis(
+                seed: RoomLogSeed(
                     canonicalTimer: nil,
                     history: [],
                     tasks: [],
                     durationsMs: .defaults,
-                    autoStartBreaks: false,
-                    hlcWallMs: 0,
-                    hlcCounter: 0
+                    autoStartBreaks: false
                 )
             )
             return roomID

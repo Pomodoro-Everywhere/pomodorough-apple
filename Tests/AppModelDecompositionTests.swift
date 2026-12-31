@@ -210,14 +210,13 @@ struct AppModelDecompositionTests {
             proposed,
             replicationMode: .iroh,
             captureIrohState: { _ in
-                .captureFailed(durable, message: "immutable conflict", quarantined: true)
+                .captureFailed(durable, message: "refused edit")
             }
         )
 
         #expect(transition == .captureFailed(
             durable: durable,
-            message: "immutable conflict",
-            quarantined: true
+            message: "refused edit"
         ))
         #expect(defaults.timerStateWrites.isEmpty)
     }
@@ -236,8 +235,7 @@ struct AppModelDecompositionTests {
         let application = coordinator.application(
             for: .captureFailed(
                 durable: durable,
-                message: "immutable conflict",
-                quarantined: true
+                message: "refused edit"
             ),
             current: proposed,
             rebuildsOnFailure: true
@@ -246,8 +244,7 @@ struct AppModelDecompositionTests {
         #expect(application.state == durable)
         #expect(!application.succeeded)
         #expect(application.rebuildsProjection)
-        #expect(application.conflictMessage == "immutable conflict")
-        #expect(application.marksIrohConflict)
+        #expect(application.conflictMessage == "refused edit")
     }
 
     @Test @MainActor
@@ -266,7 +263,7 @@ struct AppModelDecompositionTests {
             proposed: proposed,
             replicationMode: .iroh,
             captureIrohState: { _ in
-                .captureFailed(nil, message: "failed", quarantined: false)
+                .captureFailed(nil, message: "failed")
             }
         )
 
@@ -274,8 +271,7 @@ struct AppModelDecompositionTests {
         #expect(transition.state == previous)
         #expect(transition.persistence == .captureFailed(
             durable: nil,
-            message: "failed",
-            quarantined: false
+            message: "failed"
         ))
     }
 

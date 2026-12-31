@@ -7,7 +7,6 @@ import SwiftUI
 struct RoomMembershipActions: View {
     let canLeave: Bool
     let isLeaving: Bool
-    var hasConflict: Bool = false
     let join: @MainActor () -> Void
     let leave: @MainActor () -> Void
 
@@ -24,15 +23,8 @@ struct RoomMembershipActions: View {
         )
     }
 
-    static func joinDisabledGuidance(hasConflict: Bool) -> String {
-        hasConflict
-            ? String(localized: "Create a replacement room above to repair this conflict before joining another room.")
-            : leaveBeforeJoiningGuidance
-    }
-
-    static func joinAccessibilityHint(canLeave: Bool, hasConflict: Bool) -> String {
-        guard canLeave else { return "" }
-        return joinDisabledGuidance(hasConflict: hasConflict)
+    static func joinAccessibilityHint(canLeave: Bool) -> String {
+        canLeave ? leaveBeforeJoiningGuidance : ""
     }
 
     var body: some View {
@@ -55,7 +47,7 @@ struct RoomMembershipActions: View {
         }
         .buttonStyle(.bordered)
         .disabled(!Self.canJoinAnotherRoom(canLeave: canLeave))
-        .accessibilityHint(Self.joinAccessibilityHint(canLeave: canLeave, hasConflict: hasConflict))
+        .accessibilityHint(Self.joinAccessibilityHint(canLeave: canLeave))
         if canLeave {
             Button(role: .destructive, action: leave) {
                 Text("Leave room")

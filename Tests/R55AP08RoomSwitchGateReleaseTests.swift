@@ -71,7 +71,6 @@ private final class R55AP08RoomService: RoomReplicationServing {
     func stop() async {}
     func currentEndpointTicket() async throws -> String { ticket }
     func syncNow() async {}
-    func markConflict(roomID: String?) async {}
     func foregroundSync() async -> RoomSyncOutcome { .roomUnavailable }
 
     func join(invite: IrohRoomInvite) async throws {
@@ -197,14 +196,12 @@ extension R55AP08Fixture {
 
     /// The joined room's genesis carries a running focus, as a peer sends it.
     func deliverPeerGenesisOnJoin() throws {
-        let genesis = IrohGenesis(
+        let genesis = RoomLogSeed(
             canonicalTimer: runningFocus(id: "r55ap08-peer-focus", deviceID: "r55ap08-peer"),
-            history: [], tasks: [], durationsMs: .defaults, autoStartBreaks: false,
-            hlcWallMs: 0, hlcCounter: 0
+            history: [], tasks: [], durationsMs: .defaults, autoStartBreaks: false
         )
-        let record = IrohOperationRecord(domain: .genesis, deviceId: "r55ap08-peer", payload: .genesis(genesis))
         service.deliverJoinedRoom = { [roomStore] invite in
-            _ = try roomStore.insertRemoteRecords([record], roomID: invite.roomID)
+            try roomStore.receiveSharedState(genesis, roomID: invite.roomID)
         }
     }
 
@@ -214,10 +211,9 @@ extension R55AP08Fixture {
         let roomID = try IrohProtocolV1.roomID(for: secret)
         let roomState = try roomStore.createRoom(
             roomID: roomID, roomSecret: secret, name: nil, returnState: .fresh(),
-            genesis: IrohGenesis(
+            seed: RoomLogSeed(
                 canonicalTimer: runningFocus(id: "r55ap08-room-focus", deviceID: "r55ap08-peer"),
-                history: [], tasks: [], durationsMs: .defaults, autoStartBreaks: false,
-                hlcWallMs: 0, hlcCounter: 0
+                history: [], tasks: [], durationsMs: .defaults, autoStartBreaks: false
             ),
             now: clock.anchor
         )
@@ -288,7 +284,7 @@ struct R55AP08RoomSwitchGateReleaseTests {
         fixture.expectGateReleased(model)
     }
 
-    @Test(arguments: [RoomSyncOutcome.conflict, .roomUnavailable, .startFailed])
+    @Test(arguments: [RoomSyncOutcome.roomUnavailable, .startFailed])
     @MainActor
     func failedRoomSyncKeepsGateUntilSyncSucceeds(outcome: RoomSyncOutcome) async throws {
         let fixture = try R55AP08Fixture()

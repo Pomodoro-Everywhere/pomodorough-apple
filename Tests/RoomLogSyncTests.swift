@@ -83,16 +83,6 @@ struct RoomLogSyncTests {
         await #expect {
             try await withDialer(alpn: Data("me.egigoka.pomodorough/sync/2".utf8), to: room, service) { _ in }
         } throws: { "\($0)".contains("doesn't support any known protocol") }
-        #expect {
-            let task = try #require(FocusTask(title: "From an old version"))
-            try room.store.insertRemoteRecords([IrohOperationRecord(
-                domain: .task, deviceId: "device-old-0001",
-                payload: .task(TaskOperation(
-                    id: "task-op-old00001", taskId: task.id.uuidString.lowercased(), type: .upsert,
-                    title: task.title, occurredAt: Self.now, hlcWallMs: 1_780_000_000_000, hlcCounter: 1
-                ))
-            )], roomID: room.roomID)
-        } throws: { isProtocolError($0, .wrongRoom) }
         await service.stop()
     }
 

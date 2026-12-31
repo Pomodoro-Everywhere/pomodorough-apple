@@ -266,62 +266,6 @@ struct FlowModeAndIrohV2Tests {
         }
     }
 
-    @Test func irohTaskPlanRecordsMergeIntoDayPlan() throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("iroh-tp-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: dir) }
-        let store = IrohRoomStore(
-            fileURL: dir.appendingPathComponent("rooms.json"),
-            secretStore: MemoryIrohRoomSecretStore()
-        )
-        let secret = Data(0...31)
-        let roomID = try IrohProtocolV1.roomID(for: secret)
-        let task = try #require(FocusTask(title: "Plan taxes"))
-        var state = PersistedTimerState.fresh()
-        state.tasks = [task]
-        state.knownTasks = [task]
-        _ = try store.createRecordRoom(
-            roomID: roomID, roomSecret: secret, name: "Sync Room", returnState: state,
-            genesis: IrohGenesis(
-                canonicalTimer: nil, history: [], tasks: [task], durationsMs: .defaults,
-                autoStartBreaks: false, selectedTaskId: nil, hlcWallMs: 0, hlcCounter: 0
-            )
-        )
-        let plan = TaskPlan(
-            taskId: task.id.uuidString.lowercased(), day: "2026-12-26", rank: 1024, estimate: 3,
-            editId: "01a0219e-0800-4101-8000-000000000001", updatedAtMs: 1_800_000_000_001
-        )
-        try store.captureTaskPlanEdits([plan], deviceID: state.deviceId)
-
-        #expect(store.taskPlanOperations(roomID: roomID).map(\.taskPlan) == [plan])
-
-        let remoteEdit = IrohOperationRecord(
-            domain: .taskPlan,
-            deviceId: "device-peer0001",
-            payload: .taskPlan(IrohTaskPlanOperation(
-                id: "01a0219e-0800-4101-8000-000000000002",
-                taskId: task.id.uuidString.lowercased(),
-                day: "2026-12-26",
-                rank: 2048,
-                estimate: 5,
-                updatedAtMs: 1_800_000_000_010
-            ))
-        )
-        let encodedRemote = try remoteEdit.canonicalBytes()
-        let decodedRemote = try JSONDecoder.api.decode(IrohOperationRecord.self, from: encodedRemote)
-        #expect(decodedRemote == remoteEdit)
-        _ = try store.insertRemoteRecords([remoteEdit], roomID: roomID)
-
-        var merged = DayPlanState()
-        try merged.mergeIrohPlans(
-            store.taskPlanOperations(roomID: roomID).map(\.taskPlan),
-            liveTaskIDs: [task.id.uuidString.lowercased()],
-            nowMs: 1_800_000_000_020,
-            core: try SharedCore.bundled()
-        )
-        #expect(merged.plans.first?.estimate == 5)
-        #expect(merged.plans.first?.rank == 2048)
-    }
-
     @Test func onlineWaitRespectsBoundedTimeoutAndImmediateResolution() async {
         let immediate = await IrohReplicationService.awaitOnline(
             hasRelayURL: { true },
@@ -433,31 +377,6 @@ struct FlowModeAndIrohV2Tests {
         }
     }
 
-    @Test func uncapturedIrohDayPlanEditsSurviveMergeUntilCaptureSucceeds() throws {
-        let core = try SharedCore.bundled()
-        let taskA = try #require(FocusTask(title: "Alpha"))
-        let taskB = try #require(FocusTask(title: "Beta"))
-        let idA = taskA.id.uuidString.lowercased()
-        let idB = taskB.id.uuidString.lowercased()
-
-        let localEdit = TaskPlan(
-            taskId: idA, day: "2026-12-26", rank: 0, estimate: 4,
-            editId: "01a0219e-0800-4101-8000-000000000011", updatedAtMs: 1_800_000_000_010
-        )
-        let remoteEdit = TaskPlan(
-            taskId: idB, day: "2026-12-26", rank: 1024, estimate: 2,
-            editId: "01a0219e-0800-4101-8000-000000000012", updatedAtMs: 1_800_000_000_012
-        )
-        var state = DayPlanState(plans: [localEdit], pendingEdits: [idA: localEdit])
-        try state.mergeIrohPlans([remoteEdit], liveTaskIDs: [idA, idB], nowMs: 1_800_000_000_020, core: core)
-        #expect(state.pendingEdits[idA] == localEdit)
-        #expect(state.plans.first { $0.taskId == idA }?.estimate == 4)
-        #expect(state.plans.first { $0.taskId == idB }?.estimate == 2)
-
-        state.markIrohEditsCaptured([localEdit])
-        #expect(state.pendingEdits.isEmpty)
-    }
-
     @Test @MainActor func irohRelayTicketPublishAndCreateRoomTicketRetention() async throws {
         #expect(IrohReplicationService.shouldPublishRelayTicket("ticket-with-relay", lastPublished: "ticket-initial") == true)
         #expect(IrohReplicationService.shouldPublishRelayTicket("ticket-with-relay", lastPublished: "ticket-with-relay") == false)
@@ -484,9 +403,9 @@ struct FlowModeAndIrohV2Tests {
                     let s = PersistedTimerState.fresh()
                     return RoomReplicationWorkspaceSnapshot(
                         state: s,
-                        genesis: IrohGenesis(
+                        seed: RoomLogSeed(
                             canonicalTimer: nil, history: [], tasks: [], durationsMs: .defaults,
-                            autoStartBreaks: false, selectedTaskId: nil, hlcWallMs: 0, hlcCounter: 0
+                            autoStartBreaks: false, selectedTaskId: nil
                         )
                     )
                 },
@@ -552,7 +471,7 @@ struct FlowModeAndIrohV2Tests {
     }
 
     @Test func settingsSyncAndPrivacyCopyAvoidStaleV1AndDuplicateIrohRows() throws {
-        let room = IrohRoomSnapshot(roomID: "room", roomName: "Desk", peerCount: 1, operationCount: 3, conflict: nil)
+        let room = IrohRoomSnapshot(roomID: "room", roomName: "Desk", peerCount: 1)
         #expect(SettingsSyncCard.showsActiveRoomRow(mode: .iroh, activeRoom: room) == true)
         #expect(SettingsSyncCard.showsSavedIrohRow(mode: .iroh, preferredRoom: room) == false)
         #expect(SettingsSyncCard.showsSavedIrohRow(mode: .centralized, preferredRoom: room) == true)
@@ -745,6 +664,5 @@ private actor EarlyRelayTicketRoomService: RoomReplicationServing {
     func stop() async {}
     func currentEndpointTicket() async throws -> String { "ticket-with-relay" }
     func syncNow() async {}
-    func markConflict(roomID: String?) async {}
     func join(invite: IrohRoomInvite) async throws {}
 }

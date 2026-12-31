@@ -88,7 +88,6 @@ struct SnapshotReplacementRecoveryTests {
         #expect(application.state == proposed)
         #expect(!application.succeeded)
         #expect(!application.rebuildsProjection)
-        #expect(!application.marksIrohConflict)
         #expect(application.conflictMessage != nil)
     }
 

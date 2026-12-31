@@ -325,13 +325,10 @@ struct CoreProjectionBase: Codable, Equatable, Sendable {
         // lastIntent. Core 0.56 rejects such a pair with "canonical timer
         // overlaps timer history", so the legacy timer is dropped as before.
         // The account path drops every pair before this init (see
-        // TimerSessionController.projectionBase); room genesis records that
-        // pre-0.56 builds or peers stored can still carry a legacy pair.
-        // Pre-0.56 rooms can also hold a genesis timer whose anchorAt was
-        // shifted to the physical clock while its row kept trusted time.
-        // Core 0.56 rejects that pair too, so it is dropped the same way and
-        // the room keeps syncing. Storing the pair in one clock is a backlog
-        // follow-up.
+        // TimerSessionController.projectionBase).
+        // A timer whose anchorAt was shifted to the physical clock while its
+        // row kept trusted time is a pair that Core 0.56 rejects too, so it
+        // is dropped the same way.
         self.canonicalTimer = Self.isUnpairableOverlap(canonicalTimer, history: history) ? nil : canonicalTimer
         self.history = history
         self.tasks = tasks
@@ -601,15 +598,6 @@ struct CoreAutoStartOperation: Codable, Equatable, Sendable {
         hlcCounter = operation.hlcCounter
     }
 
-    init(_ operation: IrohAutoStartOperation, deviceId: String) {
-        id = operation.id
-        self.deviceId = deviceId
-        enabled = operation.enabled
-        occurredAt = operation.occurredAt
-        hlcWallMs = operation.hlcWallMs
-        hlcCounter = operation.hlcCounter
-    }
-
     func native(deviceId expectedDeviceId: String) throws -> AutoStartOperation {
         guard let identifier = UUID(uuidString: id) else {
             throw SharedCoreError.invalidResponse("invalid rebased auto-start operation id")
@@ -640,15 +628,6 @@ struct CoreSelectedTaskOperation: Codable, Equatable, Sendable {
     init(_ operation: SelectedTaskOperation) {
         id = operation.id.uuidString.lowercased()
         deviceId = operation.deviceId
-        taskId = operation.taskId
-        occurredAt = operation.occurredAt
-        hlcWallMs = operation.hlcWallMs
-        hlcCounter = operation.hlcCounter
-    }
-
-    init(_ operation: IrohSelectedTaskOperation, deviceId: String) {
-        id = operation.id
-        self.deviceId = deviceId
         taskId = operation.taskId
         occurredAt = operation.occurredAt
         hlcWallMs = operation.hlcWallMs

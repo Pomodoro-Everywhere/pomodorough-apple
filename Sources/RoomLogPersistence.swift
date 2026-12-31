@@ -26,13 +26,14 @@ extension IrohRoomStore {
     /// Moves the open room to the event log. Returns the new room state, or
     /// nil if the room has a log or nothing to show.
     func startOpenRoomLog(
-        completions: [TaskCompletionEdit], core: SharedCore, now: Date = .now
+        completions: [TaskCompletionEdit], plans: [TaskPlan], core: SharedCore, now: Date = .now
     ) throws -> PersistedTimerState? {
         guard let roomID = activeRoomID else { return nil }
+        keepOlderRoomBoard(completions: completions, plans: plans)
         var shown: PersistedTimerState?
         try changeOpenRoom(roomID) { room in
             guard room.roomLog == nil, room.hasSharedState else { return .unchanged }
-            try room.startLog(completions: completions, core: core, now: now)
+            try room.startLog(completions: completions, plans: plans, core: core, now: now)
             shown = room.roomState
             return .durable
         }

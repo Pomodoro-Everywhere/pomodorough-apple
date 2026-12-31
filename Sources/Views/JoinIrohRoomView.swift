@@ -63,7 +63,7 @@ struct JoinIrohRoomView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 20) {
                         heading
-                        Text("Joining saves your current workspace, downloads the room's fixed genesis and operations, then switches views. Leaving restores your previous workspace unchanged.")
+                        Text("Joining saves your current workspace, downloads the room's tasks and sessions, then switches views. Leaving restores your previous workspace unchanged.")
                             .foregroundStyle(PomodoroughTheme.panelDetail)
                             .fixedSize(horizontal: false, vertical: true)
                         inviteField
