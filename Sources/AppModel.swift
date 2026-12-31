@@ -706,6 +706,8 @@ final class AppModel {
         }
         loadTaskBoardPreferences()
         let transition = startOpenRoomLog(after: transition)
+        guard snapshotLoadFailure == nil else { return }
+        let legacyDoneTasks = doneTasksMissingInRoom(for: transition)
         applyCoordinatorPublication(accountSessionCoordinator.publication)
         let projectionSucceeded = rebuildOptimisticState()
         applyCoordinatorEffects(accountSessionCoordinator.loadCompletionEffects(
@@ -713,6 +715,7 @@ final class AppModel {
             projectionSucceeded: projectionSucceeded
         ))
         if replicationMode == .iroh {
+            recordDoneMarks(ofLegacyTasks: legacyDoneTasks)
             mergeIrohRoomTaskPlans()
         } else if hasEventLogState {
             restoreEventLogBoardProjection()
@@ -734,7 +737,8 @@ final class AppModel {
             let restaged = persistence.load(
                 replicationMode: .iroh, roomStore: roomStore, wallDate: now(), uptime: uptime()
             )
-            guard restaged.snapshotLoadFailure == nil, restaged.replicationMode == .iroh else { return transition }
+            snapshotLoadFailure = restaged.snapshotLoadFailure
+            guard snapshotLoadFailure == nil, restaged.replicationMode == .iroh else { return transition }
             timerState = restaged.state
             return restaged
         } catch {
@@ -743,6 +747,32 @@ final class AppModel {
             SentryCapture.capture(error)
             errorMessage = UserFacingFailure.sentence(for: error, during: .recoverSavedWorkspace)
             return transition
+        }
+    }
+
+    /// The Done marks of legacy tasks that this launch adds to the open room.
+    private func doneTasksMissingInRoom(
+        for transition: AppStatePersistenceCoordinator.LoadTransition
+    ) -> [UUID] {
+        guard isRoomOnEventLog, transition.legacyTaskSource != nil,
+              let room = roomStore.activeRoomState else { return [] }
+        let known = Set(room.tasks.map(\.id))
+        return transition.state.tasks.map(\.id).filter { taskBoardDone.contains($0) && !known.contains($0) }
+    }
+
+    /// The room now has the tasks, and its log is about to replace the saved marks.
+    private func recordDoneMarks(ofLegacyTasks taskIDs: [UUID]) {
+        let recorded = Set(roomStore.activeRoomState?.tasks.map(\.id) ?? [])
+        let actions = taskIDs.filter(recorded.contains).map {
+            EventLogRuntime.taskCompletionAction(taskID: $0, done: true)
+        }
+        guard !actions.isEmpty else { return }
+        do {
+            showRoomLog(try roomStore.recordInOpenRoom(actions))
+        } catch {
+            Self.logger.error("recordDoneMarks failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
+            SentryCapture.capture(error, operation: .room)
+            errorMessage = UserFacingFailure.sentence(for: error, during: .changeWorkspace)
         }
     }
 

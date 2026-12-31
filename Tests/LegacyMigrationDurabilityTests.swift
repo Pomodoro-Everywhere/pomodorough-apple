@@ -1,4 +1,5 @@
 import Foundation
+import os
 import Testing
 @testable import Pomodorough
 
@@ -258,20 +259,45 @@ struct LegacyMigrationDurabilityTests {
         defer { fixture.cleanup() }
         let roomStore = fixture.roomStore()
         try fixture.createRoom(in: roomStore, onRecords: true)
-        fixture.defaults.set(ReplicationMode.iroh.rawValue, forKey: "replication-mode-v1")
+        let done = fixture.legacy.tasks[1].id
+        try fixture.saveDoneMark(of: done)
 
-        let model = AppModel(
-            api: APIClient(keychain: EmptyTokenStore()), defaults: fixture.defaults, roomStore: roomStore,
-            alarmScheduler: RecordingAlarmScheduler(),
-            googleIdentityProvider: RecordingGoogleIdentityProvider(),
-            now: { TestFixtures.anchor }, uptime: { 100 }
-        )
+        let model = fixture.roomModel(roomStore)
 
         let stored = try #require(roomStore.activeRoomState)
         #expect(stored.eventLogState?.belongsToRoom == true)
         #expect(Set(model.tasks.map(\.id)) == Set(fixture.legacy.tasks.map(\.id)))
         #expect(Set(stored.tasks.map(\.id)) == Set(fixture.legacy.tasks.map(\.id)))
         #expect(model.selectedTaskID == fixture.legacy.selectedTaskID)
+        #expect(model.taskBoardDone == [done])
+        #expect(fixture.legacyBytesOnDisk == nil)
+        #expect(fixture.roomModel(fixture.roomStore()).taskBoardDone == [done])
+    }
+
+    @Test @MainActor
+    func snapshotThatFailsAfterTheRoomMovedStopsTheLaunchUntilARetry() async throws {
+        let fixture = try LegacyMigrationFixture()
+        defer { fixture.cleanup() }
+        let roomStore = fixture.roomStore()
+        try fixture.createRoom(in: roomStore, onRecords: true)
+        let done = fixture.legacy.tasks[1].id
+        try fixture.saveDoneMark(of: done)
+        try fixture.store.write(JSONEncoder.api.encode(PersistedTimerState.fresh()))
+        let reads = OSAllocatedUnfairLock(initialState: 0)
+        let store = AtomicDurableFileStore(fileURL: fixture.url, beforeSynchronization: {
+            guard reads.withLock({ $0 += 1; return $0 }) != 2 else { throw CocoaError(.fileReadUnknown) }
+        }, afterReplacement: {})
+
+        let model = fixture.roomModel(roomStore, durableLocalStore: store)
+
+        #expect(model.snapshotLoadFailure != nil)
+        #expect(fixture.legacyBytesOnDisk == fixture.legacyBytes)
+
+        await model.retrySnapshotLoad()
+
+        #expect(model.snapshotLoadFailure == nil)
+        #expect(Set(model.tasks.map(\.id)) == Set(fixture.legacy.tasks.map(\.id)))
+        #expect(model.taskBoardDone == [done])
         #expect(fixture.legacyBytesOnDisk == nil)
     }
 
@@ -392,6 +418,24 @@ private struct LegacyMigrationFixture {
 
     func unblockDestination() throws {
         try FileManager.default.removeItem(at: url)
+    }
+
+    func saveDoneMark(of taskID: UUID) throws {
+        var board = TaskBoardPlan()
+        board.setDone(true, id: taskID, at: 1)
+        defaults.set(try JSONEncoder().encode(board), forKey: TaskBoardPlan.storageKey)
+    }
+
+    /// The app as it starts with an open room.
+    func roomModel(_ roomStore: IrohRoomStore, durableLocalStore: AtomicDurableFileStore? = nil) -> AppModel {
+        defaults.set(ReplicationMode.iroh.rawValue, forKey: "replication-mode-v1")
+        return AppModel(
+            api: APIClient(keychain: EmptyTokenStore()), defaults: defaults,
+            durableLocalStore: durableLocalStore, roomStore: roomStore,
+            alarmScheduler: RecordingAlarmScheduler(),
+            googleIdentityProvider: RecordingGoogleIdentityProvider(),
+            now: { TestFixtures.anchor }, uptime: { 100 }
+        )
     }
 
     func persistence() -> AppStatePersistenceCoordinator {

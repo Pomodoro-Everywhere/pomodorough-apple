@@ -66,10 +66,12 @@ struct RetainedRoomRejoinTests {
         let fixture = try RetainedRejoinFixture()
         try fixture.retainRooms()
         let before = try Data(contentsOf: fixture.fileURL)
+        let events = try fixture.store.eventIDs(roomID: fixture.roomA)
         let preparation = try fixture.prepare()
-        try fixture.finishJoin()
-        #expect(try Data(contentsOf: fixture.fileURL) != before)
+        try fixture.finishJoin(peerTask: "From the peer")
+        #expect(try fixture.store.eventIDs(roomID: fixture.roomA).isStrictSuperset(of: events))
         try fixture.store.rollbackJoinedRoom(preparation)
+        #expect(try fixture.store.eventIDs(roomID: fixture.roomA) == events)
         #expect(try Data(contentsOf: fixture.fileURL) == before)
         #expect(fixture.vault.secrets[fixture.roomA] == fixture.secretA)
         #expect(fixture.vault.deletes == 0)
@@ -346,7 +348,9 @@ struct RetainedRoomRejoinTests {
             harness.service.onStart = { throw RejoinVaultFailure.load }
         } else {
             harness.service.onJoin = {
-                try fixture.finishJoin()
+                let events = try fixture.store.eventIDs(roomID: fixture.roomA)
+                try fixture.finishJoin(peerTask: "From the peer")
+                #expect(try fixture.store.eventIDs(roomID: fixture.roomA).isStrictSuperset(of: events))
                 throw RejoinVaultFailure.load
             }
         }
@@ -525,10 +529,30 @@ private final class RetainedRejoinFixture {
                 endpointTicket: ticket, deviceID: nil, displayName: nil, lastSeenAt: nil), now: Self.date)
     }
 
-    /// Stores what a complete exchange with a peer leaves behind.
-    func finishJoin() throws {
-        let log = try JoiningRoomLog(store.joiningRoom(roomA), core: .bundled(), now: Self.date)
-        try store.finishJoin(log.joined)
+    /// Stores what a complete exchange with a peer leaves behind. The peer sends `peerTask`, if any.
+    func finishJoin(peerTask: String? = nil) throws {
+        let core = try SharedCore.bundled()
+        var joined = try JoiningRoomLog(store.joiningRoom(roomA), core: core, now: Self.date).joined
+        if let peerTask {
+            _ = try joined.applyLogDelta(delta(ofNewTask: peerTask, for: joined, core: core), core: core, now: Self.date)
+        }
+        try store.finishJoin(joined)
+    }
+
+    private func delta(
+        ofNewTask title: String, for room: IrohRoomWorkspace, core: SharedCore
+    ) throws -> [String: Any] {
+        let coreCall = EventLogRuntime.makeCoreCall(core), epoch = RoomLogExchange.roomKeyEpoch
+        var empty = PersistedEventLogState.initial(ownerID: nil, deviceID: "device-peer00001", cutoverRevision: 0)
+        empty.active = true
+        empty.cutoverRevision = nil
+        let peerLog = try EventLogRuntime.recordedLog(
+            [(nil, upsertTask(title))], in: empty,
+            coreCall: coreCall, nowMs: #require(WireBounds.physicalMilliseconds(for: Self.date))
+        ).log
+        let hello = try room.roomLogEngine(core: core).roomHello(roomID: roomA, keyEpoch: epoch)
+        return try EventLogSyncEngine(persisted: peerLog, coreCall: coreCall)
+            .roomDelta(roomID: roomA, remoteHello: hello, keyEpoch: epoch)
     }
 
     func persisted() throws -> IrohReplicationState {
