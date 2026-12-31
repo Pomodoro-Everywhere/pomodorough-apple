@@ -475,6 +475,20 @@ enum EventLogRuntime {
         guard let persisted = state.eventLogState else {
             throw AppError.invalidResponse
         }
+        let recorded = try recordedLog(actions, in: persisted, coreCall: coreCall, nowMs: nowMs)
+        state.eventLogState = recorded.log
+        installProjection(recorded.projection, into: &state)
+        return recorded.projection
+    }
+
+    /// The log with `actions` added, and what it shows. Throws if Core does
+    /// not apply one of them.
+    static func recordedLog(
+        _ actions: [(String?, [String: Any])],
+        in persisted: PersistedEventLogState,
+        coreCall: @escaping EventLogSyncEngine.CoreCall,
+        nowMs: Int64
+    ) throws -> (log: PersistedEventLogState, projection: EventLogReduceProjection) {
         guard persisted.active else {
             throw AppError.conflict("Event log cutover incomplete.")
         }
@@ -499,15 +513,14 @@ enum EventLogRuntime {
             }
         }
         let projection = try decodeProjection(rawProjection)
-        state.eventLogState = try engine.persistedState(
+        let log = try engine.persistedState(
             ownerID: persisted.ownerID,
             active: true,
             cutoverRevision: nil,
             divergenceHealing: persisted.divergenceHealing ?? false,
             healingStagingJSON: persisted.healingStagingJSON
         )
-        installProjection(projection, into: &state)
-        return projection
+        return (log, projection)
     }
 
     static func captureTransitionMutations(
@@ -634,7 +647,7 @@ enum EventLogRuntime {
         state.provisionalPhaseAdvances = []
     }
 
-    private static func extractActions(
+    static func extractActions(
         from state: PersistedTimerState,
         coreCall: @escaping EventLogSyncEngine.CoreCall
     ) throws -> [(String?, [String: Any])] {

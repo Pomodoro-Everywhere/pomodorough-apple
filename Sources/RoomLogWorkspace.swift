@@ -1,0 +1,167 @@
+import Foundation
+
+/// How a room starts its event log and records the edits of this device in it.
+extension IrohRoomWorkspace {
+    /// Whether the room has something to show. A room whose join never
+    /// finished has neither a log nor a genesis record.
+    var hasSharedState: Bool { roomLog != nil || genesis?.isValid == true }
+
+    /// The room state at `now`, from the log or from the old records.
+    func projectedState(at now: Date) throws -> PersistedTimerState {
+        guard let roomLog else { return try IrohRoomProjection.project(self, at: now) }
+        var shown = roomState
+        try Self.install(roomLog, into: &shown, core: SharedCore.bundled(), now: now)
+        return shown
+    }
+
+    /// Moves the room to the event log. The log replaces the old records, so
+    /// a conflict between them no longer matters.
+    mutating func startLog(core: SharedCore, now: Date) throws {
+        guard roomLog == nil else { return }
+        let log = try firstLog(core: core, now: now)
+        try Self.install(log, into: &roomState, core: core, now: now)
+        records = []
+        conflict = nil
+    }
+
+    /// Records actions that the log does not have yet. Throws if Core refuses
+    /// one of them, and then nothing is recorded.
+    mutating func record(_ actions: [(String?, [String: Any])], core: SharedCore, now: Date) throws {
+        guard let log = roomLog else { throw IrohProtocolError.notFound }
+        guard let nowMs = WireBounds.physicalMilliseconds(for: now) else { throw AppError.invalidResponse }
+        let known = try log.eventIDs()
+        let next = try EventLogRuntime.recordedLog(
+            actions.filter { id, _ in id.map { !known.contains($0) } ?? true },
+            in: log, coreCall: EventLogRuntime.makeCoreCall(core), nowMs: nowMs
+        ).log
+        try Self.install(next, into: &roomState, core: core, now: now)
+    }
+
+    /// Records what `captured` still has to publish. The stored log counts,
+    /// because a peer can have changed it since `captured` was read.
+    mutating func recordPending(from captured: PersistedTimerState, core: SharedCore, now: Date) throws {
+        guard let log = roomLog else { throw IrohProtocolError.notFound }
+        let committed = roomState.irohLegacyTaskMigration
+        let actions = try EventLogRuntime.extractActions(
+            from: captured, coreCall: EventLogRuntime.makeCoreCall(core)
+        )
+        roomState = captured
+        roomState.eventLogState = log
+        try record(actions, core: core, now: now)
+        guard let migration = roomState.irohLegacyTaskMigration, migration != committed else { return }
+        guard try roomLog?.eventIDs().isSuperset(of: migration.records.map(\.id)) == true else {
+            throw IrohProtocolError.invalidMessage("legacy tasks are missing from the room log")
+        }
+    }
+
+    private static func install(
+        _ log: PersistedEventLogState, into state: inout PersistedTimerState, core: SharedCore, now: Date
+    ) throws {
+        guard let nowMs = WireBounds.physicalMilliseconds(for: now) else { throw AppError.invalidResponse }
+        try RoomLogProjection.install(
+            log, into: &state, coreCall: EventLogRuntime.makeCoreCall(core), nowMs: nowMs
+        )
+    }
+
+    // MARK: - Seed
+
+    private func firstLog(core: SharedCore, now: Date) throws -> PersistedEventLogState {
+        // Records that contradict each other project nothing new, so such a
+        // room keeps what it showed last.
+        if conflict != nil { return try seededLog(from: roomState, core: core) }
+        guard genesis != nil else { return emptyLog }
+        return try seededLog(from: stateBeforeOwnSessionRanOut(at: now), core: core)
+    }
+
+    private var emptyLog: PersistedEventLogState {
+        var log = PersistedEventLogState.initial(
+            ownerID: Self.logOwner(roomID: roomID), deviceID: roomState.deviceId, cutoverRevision: 0
+        )
+        log.active = true
+        log.cutoverRevision = nil
+        return log
+    }
+
+    /// Later events have to be dated after the seed, or Core would sort them
+    /// behind it.
+    private func seededLog(from shown: PersistedTimerState, core: SharedCore) throws -> PersistedEventLogState {
+        let input = try JSONEncoder.api.encode(RoomLogSeed(state: .init(shown, plans: latestTaskPlans())))
+        let output = try core.dispatchRawJSON(
+            "eventLog.seedSnapshot.v1", inputJSON: String(decoding: input, as: UTF8.self)
+        )
+        guard let object = try JSONSerialization.jsonObject(with: Data(output.utf8)) as? [String: Any],
+              let snapshot = object["snapshot"] as? [String: Any],
+              let latestMs = (snapshot["compactedAtMs"] as? NSNumber)?.int64Value else {
+            throw AppError.invalidResponse
+        }
+        var log = emptyLog
+        log.snapshotJSON = String(decoding: try JSONSerialization.data(withJSONObject: snapshot), as: UTF8.self)
+        log.maxAtMs = latestMs
+        return log
+    }
+
+    /// A session of this device that ran out while the app was closed has to
+    /// stay open: only its owner ends it, starts the break and announces it.
+    private func stateBeforeOwnSessionRanOut(at now: Date) throws -> PersistedTimerState {
+        let shown = try IrohRoomProjection.project(self, at: now)
+        let ownEnds = shown.history.filter { roomState.localTimerOwners[$0.timerId] == roomState.deviceId }
+        for row in ownEnds {
+            guard let end = row.completedAt else { continue }
+            let earlier = try IrohRoomProjection.project(self, at: end.addingTimeInterval(-0.001))
+            // A recorded end completes the session at any time.
+            if let timer = earlier.canonicalTimer, timer.id == row.timerId, timer.status == .running {
+                return earlier
+            }
+        }
+        return shown
+    }
+
+    private func latestTaskPlans() -> [TaskPlan] {
+        let plans = records.compactMap { stored -> TaskPlan? in
+            guard case .taskPlan(let operation) = stored.record.payload else { return nil }
+            return operation.taskPlan
+        }
+        return Dictionary(grouping: plans, by: \.taskId).values.compactMap { edits in
+            edits.max { ($0.updatedAtMs, $0.editId) < ($1.updatedAtMs, $1.editId) }
+        }
+    }
+}
+
+extension PersistedEventLogState {
+    /// The events that the log still lists. Compacted events are not among them.
+    func eventIDs() throws -> Set<String> {
+        var ids: Set<String> = []
+        for json in [syncedEventsJSON, pendingEventsJSON] {
+            guard let events = try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any] else {
+                throw AppError.invalidResponse
+            }
+            ids.formUnion(events.keys)
+        }
+        return ids
+    }
+}
+
+/// Input of Core's `eventLog.seedSnapshot.v1`.
+private struct RoomLogSeed: Encodable {
+    struct State: Encodable {
+        let canonicalTimer: CanonicalTimer?
+        let history: [HistoryItem]
+        let tasks: [FocusTask]
+        let taskPlans: [TaskPlan]
+        let durationsMs: DurationValues
+        let autoStartBreaks: Bool
+        let selectedTaskId: String?
+
+        init(_ shown: PersistedTimerState, plans: [TaskPlan]) {
+            canonicalTimer = shown.canonicalTimer
+            history = shown.history
+            tasks = shown.tasks
+            taskPlans = plans
+            durationsMs = shown.canonicalDurations()
+            autoStartBreaks = shown.autoStartBreaks
+            selectedTaskId = shown.canonicalSelectedTaskID?.uuidString.lowercased()
+        }
+    }
+
+    let state: State
+}
