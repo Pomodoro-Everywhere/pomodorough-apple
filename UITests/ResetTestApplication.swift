@@ -258,7 +258,17 @@ extension XCUIApplication {
             waitUntil(predicate: NSPredicate(format: "hasKeyboardFocus == true"), object: field),
             "opening the typed start field must focus it"
         )
+        // The rising keyboard pushes the field up; a tap aimed before that
+        // lands on the keyboard.
+        field.waitUntilFrameSettles()
         return field
+    }
+
+    func closeTypedStart() {
+        let close = buttons["typed-start-close"]
+        XCTAssertTrue(waitUntilHittable(close, in: self))
+        close.tap()
+        XCTAssertTrue(buttons["today.typed-start-button"].waitQuickly(timeout: 5))
     }
 
     func openTodayAccount() {

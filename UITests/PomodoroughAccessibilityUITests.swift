@@ -508,8 +508,7 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
         exerciseAccessibleTimer(in: app)
 
         app.openTypedStart()
-        app.buttons["typed-start-close"].tap()
-        XCTAssertTrue(app.buttons["today.typed-start-button"].waitQuickly(timeout: 5))
+        app.closeTypedStart()
 
         app.openTodaySettings()
         let patternSnap = waitForSnapshot(timeout: 5, in: app) { snap in
