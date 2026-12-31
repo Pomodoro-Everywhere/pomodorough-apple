@@ -67,7 +67,8 @@ struct RetainedRoomRejoinTests {
         try fixture.retainRooms()
         let before = try Data(contentsOf: fixture.fileURL)
         let preparation = try fixture.prepare()
-        try fixture.store.insertRemoteRecords([fixture.record(id: "remote-rejoin001", sequence: 3)], roomID: fixture.roomA)
+        try fixture.finishJoin()
+        #expect(try Data(contentsOf: fixture.fileURL) != before)
         try fixture.store.rollbackJoinedRoom(preparation)
         #expect(try Data(contentsOf: fixture.fileURL) == before)
         #expect(fixture.vault.secrets[fixture.roomA] == fixture.secretA)
@@ -99,9 +100,9 @@ struct RetainedRoomRejoinTests {
         #expect(fixture.vault.deletes == 0)
     }
 
-    @Test func conflictDuringResumeSurvivesRollbackAndRestart() throws {
+    @Test func conflictDuringResumeSurvivesRollbackUntilAJoinReplacesTheRecords() throws {
         let fixture = try RetainedRejoinFixture()
-        try fixture.retainRooms()
+        try fixture.retainRooms(onRecords: true)
         let before = try fixture.workspace(fixture.roomA)
         let preparation = try fixture.prepare()
         #expect(throws: IrohProtocolError.self) {
@@ -116,11 +117,18 @@ struct RetainedRoomRejoinTests {
         #expect(conflicted.conflict?.id == "command-retained01")
         fixture.restart()
         let bytes = try Data(contentsOf: fixture.fileURL)
-        #expect(throws: IrohProtocolError.self) { try fixture.prepare() }
+        let retry = try fixture.prepare()
         #expect(throws: IrohProtocolError.self) {
             try fixture.store.activateJoinedRoom(roomID: fixture.roomA, returnState: fixture.local)
         }
+        try fixture.store.rollbackJoinedRoom(retry)
         #expect(try Data(contentsOf: fixture.fileURL) == bytes)
+        try fixture.prepare()
+        try fixture.finishJoin()
+        let joined = try fixture.store.activateJoinedRoom(roomID: fixture.roomA, returnState: fixture.local)
+        #expect(joined.tasks == before.roomState.tasks)
+        #expect(try fixture.workspace(fixture.roomA).conflict == nil)
+        #expect(try fixture.workspace(fixture.roomA).records.isEmpty)
     }
 
     @Test(arguments: [false, true])
@@ -267,7 +275,7 @@ struct RetainedRoomRejoinTests {
 
     @Test func corruptedGenesisFailsClosedAcrossRestart() throws {
         let fixture = try RetainedRejoinFixture()
-        try fixture.retainRooms()
+        try fixture.retainRooms(onRecords: true)
         var persisted = try fixture.persisted()
         let index = try #require(persisted.rooms.firstIndex(where: { $0.roomID == fixture.roomA }))
         let invalid = IrohGenesis(canonicalTimer: nil, history: [], tasks: [], durationsMs: .defaults,
@@ -338,8 +346,7 @@ struct RetainedRoomRejoinTests {
             harness.service.onStart = { throw RejoinVaultFailure.load }
         } else {
             harness.service.onJoin = {
-                try fixture.store.insertRemoteRecords(
-                    [fixture.record(id: "command-transport01", sequence: 3)], roomID: fixture.roomA)
+                try fixture.finishJoin()
                 throw RejoinVaultFailure.load
             }
         }
@@ -473,11 +480,14 @@ private final class RetainedRejoinFixture {
         store = IrohRoomStore(fileURL: fileURL, secretStore: vault, now: { Self.date })
     }
 
-    func retainRooms() throws {
+    func retainRooms(onRecords: Bool = false) throws {
         for (offset, secret) in [secretA, secretB].enumerated() {
             let roomID = try IrohProtocolV1.roomID(for: secret)
-            var room = try store.createRoom(roomID: roomID, roomSecret: secret, name: "Original \(offset)",
-                returnState: local, genesis: genesis(offset), now: Self.date.addingTimeInterval(Double(offset)))
+            let create = onRecords ? store.createRecordRoom : store.createRoom
+            var room = try create(
+                roomID, secret, "Original \(offset)", local, genesis(offset),
+                Self.date.addingTimeInterval(Double(offset))
+            )
             room.pendingCommands = [command(id: "command-retained01", sequence: 1)]
             room.nextSequence = 2
             room = try store.captureLocalOperations(from: room)
@@ -513,6 +523,12 @@ private final class RetainedRejoinFixture {
         try store.prepareJoinedRoom(roomID: roomA, roomSecret: secret ?? secretA, name: "Invite rename ignored",
             returnState: returnState ?? local, initialPeer: IrohPeer(endpointID: "endpoint-retained01",
                 endpointTicket: ticket, deviceID: nil, displayName: nil, lastSeenAt: nil), now: Self.date)
+    }
+
+    /// Stores what a complete exchange with a peer leaves behind.
+    func finishJoin() throws {
+        let log = try JoiningRoomLog(store.joiningRoom(roomA), core: .bundled(), now: Self.date)
+        try store.finishJoin(log.joined)
     }
 
     func persisted() throws -> IrohReplicationState {

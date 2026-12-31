@@ -613,7 +613,8 @@ final class EventLogRuntimeTests: XCTestCase {
                 selectedTaskId: nil, hlcWallMs: 0, hlcCounter: 0
             )
         )
-        XCTAssertNil(roomState.eventLogState)
+        XCTAssertEqual(roomState.eventLogState?.belongsToRoom, true)
+        XCTAssertNotEqual(roomState.eventLogState?.ownerID, centralized.eventLogState?.ownerID)
 
         // Even if a state carries eventLogState, .iroh mode must not block or divert mutations.
         let session = TimerSessionController(sharedCoreProvider: { try SharedCore.bundled() })

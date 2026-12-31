@@ -63,6 +63,13 @@ struct TaskBoardPlan: Codable, Equatable {
         Array(pending.values.lazy.filter { accountTasks.contains($0.taskId) }.prefix(256))
     }
 
+    /// The last known edit of every mark, for a workspace that has none yet.
+    var completionEdits: [TaskCompletionEdit] {
+        pending.values + done.subtracting(pending.keys).map {
+            TaskCompletionEdit(taskId: $0, done: true, updatedAtMs: acceptedAtMs[$0] ?? 0)
+        }
+    }
+
     /// The server runs the Core reducer. A winning remote edit can supersede
     /// a submitted one, but an edit made during the request must stay queued.
     mutating func apply(_ snapshot: TaskCompletionSnapshot, sent: [TaskCompletionEdit], live: Set<UUID>) throws {

@@ -25,22 +25,18 @@ struct LogRoom {
         store = IrohRoomStore(fileURL: fileURL, secretStore: MemoryIrohRoomSecretStore(), now: now)
         var returnState = PersistedTimerState.fresh()
         returnState.deviceId = deviceID
-        _ = try store.createRoom(
-            roomID: roomID, roomSecret: Self.secret, name: "Room", returnState: returnState,
-            genesis: IrohGenesis(
-                canonicalTimer: nil, history: [], tasks: [], durationsMs: .defaults,
-                autoStartBreaks: false, hlcWallMs: 0, hlcCounter: 0
-            )
+        let genesis = IrohGenesis(
+            canonicalTimer: nil, history: [], tasks: [], durationsMs: .defaults,
+            autoStartBreaks: false, hlcWallMs: 0, hlcCounter: 0
         )
-        guard hasLog else { return }
-        let log = try EventLogSyncEngine(deviceID: deviceID, coreCall: EventLogRuntime.makeCoreCall(core))
-            .persistedState(
-                ownerID: IrohRoomWorkspace.logOwner(roomID: roomID), active: true, cutoverRevision: nil,
-                divergenceHealing: false, healingStagingJSON: nil
+        if hasLog {
+            _ = try store.createRoom(
+                roomID: roomID, roomSecret: Self.secret, name: "Room", returnState: returnState, genesis: genesis
             )
-        try store.changeOpenRoom(roomID) { room in
-            room.roomState.eventLogState = log
-            return .durable
+        } else {
+            _ = try store.createRecordRoom(
+                roomID: roomID, roomSecret: Self.secret, name: "Room", returnState: returnState, genesis: genesis
+            )
         }
     }
 
@@ -79,10 +75,7 @@ struct LogRoom {
         seed: UInt8,
         shown: @escaping @MainActor @Sendable (PersistedTimerState) -> Void = { _ in }
     ) -> IrohReplicationService {
-        IrohReplicationService(
-            store: store, keyStore: FixedEndpointKeyStore(secret: Data(repeating: seed, count: 32)),
-            network: .directOnly, statusHandler: { _ in }, projectionHandler: { _, state in shown(state) }
-        )
+        store.localService(seed: seed, shown: shown)
     }
 
     /// Starts the service and returns its route over loopback.
@@ -107,6 +100,59 @@ struct LogRoom {
             roomID: roomID, roomSecret: secret, keyEpoch: keyEpoch, peerID: peerID, stream: stream,
             log: OpenRoomLog(store: store, roomID: roomID, core: core) { _ in }, routes: routes, core: core
         )
+    }
+}
+
+extension IrohRoomStore {
+    /// A service for this store that never leaves the machine.
+    func localService(
+        seed: UInt8,
+        shown: @escaping @MainActor @Sendable (PersistedTimerState) -> Void = { _ in }
+    ) -> IrohReplicationService {
+        IrohReplicationService(
+            store: self, keyStore: FixedEndpointKeyStore(secret: Data(repeating: seed, count: 32)),
+            network: .directOnly, statusHandler: { _ in }, projectionHandler: { _, state in shown(state) }
+        )
+    }
+
+    /// The IDs of the changes in the log of a room, open or not.
+    func eventIDs(roomID: String) throws -> Set<String> {
+        let room = try activeRoomID == roomID ? openRoom(roomID) : joiningRoom(roomID)
+        return try #require(room.roomLog).eventIDs()
+    }
+
+    /// The changes that this device recorded in the log of an open room.
+    func logActions(roomID: String) throws -> [[String: Any]] {
+        let log = try #require(try openRoom(roomID).roomLog)
+        let events = try #require(
+            JSONSerialization.jsonObject(with: Data(log.pendingEventsJSON.utf8)) as? [String: [String: Any]]
+        )
+        return try events.values.map { try #require($0["action"] as? [String: Any]) }
+    }
+
+    func openRoomEventCount() throws -> Int { try eventIDs(roomID: #require(activeRoomID)).count }
+
+    /// Creates a room the way app versions before the event log stored it.
+    @discardableResult
+    func createRecordRoom(
+        roomID: String, roomSecret: Data, name: String?, returnState: PersistedTimerState,
+        genesis: IrohGenesis, now: Date = .now
+    ) throws -> PersistedTimerState {
+        _ = try createRoom(
+            roomID: roomID, roomSecret: roomSecret, name: name, returnState: returnState, genesis: genesis, now: now
+        )
+        let record = IrohOperationRecord(
+            domain: .genesis, deviceId: returnState.deviceId, payload: .genesis(genesis)
+        )
+        try changeOpenRoom(roomID) { room in
+            room.records = [try IrohStoredRecord(
+                record: record, digest: try record.digest(), canonicalData: try record.canonicalBytes()
+            )]
+            room.roomState.eventLogState = nil
+            room.roomState = try IrohRoomProjection.project(room, at: now)
+            return .durable
+        }
+        return try openRoom(roomID).roomState
     }
 }
 

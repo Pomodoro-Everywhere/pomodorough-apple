@@ -20,8 +20,23 @@ extension IrohRoomStore {
     }
 
     func roomLogEngine(_ roomID: String, core: SharedCore) throws -> EventLogSyncEngine {
-        guard let log = try openRoom(roomID).roomLog else { throw IrohProtocolError.notFound }
-        return try EventLogSyncEngine(persisted: log, coreCall: EventLogRuntime.makeCoreCall(core))
+        try openRoom(roomID).roomLogEngine(core: core)
+    }
+
+    /// Moves the open room to the event log. Returns the new room state, or
+    /// nil if the room has a log or nothing to show.
+    func startOpenRoomLog(
+        completions: [TaskCompletionEdit], core: SharedCore, now: Date = .now
+    ) throws -> PersistedTimerState? {
+        guard let roomID = activeRoomID else { return nil }
+        var shown: PersistedTimerState?
+        try changeOpenRoom(roomID) { room in
+            guard room.roomLog == nil, room.hasSharedState else { return .unchanged }
+            try room.startLog(completions: completions, core: core, now: now)
+            shown = room.roomState
+            return .durable
+        }
+        return shown
     }
 
     /// Applies what a peer sent. Returns the new room state, or nil if the
@@ -32,27 +47,10 @@ extension IrohRoomStore {
         core: SharedCore,
         now: Date = .now
     ) throws -> PersistedTimerState? {
-        guard let nowMs = WireBounds.physicalMilliseconds(for: now) else { throw AppError.invalidResponse }
         var shown: PersistedTimerState?
         try changeOpenRoom(roomID) { room in
-            guard let log = room.roomLog else { throw IrohProtocolError.notFound }
-            let coreCall = EventLogRuntime.makeCoreCall(core)
-            let engine = try EventLogSyncEngine(persisted: log, coreCall: coreCall)
-            try engine.applyRoomDelta(delta, nowMs: nowMs)
-            try engine.maybeCompactLocal(nowMs: nowMs)
-            let next = try engine.persistedState(
-                ownerID: log.ownerID, active: true, cutoverRevision: nil,
-                divergenceHealing: log.divergenceHealing ?? false,
-                healingStagingJSON: log.healingStagingJSON
-            )
-            var withOldCursors = next
-            withOldCursors.peerCursorsJSON = log.peerCursorsJSON
-            guard withOldCursors != log else {
-                // Older cursors only make compaction keep more.
-                room.roomState.eventLogState = next
-                return .inMemory
-            }
-            try RoomLogProjection.install(next, into: &room.roomState, coreCall: coreCall, nowMs: nowMs)
+            // Older cursors only make compaction keep more.
+            guard try room.applyLogDelta(delta, core: core, now: now) else { return .inMemory }
             shown = room.roomState
             return .durable
         }
@@ -74,7 +72,8 @@ extension IrohRoomStore {
             endpointID: peerID, endpointTicket: routes.own.endpointTicket,
             deviceID: routes.own.deviceID, displayName: routes.own.displayName, lastSeenAt: now
         ), roomID: roomID)
-        try changeOpenRoom(roomID) { room in
+        // The room is not open yet while this device joins it.
+        try changeRoom(roomID) { room in
             let peers = routes.addingKnownPeers(to: room.peers, localEndpointID: localEndpointID)
             guard peers != room.peers else { return .unchanged }
             room.peers = peers

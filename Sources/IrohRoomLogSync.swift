@@ -8,21 +8,23 @@ extension IrohReplicationService {
 
     static let logALPN = Data(IrohV3Protocol.alpn.utf8)
 
+    /// Runs one exchange with the peer behind `ticket`. `log` replaces the log
+    /// of the open room while this device joins.
     func synchronizeLog(
-        peer: IrohPeer,
+        _ log: (any RoomLogPort)? = nil,
         endpoint: Endpoint,
         ticket: EndpointTicket,
         context: IrohServiceContext,
         generation owner: Int
     ) async throws {
         let connection = try await verifiedConnection(
-            endpoint: endpoint, ticket: ticket, expectedEndpointID: peer.endpointID,
+            endpoint: endpoint, ticket: ticket, expectedEndpointID: ticket.endpointAddr().id().description,
             alpn: Self.logALPN, context: context, generation: owner
         )
         defer { try? connection.close(errorCode: 0, reason: Data("done".utf8)) }
         try await withTimeout(after: Self.logExchangeTimeout) { [self] in
             let stream = try await connection.openBi()
-            try await logExchange(on: connection, stream: stream, context: context).asInitiator()
+            try await logExchange(log, on: connection, stream: stream, context: context).asInitiator()
         } onTimeout: {
             try? connection.close(errorCode: 1, reason: Data("log exchange timed out".utf8))
         }
@@ -59,7 +61,7 @@ extension IrohReplicationService {
     }
 
     private func logExchange(
-        on connection: Connection, stream: BiStream, context: IrohServiceContext
+        _ joining: (any RoomLogPort)? = nil, on connection: Connection, stream: BiStream, context: IrohServiceContext
     ) throws -> RoomLogExchange {
         let core = try SharedCore.bundled()
         let endpointTicket = try currentEndpointTicket()
@@ -68,13 +70,13 @@ extension IrohReplicationService {
             endpointTicket: endpointTicket,
             localEndpointID: try IrohEndpointIdentity.endpointID(from: endpointTicket)
         )
-        let log = OpenRoomLog(store: store, roomID: context.roomID, core: core) { [projectionHandler] shown in
+        let open = OpenRoomLog(store: store, roomID: context.roomID, core: core) { [projectionHandler] shown in
             await projectionHandler(context.roomID, shown)
         }
         return RoomLogExchange(
             roomID: context.roomID, roomSecret: context.roomSecret,
             keyEpoch: RoomLogExchange.roomKeyEpoch, peerID: connection.remoteId().description,
-            stream: IrohRoomLogStream(stream), log: log, routes: routes, core: core
+            stream: IrohRoomLogStream(stream), log: joining ?? open, routes: routes, core: core
         )
     }
 }

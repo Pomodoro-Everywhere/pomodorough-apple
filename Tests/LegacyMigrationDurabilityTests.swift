@@ -222,9 +222,9 @@ struct LegacyMigrationDurabilityTests {
         #expect(restarted.state.pendingSelectedTaskOperations.isEmpty)
         #expect(restarted.state.tasks == captured.tasks)
         #expect(!restarted.removesLegacyTasksAfterProjection)
-        #expect(restartedStore.activeSnapshot?.operationCount == fixture.legacy.tasks.count + 2)
+        #expect(try restartedStore.openRoomEventCount() == fixture.legacy.tasks.count + 1)
         _ = try restartedStore.captureLocalOperations(from: restarted.state)
-        #expect(restartedStore.activeSnapshot?.operationCount == roomStore.activeSnapshot?.operationCount)
+        #expect(try restartedStore.openRoomEventCount() == roomStore.openRoomEventCount())
     }
 
     @Test @MainActor
@@ -305,7 +305,7 @@ struct LegacyMigrationDurabilityTests {
         #expect(coordinator.persist(migration.state, to: .iroh(.captured(captured))).effects == [.removeLegacyTasks])
         let retried = try roomStore.captureLocalOperations(from: migration.state)
         #expect(coordinator.persist(migration.state, to: .iroh(.captured(retried))).effects == [.removeLegacyTasks])
-        #expect(roomStore.activeSnapshot?.operationCount == fixture.legacy.tasks.count + 2)
+        #expect(try roomStore.openRoomEventCount() == fixture.legacy.tasks.count + 1)
         coordinator.removeLegacyTasks()
         #expect(fixture.legacyBytesOnDisk == nil)
         let restarted = fixture.loadRoom(fixture.persistence(), roomStore: fixture.roomStore())

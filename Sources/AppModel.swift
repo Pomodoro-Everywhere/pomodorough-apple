@@ -705,6 +705,7 @@ final class AppModel {
             return
         }
         loadTaskBoardPreferences()
+        startOpenRoomLog()
         applyCoordinatorPublication(accountSessionCoordinator.publication)
         let projectionSucceeded = rebuildOptimisticState()
         applyCoordinatorEffects(accountSessionCoordinator.loadCompletionEffects(
@@ -715,6 +716,22 @@ final class AppModel {
             mergeIrohRoomTaskPlans()
         } else if hasEventLogState {
             restoreEventLogBoardProjection()
+        }
+    }
+
+    /// Moves a room that an older app version left open to the event log.
+    private func startOpenRoomLog() {
+        guard replicationMode == .iroh, !isRoomOnEventLog else { return }
+        do {
+            guard let shown = try roomStore.startOpenRoomLog(
+                completions: taskBoardPlan.completionEdits, core: SharedCore.bundled(), now: now()
+            ) else { return }
+            timerState = shown
+        } catch {
+            // The records stay, and the next launch tries again.
+            Self.logger.error("startOpenRoomLog failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
+            SentryCapture.capture(error)
+            errorMessage = UserFacingFailure.sentence(for: error, during: .recoverSavedWorkspace)
         }
     }
 
@@ -1930,6 +1947,8 @@ final class AppModel {
             return false
         }
         guard renamed.id != task.id else { return true }
+        // The room log renames only the plans that it holds.
+        if isRoomOnEventLog { retryPendingIrohDayPlanCapture() }
         guard performWorkspaceMutation(.renameTask(task, renamed.title)) else { return false }
         if !hasEventLogState {
             applyDayPlanRename(oldID: task.id, newID: renamed.id)
