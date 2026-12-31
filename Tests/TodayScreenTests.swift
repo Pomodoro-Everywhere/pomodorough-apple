@@ -408,14 +408,54 @@ struct TodayScreenTests {
     @Test(arguments: [
         CGSize(width: 1024, height: 768), CGSize(width: 1133, height: 744), CGSize(width: 1194, height: 834),
         CGSize(width: 768, height: 1024), CGSize(width: 667, height: 375),
+        CGSize(width: 840, height: 700), CGSize(width: 860, height: 640), CGSize(width: 900, height: 700),
+        CGSize(width: 960, height: 720), CGSize(width: 430, height: 420),
     ])
-    func typeToStartButtonKeepsAllItsWords(size: CGSize) throws {
+    func runningTimerButtonsKeepAllTheirWords(size: CGSize) throws {
         let model = try InProcessUIHost.makeModel(tasks: ["Quarterly tax filing"], runningFocus: true)
         let view = TodayScreen(model: model, openSettings: {})
             .environment(PendingTaskDeletion())
         let snapshot = try InProcessUIHost.render(view, size: size)
         let label = "len:\("Type to start".count)"
         #expect(snapshot.drawnTexts.contains(label), "Button text is cut at \(size); got \(snapshot.drawnTexts)")
+        #expect(snapshot.drawnTexts.contains("len:\("Pause".count)"), "Pause is cut at \(size); got \(snapshot.drawnTexts)")
+        // Finish and Cancel have the same length.
+        let sixLetterTitles = snapshot.drawnTexts.filter { $0 == "len:\("Finish".count)" }
+        #expect(sixLetterTitles.count >= 2, "Finish or Cancel is cut at \(size); got \(snapshot.drawnTexts)")
+    }
+
+    @Test(arguments: [
+        CGSize(width: 840, height: 700), CGSize(width: 900, height: 700),
+        CGSize(width: 1024, height: 768), CGSize(width: 1194, height: 834),
+    ])
+    func dialKeepsItsSizeWhenTheTimerStarts(size: CGSize) throws {
+        func dialWidth(running: Bool) throws -> CGFloat {
+            let model = try InProcessUIHost.makeModel(tasks: ["Quarterly tax filing"], runningFocus: running)
+            let view = TodayScreen(model: model, openSettings: {}).environment(PendingTaskDeletion())
+            let snapshot = try InProcessUIHost.render(view, size: size)
+            let column = CGRect(x: 0, y: 0, width: size.width / 2, height: size.height)
+            // Only the sky of the dial has these colors.
+            return try #require(RenderedImagePixels.bounds(in: column, of: snapshot) { r, g, b in
+                g > 170 && b > 220 && b - r > 70
+            }).width
+        }
+        #expect(abs(try dialWidth(running: true) - dialWidth(running: false)) <= 1)
+    }
+
+    @Test(arguments: [
+        CGSize(width: 840, height: 700), CGSize(width: 900, height: 700), CGSize(width: 1024, height: 768),
+        CGSize(width: 1194, height: 834), CGSize(width: 667, height: 375),
+    ])
+    func idleTimerButtonsKeepAllTheirWords(size: CGSize) throws {
+        let model = try InProcessUIHost.makeModel(tasks: ["Quarterly tax filing"])
+        let view = TodayScreen(model: model, openSettings: {}).environment(PendingTaskDeletion())
+        let snapshot = try InProcessUIHost.render(view, size: size)
+        for title in ["Start focus", "Skip to Short break", "Type to start"] {
+            #expect(
+                snapshot.drawnTexts.contains("len:\(title.count)"),
+                "\(title) is cut at \(size); got \(snapshot.drawnTexts)"
+            )
+        }
     }
 #endif
 }

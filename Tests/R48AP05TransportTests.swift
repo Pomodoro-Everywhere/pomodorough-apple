@@ -329,10 +329,54 @@ struct R49AP01SyncFailureTests {
             let during = try fixture.readState()
             let bytes = try fixture.store.read()
             restoration.cancel()
-            await restoration.value
+            // The server never answers, so only the cancellation can end this
+            // wait before the request times out.
+            let stopped = await ContinuousClock().measure { await restoration.value }
+            #expect(stopped < .seconds(20))
             #expect(try fixture.store.read() == bytes)
             #expect(try fixture.readState() == during)
             #expect(model.pendingChangeCount == fixture.pendingCount(during))
+        }
+    }
+
+    @Test(arguments: [true, false]) @MainActor
+    func oneCancelledCallerDoesNotStopTheRestoreOthersWaitFor(firstCallerLeaves: Bool) async throws {
+        try await R49AP01Fixture().withCleanUp { fixture in
+            let model = fixture.model()
+            let first = Task { await model.restore() }
+            let second = Task { await model.restore() }
+            defer { first.cancel(); second.cancel() }
+            try await fixture.waitForDelivery()
+            (firstCallerLeaves ? first : second).cancel()
+            try await Task.sleep(for: .milliseconds(100))
+            fixture.finish(.valid)
+            await first.value
+            await second.value
+            let installed = try fixture.readState()
+            #expect(installed.revision == 1)
+            #expect(installed.outgoingSyncClaim == nil)
+            #expect(model.durationMinutes(for: .focus) == 30)
+        }
+    }
+
+    @Test @MainActor
+    func backgroundWakeAfterAnAbandonedRestoreSendsTheSameClaimAgain() async throws {
+        try await R49AP01Fixture().withCleanUp { fixture in
+            let model = fixture.model()
+            let abandoned = Task { await model.restore() }
+            defer { abandoned.cancel() }
+            try await fixture.waitForDelivery()
+            let body = try #require(R49AP01Protocol.delivery(fixture.scenario)?.requestBody())
+            abandoned.cancel()
+            await abandoned.value
+            R49AP01Protocol.remove(fixture.scenario)
+            let nextWake = Task { await model.performBackgroundSync() }
+            defer { nextWake.cancel() }
+            try await fixture.waitForDelivery()
+            #expect(R49AP01Protocol.delivery(fixture.scenario)?.requestBody() == body)
+            fixture.finish(.valid)
+            #expect(await nextWake.value)
+            #expect(try fixture.readState().outgoingSyncClaim == nil)
         }
     }
 

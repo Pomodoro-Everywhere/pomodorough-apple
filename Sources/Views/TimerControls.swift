@@ -62,9 +62,34 @@ struct TimerControls: View {
 
     var body: some View {
         let _ = scenePhase
-        TimelineView(.animation(minimumInterval: 0.5, paused: !needsFlowZeroTick)) { _ in
-            controlStack
+        ZStack {
+            if preferVerticalStack { oneWordTitleRuler }
+            TimelineView(.animation(minimumInterval: 0.5, paused: !needsFlowZeroTick)) { _ in
+                controlStack
+            }
         }
+    }
+
+    /// Keeps a column beside the dial wide enough for every one-word title
+    /// and its icon. It holds the titles of all timer states, so the dial
+    /// keeps its size when the timer starts, pauses or stops.
+    private var oneWordTitleRuler: some View {
+        let titles = [
+            String(localized: "Pause"), String(localized: "Resume"),
+            String(localized: "Finish"), String(localized: "Cancel")
+        ]
+        return ZStack {
+            ForEach(titles, id: \.self) { title in
+                styledButton(
+                    Button(action: {}) { Label(title, systemImage: "flag.fill").lineLimit(1) },
+                    prominent: true, glass: usesGlass, glassID: .primary
+                )
+            }
+        }
+        .font(.headline)
+        .fixedSize()
+        .hidden()
+        .accessibilityHidden(true)
     }
 
     private var controlStack: some View {
@@ -429,10 +454,14 @@ struct TimerControls: View {
         // second small element under the same title.
         let label: some View = Group {
             if dynamicTypeSize.isAccessibilitySize {
-                Text(title)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.center)
-                    .minimumScaleFactor(0.5)
+                wrappedTitle(title)
+            } else if preferVerticalStack {
+                // Long titles such as "Skip to Short break" do not fit on one
+                // line beside the dial of an iPad.
+                ViewThatFits(in: .horizontal) {
+                    Label(title, systemImage: symbol).lineLimit(1)
+                    wrappedTitle(title)
+                }
             } else {
                 Label(title, systemImage: symbol)
                     .lineLimit(1)
@@ -444,6 +473,13 @@ struct TimerControls: View {
             .contentTransition(.identity)
             .transaction { $0.animation = nil }
             .accessibilityHidden(true)
+    }
+
+    private func wrappedTitle(_ title: String) -> some View {
+        Text(title)
+            .lineLimit(2)
+            .multilineTextAlignment(.center)
+            .minimumScaleFactor(0.5)
     }
 
     private var primarySymbol: String {
