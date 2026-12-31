@@ -106,11 +106,17 @@ def branch_changes() -> list[str] | None:
     )
     if fetch.returncode != 0:
         return None
+    names = branch_diff("--name-only", "-z")
+    return None if names is None else [path for path in names.split("\0") if path]
+
+
+def branch_diff(*arguments: str) -> str | None:
+    """What `git diff` says this branch changes since it left the fetched main."""
     diff = subprocess.run(
-        ["git", "diff", "--name-only", "--no-renames", "-z", "FETCH_HEAD...HEAD"],
+        ["git", "diff", "--no-renames", "FETCH_HEAD...HEAD", *arguments],
         cwd=ROOT, capture_output=True, text=True,
     )
-    return [path for path in diff.stdout.split("\0") if path] if diff.returncode == 0 else None
+    return diff.stdout if diff.returncode == 0 else None
 
 
 def changes_ui(path: str) -> bool:
@@ -119,8 +125,11 @@ def changes_ui(path: str) -> bool:
     source = ROOT / path
     if not path.startswith("Sources/") or source.suffix != ".swift":
         return False
-    # A deleted source can no longer say whether it was interface.
-    return not source.is_file() or "import SwiftUI" in source.read_text(encoding="utf-8")
+    if source.is_file() and "import SwiftUI" in source.read_text(encoding="utf-8"):
+        return True
+    # A source that was deleted or dropped the import still says so in the diff.
+    diff = branch_diff("--", path)
+    return diff is None or "import SwiftUI" in diff
 
 
 def ui_tests_needed(mode: str) -> bool:

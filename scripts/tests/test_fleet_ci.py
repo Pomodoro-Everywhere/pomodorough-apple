@@ -54,14 +54,33 @@ class FleetCITests(unittest.TestCase):
             (["UITests/ResetTestApplication.swift"], True),
             (["Resources/Localizable.xcstrings"], True),
             (["README.md", "Sources/PomodoroughTheme.swift"], True),
-            (["Sources/DeletedSource.swift"], True),
             (["Sources/APIClient.swift", "Tests/TodayScreenTests.swift", "README.md"], False),
             ([], False),
             (None, True),
         ]
         for changes, needed in cases:
-            with self.subTest(changes=changes), patch.object(fleet_ci, "branch_changes", return_value=changes):
+            with self.subTest(changes=changes), patch.object(fleet_ci, "branch_changes", return_value=changes), \
+                    patch.object(fleet_ci, "branch_diff", return_value=""):
                 self.assertEqual(fleet_ci.ui_tests_needed("fast"), needed)
+
+    def test_ui_tests_follow_sources_that_were_interface_before_the_branch(self) -> None:
+        interface, plain = "import SwiftUI\nlet wide = true\n", "import Foundation\nlet wide = true\n"
+        cases = [
+            ("deleted interface", interface, None, True),
+            ("dropped the import", interface, "import CoreGraphics\nlet wide = false\n", True),
+            ("deleted other source", plain, None, False),
+            ("changed other source", plain, "import Foundation\nlet wide = false\n", False),
+        ]
+        for name, before, after, needed in cases:
+            with self.subTest(name), tempfile.TemporaryDirectory() as tmp:
+                main, checkout = Path(tmp) / "main", Path(tmp) / "checkout"
+                self.git(tmp, "init", "-q", "-b", "main", str(main))
+                self.commit(main, "Sources/Layout.swift", before)
+                self.git(tmp, "clone", "-q", str(main), str(checkout))
+                self.commit(checkout, "Sources/Layout.swift", after)
+                with patch.object(fleet_ci, "ROOT", checkout), \
+                        patch.object(fleet_ci, "MAIN_REPOSITORY", str(main)):
+                    self.assertEqual(fleet_ci.ui_tests_needed("fast"), needed)
 
     def test_full_mode_always_runs_ui_tests_and_contracts_never_does(self) -> None:
         with patch.object(fleet_ci, "branch_changes") as branch_changes:
@@ -87,9 +106,15 @@ class FleetCITests(unittest.TestCase):
         options = [option for setting in settings for option in ("-c", setting)]
         subprocess.run(["git", *options, *arguments], cwd=directory, check=True, capture_output=True)
 
-    def commit(self, repository: Path, name: str) -> None:
-        (repository / name).write_text(name, encoding="utf-8")
-        self.git(repository, "add", ".")
+    def commit(self, repository: Path, name: str, content: str | None = "content") -> None:
+        """Commits the file with this content, or its deletion for None."""
+        file = repository / name
+        if content is None:
+            file.unlink()
+        else:
+            file.parent.mkdir(exist_ok=True)
+            file.write_text(content, encoding="utf-8")
+        self.git(repository, "add", "--all")
         self.git(repository, "commit", "-q", "-m", name)
 
     def test_full_mode_includes_ui_and_watchos_sequentially(self) -> None:
