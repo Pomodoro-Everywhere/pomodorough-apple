@@ -1,8 +1,9 @@
 /// One session restore that several callers can wait for.
 ///
-/// A cancelled caller gives up its own wait. The work itself stops only when
-/// every caller has given up, so an expired background refresh cannot stop a
-/// restore that the open app still waits for.
+/// A cancelled caller no longer needs the work. The work stops only when no
+/// caller needs it, so an expired background refresh cannot stop a restore that
+/// the open app still waits for. `join()` always returns after the work ended,
+/// so a cancelled caller must check for its cancellation.
 @MainActor
 final class SharedRestore {
     private let work: Task<Void, Never>

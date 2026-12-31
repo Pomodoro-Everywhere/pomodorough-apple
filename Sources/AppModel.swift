@@ -2062,6 +2062,7 @@ final class AppModel {
         holdForegroundGateUntilActive()
         if activeRestore != nil || sessionState == .restoring {
             await restore()
+            guard !Task.isCancelled else { return false }
         }
         // A sync that already runs may have read the server before this wake was
         // sent. Only a sync that starts after it covers the wake.

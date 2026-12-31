@@ -381,6 +381,38 @@ struct R49AP01SyncFailureTests {
     }
 
     @Test @MainActor
+    func expiredWakeStartsNoSyncAfterTheRestoreTheAppWaitsFor() async throws {
+        try await R49AP01Fixture().withCleanUp { fixture in
+            let model = fixture.model()
+            let app = Task { await model.restore() }
+            defer { app.cancel() }
+            try await fixture.waitForDelivery()
+            let wake = Task { await model.performBackgroundSync() }
+            try await Task.sleep(for: .milliseconds(50))
+            wake.cancel()
+            fixture.finish(.valid)
+            await app.value
+            #expect(await wake.value == false)
+            #expect(try fixture.readState().outgoingSyncClaim == nil)
+            // A sync started by the cancelled wake would fail at once.
+            #expect(!model.isOffline)
+        }
+    }
+
+    @Test @MainActor
+    func restoreAbandonedDuringTheAccountCheckContinuesWithoutAnotherCaller() async throws {
+        try await R49AP01Fixture().withCleanUp { fixture in
+            let model = fixture.model(retryDelay: .milliseconds(200))
+            let abandoned = Task { await model.restore() }
+            abandoned.cancel()
+            await abandoned.value
+            #expect(model.isSignedIn)
+            #expect(R49AP01Protocol.delivery(fixture.scenario) == nil)
+            try await fixture.waitForDelivery()
+        }
+    }
+
+    @Test @MainActor
     func reopenedModelResendsExactClaimWithoutSendingConcurrentGroup() async throws {
         try await R49AP01Fixture().withCleanUp { fixture in
             let first = fixture.model()
@@ -588,7 +620,7 @@ private struct R49AP01Fixture {
         try store.write(JSONEncoder.api.encode(state))
     }
 
-    func model(validation: R49AP01ValidationFault? = nil) -> AppModel {
+    func model(validation: R49AP01ValidationFault? = nil, retryDelay: Duration = .seconds(3600)) -> AppModel {
         let fail = coreFailure
         let store = store
         let validatingCore = LockedTestValue<SharedCore?>(nil)
@@ -598,7 +630,7 @@ private struct R49AP01Fixture {
                            wallNow: { Self.date }, uptime: { 100 }),
             defaults: defaults, durableLocalStore: store,
             roomStore: TestFixtures.emptyIrohRoomStore(in: directory),
-            alarmScheduler: RecordingAlarmScheduler(), retryDelay: .seconds(3600),
+            alarmScheduler: RecordingAlarmScheduler(), retryDelay: retryDelay,
             now: { Self.date }, uptime: { 100 },
             sharedCoreProvider: {
                 guard let validation else {
