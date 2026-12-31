@@ -99,7 +99,7 @@ struct LegacyMigrationSourceRaceTests {
         coordinator.removeLegacyTasks()
         #expect(fixture.source == fixture.replacement)
         #expect(store.activeRoomState?.irohLegacyTaskMigration?.source == fixture.original)
-        #expect(store.activeSnapshot?.operationCount == 4)
+        #expect(try store.openRoomEventCount() == 3)
     }
 }
 
@@ -249,7 +249,7 @@ private struct SourceRaceFixture {
             #expect(saved.irohLegacyTaskMigration?.source == source)
             #expect(saved.pendingTaskOperations.isEmpty)
             #expect(saved.pendingSelectedTaskOperations.isEmpty)
-            #expect(store.activeSnapshot?.operationCount == 1 + (legacy.map { $0.tasks.count + 1 } ?? 0))
+            #expect(try store.openRoomEventCount() == legacy.map { $0.tasks.count + 1 } ?? 0)
         } else {
             saved = try JSONDecoder.api.decode(PersistedTimerState.self, from: Data(contentsOf: workspaceURL))
             #expect(saved.pendingTaskOperations == prepared.pendingTaskOperations)

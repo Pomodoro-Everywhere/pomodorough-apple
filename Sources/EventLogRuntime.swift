@@ -595,6 +595,13 @@ enum EventLogRuntime {
         (nil, ["type": "task.complete", "taskId": taskID.uuidString.lowercased(), "done": done])
     }
 
+    static func completedOrReopenedTaskIDs(in actions: [(String?, [String: Any])]) -> [UUID] {
+        actions.compactMap { _, action in
+            guard action["type"] as? String == "task.complete" else { return nil }
+            return (action["taskId"] as? String).flatMap(UUID.init(uuidString:))
+        }
+    }
+
     static func taskPlanActions(from edits: [TaskPlan]) -> [(String?, [String: Any])] {
         edits.map { edit in
             var payload: [String: Any] = [

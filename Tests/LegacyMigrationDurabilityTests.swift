@@ -1,4 +1,5 @@
 import Foundation
+import os
 import Testing
 @testable import Pomodorough
 
@@ -222,9 +223,9 @@ struct LegacyMigrationDurabilityTests {
         #expect(restarted.state.pendingSelectedTaskOperations.isEmpty)
         #expect(restarted.state.tasks == captured.tasks)
         #expect(!restarted.removesLegacyTasksAfterProjection)
-        #expect(restartedStore.activeSnapshot?.operationCount == fixture.legacy.tasks.count + 2)
+        #expect(try restartedStore.openRoomEventCount() == fixture.legacy.tasks.count + 1)
         _ = try restartedStore.captureLocalOperations(from: restarted.state)
-        #expect(restartedStore.activeSnapshot?.operationCount == roomStore.activeSnapshot?.operationCount)
+        #expect(try restartedStore.openRoomEventCount() == roomStore.openRoomEventCount())
     }
 
     @Test @MainActor
@@ -250,6 +251,103 @@ struct LegacyMigrationDurabilityTests {
         #expect(coordinator.persist(loaded.state, to: .iroh(.captured(captured))).effects == [.removeLegacyTasks])
         coordinator.removeLegacyTasks()
         #expect(fixture.legacyBytesOnDisk == nil)
+    }
+
+    @Test @MainActor
+    func launchThatMovesARoomToTheLogKeepsTheLegacyTasks() throws {
+        let fixture = try LegacyMigrationFixture()
+        defer { fixture.cleanup() }
+        let roomStore = fixture.roomStore()
+        try fixture.createRoom(in: roomStore, onRecords: true)
+        let done = fixture.legacy.tasks[1].id
+        try fixture.saveDoneMark(of: done)
+
+        let model = fixture.roomModel(roomStore)
+
+        let stored = try #require(roomStore.activeRoomState)
+        #expect(stored.eventLogState?.belongsToRoom == true)
+        #expect(Set(model.tasks.map(\.id)) == Set(fixture.legacy.tasks.map(\.id)))
+        #expect(Set(stored.tasks.map(\.id)) == Set(fixture.legacy.tasks.map(\.id)))
+        #expect(model.selectedTaskID == fixture.legacy.selectedTaskID)
+        #expect(model.taskBoardDone == [done])
+        #expect(fixture.legacyBytesOnDisk == nil)
+        #expect(fixture.roomModel(fixture.roomStore()).taskBoardDone == [done])
+    }
+
+    @Test @MainActor
+    func snapshotThatFailsAfterTheRoomMovedStopsTheLaunchUntilARetry() async throws {
+        let fixture = try LegacyMigrationFixture()
+        defer { fixture.cleanup() }
+        let roomStore = fixture.roomStore()
+        try fixture.createRoom(in: roomStore, onRecords: true)
+        let done = fixture.legacy.tasks[1].id
+        try fixture.saveDoneMark(of: done)
+        try fixture.store.write(JSONEncoder.api.encode(PersistedTimerState.fresh()))
+        let reads = OSAllocatedUnfairLock(initialState: 0)
+        let store = AtomicDurableFileStore(fileURL: fixture.url, beforeSynchronization: {
+            guard reads.withLock({ $0 += 1; return $0 }) != 2 else { throw CocoaError(.fileReadUnknown) }
+        }, afterReplacement: {})
+
+        let model = fixture.roomModel(roomStore, durableLocalStore: store)
+
+        #expect(model.snapshotLoadFailure != nil)
+        #expect(fixture.legacyBytesOnDisk == fixture.legacyBytes)
+
+        await model.retrySnapshotLoad()
+
+        #expect(model.snapshotLoadFailure == nil)
+        #expect(Set(model.tasks.map(\.id)) == Set(fixture.legacy.tasks.map(\.id)))
+        #expect(model.taskBoardDone == [done])
+        #expect(fixture.legacyBytesOnDisk == nil)
+    }
+
+    // A launch writes twice: it starts the room log, then adds the legacy tasks.
+    @Test(arguments: 1...2) @MainActor
+    func doneMarkOfALegacyTaskSurvivesARoomStorageFailure(failedSynchronization: Int) throws {
+        let fixture = try LegacyMigrationFixture()
+        defer { fixture.cleanup() }
+        try fixture.createRoom(in: fixture.roomStore(), onRecords: true)
+        let done = fixture.legacy.tasks[1].id
+        try fixture.saveDoneMark(of: done)
+        let count = OSAllocatedUnfairLock(initialState: 0)
+
+        _ = fixture.roomModel(fixture.roomStore(beforeSynchronization: {
+            guard count.withLock({ $0 += 1; return $0 }) != failedSynchronization else {
+                throw CocoaError(.fileWriteUnknown)
+            }
+        }))
+        #expect(count.withLock { $0 } >= failedSynchronization)
+        let relaunched = fixture.roomModel(fixture.roomStore())
+
+        #expect(Set(relaunched.tasks.map(\.id)) == Set(fixture.legacy.tasks.map(\.id)))
+        #expect(relaunched.taskBoardDone == [done])
+        #expect(fixture.legacyBytesOnDisk == nil)
+    }
+
+    @Test @MainActor
+    func reopenedTaskStaysOpenWhenItsLegacyMarkWasNotRecorded() throws {
+        let fixture = try LegacyMigrationFixture()
+        defer { fixture.cleanup() }
+        let roomStore = fixture.roomStore()
+        try fixture.createRoom(in: roomStore)
+        let task = fixture.legacy.tasks[1]
+        try fixture.saveDoneMark(of: task.id)
+        try fixture.setDirectoryWritable(false)
+        let model = fixture.roomModel(roomStore)
+        try fixture.setDirectoryWritable(true)
+        #expect(roomStore.legacyDoneTasks == [task.id])
+        // The room gets the same task without the migration.
+        #expect(model.recordEventLogBoardActions([(nil, [
+            "type": "task.upsert", "taskId": task.id.uuidString.lowercased(), "title": task.title,
+        ])], nowMs: 1))
+        #expect(model.taskBoardDone == [task.id])
+
+        model.setTaskBoardDone(false, id: task.id)
+
+        #expect(model.tasks.map(\.id).contains(task.id))
+        #expect(model.taskBoardDone.isEmpty)
+        #expect(roomStore.legacyDoneTasks.isEmpty)
+        #expect(fixture.roomModel(fixture.roomStore()).taskBoardDone.isEmpty)
     }
 
     @Test @MainActor
@@ -305,7 +403,7 @@ struct LegacyMigrationDurabilityTests {
         #expect(coordinator.persist(migration.state, to: .iroh(.captured(captured))).effects == [.removeLegacyTasks])
         let retried = try roomStore.captureLocalOperations(from: migration.state)
         #expect(coordinator.persist(migration.state, to: .iroh(.captured(retried))).effects == [.removeLegacyTasks])
-        #expect(roomStore.activeSnapshot?.operationCount == fixture.legacy.tasks.count + 2)
+        #expect(try roomStore.openRoomEventCount() == fixture.legacy.tasks.count + 1)
         coordinator.removeLegacyTasks()
         #expect(fixture.legacyBytesOnDisk == nil)
         let restarted = fixture.loadRoom(fixture.persistence(), roomStore: fixture.roomStore())
@@ -371,6 +469,31 @@ private struct LegacyMigrationFixture {
         try FileManager.default.removeItem(at: url)
     }
 
+    func saveDoneMark(of taskID: UUID) throws {
+        var board = TaskBoardPlan()
+        board.setDone(true, id: taskID, at: 1)
+        defaults.set(try JSONEncoder().encode(board), forKey: TaskBoardPlan.storageKey)
+    }
+
+    /// A write fails before it replaces a file in a directory that is not writable.
+    func setDirectoryWritable(_ writable: Bool) throws {
+        try FileManager.default.setAttributes(
+            [.posixPermissions: writable ? 0o700 : 0o500], ofItemAtPath: directory.path
+        )
+    }
+
+    /// The app as it starts with an open room.
+    func roomModel(_ roomStore: IrohRoomStore, durableLocalStore: AtomicDurableFileStore? = nil) -> AppModel {
+        defaults.set(ReplicationMode.iroh.rawValue, forKey: "replication-mode-v1")
+        return AppModel(
+            api: APIClient(keychain: EmptyTokenStore()), defaults: defaults,
+            durableLocalStore: durableLocalStore, roomStore: roomStore,
+            alarmScheduler: RecordingAlarmScheduler(),
+            googleIdentityProvider: RecordingGoogleIdentityProvider(),
+            now: { TestFixtures.anchor }, uptime: { 100 }
+        )
+    }
+
     func persistence() -> AppStatePersistenceCoordinator {
         AppStatePersistenceCoordinator(defaults: defaults, durableLocalStore: store)
     }
@@ -394,21 +517,26 @@ private struct LegacyMigrationFixture {
         )
     }
 
-    func roomStore() -> IrohRoomStore {
-        IrohRoomStore(
-            fileURL: directory.appendingPathComponent("rooms.json"), secretStore: roomSecrets,
-            now: { TestFixtures.anchor }
+    func roomStore(beforeSynchronization: @escaping @Sendable () throws -> Void = {}) -> IrohRoomStore {
+        let file = directory.appendingPathComponent("rooms.json")
+        return IrohRoomStore(
+            fileURL: file, secretStore: roomSecrets, now: { TestFixtures.anchor },
+            durableStore: AtomicDurableFileStore(
+                fileURL: file, beforeSynchronization: beforeSynchronization, afterReplacement: {}
+            )
         )
     }
 
-    func createRoom(in roomStore: IrohRoomStore, secret: Data = Data(0...31)) throws {
-        _ = try roomStore.createRoom(
-            roomID: IrohProtocolV1.roomID(for: secret), roomSecret: secret, name: nil,
-            returnState: .fresh(),
-            genesis: IrohGenesis(
+    func createRoom(
+        in roomStore: IrohRoomStore, secret: Data = Data(0...31), onRecords: Bool = false
+    ) throws {
+        let create = onRecords ? roomStore.createRecordRoom : roomStore.createRoom
+        _ = try create(
+            IrohProtocolV1.roomID(for: secret), secret, nil, .fresh(),
+            IrohGenesis(
                 canonicalTimer: nil, history: [], tasks: [], durationsMs: .defaults,
                 autoStartBreaks: false, hlcWallMs: 0, hlcCounter: 0
-            ), now: TestFixtures.anchor
+            ), TestFixtures.anchor
         )
     }
 

@@ -416,7 +416,7 @@ struct TimerCompletionSchedulingTests {
         try fixture.expectIrohCompletionDecision(owned: true)
         let model = fixture.makeModel()
         let focus = try #require(fixture.roomStore.activeRoomState?.canonicalTimer)
-        let operationCount = try #require(fixture.roomStore.activeSnapshot?.operationCount)
+        let operationCount = try fixture.roomStore.openRoomEventCount()
         try await mainActorEventually { fixture.sleeper.count == 1 }
         try fixture.blockRoomWrites()
         fixture.clock.elapsed = 60
@@ -426,7 +426,7 @@ struct TimerCompletionSchedulingTests {
             try await mainActorEventually { fixture.sleeper.count == index + 2 }
             #expect(fixture.sleeper.durations[index + 1] == .seconds(5))
             #expect(fixture.roomStore.activeRoomState?.canonicalTimer == focus)
-            #expect(fixture.roomStore.activeSnapshot?.operationCount == operationCount)
+            #expect(try fixture.roomStore.openRoomEventCount() == operationCount)
             fixture.clock.elapsed += 5
         }
 
@@ -439,11 +439,11 @@ struct TimerCompletionSchedulingTests {
         let automaticBreak = model.canonicalTimer
         #expect(automaticBreak?.status == .running)
         #expect(model.completedFocusCount == 1)
-        #expect(fixture.roomStore.activeSnapshot?.operationCount == operationCount + 1)
+        #expect(try fixture.roomStore.openRoomEventCount() == operationCount + 1)
         model.setSceneActive(true)
         #expect(model.canonicalTimer == automaticBreak)
         #expect(model.completedFocusCount == 1)
-        #expect(fixture.roomStore.activeSnapshot?.operationCount == operationCount + 1)
+        #expect(try fixture.roomStore.openRoomEventCount() == operationCount + 1)
     }
 
     @Test @MainActor
@@ -453,7 +453,7 @@ struct TimerCompletionSchedulingTests {
         try fixture.seedIrohTimer(owned: false)
         try fixture.expectIrohCompletionDecision(owned: false)
         let model = fixture.makeModel()
-        let operationCount = fixture.roomStore.activeSnapshot?.operationCount
+        let operationCount = try fixture.roomStore.openRoomEventCount()
         try await mainActorEventually { fixture.sleeper.count == 1 }
         fixture.clock.elapsed = 60
         fixture.sleeper.release(0)
@@ -462,7 +462,7 @@ struct TimerCompletionSchedulingTests {
         try await Task.sleep(for: .milliseconds(10))
         #expect(fixture.sleeper.count == 1)
         #expect(model.canonicalTimer?.phase == .focus)
-        #expect(fixture.roomStore.activeSnapshot?.operationCount == operationCount)
+        #expect(try fixture.roomStore.openRoomEventCount() == operationCount)
     }
 
     @Test(arguments: [false, true]) @MainActor
@@ -473,7 +473,7 @@ struct TimerCompletionSchedulingTests {
         let model = fixture.makeModel()
         model.autoStartBreaks = false
         let focus = try #require(fixture.roomStore.activeRoomState?.canonicalTimer)
-        let operationCount = try #require(fixture.roomStore.activeSnapshot?.operationCount)
+        let operationCount = try fixture.roomStore.openRoomEventCount()
         try await mainActorEventually { fixture.sleeper.count == 1 }
         if owned { try fixture.blockRoomWrites() }
         fixture.clock.elapsed = 60
@@ -486,18 +486,18 @@ struct TimerCompletionSchedulingTests {
             fixture.sleeper.release(1)
         }
         try await mainActorEventually { model.canonicalTimer?.status == .completed }
-        #expect(fixture.roomStore.activeSnapshot?.operationCount == operationCount)
+        #expect(try fixture.roomStore.openRoomEventCount() == operationCount)
         model.selectPhase(.focus, from: .patternScreen)
         #expect(model.canonicalTimer == nil)
         #expect(fixture.roomStore.activeRoomState?.canonicalTimer == nil)
-        #expect(fixture.roomStore.activeSnapshot?.operationCount == operationCount + 1)
+        #expect(try fixture.roomStore.openRoomEventCount() == operationCount + 1)
         #expect(model.completedFocusCount == 1)
         fixture.clock.elapsed = 65
         fixture.sleeper.releaseAll()
         try await Task.sleep(for: .milliseconds(10))
         #expect(model.canonicalTimer == nil)
         #expect(fixture.sleeper.count == (owned ? 2 : 1))
-        #expect(fixture.roomStore.activeSnapshot?.operationCount == operationCount + 1)
+        #expect(try fixture.roomStore.openRoomEventCount() == operationCount + 1)
         #expect(model.completedFocusCount == 1)
     }
 }

@@ -363,20 +363,9 @@ actor IrohReplicationService {
         }
         let ticket = try validatedInviteTicket(invite)
         try saveInvitedPeer(invite)
-        let (connection, capabilities) = try await connectAndPerformHello(
-            endpoint: endpoint,
-            ticket: ticket,
-            expectedEndpointID: invite.endpointID,
-            context: context,
-            generation: owner
-        )
-        try await synchronizeJoinedConnection(
-            connection,
-            invite: invite,
-            context: context,
-            capabilities: capabilities,
-            generation: owner
-        )
+        let log = try JoiningRoomLog(store.joiningRoom(invite.roomID), core: SharedCore.bundled())
+        try await synchronizeLog(log, endpoint: endpoint, ticket: ticket, context: context, generation: owner)
+        try store.finishJoin(log.joined)
     }
 
     private func acquireSyncOwnership(roomID: String, generation owner: Int) async throws -> UUID {
@@ -408,34 +397,6 @@ actor IrohReplicationService {
             ),
             roomID: invite.roomID
         )
-    }
-
-    private func synchronizeJoinedConnection(
-        _ connection: Connection,
-        invite: IrohRoomInvite,
-        context: IrohServiceContext,
-        capabilities: PeerCapabilities,
-        generation owner: Int
-    ) async throws {
-        let serving = serveAuthenticatedDial(
-            connection,
-            context: context,
-            supportsTaskPlans: capabilities.supportsTaskPlans,
-            idleTimeout: Self.requestTimeout,
-            generation: owner
-        )
-        defer {
-            serving.cancel()
-            try? connection.close(errorCode: 0, reason: Data("sync complete".utf8))
-        }
-        try await pullUntilConverged(connection: connection, context: context, generation: owner)
-        if capabilities.supportsPeerGossip {
-            await pullPeersBestEffort(connection: connection, context: context, generation: owner)
-        }
-        guard owns(owner, roomID: context.roomID),
-              store.roomSnapshot(roomID: invite.roomID)?.operationCount ?? 0 > 0 else {
-            throw IrohProtocolError.invalidMessage("room returned no genesis")
-        }
     }
 
     private func acceptLoop(endpoint: Endpoint, generation owner: Int) async {
@@ -1016,7 +977,7 @@ actor IrohReplicationService {
         await statusHandler(.syncing(peerMark: ticket.endpointAddr().id().fmtShort()))
         if store.hasOpenRoomLog(context.roomID) {
             try await synchronizeLog(
-                peer: peer, endpoint: endpoint, ticket: ticket, context: context, generation: owner
+                endpoint: endpoint, ticket: ticket, context: context, generation: owner
             )
             return
         }

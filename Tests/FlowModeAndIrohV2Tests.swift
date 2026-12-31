@@ -358,7 +358,7 @@ struct FlowModeAndIrohV2Tests {
         var state = PersistedTimerState.fresh()
         state.tasks = [task]
         state.knownTasks = [task]
-        _ = try store.createRoom(
+        _ = try store.createRecordRoom(
             roomID: roomID, roomSecret: secret, name: "Sync Room", returnState: state,
             genesis: IrohGenesis(
                 canonicalTimer: nil, history: [], tasks: [task], durationsMs: .defaults,

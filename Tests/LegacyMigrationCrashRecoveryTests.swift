@@ -29,8 +29,7 @@ struct LegacyMigrationCrashRecoveryTests {
             #expect(loaded.state.selectedTaskID == fixture.legacy.selectedTaskID)
             let retry = try reopened.captureLocalOperations(from: loaded.state)
             #expect(retry.irohLegacyTaskMigration == receipt)
-            #expect(reopened.activeSnapshot?.operationCount == 4)
-            #expect(try fixture.records(in: reopened, receipt: receipt) == receipt.records)
+            #expect(try reopened.eventIDs(roomID: receipt.roomID) == Set(receipt.records.map(\.id)))
             #expect(receipt.records.contains { $0.id == selectedID.uuidString.lowercased() })
             #expect(fixture.source == fixture.legacyBytes)
         }
@@ -39,7 +38,7 @@ struct LegacyMigrationCrashRecoveryTests {
         let final = fixture.load(finalStore)
         #expect(!final.removesLegacyTasksAfterProjection)
         #expect(final.state.selectedTaskID == fixture.legacy.selectedTaskID)
-        #expect(finalStore.activeSnapshot?.operationCount == 4)
+        #expect(try finalStore.openRoomEventCount() == 3)
     }
 
     @Test(arguments: [false, true]) @MainActor
@@ -47,7 +46,7 @@ struct LegacyMigrationCrashRecoveryTests {
         let fixture = try CrashMigrationFixture(activeTasks: activeTasks, archivedAssignment: true)
         defer { fixture.cleanup() }
         let store = fixture.roomStore()
-        try fixture.createRoom(in: store)
+        try fixture.createRoom(in: store, onRecords: true)
         let loaded = fixture.load(store)
         let archived = try #require(fixture.legacy.assignments["legacy-timer"])
         #expect(!loaded.state.pendingTaskOperations.contains { UUID(uuidString: $0.taskId) == archived.id })
@@ -118,7 +117,7 @@ struct LegacyMigrationCrashRecoveryTests {
         let untouched = store.activeRoomState
         #expect(throws: (any Error).self) { try store.captureLocalOperations(from: loaded.state) }
         #expect(store.activeRoomState == untouched)
-        #expect(store.activeSnapshot?.operationCount == 1)
+        #expect(try store.openRoomEventCount() == 0)
         #expect(fixture.source == fixture.legacyBytes)
         _ = try store.activateExistingRoom(roomID: originalRoomID, returnState: .fresh())
         _ = try store.captureLocalOperations(from: loaded.state)
@@ -136,7 +135,7 @@ struct LegacyMigrationCrashRecoveryTests {
         let invalid = try mismatch.applying(to: loaded.state)
         #expect(throws: (any Error).self) { try store.captureLocalOperations(from: invalid) }
         #expect(store.activeRoomState == before)
-        #expect(store.activeSnapshot?.operationCount == 1)
+        #expect(try store.openRoomEventCount() == 0)
         #expect(fixture.source == fixture.legacyBytes)
         _ = try store.captureLocalOperations(from: loaded.state)
         try fixture.finishMigration(in: fixture.roomStore())
@@ -147,7 +146,7 @@ struct LegacyMigrationCrashRecoveryTests {
         let fixture = try CrashMigrationFixture()
         defer { fixture.cleanup() }
         let store = fixture.roomStore()
-        try fixture.createRoom(in: store)
+        try fixture.createRoom(in: store, onRecords: true)
         let loaded = fixture.load(store)
         _ = try store.captureLocalOperations(from: loaded.state)
         let operation = try #require(loaded.state.pendingTaskOperations.first)
@@ -255,7 +254,7 @@ private struct CrashMigrationFixture {
         IrohRoomStore(fileURL: roomURL, secretStore: secrets, now: { TestFixtures.anchor })
     }
 
-    func createRoom(in store: IrohRoomStore, secret: Data = Data(0...31)) throws {
+    func createRoom(in store: IrohRoomStore, secret: Data = Data(0...31), onRecords: Bool = false) throws {
         let history = legacy.assignments.keys.map { timerID in
             HistoryItem(
                 id: "history-" + timerID, timerId: timerID, commandId: "finish-" + timerID,
@@ -263,12 +262,13 @@ private struct CrashMigrationFixture {
                 completedAt: TestFixtures.anchor, endedAt: TestFixtures.anchor
             )
         }
-        _ = try store.createRoom(
-            roomID: IrohProtocolV1.roomID(for: secret), roomSecret: secret, name: nil, returnState: .fresh(),
-            genesis: IrohGenesis(
+        let create = onRecords ? store.createRecordRoom : store.createRoom
+        _ = try create(
+            IrohProtocolV1.roomID(for: secret), secret, nil, .fresh(),
+            IrohGenesis(
                 canonicalTimer: nil, history: history, tasks: [], durationsMs: .defaults,
                 autoStartBreaks: false, hlcWallMs: 0, hlcCounter: 0
-            ), now: TestFixtures.anchor
+            ), TestFixtures.anchor
         )
     }
 
@@ -297,13 +297,6 @@ private struct CrashMigrationFixture {
             lifecycle: .init(api: api, googleIdentityProvider: RecordingGoogleIdentityProvider()),
             synchronization: .init(api: api, sharedCoreProvider: { try SharedCore.bundled() }),
             initialPublication: .init(sessionState: .localOnly), persistence: persistence, roomStore: store
-        )
-    }
-
-    func records(in store: IrohRoomStore, receipt: IrohLegacyTaskMigration) throws -> [IrohOperationRecord] {
-        try store.operations(
-            roomID: receipt.roomID,
-            references: receipt.records.map { IrohInventoryReference(domain: $0.domain, id: $0.id) }
         )
     }
 

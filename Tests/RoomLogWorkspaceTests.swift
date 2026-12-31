@@ -184,7 +184,7 @@ struct RoomLogWorkspaceTests {
         #expect(shown.pendingTaskOperations.isEmpty)
         #expect(try again.eventLogState?.eventIDs() == shown.eventLogState?.eventIDs())
         #expect(again.eventLogState?.nextOriginSeq == shown.eventLogState?.nextOriginSeq)
-        #expect(try room.store.openRoom(room.roomID).records.count == 1)
+        #expect(try room.store.openRoom(room.roomID).records.isEmpty)
         #expect(try peer.pull(from: room, at: Self.start)?.tasks.count == 2)
     }
 

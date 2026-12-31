@@ -68,6 +68,7 @@
 		10010D73BBFADD6A0F6B6B74 /* TaskTimeText.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3A937878674AD4167D99AF8 /* TaskTimeText.swift */; };
 		1048F26158F4DD98631A2EBC /* LegacyPendingOperationRebase.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E0255DC2576EECA4059C086 /* LegacyPendingOperationRebase.swift */; };
 		10649455CA7469E9BEF8014E /* TimerDial.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1EFD2642B87CC51E870120B /* TimerDial.swift */; };
+		107CE6DD3EBCFFF36BB59B13 /* JoiningRoomLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 77507283E379FC69E62FED61 /* JoiningRoomLog.swift */; };
 		107D87882114A2E2EBA887DE /* R48AP01GroupTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9290305E643AF26FFA724D3F /* R48AP01GroupTests.swift */; };
 		1088D3C19A48F3D7C8853FF8 /* PatternGuidanceContrastTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEF45B54E18F96C76F893139 /* PatternGuidanceContrastTests.swift */; };
 		109A5F0593DACAA600FEB78E /* SentryCaptureTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A34698C60B032A8032EC0A5 /* SentryCaptureTests.swift */; };
@@ -219,6 +220,7 @@
 		3565180F9C242C3E3AEA3218 /* MountainsScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = D265FE5EECDED124AC9D7667 /* MountainsScreen.swift */; };
 		356D58FFF6FC74C9885068D6 /* PomodoroughTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4755E1928278877B4EA62348 /* PomodoroughTheme.swift */; };
 		35F1B7B88D2C0400A3E5A184 /* CanonicalRecordValidation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5592EA673519FEA79B21B2C3 /* CanonicalRecordValidation.swift */; };
+		3655940502382E039E7E7646 /* JoiningRoomLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 77507283E379FC69E62FED61 /* JoiningRoomLog.swift */; };
 		368D76AEDDB3D537C161FA84 /* TimerAccessibilityElement.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0303C97930C62DA9D021350B /* TimerAccessibilityElement.swift */; };
 		369862FB8A252DC3D4FEE84E /* WorkspaceIntentAdmission.swift in Sources */ = {isa = PBXBuildFile; fileRef = CBF6CF8BFC3662B290447ADD /* WorkspaceIntentAdmission.swift */; };
 		36D9A3EEAC69D37D07C1A128 /* VoiceOverCountPluralTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F1089A9547802617B029D02 /* VoiceOverCountPluralTests.swift */; };
@@ -338,6 +340,7 @@
 		52CBF96E54ADD416B71FA654 /* R50AP02BootstrapCommitOrderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7CC71EE02630D6B7DD32C86E /* R50AP02BootstrapCommitOrderTests.swift */; };
 		52D2EE89DF96D9CF5F86A79A /* SyncNowAvailabilityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 129806D673FE7B86932C29E8 /* SyncNowAvailabilityTests.swift */; };
 		53DEDEB7324A724580884753 /* AccountView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD275FEDF06634D4FC072390 /* AccountView.swift */; };
+		543CBC553CC4C7686866AB01 /* RoomLogJoinTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAC0786140874F969C5363F6 /* RoomLogJoinTests.swift */; };
 		546209B1F4E5F5CC332B734C /* RealBreak.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2EC0564BB63EF26CF1CF54C3 /* RealBreak.swift */; };
 		54A33B6F715F74CC43783661 /* DeviceRoleScreens.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0B0931AC80E25F253D8DB76 /* DeviceRoleScreens.swift */; };
 		54DC5445DD330BB779869CA8 /* HistoryElapsedTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27DBA0373E76E3A92EAE4480 /* HistoryElapsedTests.swift */; };
@@ -439,6 +442,7 @@
 		68045B83572D821157192CFA /* TaskDeletionDurabilityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D797712BDFCBEC3090056F3 /* TaskDeletionDurabilityTests.swift */; };
 		6899487C295654FF83F562B3 /* InviteCodec.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7363E2F7FD511798C672E19 /* InviteCodec.swift */; };
 		68FA9796FC07E4823E86DDB4 /* DisplayDivisionAvoidance.swift in Sources */ = {isa = PBXBuildFile; fileRef = 671860A402EFF0154CD15193 /* DisplayDivisionAvoidance.swift */; };
+		68FCD680CD5E14F7B454142C /* RoomLogJoinTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAC0786140874F969C5363F6 /* RoomLogJoinTests.swift */; };
 		697C52758FED791A07E43B39 /* HistoryResolutionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A7019E349578A8ECD708783 /* HistoryResolutionView.swift */; };
 		699EFB78D2BA8D9BCADB81CD /* TickMarks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0BA59D00B6874FCABDC0711C /* TickMarks.swift */; };
 		69F3018D1ADBFBF22131B4FD /* ServicePatternScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = B89BDAA2BB7DF807BB2552DC /* ServicePatternScreen.swift */; };
@@ -952,6 +956,7 @@
 		DD5EE90B6C263C908BE90F3E /* WatchControlButtonStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3160B33F7BB42DFAF5EEEB2A /* WatchControlButtonStyle.swift */; };
 		DDC82D6AC2ADB7220AB0EBF3 /* WatchTaskSelection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18A09AFA14E83E53EE0AA5BD /* WatchTaskSelection.swift */; };
 		DE4287D68F65F02C32291ED7 /* KeychainStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE7E580D67B2F342466E4D82 /* KeychainStore.swift */; };
+		DE46E7FBFFD2688E8788C5DD /* JoiningRoomLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 77507283E379FC69E62FED61 /* JoiningRoomLog.swift */; };
 		DEA6A2F49A75DAEF77A8FB55 /* TimerAccessibilityElement.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0303C97930C62DA9D021350B /* TimerAccessibilityElement.swift */; };
 		DF3E923597FEBAE981DC3D2F /* TimerPhase.swift in Sources */ = {isa = PBXBuildFile; fileRef = 38C2EAD343BD465AA41CDBF6 /* TimerPhase.swift */; };
 		DF57850FAF4E42D76BC99DA8 /* PersistedStateMigration.swift in Sources */ = {isa = PBXBuildFile; fileRef = 555A3AB6D44B26130AB0E534 /* PersistedStateMigration.swift */; };
@@ -1406,6 +1411,7 @@
 		76B2981E8DFF0DABDA502A26 /* WorkspaceIntentAdoption.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceIntentAdoption.swift; sourceTree = "<group>"; };
 		76B4E10455836284E890A966 /* DiagnosticPrivacy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiagnosticPrivacy.swift; sourceTree = "<group>"; };
 		77503581F23F5EA85ECC4D0C /* SentrySetup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SentrySetup.swift; sourceTree = "<group>"; };
+		77507283E379FC69E62FED61 /* JoiningRoomLog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JoiningRoomLog.swift; sourceTree = "<group>"; };
 		7776B082FCABC248166054DD /* R48AP06WatchPauseRefusalTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = R48AP06WatchPauseRefusalTests.swift; sourceTree = "<group>"; };
 		77DD907EFA36CDFDBFB8CCD4 /* R52AP04AlarmCleanupTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = R52AP04AlarmCleanupTests.swift; sourceTree = "<group>"; };
 		7840B396036E3A9A4946E62B /* LogoutRevocationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LogoutRevocationTests.swift; sourceTree = "<group>"; };
@@ -1495,6 +1501,7 @@
 		AA5A77AB25CA8D2BEBC52E4E /* IrohProtocolCompatibilityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IrohProtocolCompatibilityTests.swift; sourceTree = "<group>"; };
 		AA85A790318D7A25D9A015D7 /* DefaultStorageLocation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DefaultStorageLocation.swift; sourceTree = "<group>"; };
 		AAB884EB9E8593E740893441 /* RoomReplicationControllerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoomReplicationControllerTests.swift; sourceTree = "<group>"; };
+		AAC0786140874F969C5363F6 /* RoomLogJoinTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoomLogJoinTests.swift; sourceTree = "<group>"; };
 		AB10E33C9C8583F8DF2A5F16 /* RoomSyncOutcome.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoomSyncOutcome.swift; sourceTree = "<group>"; };
 		AB75F33697B6208245E8B417 /* PortraitDialFace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortraitDialFace.swift; sourceTree = "<group>"; };
 		AD2539177B970D95206E8BD8 /* SavedSyncClaimRecovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavedSyncClaimRecovery.swift; sourceTree = "<group>"; };
@@ -1743,6 +1750,7 @@
 				544ED21EEB3D31545CA60A30 /* IrohRoomStore.swift */,
 				943D163E9735E6A9E563A173 /* IrohV3RoomSync.swift */,
 				110361FB82750AF40D1DE8E6 /* IsolatedTestKeychainSecurity.swift */,
+				77507283E379FC69E62FED61 /* JoiningRoomLog.swift */,
 				CE7E580D67B2F342466E4D82 /* KeychainStore.swift */,
 				0439AFE98666BA676416EF10 /* KeychainTestProcessGuard.swift */,
 				B70CD7AA42C36533AF40E25F /* LocalAccountContent.swift */,
@@ -1969,6 +1977,7 @@
 				897200D592A2F7DF8B5EF559 /* ResponsibilitySplitCompatibilityTests.swift */,
 				43EA519036AFB88FDBC5322E /* RetainedRoomRejoinTests.swift */,
 				D7DD7CC6EB66D3EDE675A592 /* RoomLogBoardTests.swift */,
+				AAC0786140874F969C5363F6 /* RoomLogJoinTests.swift */,
 				D9C52DDEB62027BF9F57240E /* RoomLogPersistenceTests.swift */,
 				596EF059C50BC7280C73DFEA /* RoomLogSyncTests.swift */,
 				6AEF6FAD86DD77174291AB22 /* RoomLogTestSupport.swift */,
@@ -2877,6 +2886,7 @@
 				F805FD21E2BBAB7469704A09 /* ResponsibilitySplitCompatibilityTests.swift in Sources */,
 				8F167EF6736553C362FC10DF /* RetainedRoomRejoinTests.swift in Sources */,
 				876D49899200F0C21C6E0796 /* RoomLogBoardTests.swift in Sources */,
+				543CBC553CC4C7686866AB01 /* RoomLogJoinTests.swift in Sources */,
 				F19E2BB562414E81D24A9D9B /* RoomLogPersistenceTests.swift in Sources */,
 				B615570873F8672CD271FF02 /* RoomLogSyncTests.swift in Sources */,
 				F45611926930E6879C0442B8 /* RoomLogTestSupport.swift in Sources */,
@@ -3068,6 +3078,7 @@
 				32C8EBBA9FDB24AB14F77B09 /* ResponsibilitySplitCompatibilityTests.swift in Sources */,
 				666D26C401566CBE207B5573 /* RetainedRoomRejoinTests.swift in Sources */,
 				D730F0A45C0C558FA267123D /* RoomLogBoardTests.swift in Sources */,
+				68FCD680CD5E14F7B454142C /* RoomLogJoinTests.swift in Sources */,
 				163C1B61F965C71ACF2DB3BE /* RoomLogPersistenceTests.swift in Sources */,
 				1BC17C23ED44B451AD54CB89 /* RoomLogSyncTests.swift in Sources */,
 				CAD0AC97B8061C371F2EE789 /* RoomLogTestSupport.swift in Sources */,
@@ -3245,6 +3256,7 @@
 				A21B58C6785FF62EFD0670A0 /* IrohV3RoomSync.swift in Sources */,
 				2D98C60772AEE5FFB28DD7F7 /* IsolatedTestKeychainSecurity.swift in Sources */,
 				57D8E1F2CF24C7AADEC1CB78 /* JoinIrohRoomView.swift in Sources */,
+				107CE6DD3EBCFFF36BB59B13 /* JoiningRoomLog.swift in Sources */,
 				DE4287D68F65F02C32291ED7 /* KeychainStore.swift in Sources */,
 				D7CDA1377027587C0E214CF1 /* KeychainTestProcessGuard.swift in Sources */,
 				2335B4009B50E94195F6A230 /* LandscapeDialFace.swift in Sources */,
@@ -3484,6 +3496,7 @@
 				3AFB39DAAC51896E06B24B1E /* IrohV3RoomSync.swift in Sources */,
 				C092F6444BFF84E0A189A433 /* IsolatedTestKeychainSecurity.swift in Sources */,
 				CAFAF05CF473357E46BBCE21 /* JoinIrohRoomView.swift in Sources */,
+				3655940502382E039E7E7646 /* JoiningRoomLog.swift in Sources */,
 				F96B0C5F596F1D64DE3D07D7 /* KeychainStore.swift in Sources */,
 				B6F72D976AB51D8C9CCC02EF /* KeychainTestProcessGuard.swift in Sources */,
 				4DF41F0D10A1F1338E2ADE85 /* LandscapeDialFace.swift in Sources */,
@@ -3714,6 +3727,7 @@
 				95F1FBA9EA05D502400F2435 /* IrohV3RoomSync.swift in Sources */,
 				9B0BFF1AB3497B9FA0C0D611 /* IsolatedTestKeychainSecurity.swift in Sources */,
 				565D9337409AA6104B1B04DA /* JoinIrohRoomView.swift in Sources */,
+				DE46E7FBFFD2688E8788C5DD /* JoiningRoomLog.swift in Sources */,
 				C96F4C8B394B584ABD6AB129 /* KeychainStore.swift in Sources */,
 				7D873DE24A0241E4F857C021 /* KeychainTestProcessGuard.swift in Sources */,
 				CF1F374561FB9E3C038E2720 /* LandscapeDialFace.swift in Sources */,

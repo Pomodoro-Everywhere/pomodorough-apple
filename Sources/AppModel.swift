@@ -705,6 +705,9 @@ final class AppModel {
             return
         }
         loadTaskBoardPreferences()
+        let transition = startOpenRoomLog(after: transition)
+        guard snapshotLoadFailure == nil else { return }
+        roomStore.legacyDoneTasks = doneTasksMissingInRoom(for: transition)
         applyCoordinatorPublication(accountSessionCoordinator.publication)
         let projectionSucceeded = rebuildOptimisticState()
         applyCoordinatorEffects(accountSessionCoordinator.loadCompletionEffects(
@@ -716,6 +719,44 @@ final class AppModel {
         } else if hasEventLogState {
             restoreEventLogBoardProjection()
         }
+    }
+
+    /// Moves a room that an older app version left open to the event log.
+    /// A legacy task migration was staged on the state without a log, so it is staged again on the log.
+    private func startOpenRoomLog(
+        after transition: AppStatePersistenceCoordinator.LoadTransition
+    ) -> AppStatePersistenceCoordinator.LoadTransition {
+        guard replicationMode == .iroh, !isRoomOnEventLog else { return transition }
+        do {
+            guard let shown = try roomStore.startOpenRoomLog(
+                completions: taskBoardPlan.completionEdits, core: SharedCore.bundled(), now: now()
+            ) else { return transition }
+            timerState = shown
+            guard transition.legacyTaskSource != nil else { return transition }
+            let restaged = persistence.load(
+                replicationMode: .iroh, roomStore: roomStore, wallDate: now(), uptime: uptime()
+            )
+            snapshotLoadFailure = restaged.snapshotLoadFailure
+            guard snapshotLoadFailure == nil, restaged.replicationMode == .iroh else { return transition }
+            timerState = restaged.state
+            return restaged
+        } catch {
+            // The records stay, and the next launch tries again.
+            Self.logger.error("startOpenRoomLog failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
+            SentryCapture.capture(error)
+            errorMessage = UserFacingFailure.sentence(for: error, during: .recoverSavedWorkspace)
+            return transition
+        }
+    }
+
+    /// The Done marks of legacy tasks that this launch adds to the open room.
+    private func doneTasksMissingInRoom(
+        for transition: AppStatePersistenceCoordinator.LoadTransition
+    ) -> Set<UUID> {
+        guard replicationMode == .iroh, transition.legacyTaskSource != nil,
+              let room = roomStore.activeRoomState else { return [] }
+        let known = Set(room.tasks.map(\.id))
+        return taskBoardDone.intersection(transition.state.tasks.map(\.id)).subtracting(known)
     }
 
     func retrySnapshotLoad() async {
@@ -1290,6 +1331,7 @@ final class AppModel {
     func clearTaskBoardPreferences() {
         taskBoardOrder = []
         taskBoardPlan = TaskBoardPlan()
+        roomStore.legacyDoneTasks = []
         dayPlanState = DayPlanState()
         lastAccountSync = nil
         supportsTaskCompletionSync = nil
@@ -1348,7 +1390,7 @@ final class AppModel {
         let liveIDs = Set(tasks.map(\.id))
         let prunedOrder = taskBoardOrder.filter { liveIDs.contains($0) }
         let previous = taskBoardPlan
-        taskBoardPlan.keepOnly(liveIDs)
+        taskBoardPlan.keepOnly(liveIDs.union(roomStore.legacyDoneTasks))
         guard prunedOrder != taskBoardOrder || taskBoardPlan != previous else { return }
         taskBoardOrder = prunedOrder
         saveTaskBoardPreferences()
@@ -1930,12 +1972,29 @@ final class AppModel {
             return false
         }
         guard renamed.id != task.id else { return true }
+        guard storePendingPlan(beforeRenaming: task) else { return false }
         guard performWorkspaceMutation(.renameTask(task, renamed.title)) else { return false }
         if !hasEventLogState {
             applyDayPlanRename(oldID: task.id, newID: renamed.id)
         } else if isRoomOnEventLog {
             // Core returns the board without the rename when there is no server head.
             showRoomLog(timerState)
+        }
+        return true
+    }
+
+    /// The room log renames only the plans that it holds. A plan that it
+    /// cannot store now would be lost with the old task ID.
+    private func storePendingPlan(beforeRenaming task: FocusTask) -> Bool {
+        guard isRoomOnEventLog else { return true }
+        do {
+            try capturePendingIrohDayPlans()
+        } catch {
+            Self.logger.error("day plan capture before a rename failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
+            guard dayPlanState.pendingEdits[task.id.uuidString.lowercased()] == nil else {
+                errorMessage = UserFacingFailure.sentence(for: error, during: .renameTask)
+                return false
+            }
         }
         return true
     }
@@ -3933,6 +3992,8 @@ final class AppModel {
     ) {
         let liveIDs = Set(tasks.map(\.id))
         EventLogRuntime.applyTaskCompletions(completions, liveTaskIDs: liveIDs, to: &taskBoardPlan)
+        // The saved marks are the only copy until the room has the tasks.
+        if isRoomOnEventLog { taskBoardPlan.done.formUnion(roomStore.legacyDoneTasks) }
         saveTaskBoardPreferences()
         let edits = isRoomOnEventLog ? dayPlanState.pendingEdits : [:]
         EventLogRuntime.applyTaskPlans(plans, to: &dayPlanState)
@@ -4490,14 +4551,20 @@ final class AppModel {
     /// Whether edits were captured, which changes the state of a log room.
     @discardableResult
     private func retryPendingIrohDayPlanCapture() -> Bool {
-        let pending = pendingIrohEditsToCapture(including: [])
-        guard !pending.isEmpty else { return false }
         do {
-            try roomStore.captureTaskPlanEdits(pending, deviceID: timerState.deviceId)
+            return try capturePendingIrohDayPlans()
         } catch {
             Self.logger.error("retry of day plan edits failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
             return false
         }
+    }
+
+    /// Whether there were edits to capture.
+    @discardableResult
+    private func capturePendingIrohDayPlans() throws -> Bool {
+        let pending = pendingIrohEditsToCapture(including: [])
+        guard !pending.isEmpty else { return false }
+        try roomStore.captureTaskPlanEdits(pending, deviceID: timerState.deviceId)
         dayPlanState.markIrohEditsCaptured(pending)
         saveDayPlanState()
         return true

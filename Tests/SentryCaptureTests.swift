@@ -1044,7 +1044,7 @@ struct SentryCaptureTests {
         base.irohLegacyTaskMigration = IrohLegacyTaskMigration(roomID: roomID, source: source, state: base)
         let store = IrohRoomStore(fileURL: dir.appendingPathComponent("rooms.json"),
             secretStore: MemoryIrohRoomSecretStore())
-        _ = try store.createRoom(roomID: roomID, roomSecret: secret, name: "Secret Room",
+        _ = try store.createRecordRoom(roomID: roomID, roomSecret: secret, name: "Secret Room",
             returnState: base, genesis: sentryEmptyGenesis())
         // Capture the receipt-bearing local state into the room: roomState
         // gains the receipt and op1 is committed, so the later extra op2 is

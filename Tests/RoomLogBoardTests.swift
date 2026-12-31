@@ -39,11 +39,12 @@ private final class BoardApp {
     let peer: LogRoom
     private(set) var service: BoardRoomService?
 
-    init() throws {
+    /// `hasLog` false leaves the room the way an older version of the app stored it.
+    init(hasLog: Bool = true) throws {
         let clock = clock
         defaults = try #require(UserDefaults(suiteName: suite))
         defaults.set(ReplicationMode.iroh.rawValue, forKey: "replication-mode-v1")
-        room = try LogRoom("device-room-a001", now: { clock.now })
+        room = try LogRoom("device-room-a001", hasLog: hasLog, now: { clock.now })
         peer = try LogRoom("device-room-b001", now: { clock.now })
     }
 
@@ -64,6 +65,28 @@ private final class BoardApp {
             now: { clock.now },
             uptime: { clock.elapsed }
         )
+    }
+
+    /// A task and a running focus of this device, recorded by an older version.
+    func captureOldRecords(task: FocusTask, focusMs: Int64) throws {
+        let nowMs = Int64(clock.now.timeIntervalSince1970 * 1_000)
+        let timerID = UUID().uuidString.lowercased()
+        var state = try room.state
+        state.pendingTaskOperations = [TaskOperation(
+            id: UUID().uuidString.lowercased(), taskId: task.id.uuidString.lowercased(), type: .upsert,
+            title: task.title, occurredAt: clock.now, hlcWallMs: nowMs, hlcCounter: 1
+        )]
+        state.pendingCommands = [TimerCommand(
+            id: UUID().uuidString.lowercased(), deviceSequence: 1, timerId: timerID, taskId: nil, type: .start,
+            phase: .focus, plannedDurationMs: focusMs, occurredAt: clock.now, hlcWallMs: nowMs, hlcCounter: 2,
+            observedElapsedMs: 0
+        )]
+        state.pendingAutoStartOperations = [AutoStartOperation(
+            id: UUID(), deviceId: state.deviceId, enabled: true, occurredAt: clock.now,
+            hlcWallMs: nowMs, hlcCounter: 3
+        )]
+        state.localTimerOwners[timerID] = state.deviceId
+        _ = try room.store.captureLocalOperations(from: state)
     }
 
     /// What the replication service does after an exchange with the peer.
@@ -279,6 +302,60 @@ struct RoomLogBoardTests {
     }
 
     @Test @MainActor
+    func planEditThatWasNotStoredFollowsARename() async throws {
+        let app = try BoardApp()
+        defer { app.cleanUp() }
+        let first = app.launch()
+        #expect(await first.addTask("Write"))
+        let task = try #require(first.tasks.first)
+        let edit = TaskPlan(
+            taskId: task.id.uuidString.lowercased(), day: nil, rank: 0, estimate: 4,
+            editId: UUID().uuidString.lowercased(), updatedAtMs: 1_780_000_006_000
+        )
+        first.dayPlanState.pendingEdits[edit.taskId] = edit
+        first.saveDayPlanState()
+        let model = try app.withBlockedRoomFile { app.launch() }
+        #expect(model.hasPendingDayPlanEdits)
+        app.clock.advance(20)
+
+        #expect(await model.renameTask(id: task.id, title: "Edit"))
+
+        #expect(model.tasks.map(\.title) == ["Edit"])
+        #expect(model.dayPlanState.plans.map(\.estimate) == [4])
+        #expect(!model.hasPendingDayPlanEdits)
+        #expect(try app.boardOfPeer().taskPlans?.map(\.estimate) == [4])
+    }
+
+    @Test(arguments: [true, false]) @MainActor
+    func renameWaitsOnlyForThePlanOfItsOwnTask(ownPlanIsPending: Bool) async throws {
+        let app = try BoardApp()
+        defer { app.cleanUp() }
+        let model = app.launch()
+        #expect(await model.addTask("Write"))
+        let task = try #require(model.tasks.first)
+        // Core refuses this estimate, so no pending edit can be stored.
+        let refused = TaskPlan(
+            taskId: UUID().uuidString.lowercased(), day: nil, rank: 0, estimate: 99,
+            editId: UUID().uuidString.lowercased(), updatedAtMs: 1_780_000_006_000
+        )
+        model.dayPlanState.pendingEdits[refused.taskId] = refused
+        if ownPlanIsPending {
+            let edit = TaskPlan(
+                taskId: task.id.uuidString.lowercased(), day: nil, rank: 0, estimate: 4,
+                editId: UUID().uuidString.lowercased(), updatedAtMs: 1_780_000_006_000
+            )
+            model.dayPlanState.pendingEdits[edit.taskId] = edit
+        }
+        app.clock.advance(20)
+
+        #expect(await model.renameTask(id: task.id, title: "Edit") != ownPlanIsPending)
+
+        #expect(model.tasks.map(\.title) == [ownPlanIsPending ? "Write" : "Edit"])
+        #expect((model.errorMessage != nil) == ownPlanIsPending)
+        #expect((model.dayPlanState.pendingEdits[task.id.uuidString.lowercased()] != nil) == ownPlanIsPending)
+    }
+
+    @Test @MainActor
     func newerPlanInTheLogReplacesAnEditThatWasNotStored() async throws {
         let app = try BoardApp()
         defer { app.cleanUp() }
@@ -345,5 +422,38 @@ struct RoomLogBoardTests {
         #expect(restarted.dayPlanState.plans.map(\.estimate) == [4])
         #expect(!restarted.hasPendingDayPlanEdits)
         #expect(try app.boardOfPeer().taskPlans?.map(\.estimate) == [4])
+    }
+
+    // MARK: - A room from an older version of the app
+
+    @Test @MainActor
+    func openRoomWithOldRecordsStartsItsLogWithTheMarksOfTheBoard() async throws {
+        let app = try BoardApp(hasLog: false)
+        defer { app.cleanUp() }
+        let task = try #require(FocusTask(title: "Write"))
+        try app.captureOldRecords(task: task, focusMs: 60_000)
+        // The mark is newer than the end of the focus that ran out meanwhile.
+        app.clock.advance(100)
+        var plan = TaskBoardPlan()
+        plan.setDone(true, id: task.id, at: Int64(app.clock.now.timeIntervalSince1970 * 1_000))
+        app.defaults.set(try JSONEncoder().encode(plan), forKey: TaskBoardPlan.storageKey)
+        app.clock.advance(1)
+
+        let model = app.launch()
+
+        let room = try app.room.store.openRoom(app.room.roomID)
+        #expect(room.roomLog != nil)
+        #expect(room.records.isEmpty)
+        #expect(model.tasks.map(\.title) == ["Write"])
+        #expect(model.taskBoardDone == [task.id])
+        #expect(try app.boardOfPeer().taskCompletions?.map(\.done) == [true])
+
+        // The new log leaves the end to the app, which then owes the break.
+        let focus = try #require(room.roomState.canonicalTimer)
+        #expect(focus.status == .running)
+        model.completeIfNeeded(timerID: focus.id, at: app.clock.now)
+        #expect(model.history.map(\.status) == ["completed"])
+        #expect(model.canonicalTimer?.phase == .shortBreak)
+        #expect(model.canonicalTimer?.status == .running)
     }
 }

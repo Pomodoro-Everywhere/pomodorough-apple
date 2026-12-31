@@ -169,14 +169,14 @@ struct TaskDeletionAccountPathTests {
         #expect(try fixture.accountWriteQueuesDelete(of: task))
     }
 
-    /// In Iroh mode the delete is a room record before sign-out completes,
+    /// In Iroh mode the delete is a room change before sign-out completes,
     /// and the room stays active after sign-out, so the delete is not lost.
     @Test func irohSignOutWritesTheHiddenDeleteToTheRoomFirst() async throws {
         try await IrohTaskDeletionFixture.run { fixture in
             let model = try await fixture.restoredRoomModel()
-            let before = try #require(fixture.roomStore.roomSnapshot(roomID: fixture.roomID)).operationCount
+            let before = try fixture.roomStore.eventIDs(roomID: fixture.roomID)
             try #require(model.requestTaskDeletion(id: fixture.task.id, title: fixture.task.title))
-            #expect(fixture.roomStore.roomSnapshot(roomID: fixture.roomID)?.operationCount == before)
+            #expect(try fixture.roomStore.eventIDs(roomID: fixture.roomID) == before)
 
             model.signOut()
             for _ in 0..<200 where model.isWorking {
@@ -189,8 +189,8 @@ struct TaskDeletionAccountPathTests {
             #expect(model.pendingTaskDeletion.marker == nil)
             #expect(fixture.roomStore.activeRoomID == fixture.roomID, "sign-out keeps the room")
             let saved = fixture.reopenedRoomStore()
-            #expect((saved.roomSnapshot(roomID: fixture.roomID)?.operationCount ?? 0) > before,
-                    "the delete is a room record on disk")
+            #expect(try saved.eventIDs(roomID: fixture.roomID).isStrictSuperset(of: before),
+                    "the delete is a room change on disk")
             #expect(saved.activeRoomState?.tasks.contains { $0.id == fixture.task.id } == false)
         }
     }
@@ -200,7 +200,7 @@ struct TaskDeletionAccountPathTests {
     @Test func leavingTheRoomWritesTheHiddenDeleteToTheRoomFirst() async throws {
         try await IrohTaskDeletionFixture.run { fixture in
             let model = try await fixture.restoredRoomModel()
-            let before = try #require(fixture.roomStore.roomSnapshot(roomID: fixture.roomID)).operationCount
+            let before = try fixture.roomStore.eventIDs(roomID: fixture.roomID)
             try #require(model.requestTaskDeletion(id: fixture.task.id, title: fixture.task.title))
             model.requestIrohRoomLeave()
 
@@ -209,8 +209,8 @@ struct TaskDeletionAccountPathTests {
             #expect(model.pendingTaskDeletion.entry == nil)
             #expect(model.pendingTaskDeletion.marker == nil)
             let saved = fixture.reopenedRoomStore()
-            #expect((saved.roomSnapshot(roomID: fixture.roomID)?.operationCount ?? 0) > before,
-                    "the delete is a room record before the room is left")
+            #expect(try saved.eventIDs(roomID: fixture.roomID).isStrictSuperset(of: before),
+                    "the delete is a room change before the room is left")
         }
     }
 }

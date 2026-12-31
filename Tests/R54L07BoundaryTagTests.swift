@@ -763,7 +763,7 @@ private func missingRecordFixture(in directory: URL) throws -> LegacyFixture {
     base.irohLegacyTaskMigration = IrohLegacyTaskMigration(roomID: roomID, source: source, state: base)
     let store = IrohRoomStore(fileURL: directory.appendingPathComponent("rooms.json"),
         secretStore: MemoryIrohRoomSecretStore())
-    _ = try store.createRoom(roomID: roomID, roomSecret: secret, name: "Secret Room",
+    _ = try store.createRecordRoom(roomID: roomID, roomSecret: secret, name: "Secret Room",
         returnState: base, genesis: emptyGenesis())
     _ = try store.captureLocalOperations(from: base)
     let stored = try #require(store.activeRoomState)

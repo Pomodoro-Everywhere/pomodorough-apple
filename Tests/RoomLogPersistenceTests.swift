@@ -67,7 +67,8 @@ struct RoomLogPersistenceTests {
         #expect(shownByPeer.canonicalTimer?.status != .running)
     }
 
-    @Test func peerClearingACompletedFocusDropsTheSuggestedBreak() throws {
+    @Test(arguments: [false, true])
+    func peerClearingACompletedFocusDropsOnlyTheSuggestedBreak(isChosen: Bool) throws {
         let a = try LogRoom("device-room-a001"), b = try LogRoom("device-room-b001")
         defer { a.remove(); b.remove() }
         let end = Self.start.addingTimeInterval(61)
@@ -77,6 +78,7 @@ struct RoomLogPersistenceTests {
         #expect(try b.state.canonicalTimer?.status == .completed)
         try b.store.changeOpenRoom(b.roomID) {
             $0.roomState.settings.selectedPhase = .shortBreak
+            $0.roomState.hasExplicitPhaseSelection = isChosen
             return .durable
         }
         try a.record(["type": "timer.clear", "timerId": Self.timerID], at: end.addingTimeInterval(1))
@@ -84,7 +86,7 @@ struct RoomLogPersistenceTests {
         let shown = try #require(try b.pull(from: a, at: end.addingTimeInterval(2)))
 
         #expect(shown.canonicalTimer == nil)
-        #expect(shown.settings.selectedPhase == .focus)
+        #expect(shown.settings.selectedPhase == (isChosen ? .shortBreak : .focus))
     }
 
     // MARK: - Exchange

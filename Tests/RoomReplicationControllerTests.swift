@@ -144,7 +144,7 @@ struct RoomReplicationControllerTests {
     func immutableConflictReturnsQuarantineAndStopsPeerSynchronization() async throws {
         let fixture = makeFixture(mode: .iroh)
         let local = PersistedTimerState.fresh()
-        var roomState = try makeActiveRoom(in: fixture.store, returnState: local)
+        var roomState = try makeActiveRoom(in: fixture.store, returnState: local, onRecords: true)
         roomState.pendingDurationOperations = [durationOperation(minutes: 30)]
         roomState.settings.durationsMs.focus = 30 * 60_000
         let first = fixture.controller.captureLocalState(roomState)
@@ -841,15 +841,13 @@ struct RoomReplicationControllerTests {
 
     private func makeActiveRoom(
         in store: IrohRoomStore,
-        returnState: PersistedTimerState
+        returnState: PersistedTimerState,
+        onRecords: Bool = false
     ) throws -> PersistedTimerState {
         let secret = Data(repeating: 9, count: 32)
-        return try store.createRoom(
-            roomID: IrohProtocolV1.roomID(for: secret),
-            roomSecret: secret,
-            name: "Existing",
-            returnState: returnState,
-            genesis: genesis(from: returnState)
+        let create = onRecords ? store.createRecordRoom : store.createRoom
+        return try create(
+            IrohProtocolV1.roomID(for: secret), secret, "Existing", returnState, genesis(from: returnState), .now
         )
     }
 

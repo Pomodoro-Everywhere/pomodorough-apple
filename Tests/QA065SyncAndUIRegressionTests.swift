@@ -184,7 +184,7 @@ struct QA065SyncAndUIRegressionTests {
     @Test func legacyPeerWithoutPeerGossipCapabilityNeverReceivesPeersRequest() async throws {
         let secret = Data(1...32)
         let roomID = try IrohProtocolV1.roomID(for: secret)
-        let (store, _, cleanup) = try makeRoomStore(secret: secret, genesis: emptyGenesis())
+        let (store, _, cleanup) = try makeRoomStore(secret: secret, genesis: emptyGenesis(), onRecords: true)
         defer { cleanup() }
 
         let peer = try await Endpoint.bind(options: EndpointOptions(
@@ -199,7 +199,12 @@ struct QA065SyncAndUIRegressionTests {
         )
         defer { Task { await service.stop(); try? await peer.close() } }
 
-        let peerTicket = try EndpointTicket.fromAddr(addr: peer.addr().localTestPeer()).description
+        let peerAddr = try peer.addr().localTestPeer()
+        let peerTicket = try EndpointTicket.fromAddr(addr: peerAddr).description
+        try store.upsertPeer(
+            IrohPeer(endpointID: peerAddr.id().description, endpointTicket: peerTicket, deviceID: "device-legacy01", displayName: nil, lastSeenAt: nil),
+            roomID: roomID
+        )
         let invite = try IrohRoomInvite(roomID: roomID, roomName: nil, endpointTicket: peerTicket, roomSecret: secret)
         _ = try await service.start(serviceContext(roomID: roomID, secret: secret, deviceID: "device-apple-c01"))
 
@@ -211,7 +216,7 @@ struct QA065SyncAndUIRegressionTests {
             try? await serveLegacyPeerWithoutGossip(conn, invite: invite, sawPeersRequest: sawPeersRequest)
         }
 
-        try await service.join(invite: invite)
+        #expect(await service.foregroundSync() == .synchronizedWithPeer)
         await peerTask.value
         #expect(!sawPeersRequest.value)
         await service.stop()
@@ -282,7 +287,7 @@ struct QA065SyncAndUIRegressionTests {
     @Test func slowInventoryPeerDoesNotHitTwoSecondIdleCloseDuringOutboundPull() async throws {
         let secret = Data(4...35)
         let roomID = try IrohProtocolV1.roomID(for: secret)
-        let (store, _, cleanup) = try makeRoomStore(secret: secret, genesis: emptyGenesis())
+        let (store, _, cleanup) = try makeRoomStore(secret: secret, genesis: emptyGenesis(), onRecords: true)
         defer { cleanup() }
 
         let peer = try await Endpoint.bind(options: EndpointOptions(
@@ -538,14 +543,16 @@ struct QA065SyncAndUIRegressionTests {
 
     private func makeRoomStore(
         secret: Data = Data(0...31),
-        genesis: IrohGenesis
+        genesis: IrohGenesis,
+        onRecords: Bool = false
     ) throws -> (IrohRoomStore, String, () -> Void) {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("qa065-\(UUID().uuidString)")
         let store = IrohRoomStore(fileURL: dir.appendingPathComponent("rooms.json"), secretStore: MemoryIrohRoomSecretStore())
         let roomID = try IrohProtocolV1.roomID(for: secret)
         var returnState = PersistedTimerState.fresh()
         returnState.deviceId = "device-genesis01"
-        _ = try store.createRoom(roomID: roomID, roomSecret: secret, name: "QA Room", returnState: returnState, genesis: genesis)
+        let create = onRecords ? store.createRecordRoom : store.createRoom
+        _ = try create(roomID, secret, "QA Room", returnState, genesis, .now)
         return (store, roomID, { try? FileManager.default.removeItem(at: dir) })
     }
 

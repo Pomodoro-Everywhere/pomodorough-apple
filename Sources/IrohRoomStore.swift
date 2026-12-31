@@ -32,6 +32,7 @@ final class IrohRoomStore: @unchecked Sendable {
     private var state: IrohReplicationState
     private var persistedPeerLastSeen: [PeerLastSeenKey: Date] = [:]
     private var loadError: String?
+    private var unrecordedLegacyDoneTasks: Set<UUID> = []
 
     init(
         fileURL: URL = IrohRoomStore.defaultFileURL(),
@@ -283,7 +284,9 @@ final class IrohRoomStore: @unchecked Sendable {
             conflict: nil,
             createdAt: now
         )
-        workspace.roomState = try IrohRoomProjection.project(workspace, at: self.now())
+        let projectedAt = self.now()
+        workspace.roomState = try IrohRoomProjection.project(workspace, at: projectedAt)
+        try workspace.startLog(core: SharedCore.bundled(), now: projectedAt)
         return workspace
     }
 
@@ -357,7 +360,7 @@ final class IrohRoomStore: @unchecked Sendable {
             throw IrohProtocolError.roomAlreadyActive
         }
         if let original {
-            guard original.roomSecret == secret, original.conflict == nil else {
+            guard original.roomSecret == secret else {
                 throw IrohProtocolError.immutableConflict
             }
             try Self.validateRecordSet(original.records)
@@ -417,6 +420,34 @@ final class IrohRoomStore: @unchecked Sendable {
         }
     }
 
+    /// A room this device is about to join. The open room is not one.
+    func joiningRoom(_ roomID: String) throws -> IrohRoomWorkspace {
+        try lock.withLock {
+            try ensureAvailableLocked()
+            guard state.activeRoomID != roomID, let index = roomIndexLocked(roomID) else {
+                throw IrohProtocolError.notFound
+            }
+            return state.rooms[index]
+        }
+    }
+
+    /// Stores the log that an exchange has completed. The peers stay as they
+    /// are, because the exchange has saved new ones meanwhile.
+    func finishJoin(_ joined: IrohRoomWorkspace) throws {
+        guard joined.roomLog != nil else {
+            throw IrohProtocolError.invalidMessage("joined room has no event log")
+        }
+        try changeRoom(joined.roomID) { room in
+            guard state.activeRoomID != room.roomID, room.roomSecret == joined.roomSecret else {
+                throw IrohProtocolError.immutableConflict
+            }
+            room.roomState = joined.roomState
+            room.records = []
+            room.conflict = nil
+            return .durable
+        }
+    }
+
     func activateJoinedRoom(
         roomID: String,
         returnState: PersistedTimerState
@@ -432,17 +463,20 @@ final class IrohRoomStore: @unchecked Sendable {
                 throw IrohProtocolError.roomAlreadyActive
             }
             if state.activeRoomID == roomID { return state.rooms[index].roomState }
-            var projected = Self.inheritingAccountIdentity(
-                try state.rooms[index].projectedState(at: self.now()),
+            var room = state.rooms[index]
+            let openedAt = self.now()
+            try room.startLog(core: SharedCore.bundled(), now: openedAt)
+            room.roomState = Self.inheritingAccountIdentity(
+                try room.projectedState(at: openedAt),
                 from: returnState
             )
-            projected.hasExplicitPhaseSelection = false
-            projected.settings.selectedPhase = Self.joinedSelectedPhase(for: projected)
+            room.roomState.hasExplicitPhaseSelection = false
+            room.roomState.settings.selectedPhase = Self.joinedSelectedPhase(for: room.roomState)
+            room.returnState = returnState
             return try committingLocked {
-                state.rooms[index].returnState = returnState
-                state.rooms[index].roomState = projected
+                state.rooms[index] = room
                 state.activeRoomID = roomID
-                return projected
+                return room.roomState
             }
         }
     }
@@ -466,17 +500,19 @@ final class IrohRoomStore: @unchecked Sendable {
     func activateExistingRoom(roomID: String, returnState: PersistedTimerState) throws -> PersistedTimerState {
         try lock.withLock {
             try ensureAvailableLocked()
-            guard let index = roomIndexLocked(roomID), state.rooms[index].conflict == nil,
-                  state.rooms[index].hasSharedState else {
+            guard let index = roomIndexLocked(roomID), state.rooms[index].hasSharedState else {
                 throw IrohProtocolError.invalidMessage("room is unavailable or requires repair")
             }
             if state.activeRoomID == roomID { return state.rooms[index].roomState }
+            var room = state.rooms[index]
+            let openedAt = self.now()
+            try room.startLog(core: SharedCore.bundled(), now: openedAt)
+            room.roomState = try room.projectedState(at: openedAt)
+            room.returnState = returnState
             return try committingLocked {
-                state.rooms[index].returnState = returnState
+                state.rooms[index] = room
                 state.activeRoomID = roomID
-                let projected = try state.rooms[index].projectedState(at: self.now())
-                state.rooms[index].roomState = projected
-                return projected
+                return room.roomState
             }
         }
     }
@@ -494,6 +530,13 @@ final class IrohRoomStore: @unchecked Sendable {
         }
     }
 
+    /// Done marks of legacy tasks that the open room does not have yet.
+    /// The capture that adds the tasks to the room records the marks in the same write.
+    var legacyDoneTasks: Set<UUID> {
+        get { lock.withLock { unrecordedLegacyDoneTasks } }
+        set { lock.withLock { unrecordedLegacyDoneTasks = newValue } }
+    }
+
     func captureLocalOperations(from stateToCapture: PersistedTimerState) throws -> PersistedTimerState {
         try lock.withLock {
             try ensureAvailableLocked()
@@ -501,10 +544,12 @@ final class IrohRoomStore: @unchecked Sendable {
                 throw IrohProtocolError.unavailable("No Iroh room is active.")
             }
             let workspace = try capturedWorkspaceLocked(from: stateToCapture, index: index)
-            return try committingLocked {
+            let captured = try committingLocked {
                 state.rooms[index] = workspace
                 return workspace.roomState
             }
+            unrecordedLegacyDoneTasks.subtract(captured.tasks.map(\.id))
+            return captured
         }
     }
 
@@ -596,10 +641,13 @@ final class IrohRoomStore: @unchecked Sendable {
     private func recordLocked(_ actions: [(String?, [String: Any])], index: Int) throws -> PersistedTimerState {
         var workspace = state.rooms[index]
         try workspace.record(actions, core: SharedCore.bundled(), now: self.now())
-        return try committingLocked {
+        let shown = try committingLocked {
             state.rooms[index] = workspace
             return workspace.roomState
         }
+        // A newer choice replaces the saved mark of a legacy task.
+        unrecordedLegacyDoneTasks.subtract(EventLogRuntime.completedOrReopenedTaskIDs(in: actions))
+        return shown
     }
 
     func taskPlanOperations(roomID: String? = nil) -> [IrohTaskPlanOperation] {
@@ -779,11 +827,19 @@ final class IrohRoomStore: @unchecked Sendable {
         _ roomID: String,
         _ change: (inout IrohRoomWorkspace) throws -> RoomChange
     ) throws {
+        try changeRoom(roomID) { room in
+            guard state.activeRoomID == roomID else { throw IrohProtocolError.notFound }
+            return try change(&room)
+        }
+    }
+
+    func changeRoom(
+        _ roomID: String,
+        _ change: (inout IrohRoomWorkspace) throws -> RoomChange
+    ) throws {
         try lock.withLock {
             try ensureAvailableLocked()
-            guard state.activeRoomID == roomID, let index = roomIndexLocked(roomID) else {
-                throw IrohProtocolError.notFound
-            }
+            guard let index = roomIndexLocked(roomID) else { throw IrohProtocolError.notFound }
             var workspace = state.rooms[index]
             switch try change(&workspace) {
             case .unchanged: return
@@ -1042,7 +1098,10 @@ final class IrohRoomStore: @unchecked Sendable {
         let existingWorkspace = state.rooms[index]
         guard existingWorkspace.roomLog == nil else {
             var workspace = existingWorkspace
-            try workspace.recordPending(from: stateToCapture, core: SharedCore.bundled(), now: self.now())
+            try workspace.recordPending(
+                from: stateToCapture, legacyDoneTasks: unrecordedLegacyDoneTasks,
+                core: SharedCore.bundled(), now: self.now()
+            )
             try validateCapturedMigration(workspace, existing: existingWorkspace)
             return workspace
         }

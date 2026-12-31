@@ -112,7 +112,7 @@ struct R54AP01SignOutOwnershipFenceTests {
             #expect(model.isSignedIn)
             try fixture.expectRoomKept(model, roomID: roomID)
             let room = try #require(try fixture.persistedRooms().rooms.first)
-            #expect(room.genesis?.isValid == true)
+            #expect(room.roomLog != nil)
             // R54-AP06: activation stamps the account identity the prepared room
             // left out.
             #expect(room.roomState.cachedUser != nil)

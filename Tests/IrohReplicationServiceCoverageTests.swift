@@ -373,7 +373,7 @@ private final class IrohServiceFixture {
             fileURL: Self.temporaryURL(),
             secretStore: MemoryIrohRoomSecretStore()
         )
-        _ = try store.createRoom(
+        _ = try store.createRecordRoom(
             roomID: roomID,
             roomSecret: secret,
             name: "Coverage room",
