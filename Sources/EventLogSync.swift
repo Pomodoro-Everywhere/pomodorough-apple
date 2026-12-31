@@ -536,3 +536,42 @@ final class EventLogSyncEngine {
         return result
     }
 }
+
+/// The log calls of a live room exchange. Peer input reaches Core as it was
+/// received, and a refusal by Core reaches the caller, so a peer can never
+/// change the log with a message Core did not accept.
+extension EventLogSyncEngine {
+    func roomHello(roomID: String, keyEpoch: UInt64) throws -> [String: Any] {
+        try roomCall("eventLog.engine.buildIrohHello.v1", output: "hello", input: [
+            "state": exportCoreState(), "roomId": roomID, "keyEpoch": keyEpoch,
+        ])
+    }
+
+    func roomDelta(
+        roomID: String,
+        remoteHello: [String: Any],
+        keyEpoch: UInt64
+    ) throws -> [String: Any] {
+        try roomCall("eventLog.engine.buildIrohDelta.v1", output: "delta", input: [
+            "state": exportCoreState(), "roomId": roomID,
+            "remoteHello": remoteHello, "keyEpoch": keyEpoch,
+        ])
+    }
+
+    func applyRoomDelta(_ delta: [String: Any], nowMs: Int64) throws {
+        importCoreState(try roomCall("eventLog.engine.applyIrohDelta.v1", output: "state", input: [
+            "state": exportCoreState(), "delta": delta, "nowMs": max(nowMs, 1),
+        ]))
+    }
+
+    private func roomCall(
+        _ operation: String,
+        output: String,
+        input: [String: Any]
+    ) throws -> [String: Any] {
+        guard let value = try callCore(operation, input: input)[output] as? [String: Any] else {
+            throw AppError.invalidResponse
+        }
+        return value
+    }
+}

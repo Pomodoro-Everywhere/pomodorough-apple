@@ -1447,6 +1447,25 @@ struct IrohReplicationTests {
         }
     }
 
+    @Test func strictJSONRejectsWhatCannotBeWrittenAgain() throws {
+        func nested(_ depth: Int, _ open: String, _ close: String) -> Data {
+            let opened = String(repeating: open, count: depth)
+            return Data((#"{"a":"# + opened + "1" + String(repeating: close, count: depth) + "}").utf8)
+        }
+        for number in ["1e999", "-1e999", "-1" + String(repeating: "0", count: 400)] {
+            #expect(throws: IrohProtocolError.self) {
+                try StrictJSON.object(from: Data("{\"a\":[\(number)]}".utf8))
+            }
+        }
+        for (open, close) in [("[", "]"), (#"{"a":"#, "}")] {
+            #expect(throws: IrohProtocolError.self) { try StrictJSON.object(from: nested(63, open, close)) }
+            #expect(throws: IrohProtocolError.self) { try StrictJSON.object(from: nested(500, open, close)) }
+            #expect(try StrictJSON.object(from: nested(62, open, close)) != nil)
+        }
+        let largest = try StrictJSON.object(from: Data(#"{"a":-1.7e308,"b":9007199254740991}"#.utf8))
+        #expect(largest?["b"] as? Int64 == 9_007_199_254_740_991)
+    }
+
     @Test func authenticatedFrameRoundTripsAndRejectsTampering() throws {
         let secret = Data(0...31)
         let body = Data(#"{"kind":"hello"}"#.utf8)

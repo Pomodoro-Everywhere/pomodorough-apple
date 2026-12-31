@@ -538,6 +538,8 @@ final class IrohRoomStore: @unchecked Sendable {
                 throw IrohProtocolError.invalidMessage("operation batch is invalid")
             }
             guard state.rooms[index].conflict == nil else { throw IrohProtocolError.immutableConflict }
+            // A room on the event log takes changes from log exchanges only.
+            guard state.rooms[index].roomLog == nil else { throw IrohProtocolError.wrongRoom }
 
             let original = state.rooms[index]
             let incoming = try storedRecords(from: records)
@@ -728,6 +730,42 @@ final class IrohRoomStore: @unchecked Sendable {
                 workspace.peers.append(peer)
             }
             try committingLocked { state.rooms[index] = workspace }
+        }
+    }
+
+    /// The open room. A room that is not open cannot take part in an exchange.
+    func openRoom(_ roomID: String) throws -> IrohRoomWorkspace {
+        try lock.withLock {
+            try ensureAvailableLocked()
+            guard let room = activeWorkspaceLocked, room.roomID == roomID else { throw IrohProtocolError.notFound }
+            return room
+        }
+    }
+
+    /// What a change to a room needs from storage.
+    enum RoomChange {
+        case unchanged
+        /// Kept until the next durable change. Losing it does no harm.
+        case inMemory
+        case durable
+    }
+
+    /// Changes the open room as one step, so no other change can slip in between.
+    func changeOpenRoom(
+        _ roomID: String,
+        _ change: (inout IrohRoomWorkspace) throws -> RoomChange
+    ) throws {
+        try lock.withLock {
+            try ensureAvailableLocked()
+            guard state.activeRoomID == roomID, let index = roomIndexLocked(roomID) else {
+                throw IrohProtocolError.notFound
+            }
+            var workspace = state.rooms[index]
+            switch try change(&workspace) {
+            case .unchanged: return
+            case .inMemory: state.rooms[index] = workspace
+            case .durable: try committingLocked { state.rooms[index] = workspace }
+            }
         }
     }
 
