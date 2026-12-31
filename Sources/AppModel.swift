@@ -346,7 +346,7 @@ final class AppModel {
     /// True from a background wake until the scene is active again. Later remote
     /// changes may not wake the app, so no sync releases the gate in that time.
     @ObservationIgnored private var wakeHoldsForegroundGate = false
-    @ObservationIgnored private var activeRestoreTask: Task<Void, Never>?
+    @ObservationIgnored private var activeRestore: SharedRestore?
     @ObservationIgnored private var installIdentityResolved = false
     @ObservationIgnored private lazy var backgroundSyncCoordinator = BackgroundSyncCoordinator { [weak self] in
         guard let self else { return false }
@@ -2060,10 +2060,9 @@ final class AppModel {
 
     func performBackgroundSync() async -> Bool {
         holdForegroundGateUntilActive()
-        if let ongoingRestore = activeRestoreTask {
-            await ongoingRestore.value
-        } else if sessionState == .restoring {
+        if activeRestore != nil || sessionState == .restoring {
             await restore()
+            guard !Task.isCancelled else { return false }
         }
         // A sync that already runs may have read the server before this wake was
         // sent. Only a sync that starts after it covers the wake.
@@ -2126,17 +2125,17 @@ final class AppModel {
     }
 
     func restore() async {
-        if let existing = activeRestoreTask {
-            await existing.value
-            return
+        while let running = activeRestore {
+            guard running.isAbandoned else { return await running.join() }
+            await running.waitUntilEnded()
+            guard !Task.isCancelled else { return }
         }
-        let task = Task<Void, Never> { @MainActor [weak self] in
-            guard let self else { return }
-            await self.runRestore()
+        let started = SharedRestore { [weak self] in
+            await self?.runRestore()
+            self?.activeRestore = nil
         }
-        activeRestoreTask = task
-        await task.value
-        if activeRestoreTask == task { activeRestoreTask = nil }
+        activeRestore = started
+        await started.join()
     }
 
     private func runRestore() async {

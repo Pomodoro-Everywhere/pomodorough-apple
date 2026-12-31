@@ -171,6 +171,7 @@
 		2DED7C050070AFB3863E1031 /* SavedSyncClaimRecovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD2539177B970D95206E8BD8 /* SavedSyncClaimRecovery.swift */; };
 		2DF8089546078D2831118B5F /* TodayFinishedSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6D6FF37A4EF73890FE3956E /* TodayFinishedSection.swift */; };
 		2E3CB2E3EFF2A93C02666F9A /* TimerWidgetAccessibilityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F84EAC41BC7B63E7D0469A06 /* TimerWidgetAccessibilityTests.swift */; };
+		2E8FE0E2FD31332EB8A613D3 /* SharedRestore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3ED2964012386B905DE15B3A /* SharedRestore.swift */; };
 		2EB271E020F265B580FA0BD0 /* MenuBarTaskSearch.swift in Sources */ = {isa = PBXBuildFile; fileRef = C36D302853C7F2D96B284ABD /* MenuBarTaskSearch.swift */; };
 		2EC13AEA79FB6D72403489E9 /* SyncNowAvailabilityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 129806D673FE7B86932C29E8 /* SyncNowAvailabilityTests.swift */; };
 		2EC15A7B22650818465F13BE /* IROH_THIRD_PARTY_LICENSES.md in Resources */ = {isa = PBXBuildFile; fileRef = E364A035A4079958FFAFFE94 /* IROH_THIRD_PARTY_LICENSES.md */; };
@@ -247,6 +248,7 @@
 		3E1E58508572DD94F4224EFE /* UITestSignInStub.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BE5605D6FC363AE434017C0 /* UITestSignInStub.swift */; };
 		3E7DBBABD2C3644B33ABB15C /* MacOSSectionNavigation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47F0ADD55F519EB57ABACFCD /* MacOSSectionNavigation.swift */; };
 		3E806165124B3C3099F559B6 /* TaskRenameDialog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83EA597BBD72B41E8EF883F3 /* TaskRenameDialog.swift */; };
+		3ED3495AE2643AC3BC2AD472 /* SharedRestore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3ED2964012386B905DE15B3A /* SharedRestore.swift */; };
 		3EDE616F248AEEB7D4C35739 /* DiagnosticPrivacyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6629ED725369102D9F50D70C /* DiagnosticPrivacyTests.swift */; };
 		3EE87C877D0FA149A2EE210E /* SnapshotReplacementRecoveryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 95459C448D13FAA06E6007CD /* SnapshotReplacementRecoveryTests.swift */; };
 		3F40EB5BAFB647266B0AC2FE /* R54AP03SignOutCompletionRecoveryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6D9D574CAE60D1301179E96 /* R54AP03SignOutCompletionRecoveryTests.swift */; };
@@ -962,6 +964,7 @@
 		E77AD863791DE17335FFAE10 /* TypedStartController.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3F3ED0E3A65B28CB177FBAB /* TypedStartController.swift */; };
 		E78F2B865BCED08134FA93EF /* InProcessTimerAndPolishLayoutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 96B546275235466262954FB8 /* InProcessTimerAndPolishLayoutTests.swift */; };
 		E7D37C4B7FC42BC9FB459843 /* CoreCapabilities.swift in Sources */ = {isa = PBXBuildFile; fileRef = FABB4525804B0C7C5C5FAE19 /* CoreCapabilities.swift */; };
+		E7D43123EF315B3FF53BF6D5 /* SharedRestore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3ED2964012386B905DE15B3A /* SharedRestore.swift */; };
 		E7FEE5738E33452D9CA3EA19 /* TimerLiveActivityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4523E76A7FE2206BCC8B9B56 /* TimerLiveActivityTests.swift */; };
 		E80D9787CF97146192BD5837 /* WatchSyncService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0312BF444D5D919C8D7EEF44 /* WatchSyncService.swift */; };
 		E820321E8212E846383E4715 /* InProcessTimerAndPolishLayoutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 96B546275235466262954FB8 /* InProcessTimerAndPolishLayoutTests.swift */; };
@@ -1274,6 +1277,7 @@
 		3E0DE64554C05EFBBB2977BE /* R54L04CoreDiagnosticIdentityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = R54L04CoreDiagnosticIdentityTests.swift; sourceTree = "<group>"; };
 		3E195D704C31A826BE24342A /* PomodoroughInputRulesUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PomodoroughInputRulesUITests.swift; sourceTree = "<group>"; };
 		3E3261C0AC1E11B15077F7FB /* IrohReplicationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IrohReplicationTests.swift; sourceTree = "<group>"; };
+		3ED2964012386B905DE15B3A /* SharedRestore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedRestore.swift; sourceTree = "<group>"; };
 		3EE47740E78A20825AAD507B /* AccountSynchronization.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountSynchronization.swift; sourceTree = "<group>"; };
 		418A7A956ECFB44D7661231D /* SecondaryTextContrastTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SecondaryTextContrastTests.swift; sourceTree = "<group>"; };
 		41DAEF25DD519EA966E58700 /* SentryCapture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SentryCapture.swift; sourceTree = "<group>"; };
@@ -1729,6 +1733,7 @@
 				20730711A34B4EB5E9BCC709 /* SessionRevocationController.swift */,
 				29FFA5F4F5578EC3B338B9BB /* SharedCore.swift */,
 				9CEEC2337A192634D24A340C /* SharedCoreModels.swift */,
+				3ED2964012386B905DE15B3A /* SharedRestore.swift */,
 				62BA0068CD123489FC3F270A /* StartFocusAppIntent.swift */,
 				2B2E9441A105FF22BDD42826 /* SyncAttention.swift */,
 				3C4F4ADFA50987E4B962FCD6 /* SyncBatchPlan.swift */,
@@ -3240,6 +3245,7 @@
 				B12AE29724A2EAE4E71B9CC3 /* SettingsSyncSection.swift in Sources */,
 				636FC1EB4790528FB52E9BAB /* SharedCore.swift in Sources */,
 				09FAB91AC913CC5933287240 /* SharedCoreModels.swift in Sources */,
+				E7D43123EF315B3FF53BF6D5 /* SharedRestore.swift in Sources */,
 				BAEF21300CCEE210603D7DA6 /* StartFocusAppIntent.swift in Sources */,
 				8CF07ED3A9E4017A0B73A201 /* StepButton.swift in Sources */,
 				9773ED390C4CD242E7380EE6 /* StrictJSON.swift in Sources */,
@@ -3472,6 +3478,7 @@
 				FAD749EDC5309F2BAC665420 /* SettingsSyncSection.swift in Sources */,
 				D4711C68D5C327020D8C7571 /* SharedCore.swift in Sources */,
 				7B812507B5E505B4BCD00BBD /* SharedCoreModels.swift in Sources */,
+				2E8FE0E2FD31332EB8A613D3 /* SharedRestore.swift in Sources */,
 				C0E42862B85192AF5B4E51D4 /* StartFocusAppIntent.swift in Sources */,
 				C6E287C347E7FFCC158CD69B /* StepButton.swift in Sources */,
 				2963A5FDE0E3BD0A6120734E /* StrictJSON.swift in Sources */,
@@ -3695,6 +3702,7 @@
 				437D093B214845890CBA6FB9 /* SettingsSyncSection.swift in Sources */,
 				DCEE91D6E17FDD5863F93530 /* SharedCore.swift in Sources */,
 				A34EA4DE1E126040E69E9A2B /* SharedCoreModels.swift in Sources */,
+				3ED3495AE2643AC3BC2AD472 /* SharedRestore.swift in Sources */,
 				D12684F22500C48B21A2E0A5 /* StartFocusAppIntent.swift in Sources */,
 				0DC3E2C3B68BBA8058E5C99B /* StepButton.swift in Sources */,
 				4BCD0A6875B36FAC251B5933 /* StrictJSON.swift in Sources */,
