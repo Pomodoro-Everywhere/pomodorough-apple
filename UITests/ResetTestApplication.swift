@@ -206,6 +206,39 @@ extension XCUIApplication {
         XCTAssertTrue(navigationBars["Settings"].waitQuickly(timeout: 5))
     }
 
+    func openMountainsTab() {
+        openTab("Mountains")
+        XCTAssertTrue(navigationBars["Mountains"].waitQuickly(timeout: 10))
+    }
+
+    func openTodayTab() {
+        openTab("Today")
+        XCTAssertTrue(buttons["today.settings-button"].waitQuickly(timeout: 10))
+    }
+
+    private func openTab(_ name: String) {
+        let tab = tabBars.buttons[name]
+        XCTAssertTrue(waitUntilHittable(tab, in: self), "Missing \(name) tab")
+        tab.tap()
+    }
+
+    /// Opens the typed start field from its button on Today. The field takes
+    /// the keyboard focus by itself.
+    @discardableResult
+    func openTypedStart() -> XCUIElement {
+        let trigger = buttons["today.typed-start-button"]
+        XCTAssertTrue(trigger.waitQuickly(timeout: 10))
+        XCTAssertTrue(revealWholly(trigger, in: self))
+        trigger.tap()
+        let field = textFields["typed-start-field"]
+        XCTAssertTrue(field.waitQuickly(timeout: 10))
+        XCTAssertTrue(
+            waitUntil(predicate: NSPredicate(format: "hasKeyboardFocus == true"), object: field),
+            "opening the typed start field must focus it"
+        )
+        return field
+    }
+
     func openTodayAccount() {
         openSettingsLink("Account & notifications", title: "Account")
     }

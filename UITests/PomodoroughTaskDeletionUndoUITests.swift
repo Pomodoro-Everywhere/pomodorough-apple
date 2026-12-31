@@ -110,11 +110,8 @@ final class PomodoroughTaskDeletionUndoUITests: XCTestCase {
 
     private func assertLeavingTodayCommits(named title: String, in app: XCUIApplication) {
         deleteSeededTask(named: title, in: app)
-        let strip = app.buttons["today.mountains-strip"]
-        XCTAssertTrue(waitUntilHittable(strip, in: app, timeout: 5))
-        strip.tap()
-        XCTAssertTrue(app.navigationBars["Mountains"].waitQuickly(timeout: 10))
-        app.navigationBars["Mountains"].buttons.firstMatch.tap()
+        app.openMountainsTab()
+        app.openTodayTab()
         let afterLeave = waitForSnapshot(timeout: 10, in: app) { next in
             next.button(matching: "Start focus") != nil ? next : nil
         }

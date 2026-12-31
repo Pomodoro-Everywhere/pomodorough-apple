@@ -204,7 +204,7 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
             let portraitReady = waitForSnapshot(timeout: 10, in: app) { snap in
                 snap.frame.height > snap.frame.width
                     && snap.button(matching: "today.settings-button") != nil
-                    && snap.button(matching: "today.mountains-strip") != nil
+                    && snap.button(matching: "Mountains") != nil
                     ? true : nil
             }
             XCTAssertEqual(portraitReady, true, "Portrait chrome must return after \(route)")
@@ -217,10 +217,7 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
             app.openTodaySettings()
             return
         }
-        let strip = app.buttons["today.mountains-strip"]
-        XCTAssertTrue(waitUntilHittable(strip, in: app, timeout: 10))
-        strip.tap()
-        XCTAssertTrue(app.navigationBars["Mountains"].waitQuickly(timeout: 10))
+        app.openMountainsTab()
     }
 
     private func returnToToday(from route: String, in app: XCUIApplication) {
@@ -229,9 +226,7 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
             XCTAssertTrue(waitUntilHittable(done, in: app, timeout: 10))
             done.tap()
         } else {
-            let back = app.navigationBars["Mountains"].buttons.firstMatch
-            XCTAssertTrue(waitUntilHittable(back, in: app, timeout: 10))
-            back.tap()
+            app.openTodayTab()
         }
         XCTAssertTrue(app.buttons["today.settings-button"].waitQuickly(timeout: 10))
     }
@@ -263,11 +258,8 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
 
     private func assertPrimaryNavigationReachable(in app: XCUIApplication) {
         XCTAssertTrue(app.buttons["today.settings-button"].waitQuickly(timeout: 5))
-        XCTAssertTrue(app.buttons["today.mountains-strip"].waitQuickly(timeout: 5))
-        app.buttons["today.mountains-strip"].tap()
-        XCTAssertTrue(app.navigationBars["Mountains"].waitQuickly(timeout: 5))
-        app.navigationBars["Mountains"].buttons.firstMatch.tap()
-        XCTAssertTrue(app.buttons["today.settings-button"].waitQuickly(timeout: 5))
+        app.openMountainsTab()
+        app.openTodayTab()
 
         app.openTodayAccount()
         app.navigationBars["Account"].buttons.firstMatch.tap()
@@ -313,10 +305,7 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
         attachNavigationEvidence("focus-deadline", in: app, includeHierarchy: false, force: true)
         let clock = app.buttons["miniTimer.clock"]
         XCTAssertFalse(clock.exists)
-        let strip = app.buttons["today.mountains-strip"]
-        waitForHittable(strip, in: app, timeout: 5)
-        strip.tap()
-        XCTAssertTrue(app.navigationBars["Mountains"].waitQuickly(timeout: 5))
+        app.openMountainsTab()
         XCTAssertTrue(clock.waitForExistence(timeout: 5))
         XCTAssertTrue(clock.label.contains("Prepare slides"))
         attachNavigationEvidence("mini-focus", in: app, includeHierarchy: false, force: true)
@@ -330,10 +319,7 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
     }
 
     private func planTodayTask(named title: String, in app: XCUIApplication) {
-        let field = app.textFields["typed-start-field"]
-        XCTAssertTrue(field.waitForExistence(timeout: 10))
-        XCTAssertTrue(revealWholly(field, in: app))
-        field.tap()
+        let field = app.openTypedStart()
         field.typeText("+ \(title)")
         let submit = app.buttons["Run typed command"]
         XCTAssertTrue(submit.waitQuickly(timeout: 5))
@@ -342,10 +328,7 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
     }
 
     private func startTypedFocus(named title: String, in app: XCUIApplication) {
-        let field = app.textFields["typed-start-field"]
-        XCTAssertTrue(field.waitForExistence(timeout: 10))
-        XCTAssertTrue(revealWholly(field, in: app))
-        field.tap()
+        let field = app.openTypedStart()
         field.typeText(title)
         let submit = app.buttons["Run typed command"]
         XCTAssertTrue(submit.waitQuickly(timeout: 5))
@@ -360,8 +343,8 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
             XCTAssertEqual(snap.all { $0.label == "Focus timer" }.count, 1)
             XCTAssertNotNil(snap.button(matching: "Start focus"))
             XCTAssertEqual(snap.all(type: .button) { $0.identifier == "today.settings-button" }.count, 1)
-            XCTAssertEqual(snap.all(type: .button) { $0.identifier == "today.mountains-strip" }.count, 1)
-            XCTAssertEqual(snap.all { $0.identifier == "typed-start-field" }.count, 1)
+            XCTAssertEqual(snap.all(type: .button) { $0.label == "Mountains" }.count, 1)
+            XCTAssertEqual(snap.all(type: .button) { $0.identifier == "today.typed-start-button" }.count, 1)
         } else {
             XCTFail("Missing Today snapshot")
         }
@@ -525,8 +508,9 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Start focus"].isHittable)
         exerciseAccessibleTimer(in: app)
 
-        let field = app.textFields["typed-start-field"]
-        XCTAssertTrue(field.waitQuickly(timeout: 5))
+        app.openTypedStart()
+        app.buttons["typed-start-close"].tap()
+        XCTAssertTrue(app.buttons["today.typed-start-button"].waitQuickly(timeout: 5))
 
         app.openTodaySettings()
         let patternSnap = waitForSnapshot(timeout: 5, in: app) { snap in
@@ -717,12 +701,8 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
         app.buttons["Done"].tap()
         waitForDisappearance(of: app.navigationBars["Settings"], timeout: 5)
 
-        let strip = app.buttons["today.mountains-strip"]
-        XCTAssertTrue(waitUntilHittable(strip, in: app, timeout: 5))
-        strip.tap()
-        XCTAssertTrue(app.navigationBars["Mountains"].waitQuickly(timeout: 5))
-        app.navigationBars["Mountains"].buttons.firstMatch.tap()
-        XCTAssertTrue(app.buttons["today.settings-button"].waitQuickly(timeout: 5))
+        app.openMountainsTab()
+        app.openTodayTab()
     }
 
     func testForcedRTLTestConfigurationMirrorsAndKeepsEnglishRoutesReachable() {
@@ -737,7 +717,7 @@ final class PomodoroughAccessibilityUITests: XCTestCase {
         app.launch()
 
         XCTAssertTrue(app.buttons["today.settings-button"].waitQuickly(timeout: 10))
-        XCTAssertTrue(app.buttons["today.mountains-strip"].exists)
+        XCTAssertTrue(app.tabBars.buttons["Mountains"].exists)
         XCTAssertTrue(app.buttons["Start focus"].exists)
         let header = app.staticTexts["Today"].firstMatch
         XCTAssertTrue(header.waitQuickly(timeout: 5))

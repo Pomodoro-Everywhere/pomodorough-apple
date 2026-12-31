@@ -1,25 +1,24 @@
 import XCTest
 
 // B8: the typed start composer refuses a draft that is empty or only whitespace,
-// the duration stepper stops at the bounds Core accepts (1 to 180 minutes), and
-// a new cancelled session row on Today shows the minutes Core recorded, not its
-// plan. Only rows stored before Core 0.55.0 (no elapsedMs) word their minutes as
-// planned; unit tests pin that branch (InputRulesTests, HistoryElapsedTests).
+// the duration stepper stops at the bounds Core accepts (1 to 180 minutes),
+// Today does not list a cancelled focus, and a focus finished early shows the
+// minutes Core recorded, not its plan. Only rows stored before Core 0.55.0 (no
+// elapsedMs) word their minutes as planned; unit tests pin that branch
+// (InputRulesTests, HistoryElapsedTests).
 @MainActor
 final class PomodoroughInputRulesUITests: XCTestCase {
-    func testInputRulesAcrossComposerPatternAndCancelledHistory() {
+    func testInputRulesAcrossComposerPatternAndTodayHistory() {
         continueAfterFailure = false
         let app = launchResetTestApplication()
-        assertCancelledFocusRowSpeaksRecordedMinutes(in: app)
+        assertCancelledFocusIsNotListed(in: app)
+        assertFinishedFocusRowSpeaksRecordedMinutes(in: app)
         assertReduceStopsAtMinimumDuration(in: app)
         assertWhitespaceDraftKeepsAddTaskDisabled(in: app)
     }
 
     private func assertWhitespaceDraftKeepsAddTaskDisabled(in app: XCUIApplication) {
-        let field = app.textFields["typed-start-field"]
-        XCTAssertTrue(field.waitQuickly(timeout: 10))
-        XCTAssertTrue(revealWholly(field, in: app))
-        field.tap()
+        let field = app.openTypedStart()
         field.typeText("   ")
         let submit = app.buttons["Run typed command"]
         XCTAssertTrue(submit.waitQuickly(timeout: 10))
@@ -44,21 +43,39 @@ final class PomodoroughInputRulesUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Start focus"].waitQuickly(timeout: 10))
     }
 
-    private func assertCancelledFocusRowSpeaksRecordedMinutes(in app: XCUIApplication) {
+    private func assertCancelledFocusIsNotListed(in app: XCUIApplication) {
         app.buttons["Start focus"].tap()
         let cancel = app.buttons["Cancel timer"]
         XCTAssertTrue(waitUntilHittable(cancel))
         cancel.tap()
         XCTAssertTrue(app.buttons["Start focus"].waitQuickly(timeout: 10))
-        let row = app.descendants(matching: .any)
-            .matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "Unassigned", "1m"))
-            .firstMatch
-        XCTAssertTrue(row.waitQuickly(timeout: 10), "the cancelled focus run is listed on Today with recorded minutes")
-        XCTAssertFalse(row.label.contains("planned"), "a recorded cancelled row is not worded as planned, got \(row.label)")
-        XCTAssertFalse(row.label.contains("25m"), "a cancelled row does not speak its 25m plan, got \(row.label)")
+        XCTAssertFalse(unassignedFocusRow(in: app).exists, "Today lists only completed sessions")
+    }
+
+    private func assertFinishedFocusRowSpeaksRecordedMinutes(in app: XCUIApplication) {
+        app.buttons["Start focus"].tap()
+        let finish = app.buttons["Finish timer"]
+        XCTAssertTrue(waitUntilHittable(finish))
+        finish.tap()
+        let skip = app.buttons["Skip to Focus"]
+        XCTAssertTrue(waitUntilHittable(skip))
+        let row = unassignedFocusRow(in: app)
+        XCTAssertTrue(row.waitQuickly(timeout: 10), "the finished focus is listed on Today")
+        XCTAssertTrue(row.label.contains("1m"), "the row speaks its recorded minutes, got \(row.label)")
+        XCTAssertFalse(row.label.contains("planned"), "a recorded row is not worded as planned, got \(row.label)")
+        XCTAssertFalse(row.label.contains("25m"), "the row does not speak its 25m plan, got \(row.label)")
         let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        shot.name = "B8-cancelled-row-recorded"
+        shot.name = "B8-finished-row-recorded"
         shot.lifetime = .keepAlways
         add(shot)
+        skip.tap()
+        XCTAssertTrue(app.buttons["Start focus"].waitQuickly(timeout: 10))
+    }
+
+    /// A finished row speaks its time, task and minutes as one element.
+    private func unassignedFocusRow(in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS %@ AND label MATCHES %@", "Unassigned", ".*[0-9]+m.*"))
+            .firstMatch
     }
 }

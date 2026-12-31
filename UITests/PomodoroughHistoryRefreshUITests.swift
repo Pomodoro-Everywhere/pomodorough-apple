@@ -15,14 +15,11 @@ final class PomodoroughHistoryRefreshUITests: XCTestCase {
         XCTAssertFalse(app.otherElements["today.finished-section"].exists)
 
         // Mountains shows the empty span state and returns cleanly to Today.
-        let strip = app.buttons["today.mountains-strip"]
-        XCTAssertTrue(waitUntilHittable(strip, in: app, timeout: 5))
-        strip.tap()
-        XCTAssertTrue(app.navigationBars["Mountains"].waitQuickly(timeout: 5))
+        app.openMountainsTab()
         let emptyLabel = app.staticTexts["Flat land — no completed focus in this span."]
         XCTAssertTrue(emptyLabel.waitQuickly(timeout: 5))
 
-        app.navigationBars["Mountains"].buttons.firstMatch.tap()
+        app.openTodayTab()
         XCTAssertTrue(app.buttons["Start focus"].waitQuickly(timeout: 5))
     }
 }

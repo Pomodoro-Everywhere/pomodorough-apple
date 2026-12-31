@@ -21,6 +21,8 @@ ROOT = SCRIPTS_DIR.parent
 DEFAULT_DERIVED_DATA = ROOT / ".derivedData" / "fleet-ci"
 PROJECT = ROOT / "Pomodorough.xcodeproj"
 SHARED_CORE_DIR = ROOT / "Resources" / "SharedCore"
+MAIN_REPOSITORY = "https://github.com/Pomodoro-Everywhere/pomodorough-apple.git"
+UI_PATHS = ("Sources/Views/", "UITests/", "Resources/Localizable.xcstrings", "Resources/Assets.xcassets/")
 PACKAGE_LOCK = PROJECT / "project.xcworkspace" / "xcshareddata" / "swiftpm" / "Package.resolved"
 
 
@@ -93,11 +95,48 @@ def sync_package_cache(derived_data: Path, package_lock: Path = PACKAGE_LOCK) ->
     return changed
 
 
+def branch_changes() -> list[str] | None:
+    """Files this branch changes since it left main, or None when that is unknown.
+
+    The fleet checkout holds only the commit under test, so main is fetched.
+    """
+    fetch = subprocess.run(
+        ["git", "fetch", "--quiet", "--no-tags", MAIN_REPOSITORY, "main"],
+        cwd=ROOT, capture_output=True, text=True,
+    )
+    if fetch.returncode != 0:
+        return None
+    diff = subprocess.run(
+        ["git", "diff", "--name-only", "--no-renames", "-z", "FETCH_HEAD...HEAD"],
+        cwd=ROOT, capture_output=True, text=True,
+    )
+    return [path for path in diff.stdout.split("\0") if path] if diff.returncode == 0 else None
+
+
+def changes_ui(path: str) -> bool:
+    if path.startswith(UI_PATHS):
+        return True
+    source = ROOT / path
+    return (
+        path.startswith("Sources/") and source.suffix == ".swift" and source.is_file()
+        and "import SwiftUI" in source.read_text(encoding="utf-8")
+    )
+
+
+def ui_tests_needed(mode: str) -> bool:
+    """Fast mode runs the UI tests when the branch changes the UI, or might."""
+    if mode != "fast":
+        return mode == "full"
+    changes = branch_changes()
+    return changes is None or any(changes_ui(path) for path in changes)
+
+
 def build_xcode_steps(
     mode: str,
     derived_data: Path,
     ios_dest: str,
     watch_dest: str | None,
+    run_ui_tests: bool,
 ) -> list[tuple[str, list[str]]]:
     """Return ordered xcodebuild steps running at most one simulator at a time."""
     if mode == "contracts":
@@ -106,7 +145,7 @@ def build_xcode_steps(
     ios_dd = derived_data / "ios"
     mac_dd = derived_data / "mac"
     watch_dd = derived_data / "watch"
-    ios_unit_extra = ["-skip-testing:PomodoroughUITests"] if mode == "fast" else []
+    ios_unit_extra = [] if run_ui_tests else ["-skip-testing:PomodoroughUITests"]
     ios_app = ios_dd / "Build" / "Products" / "Debug-iphonesimulator" / "Pomodorough.app"
     ios_base = run_fast_tests.xcodebuild_base("Pomodorough-iOS", ios_dest, ios_dd, pkgs)
     steps: list[tuple[str, list[str]]] = [
@@ -183,7 +222,9 @@ def main(argv: list[str] | None = None) -> int:
     sync_package_cache(args.derived_data)
     ios_dest = run_fast_tests.pick_ios_destinations(1, runtime_prefix=args.ios_runtime)[0]
     watch_dest = run_fast_tests.pick_watch_destination() if args.mode == "full" else None
-    for name, command in build_xcode_steps(args.mode, args.derived_data, ios_dest, watch_dest):
+    run_ui_tests = ui_tests_needed(args.mode)
+    print(f"UI tests: {'run' if run_ui_tests else 'skipped, this branch changes no UI'}", flush=True)
+    for name, command in build_xcode_steps(args.mode, args.derived_data, ios_dest, watch_dest, run_ui_tests):
         rc = run_step_or_fail(name, command, log_dir)
         if rc != 0:
             return rc

@@ -38,7 +38,7 @@ final class PomodoroughLandscapeChromeUITests: XCTestCase {
         assertSettled(countdown)
         countdown.tap()
         XCTAssertTrue(app.buttons["today.settings-button"].isHittable)
-        XCTAssertTrue(app.buttons["today.mountains-strip"].isHittable)
+        XCTAssertTrue(app.tabBars.buttons["Mountains"].isHittable)
         XCTAssertTrue(revealWholly(app.buttons["Pause"], in: app))
     }
 
@@ -77,9 +77,7 @@ final class PomodoroughLandscapeChromeUITests: XCTestCase {
         XCTAssertTrue(revealWholly(app.buttons["Skip to Focus"], in: app))
         assertControlsApart(["Start short break", "Skip to Focus"], state: "idle", in: app)
         if checkComposer {
-            let field = app.textFields["typed-start-field"]
-            XCTAssertTrue(field.waitQuickly(timeout: 10))
-            XCTAssertTrue(revealWholly(field, in: app))
+            XCTAssertTrue(revealWholly(app.openTypedStart(), in: app))
         }
     }
 
