@@ -26,8 +26,10 @@ struct IrohLegacyTaskMigration: Codable, Equatable, Sendable {
               workspace.conflict == nil,
               (legacy.tasks + Array(legacy.assignments.values)).allSatisfy(\.isValid),
               records.allSatisfy({ record in
+                  // A room on the event log checked this when it recorded the
+                  // tasks, and compaction can have removed the events since.
                   record.deviceId == deviceID && record.isValid
-                      && workspace.records.contains(where: { $0.record == record })
+                      && (workspace.roomLog != nil || workspace.records.contains(where: { $0.record == record }))
               }),
               legacy.tasks.allSatisfy(hasTaskEvidence),
               hasSelectionEvidence(for: legacy) else {

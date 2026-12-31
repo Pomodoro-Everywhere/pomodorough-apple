@@ -368,8 +368,8 @@ final class IrohRoomStore: @unchecked Sendable {
         if let stored = try secretStore.load(roomID: roomID), stored != secret {
             throw IrohProtocolError.immutableConflict
         }
-        if state.activeRoomID == roomID, original?.genesis == nil {
-            throw IrohProtocolError.invalidMessage("active room has no valid genesis")
+        if state.activeRoomID == roomID, original?.hasSharedState != true {
+            throw IrohProtocolError.invalidMessage("active room has no shared state")
         }
     }
 
@@ -424,16 +424,16 @@ final class IrohRoomStore: @unchecked Sendable {
         try lock.withLock {
             try ensureAvailableLocked()
             guard let index = roomIndexLocked(roomID),
-                  state.rooms[index].genesis?.isValid == true,
+                  state.rooms[index].hasSharedState,
                   state.rooms[index].conflict == nil else {
-                throw IrohProtocolError.invalidMessage("joined room has no valid genesis")
+                throw IrohProtocolError.invalidMessage("joined room has no shared state")
             }
             guard state.activeRoomID == nil || state.activeRoomID == roomID else {
                 throw IrohProtocolError.roomAlreadyActive
             }
             if state.activeRoomID == roomID { return state.rooms[index].roomState }
             var projected = Self.inheritingAccountIdentity(
-                try IrohRoomProjection.project(state.rooms[index], at: self.now()),
+                try state.rooms[index].projectedState(at: self.now()),
                 from: returnState
             )
             projected.hasExplicitPhaseSelection = false
@@ -467,14 +467,14 @@ final class IrohRoomStore: @unchecked Sendable {
         try lock.withLock {
             try ensureAvailableLocked()
             guard let index = roomIndexLocked(roomID), state.rooms[index].conflict == nil,
-                  state.rooms[index].genesis?.isValid == true else {
+                  state.rooms[index].hasSharedState else {
                 throw IrohProtocolError.invalidMessage("room is unavailable or requires repair")
             }
             if state.activeRoomID == roomID { return state.rooms[index].roomState }
             return try committingLocked {
                 state.rooms[index].returnState = returnState
                 state.activeRoomID = roomID
-                let projected = try IrohRoomProjection.project(state.rooms[index], at: self.now())
+                let projected = try state.rooms[index].projectedState(at: self.now())
                 state.rooms[index].roomState = projected
                 return projected
             }
@@ -488,7 +488,7 @@ final class IrohRoomStore: @unchecked Sendable {
                 throw IrohProtocolError.invalidMessage("active room cannot be discarded")
             }
             guard let index = roomIndexLocked(roomID), state.rooms[index].conflict == nil,
-                  state.rooms[index].genesis == nil else { return }
+                  state.rooms[index].genesis == nil, state.rooms[index].roomLog == nil else { return }
             try committingLocked { _ = state.rooms.remove(at: index) }
             try secretStore.delete(roomID: roomID)
         }
@@ -564,6 +564,10 @@ final class IrohRoomStore: @unchecked Sendable {
                 throw IrohProtocolError.unavailable("No Iroh room is active.")
             }
             guard state.rooms[index].conflict == nil else { throw IrohProtocolError.immutableConflict }
+            guard state.rooms[index].roomLog == nil else {
+                _ = try recordLocked(EventLogRuntime.taskPlanActions(from: edits), index: index)
+                return
+            }
             let records = edits.map {
                 IrohOperationRecord(
                     domain: .taskPlan,
@@ -575,6 +579,26 @@ final class IrohRoomStore: @unchecked Sendable {
             try detectCapturedConflict(records, existing: existing, index: index)
             let updated = try inserting(records, into: existing)
             try committingLocked { state.rooms[index] = updated }
+        }
+    }
+
+    /// Records actions of this device in the log of the open room.
+    func recordInOpenRoom(_ actions: [(String?, [String: Any])]) throws -> PersistedTimerState {
+        try lock.withLock {
+            try ensureAvailableLocked()
+            guard let roomID = state.activeRoomID, let index = roomIndexLocked(roomID) else {
+                throw IrohProtocolError.unavailable("No Iroh room is active.")
+            }
+            return try recordLocked(actions, index: index)
+        }
+    }
+
+    private func recordLocked(_ actions: [(String?, [String: Any])], index: Int) throws -> PersistedTimerState {
+        var workspace = state.rooms[index]
+        try workspace.record(actions, core: SharedCore.bundled(), now: self.now())
+        return try committingLocked {
+            state.rooms[index] = workspace
+            return workspace.roomState
         }
     }
 
@@ -1015,8 +1039,14 @@ final class IrohRoomStore: @unchecked Sendable {
         index: Int
     ) throws -> IrohRoomWorkspace {
         guard state.rooms[index].conflict == nil else { throw IrohProtocolError.immutableConflict }
-        let records = pendingRecords(from: stateToCapture)
         let existingWorkspace = state.rooms[index]
+        guard existingWorkspace.roomLog == nil else {
+            var workspace = existingWorkspace
+            try workspace.recordPending(from: stateToCapture, core: SharedCore.bundled(), now: self.now())
+            try validateCapturedMigration(workspace, existing: existingWorkspace)
+            return workspace
+        }
+        let records = pendingRecords(from: stateToCapture)
         try detectCapturedConflict(records, existing: existingWorkspace, index: index)
         var workspace = existingWorkspace
         workspace.roomState = stateWithoutPendingOperations(stateToCapture, published: records)

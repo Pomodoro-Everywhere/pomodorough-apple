@@ -20,6 +20,7 @@ enum RoomLogProjection {
            previousTimer?.status == .completed, previousTimer?.phase == .focus {
             state.settings.selectedPhase = .focus
         }
+        try state.irohLegacyTaskMigration?.restoreMetadata(to: &state)
     }
 
     /// This device ends its own session itself, with the end signal and the
