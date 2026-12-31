@@ -47,6 +47,25 @@ struct RoomLogSyncTests {
         await service.stop()
     }
 
+    @Test func aStreamWithoutAHelloKeepsTheHandshakeSlot() async throws {
+        let room = try LogRoom("device-room-a001")
+        defer { room.remove() }
+        let service = room.service(seed: 47)
+        try await withDialer(alpn: IrohReplicationService.logALPN, to: room, service) { connection in
+            // The peer sees a stream when its first bytes arrive.
+            let stream = try await connection.openBi()
+            try await stream.send().writeAll(buf: Data([0]))
+            try await Task.sleep(for: .milliseconds(500))
+            let pending = await service.pendingHandshakeIDs.count
+            let authenticated = await service.authenticatedConnectionIDs.count
+            withExtendedLifetime(stream) {
+                #expect(pending == 1)
+                #expect(authenticated == 0)
+            }
+        }
+        await service.stop()
+    }
+
     @Test func roomWithoutALogRefusesTheLogProtocol() async throws {
         let room = try LogRoom("device-room-a001", hasLog: false)
         defer { room.remove() }

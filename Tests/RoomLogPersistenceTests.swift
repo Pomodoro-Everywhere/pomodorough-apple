@@ -96,7 +96,7 @@ struct RoomLogPersistenceTests {
         try b.record(upsertTask("From B"), at: Self.start)
         let (first, second) = MemoryLogStream.pair()
 
-        async let answered: Void = b.exchange(over: second, peerID: "peer-a").asResponder()
+        async let answered: Void = b.exchange(over: second, peerID: "peer-a").answer()
         try await a.exchange(over: first, peerID: "peer-b").asInitiator()
         try await answered
 
@@ -114,7 +114,7 @@ struct RoomLogPersistenceTests {
         try await peer.finish()
 
         await #expect(throws: (any Error).self) {
-            try await room.exchange(over: own, peerID: "peer-b").asResponder()
+            try await room.exchange(over: own, peerID: "peer-b").answer()
         }
 
         #expect(try room.state == before)
@@ -124,6 +124,7 @@ struct RoomLogPersistenceTests {
 
     enum BadHello: CaseIterable {
         case otherSecret, otherRoom, olderKey, laterKeyClaimed, wrongType, oversized, empty, repeatedField
+        case endlessNumber, endlessNesting
 
         func frame(for room: LogRoom) throws -> Data {
             let epoch = RoomLogExchange.roomKeyEpoch
@@ -143,14 +144,18 @@ struct RoomLogPersistenceTests {
             case .otherRoom: hello["roomId"] = "another-room"
             case .laterKeyClaimed: hello["keyEpoch"] = epoch + 1
             case .wrongType: hello["type"] = "event_log_delta"
-            case .repeatedField: return try frameRepeatingAField(hello, epoch: epoch)
+            case .repeatedField: return try frame(hello, startingWith: #""type":"other""#, epoch: epoch)
+            case .endlessNumber: return try frame(hello, startingWith: #""extra":-1e999"#, epoch: epoch)
+            case .endlessNesting:
+                let nested = String(repeating: "[", count: 200_000) + String(repeating: "]", count: 200_000)
+                return try frame(hello, startingWith: #""extra":"# + nested, epoch: epoch)
             }
             return try IrohV3Protocol.encodeEpochFrame(secret: LogRoom.secret, keyEpoch: epoch, payload: hello)
         }
 
-        private func frameRepeatingAField(_ hello: [String: Any], epoch: UInt64) throws -> Data {
+        private func frame(_ hello: [String: Any], startingWith field: String, epoch: UInt64) throws -> Data {
             let text = try String(decoding: JSONSerialization.data(withJSONObject: hello), as: UTF8.self)
-            return signedRoomFrame(Data(("{\"type\":\"other\"," + text.dropFirst()).utf8), epoch: epoch)
+            return signedRoomFrame(Data(("{" + field + "," + text.dropFirst()).utf8), epoch: epoch)
         }
     }
 

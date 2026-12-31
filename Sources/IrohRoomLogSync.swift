@@ -20,15 +20,22 @@ extension IrohReplicationService {
             alpn: Self.logALPN, context: context, generation: owner
         )
         defer { try? connection.close(errorCode: 0, reason: Data("done".utf8)) }
-        try await exchangeLog(on: connection, context: context) { try await connection.openBi() } run: {
-            try await $0.asInitiator()
+        try await withTimeout(after: Self.logExchangeTimeout) { [self] in
+            let stream = try await connection.openBi()
+            try await logExchange(on: connection, stream: stream, context: context).asInitiator()
+        } onTimeout: {
+            try? connection.close(errorCode: 1, reason: Data("log exchange timed out".utf8))
         }
         guard owns(owner, roomID: context.roomID) else { throw CancellationError() }
     }
 
-    func serveLogExchange(on connection: Connection, stream: BiStream, context: IrohServiceContext) async throws {
-        try await exchangeLog(on: connection, context: context) { stream } run: {
-            try await $0.asResponder()
+    func serveLogExchange(
+        _ exchange: RoomLogExchange, answering hello: RoomLogHello, on connection: Connection
+    ) async throws {
+        try await withTimeout(after: Self.logExchangeTimeout) {
+            try await exchange.asResponder(to: hello)
+        } onTimeout: {
+            try? connection.close(errorCode: 1, reason: Data("log exchange timed out".utf8))
         }
         // The initiator closes when it has read everything. Closing earlier
         // here could drop the end of the stream on its way.
@@ -39,21 +46,21 @@ extension IrohReplicationService {
         }
     }
 
-    /// The first stream of a v3 connection, if this device has a log to offer.
-    func acceptLogStream(on connection: Connection, generation owner: Int) async throws -> (BiStream, IrohServiceContext) {
+    /// Waits for the hello of a member, if this device has a log to offer.
+    func acceptLogHello(
+        on connection: Connection, generation owner: Int
+    ) async throws -> (RoomLogExchange, RoomLogHello) {
         guard let context, owns(owner, roomID: context.roomID), store.hasOpenRoomLog(context.roomID) else {
             try? connection.close(errorCode: 1, reason: Data("v3 session unavailable".utf8))
             throw IrohProtocolError.unavailable("v3 session unavailable")
         }
-        return (try await connection.acceptBi(), context)
+        let exchange = try await logExchange(on: connection, stream: connection.acceptBi(), context: context)
+        return (exchange, try await exchange.receiveHello())
     }
 
-    private func exchangeLog(
-        on connection: Connection,
-        context: IrohServiceContext,
-        open: @escaping @Sendable () async throws -> BiStream,
-        run: @escaping @Sendable (RoomLogExchange) async throws -> Void
-    ) async throws {
+    private func logExchange(
+        on connection: Connection, stream: BiStream, context: IrohServiceContext
+    ) throws -> RoomLogExchange {
         let core = try SharedCore.bundled()
         let endpointTicket = try currentEndpointTicket()
         let routes = OpenRoomRoutes(
@@ -64,14 +71,10 @@ extension IrohReplicationService {
         let log = OpenRoomLog(store: store, roomID: context.roomID, core: core) { [projectionHandler] shown in
             await projectionHandler(context.roomID, shown)
         }
-        try await withTimeout(after: Self.logExchangeTimeout) {
-            try await run(RoomLogExchange(
-                roomID: context.roomID, roomSecret: context.roomSecret,
-                keyEpoch: RoomLogExchange.roomKeyEpoch, peerID: connection.remoteId().description,
-                stream: IrohRoomLogStream(open()), log: log, routes: routes, core: core
-            ))
-        } onTimeout: {
-            try? connection.close(errorCode: 1, reason: Data("log exchange timed out".utf8))
-        }
+        return RoomLogExchange(
+            roomID: context.roomID, roomSecret: context.roomSecret,
+            keyEpoch: RoomLogExchange.roomKeyEpoch, peerID: connection.remoteId().description,
+            stream: IrohRoomLogStream(stream), log: log, routes: routes, core: core
+        )
     }
 }

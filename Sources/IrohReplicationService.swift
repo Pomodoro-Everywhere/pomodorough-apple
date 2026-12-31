@@ -89,8 +89,8 @@ actor IrohReplicationService {
     private var syncTask: Task<Void, Never>?
     private var relayWatchTask: Task<Void, Never>?
     private var incomingTasks: [UUID: Task<Void, Never>] = [:]
-    private var pendingHandshakeIDs: Set<UUID> = []
-    private var authenticatedConnectionIDs: Set<UUID> = []
+    private(set) var pendingHandshakeIDs: Set<UUID> = []
+    private(set) var authenticatedConnectionIDs: Set<UUID> = []
     private var syncOwner: UUID?
     private var runningSyncs = RunningRoomSyncs()
     private var syncObserver: RoomSyncObserver?
@@ -483,13 +483,13 @@ actor IrohReplicationService {
     }
 
     private func serveIncomingLogExchange(_ connection: Connection, id: UUID, generation owner: Int) async throws {
-        let (stream, context) = try await withTimeout(after: Self.handshakeTimeout) { [self] in
-            try await acceptLogStream(on: connection, generation: owner)
+        let (exchange, hello) = try await withTimeout(after: Self.handshakeTimeout) { [self] in
+            try await acceptLogHello(on: connection, generation: owner)
         } onTimeout: {
             try? connection.close(errorCode: 1, reason: Data("hello timed out".utf8))
         }
         try admitConnection(id)
-        try await serveLogExchange(on: connection, stream: stream, context: context)
+        try await serveLogExchange(exchange, answering: hello, on: connection)
     }
 
     private func serveIncomingRecords(_ connection: Connection, id: UUID, generation owner: Int) async throws {

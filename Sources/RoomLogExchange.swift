@@ -23,6 +23,12 @@ protocol RoomRouteBook: Sendable {
     func save(_ routes: PeerRoutes, peerID: String) throws
 }
 
+/// The first hello of a peer that has proven to hold the room's key.
+/// Its JSON values are only read.
+struct RoomLogHello: @unchecked Sendable {
+    fileprivate let message: [String: Any]
+}
+
 /// One v3 exchange over one stream. Each side sends its hello and answers the
 /// other's hello with the events the other is missing.
 struct RoomLogExchange: Sendable {
@@ -42,15 +48,19 @@ struct RoomLogExchange: Sendable {
     func asInitiator() async throws {
         try await sendHello()
         try await applyDelta()
-        try await answerHello()
+        try await answer(receiveHello())
         try await stream.finish()
         // Closing the connection before the peer has read everything would
         // drop the delta that is still in flight.
         try await stream.awaitPeerFinish()
     }
 
-    func asResponder() async throws {
-        try await answerHello()
+    func receiveHello() async throws -> RoomLogHello {
+        try await RoomLogHello(message: receive("event_log_hello"))
+    }
+
+    func asResponder(to hello: RoomLogHello) async throws {
+        try await answer(hello)
         try await sendHello()
         try await applyDelta()
         try await stream.finish()
@@ -61,12 +71,11 @@ struct RoomLogExchange: Sendable {
         try await send(hello)
     }
 
-    private func answerHello() async throws {
-        let hello = try await receive("event_log_hello")
-        if let peerRoutes = try PeerRoutes(hello: hello) {
+    private func answer(_ hello: RoomLogHello) async throws {
+        if let peerRoutes = try PeerRoutes(hello: hello.message) {
             try routes.save(peerRoutes, peerID: peerID)
         }
-        try await send(log.delta(answering: hello, keyEpoch: keyEpoch))
+        try await send(log.delta(answering: hello.message, keyEpoch: keyEpoch))
     }
 
     private func applyDelta() async throws {

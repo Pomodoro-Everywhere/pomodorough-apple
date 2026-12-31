@@ -108,6 +108,11 @@ struct LogRoom {
     }
 }
 
+extension RoomLogExchange {
+    /// The answering side from its first byte on.
+    func answer() async throws { try await asResponder(to: receiveHello()) }
+}
+
 struct NoRoutes: RoomRouteBook {
     func helloFields() -> [String: Any] { [:] }
     func save(_ routes: PeerRoutes, peerID: String) {}

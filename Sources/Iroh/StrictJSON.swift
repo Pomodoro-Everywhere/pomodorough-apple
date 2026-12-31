@@ -18,8 +18,13 @@ enum StrictJSON {
     }
 
     private struct Scanner {
+        /// As deep as JSONSerialization reads. Without a limit, a peer could
+        /// exhaust the stack.
+        private static let maxDepth = 512
+
         private let scalars: [Unicode.Scalar]
         private var index = 0
+        private var depth = 0
 
         init(_ source: String) {
             scalars = Array(source.unicodeScalars)
@@ -33,7 +38,9 @@ enum StrictJSON {
         }
 
         private mutating func parseValue() throws {
-            guard let scalar = current else { throw invalidJSON }
+            guard let scalar = current, depth < Self.maxDepth else { throw invalidJSON }
+            depth += 1
+            defer { depth -= 1 }
             switch scalar.value {
             case 0x7b: try parseObject()
             case 0x5b: try parseArray()
@@ -142,6 +149,7 @@ enum StrictJSON {
         }
 
         private mutating func parseNumber() throws {
+            let start = index
             _ = consumeIfPresent(0x2d)
             guard let scalar = current else { throw invalidJSON }
             if scalar.value == 0x30 {
@@ -161,6 +169,10 @@ enum StrictJSON {
                 guard current.map({ (0x30...0x39).contains($0.value) }) == true else { throw invalidJSON }
                 repeat { index += 1 } while current.map { (0x30...0x39).contains($0.value) } == true
             }
+            // JSONSerialization reads -1e999 as -infinity and then raises an
+            // exception that Swift cannot catch when it has to write it.
+            let text = String(String.UnicodeScalarView(scalars[start..<index]))
+            guard Double(text)?.isFinite == true else { throw invalidJSON }
         }
 
         private mutating func parseLiteral(_ literal: StaticString) throws {
