@@ -512,8 +512,10 @@ struct SynchronizedMutationCoverageBehaviorTests {
         #expect(transition.state.settings.selectedPhase == .shortBreak)
         #expect(transition.state.hasExplicitPhaseSelection)
         #expect(transition.projection == nil)
-        #expect(transition.effects.first == .persistAtomically(previous: state, rebuildsOnRollback: true))
-        #expect(transition.effects.count == 2, "the ringing alarm still stops")
+        #expect(transition.effects == [
+            .persistAtomically(previous: state, rebuildsOnRollback: true),
+            .alarm(.init(actions: [.cancel(timerID: "timer-test0001")]))
+        ])
     }
 
     @Test(arguments: [
