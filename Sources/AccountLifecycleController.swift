@@ -311,7 +311,8 @@ final class AccountLifecycleController {
             signedOut.bootstrapUser = nil
             signedOut.pendingBootstrapResolution = nil
             signedOut.projectionCheckpoint = nil
-            signedOut.eventLogState = nil
+            // The room stays open after sign-out, and its log with it.
+            if signedOut.eventLogState?.belongsToRoom != true { signedOut.eventLogState = nil }
             var returnState = activeReturnState ?? .fresh()
             if returnState.cachedUser != nil {
                 let deviceID = returnState.deviceId

@@ -42,11 +42,14 @@ extension IrohRoomWorkspace {
     mutating func recordPending(from captured: PersistedTimerState, core: SharedCore, now: Date) throws {
         guard let log = roomLog else { throw IrohProtocolError.notFound }
         let committed = roomState.irohLegacyTaskMigration
-        let actions = try EventLogRuntime.extractActions(
-            from: captured, coreCall: EventLogRuntime.makeCoreCall(core)
-        )
+        let coreCall = EventLogRuntime.makeCoreCall(core)
+        let actions = try EventLogRuntime.extractActions(from: captured, coreCall: coreCall)
         roomState = captured
-        roomState.eventLogState = log
+        // A new install identity must not write under the old one, whose
+        // sequence numbers another device can still use.
+        roomState.eventLogState = log.deviceID == captured.deviceId
+            ? log
+            : try DeviceInstallIdentity.rotated(log, to: captured.deviceId, coreCall: coreCall)
         try record(actions, core: core, now: now)
         guard let migration = roomState.irohLegacyTaskMigration, migration != committed else { return }
         guard try roomLog?.eventIDs().isSuperset(of: migration.records.map(\.id)) == true else {
@@ -130,6 +133,9 @@ extension IrohRoomWorkspace {
 }
 
 extension PersistedEventLogState {
+    /// Whether this is the log of a sync room and not of an account.
+    var belongsToRoom: Bool { active && ownerID?.hasPrefix(IrohRoomWorkspace.logOwner(roomID: "")) == true }
+
     /// The events that the log still lists. Compacted events are not among them.
     func eventIDs() throws -> Set<String> {
         var ids: Set<String> = []

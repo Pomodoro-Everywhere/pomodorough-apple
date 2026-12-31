@@ -14,13 +14,15 @@ struct LogRoom {
     let fileURL: URL
     let core: SharedCore
 
-    init(_ deviceID: String, hasLog: Bool = true) throws {
+    init(
+        _ deviceID: String, hasLog: Bool = true, now: @escaping @Sendable () -> Date = { Date() }
+    ) throws {
         self.deviceID = deviceID
         core = try SharedCore.bundled()
         roomID = try IrohProtocolV1.roomID(for: Self.secret)
         fileURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("room-log-\(UUID().uuidString)").appendingPathComponent("rooms.json")
-        store = IrohRoomStore(fileURL: fileURL, secretStore: MemoryIrohRoomSecretStore())
+        store = IrohRoomStore(fileURL: fileURL, secretStore: MemoryIrohRoomSecretStore(), now: now)
         var returnState = PersistedTimerState.fresh()
         returnState.deviceId = deviceID
         _ = try store.createRoom(

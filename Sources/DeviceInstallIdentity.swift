@@ -53,23 +53,18 @@ enum DeviceInstallIdentity {
             }
             return false
         }
-        let rotatedEventLog = try prepareRotatedEventLog(
-            persisted: state.eventLogState,
-            targetID: targetID,
-            coreCall: coreCall
-        )
+        let rotatedEventLog = try state.eventLogState.map { try rotated($0, to: targetID, coreCall: coreCall) }
         state.deviceId = targetID
         state.eventLogState = rotatedEventLog
         state.installIdentitySeeded = true
         return true
     }
 
-    private static func prepareRotatedEventLog(
-        persisted: PersistedEventLogState?,
-        targetID: String,
+    static func rotated(
+        _ persisted: PersistedEventLogState,
+        to targetID: String,
         coreCall: @escaping EventLogSyncEngine.CoreCall
-    ) throws -> PersistedEventLogState? {
-        guard let persisted else { return nil }
+    ) throws -> PersistedEventLogState {
         let engine = try EventLogSyncEngine(persisted: persisted, coreCall: coreCall)
         try engine.rotateDeviceID(targetID)
         return try engine.persistedState(

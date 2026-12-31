@@ -711,8 +711,11 @@ final class AppModel {
             for: transition,
             projectionSucceeded: projectionSucceeded
         ))
-        if replicationMode == .iroh { mergeIrohRoomTaskPlans() }
-        if hasEventLogState { restoreEventLogBoardProjection() }
+        if replicationMode == .iroh {
+            mergeIrohRoomTaskPlans()
+        } else if hasEventLogState {
+            restoreEventLogBoardProjection()
+        }
     }
 
     func retrySnapshotLoad() async {
@@ -1930,6 +1933,9 @@ final class AppModel {
         guard performWorkspaceMutation(.renameTask(task, renamed.title)) else { return false }
         if !hasEventLogState {
             applyDayPlanRename(oldID: task.id, newID: renamed.id)
+        } else if isRoomOnEventLog {
+            // Core returns the board without the rename when there is no server head.
+            showRoomLog(timerState)
         }
         return true
     }
@@ -3846,13 +3852,19 @@ final class AppModel {
                 completions: projection.taskCompletions ?? [],
                 plans: projection.taskPlans ?? []
             )
+            // The Watch leaves out done tasks.
+            watchSync.push()
         } catch {
             Self.logger.error("restoreEventLogBoardProjection failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
         }
     }
 
     var hasEventLogState: Bool {
-        replicationMode != .iroh && timerState.eventLogState != nil
+        replicationMode == .iroh ? isRoomOnEventLog : timerState.eventLogState != nil
+    }
+
+    private var isRoomOnEventLog: Bool {
+        replicationMode == .iroh && timerState.eventLogState?.belongsToRoom == true
     }
 
     @discardableResult
@@ -3860,6 +3872,7 @@ final class AppModel {
         _ actions: [(String?, [String: Any])],
         nowMs: Int64
     ) -> Bool {
+        if isRoomOnEventLog { return recordRoomBoardActions(actions) }
         guard replicationMode != .iroh, timerState.eventLogState?.active == true else {
             return false
         }
@@ -3889,6 +3902,31 @@ final class AppModel {
         }
     }
 
+    /// The store records into the log that it holds, because a peer can have
+    /// changed that log since the shown state was read.
+    private func recordRoomBoardActions(_ actions: [(String?, [String: Any])]) -> Bool {
+        do {
+            showRoomLog(try roomStore.recordInOpenRoom(actions))
+            Task { [roomReplicationController, roomReplicationEnvironment] in
+                await roomReplicationController.syncIroh(environment: roomReplicationEnvironment)
+            }
+            return true
+        } catch {
+            Self.logger.error("room board action failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
+            SentryCapture.capture(error, operation: .room)
+            errorMessage = UserFacingFailure.sentence(for: error, during: .changeWorkspace)
+            return false
+        }
+    }
+
+    private func showRoomLog(_ state: PersistedTimerState) {
+        let previous = activeTimer
+        timerState = state
+        rebuildOptimisticState()
+        restoreEventLogBoardProjection()
+        reconcileAlarm(from: previous, to: activeTimer, at: effectivePhysicalNow() ?? now())
+    }
+
     private func installEventLogBoardProjection(
         completions: [EventLogProjectedTaskCompletion],
         plans: [TaskPlan]
@@ -3896,7 +3934,9 @@ final class AppModel {
         let liveIDs = Set(tasks.map(\.id))
         EventLogRuntime.applyTaskCompletions(completions, liveTaskIDs: liveIDs, to: &taskBoardPlan)
         saveTaskBoardPreferences()
+        let edits = isRoomOnEventLog ? dayPlanState.pendingEdits : [:]
         EventLogRuntime.applyTaskPlans(plans, to: &dayPlanState)
+        dayPlanState.keepUncaptured(edits, liveTaskIDs: liveIDs)
         saveDayPlanState()
     }
 
@@ -4336,7 +4376,6 @@ final class AppModel {
         replicationMode = target
         defaults.set(target.rawValue, forKey: Self.replicationModeKey)
         adoptRoomWorkspace(state)
-        if hasEventLogState { restoreEventLogBoardProjection() }
         guard persist() else {
             errorMessage = conflictMessage
             return
@@ -4376,8 +4415,7 @@ final class AppModel {
                 uncapturedPreRoomPlans = preRoomPlans
             }
         }
-        adoptRoomWorkspace(state)
-        if hasEventLogState { restoreEventLogBoardProjection() }
+        adoptRoomWorkspace(state.eventLogState == nil ? state : roomStore.activeRoomState ?? state)
         if !uncapturedPreRoomPlans.isEmpty {
             for edit in uncapturedPreRoomPlans {
                 dayPlanState.pendingEdits[edit.taskId.lowercased()] = edit
@@ -4423,6 +4461,13 @@ final class AppModel {
 
     func mergeIrohRoomTaskPlans() {
         guard replicationMode == .iroh else { return }
+        if isRoomOnEventLog {
+            // Drops the edits that a newer plan in the log has replaced, so
+            // that the retry does not record them over it.
+            restoreEventLogBoardProjection()
+            if retryPendingIrohDayPlanCapture(), let state = roomStore.activeRoomState { showRoomLog(state) }
+            return
+        }
         retryPendingIrohDayPlanCapture()
         let operations = roomStore.taskPlanOperations()
         guard !operations.isEmpty || !dayPlanState.pendingEdits.isEmpty else { return }
@@ -4442,14 +4487,20 @@ final class AppModel {
         }
     }
 
-    private func retryPendingIrohDayPlanCapture() {
+    /// Whether edits were captured, which changes the state of a log room.
+    @discardableResult
+    private func retryPendingIrohDayPlanCapture() -> Bool {
         let pending = pendingIrohEditsToCapture(including: [])
-        guard !pending.isEmpty else { return }
-        guard (try? roomStore.captureTaskPlanEdits(pending, deviceID: timerState.deviceId)) != nil else {
-            return
+        guard !pending.isEmpty else { return false }
+        do {
+            try roomStore.captureTaskPlanEdits(pending, deviceID: timerState.deviceId)
+        } catch {
+            Self.logger.error("retry of day plan edits failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
+            return false
         }
         dayPlanState.markIrohEditsCaptured(pending)
         saveDayPlanState()
+        return true
     }
 
     private func irohGenesis() -> IrohGenesis {
@@ -4521,7 +4572,6 @@ final class AppModel {
         replicationMode = .iroh
         defaults.set(ReplicationMode.iroh.rawValue, forKey: Self.replicationModeKey)
         adoptRoomWorkspace(state)
-        if hasEventLogState { restoreEventLogBoardProjection() }
         roomInvite = nil
         errorMessage = nil
         return true
@@ -4583,7 +4633,6 @@ final class AppModel {
         defaults.set(ReplicationMode.offline.rawValue, forKey: Self.replicationModeKey)
         roomInvite = nil
         adoptRoomWorkspace(state)
-        if hasEventLogState { restoreEventLogBoardProjection() }
         guard persist() else {
             errorMessage = conflictMessage
             return
@@ -4878,12 +4927,22 @@ final class AppModel {
                 deferred.append(effect)
             }
         }
-        installPreparedPublication(publication)
-        installEventLogBoardProjectionIfPresent(from: transition)
+        installMutationPublication(publication, from: transition)
         for effect in deferred {
             guard applyWorkspaceMutationEffect(effect) else { return false }
         }
         return true
+    }
+
+    private func installMutationPublication(
+        _ publication: AppStatePublisher.Publication?,
+        from transition: SynchronizedWorkspaceMutationController.Transition
+    ) {
+        let shownTasks = tasks
+        installPreparedPublication(publication)
+        installEventLogBoardProjectionIfPresent(from: transition)
+        // The log of a room can hold a mark or a plan of a task that came back.
+        if isRoomOnEventLog, tasks != shownTasks { restoreEventLogBoardProjection() }
     }
 
     private func installEventLogBoardProjectionIfPresent(
@@ -5014,7 +5073,11 @@ final class AppModel {
         // R52-AP03: room ownership changed, so deferred Watch settings from
         // the previous workspace are rejected as stale from here on.
         rotateWatchWorkspaceGeneration()
-        if replicationMode == .iroh { mergeIrohRoomTaskPlans() }
+        if replicationMode == .iroh {
+            mergeIrohRoomTaskPlans()
+        } else if hasEventLogState {
+            restoreEventLogBoardProjection()
+        }
         reconcileAlarm(
             from: previousTimer,
             to: canonicalTimer,
