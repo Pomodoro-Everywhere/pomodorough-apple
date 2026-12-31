@@ -1958,14 +1958,29 @@ final class AppModel {
             return false
         }
         guard renamed.id != task.id else { return true }
-        // The room log renames only the plans that it holds.
-        if isRoomOnEventLog { retryPendingIrohDayPlanCapture() }
+        guard storePendingPlan(beforeRenaming: task) else { return false }
         guard performWorkspaceMutation(.renameTask(task, renamed.title)) else { return false }
         if !hasEventLogState {
             applyDayPlanRename(oldID: task.id, newID: renamed.id)
         } else if isRoomOnEventLog {
             // Core returns the board without the rename when there is no server head.
             showRoomLog(timerState)
+        }
+        return true
+    }
+
+    /// The room log renames only the plans that it holds. A plan that it
+    /// cannot store now would be lost with the old task ID.
+    private func storePendingPlan(beforeRenaming task: FocusTask) -> Bool {
+        guard isRoomOnEventLog else { return true }
+        do {
+            try capturePendingIrohDayPlans()
+        } catch {
+            Self.logger.error("day plan capture before a rename failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
+            guard dayPlanState.pendingEdits[task.id.uuidString.lowercased()] == nil else {
+                errorMessage = UserFacingFailure.sentence(for: error, during: .renameTask)
+                return false
+            }
         }
         return true
     }
@@ -4520,14 +4535,20 @@ final class AppModel {
     /// Whether edits were captured, which changes the state of a log room.
     @discardableResult
     private func retryPendingIrohDayPlanCapture() -> Bool {
-        let pending = pendingIrohEditsToCapture(including: [])
-        guard !pending.isEmpty else { return false }
         do {
-            try roomStore.captureTaskPlanEdits(pending, deviceID: timerState.deviceId)
+            return try capturePendingIrohDayPlans()
         } catch {
             Self.logger.error("retry of day plan edits failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
             return false
         }
+    }
+
+    /// Whether there were edits to capture.
+    @discardableResult
+    private func capturePendingIrohDayPlans() throws -> Bool {
+        let pending = pendingIrohEditsToCapture(including: [])
+        guard !pending.isEmpty else { return false }
+        try roomStore.captureTaskPlanEdits(pending, deviceID: timerState.deviceId)
         dayPlanState.markIrohEditsCaptured(pending)
         saveDayPlanState()
         return true

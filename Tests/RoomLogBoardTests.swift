@@ -326,6 +326,35 @@ struct RoomLogBoardTests {
         #expect(try app.boardOfPeer().taskPlans?.map(\.estimate) == [4])
     }
 
+    @Test(arguments: [true, false]) @MainActor
+    func renameWaitsOnlyForThePlanOfItsOwnTask(ownPlanIsPending: Bool) async throws {
+        let app = try BoardApp()
+        defer { app.cleanUp() }
+        let model = app.launch()
+        #expect(await model.addTask("Write"))
+        let task = try #require(model.tasks.first)
+        // Core refuses this estimate, so no pending edit can be stored.
+        let refused = TaskPlan(
+            taskId: UUID().uuidString.lowercased(), day: nil, rank: 0, estimate: 99,
+            editId: UUID().uuidString.lowercased(), updatedAtMs: 1_780_000_006_000
+        )
+        model.dayPlanState.pendingEdits[refused.taskId] = refused
+        if ownPlanIsPending {
+            let edit = TaskPlan(
+                taskId: task.id.uuidString.lowercased(), day: nil, rank: 0, estimate: 4,
+                editId: UUID().uuidString.lowercased(), updatedAtMs: 1_780_000_006_000
+            )
+            model.dayPlanState.pendingEdits[edit.taskId] = edit
+        }
+        app.clock.advance(20)
+
+        #expect(await model.renameTask(id: task.id, title: "Edit") != ownPlanIsPending)
+
+        #expect(model.tasks.map(\.title) == [ownPlanIsPending ? "Write" : "Edit"])
+        #expect((model.errorMessage != nil) == ownPlanIsPending)
+        #expect((model.dayPlanState.pendingEdits[task.id.uuidString.lowercased()] != nil) == ownPlanIsPending)
+    }
+
     @Test @MainActor
     func newerPlanInTheLogReplacesAnEditThatWasNotStored() async throws {
         let app = try BoardApp()
