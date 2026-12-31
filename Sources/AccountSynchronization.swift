@@ -596,7 +596,7 @@ private extension AccountSynchronization {
         state: PersistedTimerState
     ) throws -> PersistedTimerState {
         let response = sampledResponse.value
-        var resolved = state
+        var resolved = state.restoringStagedOperations(of: request)
         if request.strategy == .keepRemote {
             clearLocalBootstrapState(in: &resolved, response: response, request: request)
         }
