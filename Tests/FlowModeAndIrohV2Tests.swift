@@ -266,86 +266,7 @@ struct FlowModeAndIrohV2Tests {
         }
     }
 
-    @Test func irohV2RPCValidationAcceptsOpenEndedFocusAndStartedAt() throws {
-        let roomID = try IrohProtocolV1.roomID(for: Data(0...31))
-        let requestID = try IrohProtocolV1.makeRequestID(at: Date(timeIntervalSince1970: 1_000))
-        let openStart: [String: Any] = [
-            "id": "command-open-1",
-            "deviceSequence": 1,
-            "timerId": "timer-open-1",
-            "type": "start",
-            "phase": "focus",
-            "plannedDurationMs": 1_500_000,
-            "occurredAt": "2026-12-23T09:00:00Z",
-            "hlcWallMs": 1_700_000_000_000,
-            "hlcCounter": 0,
-            "observedElapsedMs": 0,
-            "openEnded": true
-        ]
-        try IrohRPCMessageValidation.validateTimerOperation(openStart)
-
-        var badBreak = openStart
-        badBreak["phase"] = "short_break"
-        #expect(throws: IrohProtocolError.self) {
-            try IrohRPCMessageValidation.validateTimerOperation(badBreak)
-        }
-
-        let validHello: [String: Any] = [
-            "protocolVersion": 2,
-            "roomId": roomID,
-            "requestId": requestID,
-            "kind": "hello"
-        ]
-        try IrohRPCMessageValidation.validateEnvelope(validHello)
-    }
-
-    @Test func helloCapabilitiesInteroperateAcrossFamiliesAndIgnoreUnknownNames() throws {
-        #expect(IrohCapabilities.advertised == ["retarget-v1", "task-plans-v1", "peer-gossip-v1"])
-        let roomID = try IrohProtocolV1.roomID(for: Data(0...31))
-        let requestID = try IrohProtocolV1.makeRequestID(at: Date(timeIntervalSince1970: 1_000))
-
-        let desktopData = try JSONSerialization.data(withJSONObject: [
-            "protocolVersion": 2, "roomId": roomID, "requestId": requestID, "kind": "hello",
-            "deviceId": "device-desktop01", "endpointTicket": "ticket", "platform": "linux",
-            "capabilities": ["retarget-v1", "future-cap-v9"]
-        ])
-        guard case .hello(let desktopHello) = try IrohRPCMessageCodec.decode(desktopData) else {
-            Issue.record("Expected hello")
-            return
-        }
-        #expect(desktopHello.supportsRetarget == true)
-        #expect(desktopHello.supportsTaskPlans == false)
-        #expect(desktopHello.capabilities == ["retarget-v1", "future-cap-v9"])
-
-        let androidData = try JSONSerialization.data(withJSONObject: [
-            "protocolVersion": 2, "roomId": roomID, "requestId": requestID, "kind": "hello",
-            "deviceId": "device-android01", "endpointTicket": "ticket", "platform": "android",
-            "capabilities": ["timer-retarget-v1", "task-plans-v1"]
-        ])
-        guard case .hello(let androidHello) = try IrohRPCMessageCodec.decode(androidData) else {
-            Issue.record("Expected hello")
-            return
-        }
-        #expect(androidHello.supportsRetarget == true)
-        #expect(androidHello.supportsTaskPlans == true)
-
-        for invalidCaps in [
-            ["retarget-v1", "retarget-v1"],
-            [""],
-            [String(repeating: "a", count: 65)],
-            ["café"],
-            (0..<17).map { "cap-\($0)" }
-        ] as [Any] {
-            let bad = try JSONSerialization.data(withJSONObject: [
-                "protocolVersion": 2, "roomId": roomID, "requestId": requestID, "kind": "hello",
-                "deviceId": "device-bad00001", "endpointTicket": "ticket", "platform": "ios",
-                "capabilities": invalidCaps
-            ])
-            #expect(throws: IrohProtocolError.self) { _ = try IrohRPCMessageCodec.decode(bad) }
-        }
-    }
-
-    @Test func irohTaskPlanRecordsSyncWithWireCompatGateAndMergeIntoDayPlan() throws {
+    @Test func irohTaskPlanRecordsMergeIntoDayPlan() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("iroh-tp-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }
         let store = IrohRoomStore(
@@ -371,15 +292,6 @@ struct FlowModeAndIrohV2Tests {
         )
         try store.captureTaskPlanEdits([plan], deviceID: state.deviceId)
 
-        let legacyInventory = try store.inventory(roomID: roomID, after: nil, limit: 100, includeTaskPlans: false)
-        #expect(!legacyInventory.entries.contains { $0.domain == .taskPlan })
-        let modernInventory = try store.inventory(roomID: roomID, after: nil, limit: 100, includeTaskPlans: true)
-        let planEntry = try #require(modernInventory.entries.first { $0.domain == .taskPlan })
-        #expect(throws: IrohProtocolError.self) {
-            _ = try store.operations(roomID: roomID, references: [planEntry.reference], includeTaskPlans: false)
-        }
-        let fetched = try store.operations(roomID: roomID, references: [planEntry.reference], includeTaskPlans: true)
-        #expect(fetched.count == 1)
         #expect(store.taskPlanOperations(roomID: roomID).map(\.taskPlan) == [plan])
 
         let remoteEdit = IrohOperationRecord(
@@ -546,23 +458,7 @@ struct FlowModeAndIrohV2Tests {
         #expect(state.pendingEdits.isEmpty)
     }
 
-    @Test @MainActor func irohHelloFallbackRelayPublishAndCreateRoomTicketRetention() async throws {
-        let roomID = try IrohProtocolV1.roomID(for: Data(0...31))
-        let requestID = try IrohProtocolV1.makeRequestID(at: Date(timeIntervalSince1970: 1_000))
-        let legacyHello = IrohHello(
-            protocolVersion: 2, roomId: roomID, requestId: requestID, kind: "hello",
-            deviceId: "device-old00001", endpointTicket: "ticket", platform: "ios", displayName: nil
-        )
-        let modernHello = IrohHello(
-            protocolVersion: 2, roomId: roomID, requestId: requestID, kind: "hello",
-            deviceId: "device-new00001", endpointTicket: "ticket", platform: "ios",
-            displayName: nil, capabilities: ["retarget-v1"]
-        )
-        #expect(IrohReplicationService.shouldAdvertiseCapabilitiesInReply(to: legacyHello) == false)
-        #expect(IrohReplicationService.shouldAdvertiseCapabilitiesInReply(to: modernHello) == true)
-        #expect(IrohReplicationService.shouldRetryLegacyHello(after: IrohProtocolError.invalidMessage("unknown")) == true)
-        #expect(IrohReplicationService.shouldRetryLegacyHello(after: IrohProtocolError.authenticationFailed) == false)
-        #expect(IrohReplicationService.shouldRetryLegacyHello(after: CancellationError()) == false)
+    @Test @MainActor func irohRelayTicketPublishAndCreateRoomTicketRetention() async throws {
         #expect(IrohReplicationService.shouldPublishRelayTicket("ticket-with-relay", lastPublished: "ticket-initial") == true)
         #expect(IrohReplicationService.shouldPublishRelayTicket("ticket-with-relay", lastPublished: "ticket-with-relay") == false)
 
@@ -605,7 +501,7 @@ struct FlowModeAndIrohV2Tests {
         )
         let transition = await controller.createRoom(
             name: "Relay Room",
-            environment: RoomReplicationEnvironment(deviceID: "device-test0001", displayName: nil, platform: "macos")
+            environment: RoomReplicationEnvironment(displayName: nil)
         )
         guard case .roomCreated(_, let invite, _) = transition else {
             Issue.record("Expected roomCreated, got \(transition)")

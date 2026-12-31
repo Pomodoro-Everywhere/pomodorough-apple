@@ -2322,19 +2322,6 @@ struct IntegrationNegativeTests {
         )
     }
 
-    @Test func authenticatedIrohFrameDoesNotBypassStrictJSONValidation() throws {
-        let secret = Data(0...31)
-        let duplicateKeyBody = Data(#"{"kind":"hello","kind":"inventory"}"#.utf8)
-        let received = try IrohFrameCodec.decode(
-            try IrohFrameCodec.encode(body: duplicateKeyBody, roomSecret: secret),
-            roomSecret: secret
-        )
-
-        #expect(throws: IrohProtocolError.self) {
-            try StrictJSON.object(from: received)
-        }
-    }
-
     @Test @MainActor
     func corruptCurrentPersistenceDoesNotRestoreOrOverwriteStaleLegacyWorkspace() throws {
         let suiteName = "IntegrationNegativeTests.\(UUID().uuidString)"

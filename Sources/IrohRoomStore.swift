@@ -665,50 +665,9 @@ final class IrohRoomStore: @unchecked Sendable {
         }
     }
 
-    func inventory(
-        roomID: String,
-        after: String?,
-        limit: Int,
-        includeTaskPlans: Bool = true
-    ) throws -> (entries: [IrohInventoryEntry], next: String?) {
-        try lock.withLock {
-            try ensureAvailableLocked()
-            guard (1...IrohProtocolV1.maxInventoryEntries).contains(limit),
-                  let room = state.rooms.first(where: { $0.roomID == roomID }) else {
-                throw IrohProtocolError.invalidMessage("inventory request is invalid")
-            }
-            let ordered = room.records
-                .filter { includeTaskPlans || $0.record.domain != .taskPlan }
-                .map { IrohInventoryEntry(domain: $0.record.domain, id: $0.record.id, digest: $0.digest) }
-                .sorted(by: Self.inventoryPrecedes)
-            let start = try inventoryStartIndex(in: ordered, after: after)
-            let end = min(ordered.endIndex, start + limit)
-            let page = Array(ordered[start..<end])
-            let next = end < ordered.endIndex ? page.last.map(Self.cursor) : nil
-            return (page, next)
-        }
-    }
-
-    private func inventoryStartIndex(
-        in ordered: [IrohInventoryEntry],
-        after: String?
-    ) throws -> Int {
-        guard let after else { return ordered.startIndex }
-        guard let separator = after.firstIndex(of: "\0"),
-              let domain = IrohDomain(rawValue: String(after[..<separator])) else {
-            throw IrohProtocolError.invalidMessage("inventory cursor is invalid")
-        }
-        let cursor = IrohInventoryReference(
-            domain: domain,
-            id: String(after[after.index(after: separator)...])
-        )
-        return ordered.firstIndex { Self.referencePrecedes(cursor, $0.reference) } ?? ordered.endIndex
-    }
-
     func operations(
         roomID: String,
-        references: [IrohInventoryReference],
-        includeTaskPlans: Bool = true
+        references: [IrohInventoryReference]
     ) throws -> [IrohOperationRecord] {
         try lock.withLock {
             try ensureAvailableLocked()
@@ -719,52 +678,10 @@ final class IrohRoomStore: @unchecked Sendable {
                 throw IrohProtocolError.invalidMessage("operation request is invalid")
             }
             let byReference = recordLookup(for: room.records)
-            let records = try references.map { reference in
-                guard includeTaskPlans || reference.domain != .taskPlan else {
-                    throw IrohProtocolError.notFound
-                }
+            return try references.map { reference in
                 guard let stored = byReference[reference] else { throw IrohProtocolError.notFound }
                 return stored.record
             }
-            guard records.count == references.count else { throw IrohProtocolError.notFound }
-            return records
-        }
-    }
-
-    func missingReferences(
-        roomID: String,
-        remoteEntries: [IrohInventoryEntry]
-    ) throws -> [IrohInventoryReference] {
-        try lock.withLock {
-            try ensureAvailableLocked()
-            guard remoteEntries.count <= IrohProtocolV1.maxInventoryEntries,
-                  let room = state.rooms.first(where: { $0.roomID == roomID }) else {
-                throw IrohProtocolError.invalidMessage("inventory result is invalid")
-            }
-            let byReference = recordLookup(for: room.records)
-            var missing: [IrohInventoryReference] = []
-            for entry in remoteEntries {
-                if let local = byReference[entry.reference] {
-                    guard local.digest == entry.digest else {
-                        guard let index = roomIndexLocked(roomID) else {
-                            throw IrohProtocolError.immutableConflict
-                        }
-                        try committingLocked {
-                            state.rooms[index].conflict = IrohConflictEvidence(
-                                domain: entry.domain,
-                                id: entry.id,
-                                localDigest: local.digest,
-                                receivedDigest: entry.digest,
-                                detectedAt: .now
-                            )
-                        }
-                        throw IrohProtocolError.immutableConflict
-                    }
-                } else {
-                    missing.append(entry.reference)
-                }
-            }
-            return missing
         }
     }
 
@@ -775,7 +692,6 @@ final class IrohRoomStore: @unchecked Sendable {
             try ensureAvailableLocked()
             guard peer.endpointTicket.utf8.count <= IrohProtocolV1.maxEndpointTicketBytes,
                   IrohProtocolV1.isValidDisplayName(peer.displayName),
-                  IrohCapabilities.isValidList(peer.capabilities),
                   let index = roomIndexLocked(roomID) else {
                 throw IrohProtocolError.invalidMessage("peer metadata is invalid")
             }
@@ -787,7 +703,6 @@ final class IrohRoomStore: @unchecked Sendable {
                 if existing.endpointTicket == peer.endpointTicket,
                    existing.deviceID == peer.deviceID,
                    existing.displayName == peer.displayName,
-                   existing.capabilities == peer.capabilities,
                    let persistedSeen = persistedPeerLastSeen[key],
                    let updatedSeen = peer.lastSeenAt,
                    abs(updatedSeen.timeIntervalSince(persistedSeen)) < Self.peerLastSeenPersistInterval {
@@ -847,43 +762,6 @@ final class IrohRoomStore: @unchecked Sendable {
             case .durable: try committingLocked { state.rooms[index] = workspace }
             }
         }
-    }
-
-    func upsertGossipPeers(_ peers: [IrohPeer], roomID: String) throws {
-        guard !peers.isEmpty else { return }
-        try lock.withLock {
-            try ensureAvailableLocked()
-            guard let index = roomIndexLocked(roomID) else {
-                throw IrohProtocolError.notFound
-            }
-            var workspace = state.rooms[index]
-            let originalPeers = workspace.peers
-            for peer in peers {
-                mergeGossipPeerLocked(peer, into: &workspace)
-            }
-            guard workspace.peers != originalPeers else { return }
-            try committingLocked { state.rooms[index] = workspace }
-        }
-    }
-
-    private func mergeGossipPeerLocked(_ peer: IrohPeer, into workspace: inout IrohRoomWorkspace) {
-        guard !peer.endpointID.isEmpty,
-              peer.endpointTicket.utf8.count <= IrohProtocolV1.maxEndpointTicketBytes,
-              IrohProtocolV1.isValidDisplayName(peer.displayName),
-              IrohCapabilities.isValidList(peer.capabilities) else { return }
-        if let peerIndex = workspace.peers.firstIndex(where: { $0.endpointID == peer.endpointID }) {
-            // Never overwrite a peer we have already authenticated with directly.
-            guard workspace.peers[peerIndex].lastSeenAt == nil else { return }
-            if workspace.peers[peerIndex].deviceID == nil {
-                workspace.peers[peerIndex].deviceID = peer.deviceID
-            }
-            if workspace.peers[peerIndex].displayName == nil {
-                workspace.peers[peerIndex].displayName = peer.displayName
-            }
-            return
-        }
-        guard workspace.peers.count < IrohProtocolV1.maxPeers else { return }
-        workspace.peers.append(peer)
     }
 
     func replaceActiveReturnState(_ returnState: PersistedTimerState) throws {
@@ -1355,31 +1233,6 @@ final class IrohRoomStore: @unchecked Sendable {
         state.canonicalHeadWallMs = nil
         state.canonicalHeadCounter = nil
         return state
-    }
-
-    private static func cursor(_ entry: IrohInventoryEntry) -> String {
-        entry.domain.rawValue + "\0" + entry.id
-    }
-
-    private static func inventoryPrecedes(_ lhs: IrohInventoryEntry, _ rhs: IrohInventoryEntry) -> Bool {
-        referencePrecedes(lhs.reference, rhs.reference)
-    }
-
-    private static func referencePrecedes(
-        _ lhs: IrohInventoryReference,
-        _ rhs: IrohInventoryReference
-    ) -> Bool {
-        if lhs.domain != rhs.domain {
-            return IrohProtocolV1.utf8Precedes(lhs.domain.rawValue, rhs.domain.rawValue)
-        }
-        return IrohProtocolV1.utf8Precedes(lhs.id, rhs.id)
-    }
-
-    static func referencePrecedesForProtocol(
-        _ lhs: IrohInventoryReference,
-        _ rhs: IrohInventoryReference
-    ) -> Bool {
-        referencePrecedes(lhs, rhs)
     }
 
     static func resetDefaultStorage() throws {

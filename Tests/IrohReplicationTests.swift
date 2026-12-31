@@ -888,21 +888,10 @@ struct IrohReplicationTests {
         let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
         #expect(digest == "544fa8a8f33361e80421e1f8395223c6a1e1ff243f9583b6baee6d2a1f1112d0")
         let fixture = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        let roomID = try IrohProtocolV1.roomID(for: Data(0...31))
-        let requestID = try IrohProtocolV1.makeRequestID(at: Date(timeIntervalSince1970: 1_000))
         func decodeRecord(_ record: [String: Any]) throws -> IrohOperationRecord {
-            let message = try JSONSerialization.data(withJSONObject: [
-                "protocolVersion": 2,
-                "roomId": roomID,
-                "requestId": requestID,
-                "kind": "operationsResult",
-                "records": [record],
-            ])
-            guard case .operationsResult(let result) = try IrohMessageCodec.decode(message),
-                  let decoded = result.records.first else {
-                throw IrohProtocolError.invalidMessage("fixture record did not decode")
-            }
-            return decoded
+            try JSONDecoder.api.decode(
+                IrohOperationRecord.self, from: JSONSerialization.data(withJSONObject: record)
+            )
         }
 
         let genesisRecord = try #require(fixture["irohGenesisRecord"] as? [String: Any])
@@ -932,26 +921,9 @@ struct IrohReplicationTests {
         #expect(selectedValue.id == "01a0219e-0800-7006-8000-000000000006")
         #expect(selectedValue.taskId == nil)
         #expect(selected.isValid)
-        #expect(try selected.canonicalBytes() == JSONCanonicalizer.encodeJSONObject(
-            fixture["irohSelectedTaskRecord"] as Any
-        ))
     }
 
-    @Test func selectedTaskWireRequiresNullableTaskIdentityAndRejectsUnknownFields() throws {
-        let roomID = try IrohProtocolV1.roomID(for: Data(0...31))
-        let requestID = try IrohProtocolV1.makeRequestID(at: Date(timeIntervalSince1970: 1_000))
-        func message(operation: String) -> Data {
-            Data("""
-            {"protocolVersion":2,"roomId":"\(roomID)","requestId":"\(requestID)","kind":"operationsResult","records":[{"domain":"selectedTask","deviceId":"device-test0001","operation":\(operation)}]}
-            """.utf8)
-        }
-        let valid = #"{"id":"selected-task-operation-peer0001","taskId":null,"occurredAt":"1970-01-01T00:16:40Z","hlcWallMs":1000000,"hlcCounter":0}"#
-        guard case .operationsResult(let decoded) = try IrohMessageCodec.decode(message(operation: valid)),
-              case .selectedTask(let operation) = decoded.records.first?.payload else {
-            Issue.record("Expected strict selected-task record")
-            return
-        }
-        #expect(operation.taskId == nil)
+    @Test func selectedTaskRecordWritesAClearedTaskAsNull() throws {
         let localClear = IrohOperationRecord(
             domain: .selectedTask,
             deviceId: "device-test0001",
@@ -968,12 +940,6 @@ struct IrohReplicationTests {
                 as? [String: Any]
         )
         #expect(encodedClear["taskId"] is NSNull)
-        #expect(throws: IrohProtocolError.self) {
-            try IrohMessageCodec.decode(message(operation: #"{"id":"selected-task-operation-peer0001","occurredAt":"1970-01-01T00:16:40Z","hlcWallMs":1000000,"hlcCounter":0}"#))
-        }
-        #expect(throws: IrohProtocolError.self) {
-            try IrohMessageCodec.decode(message(operation: #"{"id":"selected-task-operation-peer0001","taskId":null,"occurredAt":"1970-01-01T00:16:40Z","hlcWallMs":1000000,"hlcCounter":0,"extra":true}"#))
-        }
     }
 
     @Test func roomProjectionReducesSelectedTaskByHLCDeviceAndOperationAndSurvivesRestart() throws {
@@ -1459,35 +1425,7 @@ struct IrohReplicationTests {
         #expect(largest?["b"] as? Int64 == 9_007_199_254_740_991)
     }
 
-    @Test func authenticatedFrameRoundTripsAndRejectsTampering() throws {
-        let secret = Data(0...31)
-        let body = Data(#"{"kind":"hello"}"#.utf8)
-        let frame = try IrohFrameCodec.encode(body: body, roomSecret: secret)
-
-        #expect(try IrohFrameCodec.decode(frame, roomSecret: secret) == body)
-
-        var tamperedBody = frame
-        tamperedBody[tamperedBody.index(before: tamperedBody.endIndex)] ^= 1
-        #expect(throws: IrohProtocolError.self) {
-            try IrohFrameCodec.decode(tamperedBody, roomSecret: secret)
-        }
-
-        var tamperedMAC = frame
-        tamperedMAC[4] ^= 1
-        #expect(throws: IrohProtocolError.self) {
-            try IrohFrameCodec.decode(tamperedMAC, roomSecret: secret)
-        }
-    }
-
-    @Test func frameAndCanonicalDigestMatchCrossClientVectors() throws {
-        let secret = Data(0...31)
-        let frame = try IrohFrameCodec.encode(
-            body: Data(#"{"kind":"hello"}"#.utf8),
-            roomSecret: secret
-        )
-        #expect(frame.map { String(format: "%02x", $0) }.joined() ==
-            "00000010d9f01510c6ce30066f8318494a013c47657387a9bc3bbb81625b3cd74569d8377b226b696e64223a2268656c6c6f227d")
-
+    @Test func canonicalDigestMatchesCrossClientVector() throws {
         let recordJSON = Data(#"{"domain":"autoStart","deviceId":"device-test0001","operation":{"id":"auto-start-operation-peer0001","enabled":true,"occurredAt":"1970-01-01T00:16:40Z","hlcWallMs":1000000,"hlcCounter":0}}"#.utf8)
         let record = try JSONSerialization.jsonObject(with: recordJSON)
         let digest = Base64URL.encode(Data(SHA256.hash(
@@ -1553,78 +1491,10 @@ struct IrohReplicationTests {
         ) == record)
     }
 
-    @Test func operationDigestPreservesPeerDateSpelling() throws {
-        let roomID = try IrohProtocolV1.roomID(for: Data(0...31))
-        let requestID = try IrohProtocolV1.makeRequestID(at: Date(timeIntervalSince1970: 1_000))
-        let json = Data("""
-        {"protocolVersion":2,"roomId":"\(roomID)","requestId":"\(requestID)","kind":"operationsResult","records":[{"domain":"autoStart","deviceId":"device-test0001","operation":{"id":"auto-start-operation-peer0001","enabled":true,"occurredAt":"1970-01-01T00:16:40Z","hlcWallMs":1000000,"hlcCounter":0}}]}
-        """.utf8)
-        let object = try #require(JSONSerialization.jsonObject(with: json) as? [String: Any])
-        let rawRecord = try #require((object["records"] as? [Any])?.first)
-        let expectedDigest = Base64URL.encode(Data(SHA256.hash(
-            data: try JSONCanonicalizer.encodeJSONObject(rawRecord)
-        )))
-
-        let decoded = try IrohMessageCodec.decode(json)
-        guard case .operationsResult(let result) = decoded else {
-            Issue.record("Expected operations result")
-            return
-        }
-        #expect(try result.records[0].digest() == expectedDigest)
-
-        let reencoded = try decoded.encoded()
-        let reencodedObject = try #require(JSONSerialization.jsonObject(with: reencoded) as? [String: Any])
-        let reencodedRecord = try #require((reencodedObject["records"] as? [[String: Any]])?.first)
-        let operation = try #require(reencodedRecord["operation"] as? [String: Any])
-        #expect(operation["occurredAt"] as? String == "1970-01-01T00:16:40Z")
-    }
-
-    @Test func inventoryMessagesEncodeRequiredNullCursors() throws {
-        let roomID = try IrohProtocolV1.roomID(for: Data(0...31))
-        let requestID = try IrohProtocolV1.makeRequestID(at: Date(timeIntervalSince1970: 1_000))
-        let request = IrohRPCMessage.inventory(IrohInventoryRequest(
-            protocolVersion: 2,
-            roomId: roomID,
-            requestId: requestID,
-            kind: "inventory",
-            after: nil,
-            limit: 1_024
-        ))
-        let result = IrohRPCMessage.inventoryResult(IrohInventoryResult(
-            protocolVersion: 2,
-            roomId: roomID,
-            requestId: requestID,
-            kind: "inventoryResult",
-            entries: [],
-            next: nil
-        ))
-
-        let requestObject = try #require(JSONSerialization.jsonObject(with: request.encoded()) as? [String: Any])
-        let resultObject = try #require(JSONSerialization.jsonObject(with: result.encoded()) as? [String: Any])
-        #expect(requestObject["after"] is NSNull)
-        #expect(resultObject["next"] is NSNull)
-        #expect(try IrohMessageCodec.decode(request.encoded()) == request)
-        #expect(try IrohMessageCodec.decode(result.encoded()) == result)
-    }
-
-    @Test func helloAcceptsWindowsPeer() throws {
-        let roomID = try IrohProtocolV1.roomID(for: Data(0...31))
-        let requestID = try IrohProtocolV1.makeRequestID(at: Date(timeIntervalSince1970: 1_000))
-        let hello = Data("""
-        {"protocolVersion":2,"roomId":"\(roomID)","requestId":"\(requestID)","kind":"hello","deviceId":"device-windows01","endpointTicket":"endpoint-ticket","platform":"windows"}
-        """.utf8)
-
-        guard case .hello(let decoded) = try IrohMessageCodec.decode(hello) else {
-            Issue.record("Expected hello")
-            return
-        }
-        #expect(decoded.platform == "windows")
-    }
-
     @Test func endpointBindsListensDialsNegotiatesALPNAndCloses() async throws {
         let server = try await Endpoint.bind(options: EndpointOptions(
             preset: presetMinimal(),
-            alpns: [IrohProtocolV1.alpn],
+            alpns: [IrohReplicationService.logALPN],
             relayMode: RelayMode.disabled()
         ))
         var client: Endpoint?
@@ -1637,7 +1507,7 @@ struct IrohReplicationTests {
             client = endpoint
             let echo = Task { try await echoTestConnection(on: server) }
             accepting = echo
-            let connection = try await endpoint.connect(addr: server.addr().localTestPeer(), alpn: IrohProtocolV1.alpn)
+            let connection = try await endpoint.connect(addr: server.addr().localTestPeer(), alpn: IrohReplicationService.logALPN)
             #expect(connection.remoteId() == server.id())
             let stream = try await connection.openBi()
             try await stream.send().writeAll(buf: Data("pomodorough".utf8))
@@ -1662,280 +1532,12 @@ struct IrohReplicationTests {
         let incoming = try #require(await server.acceptNext())
         let connection = try await incoming.accept().connect()
         defer { try? connection.close(errorCode: 0, reason: Data("echo complete".utf8)) }
-        #expect(connection.alpn() == IrohProtocolV1.alpn)
+        #expect(connection.alpn() == IrohReplicationService.logALPN)
         let stream = try await connection.acceptBi()
         let body = try await stream.recv().readToEnd(sizeLimit: 64)
         try await stream.send().writeAll(buf: body)
         try await stream.send().finish()
         _ = await connection.closed()
-    }
-
-    #if os(macOS)
-    @Test @MainActor
-    func pythonPeerNegotiatesALPNAndDecodesSwiftFrame() async throws {
-        let appleRepository = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-        let repositoryURL = ProcessInfo.processInfo.environment["POMODOROUGH_IROH_PYTHON_REPO"]
-            .map { URL(fileURLWithPath: $0, isDirectory: true) }
-            ?? appleRepository.deletingLastPathComponent().appending(path: "pomodorough-linux")
-        let peerScript = repositoryURL.appending(path: "tests/iroh_interop_peer.py")
-        guard FileManager.default.fileExists(atPath: peerScript.path) else { return }
-        let ticketFile = FileManager.default.temporaryDirectory
-            .appending(path: "pomodorough-iroh-interop-\(UUID().uuidString).ticket")
-        let environment = ProcessInfo.processInfo.environment
-        let uvCandidates = (environment["PATH"] ?? "")
-            .split(separator: ":")
-            .map { URL(fileURLWithPath: String($0)).appending(path: "uv").path }
-            + ["/opt/homebrew/bin/uv", "/usr/local/bin/uv"]
-        guard let uvPath = environment["POMODOROUGH_UV"]
-            ?? uvCandidates.first(where: { FileManager.default.isExecutableFile(atPath: $0) })
-        else {
-            Issue.record("uv is required for Swift-Python Iroh interoperability testing")
-            return
-        }
-        let standardError = Pipe()
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: uvPath)
-        process.arguments = [
-            "run", "--extra", "iroh", "python", peerScript.path,
-            "--ticket-file", ticketFile.path
-        ]
-        process.currentDirectoryURL = repositoryURL
-        process.standardError = standardError
-        try process.run()
-        defer {
-            if process.isRunning { process.terminate() }
-            try? FileManager.default.removeItem(at: ticketFile)
-        }
-
-        var ticketValue: String?
-        for _ in 0..<300 {
-            if let data = try? Data(contentsOf: ticketFile),
-               let value = String(data: data, encoding: .utf8), !value.isEmpty {
-                ticketValue = value
-                break
-            }
-            if !process.isRunning { break }
-            try await Task.sleep(for: .milliseconds(100))
-        }
-        guard let ticketValue else {
-            if process.isRunning { process.terminate() }
-            process.waitUntilExit()
-            let errors = standardError.fileHandleForReading.readDataToEndOfFile()
-            let errorText = String(data: errors, encoding: .utf8) ?? ""
-            Issue.record("Python peer did not publish its endpoint ticket: \(errorText)")
-            return
-        }
-        let ticket = try EndpointTicket.fromString(str: ticketValue)
-        let secret = Data(0...31)
-        let roomID = try IrohProtocolV1.roomID(for: secret)
-        let client = try await Endpoint.bind(options: EndpointOptions(
-            preset: presetMinimal(),
-            relayMode: RelayMode.disabled()
-        ))
-        let clientTicket = try EndpointTicket.fromAddr(addr: client.addr()).description
-        let connection = try await client.connect(
-            addr: ticket.endpointAddr(),
-            alpn: IrohProtocolV1.alpn
-        )
-        #expect(connection.alpn() == IrohProtocolV1.alpn)
-        #expect(connection.remoteId() == ticket.endpointAddr().id())
-        let stream = try await connection.openBi()
-        let requestID = try IrohProtocolV1.makeRequestID()
-        try await writeTestMessage(
-            .hello(IrohHello(
-                protocolVersion: IrohProtocolV1.version,
-                roomId: roomID,
-                requestId: requestID,
-                kind: "hello",
-                deviceId: "device-swift001",
-                endpointTicket: clientTicket,
-                platform: "macos",
-                displayName: nil
-            )),
-            to: stream.send(),
-            secret: secret
-        )
-        guard case .hello(let response) = try await readTestMessage(
-            from: stream.recv(),
-            secret: secret
-        ) else {
-            Issue.record("Expected Python hello")
-            return
-        }
-        #expect(response.requestId == requestID)
-        #expect(response.roomId == roomID)
-        #expect(response.platform == "linux")
-        #expect(response.deviceId == "device-python01")
-        try connection.close(errorCode: 0, reason: Data("interop complete".utf8))
-        try await client.close()
-
-        for _ in 0..<100 where process.isRunning {
-            try await Task.sleep(for: .milliseconds(100))
-        }
-        if process.isRunning { process.terminate() }
-        process.waitUntilExit()
-        let errors = standardError.fileHandleForReading.readDataToEndOfFile()
-        let errorText = String(data: errors, encoding: .utf8) ?? ""
-        #expect(process.terminationStatus == 0, "Python peer failed: \(errorText)")
-    }
-    #endif
-
-    @Test func dialingServiceServesPeerRequestsAfterHello() async throws {
-        let secret = Data(0...31)
-        let roomID = try IrohProtocolV1.roomID(for: secret)
-        let store = temporaryStore()
-        _ = try store.createRecordRoom(
-            roomID: roomID,
-            roomSecret: secret,
-            name: nil,
-            returnState: .fresh(),
-            genesis: emptyGenesis()
-        )
-        let service = IrohReplicationService(
-            store: store,
-            keyStore: StaticIrohEndpointKeyStore(),
-            network: .directOnly,
-            statusHandler: { _ in },
-            projectionHandler: { _, _ in }
-        )
-        do {
-            _ = try await service.start(IrohServiceContext(
-                roomID: roomID,
-                roomSecret: secret,
-                deviceID: "device-client01",
-                displayName: nil,
-                platform: "ios"
-            ))
-            try await exerciseDialingServicePeer(service, store: store, roomID: roomID, secret: secret)
-        } catch {
-            await service.stop()
-            throw error
-        }
-        await service.stop()
-    }
-
-    private func exerciseDialingServicePeer(
-        _ service: IrohReplicationService,
-        store: IrohRoomStore,
-        roomID: String,
-        secret: Data
-    ) async throws {
-        let peer = try await Endpoint.bind(options: EndpointOptions(
-            preset: presetMinimal(),
-            alpns: [IrohProtocolV1.alpn],
-            relayMode: RelayMode.disabled()
-        ))
-        do {
-            let peerAddress = try peer.addr().localTestPeer()
-            let peerTicket = try EndpointTicket.fromAddr(addr: peerAddress).description
-            let invite = try IrohRoomInvite(
-                roomID: roomID,
-                roomName: nil,
-                endpointTicket: peerTicket,
-                roomSecret: secret
-            )
-            try store.upsertPeer(
-                IrohPeer(
-                    endpointID: peerAddress.id().description, endpointTicket: peerTicket,
-                    deviceID: "device-peer0001", displayName: nil, lastSeenAt: nil
-                ),
-                roomID: roomID
-            )
-            let peerTask = Task { () -> Error? in
-                do {
-                    try await serveDialingServicePeer(peer, invite: invite)
-                    return nil
-                } catch {
-                    return error
-                }
-            }
-            #expect(await service.foregroundSync() == .synchronizedWithPeer)
-            if let error = await peerTask.value {
-                Issue.record("Peer RPC failed: \(error)")
-            }
-        } catch {
-            try? await peer.close()
-            throw error
-        }
-        try? await peer.close()
-    }
-
-    private func serveDialingServicePeer(_ peer: Endpoint, invite: IrohRoomInvite) async throws {
-        let incoming = try #require(await peer.acceptNext())
-        let connection = try await incoming.accept().connect()
-        defer { try? connection.close(errorCode: 0, reason: Data("peer complete".utf8)) }
-        guard try await authenticateDialingServicePeer(connection, invite: invite) else { return }
-        let clientRequestStream = try await connection.acceptBi()
-        let clientRequest = try await readTestMessage(from: clientRequestStream.recv(), secret: invite.roomSecret)
-        guard case .inventory(let inventoryRequest) = clientRequest else {
-            Issue.record("Expected client inventory request")
-            return
-        }
-        guard try await expectReverseInventory(connection, invite: invite) else { return }
-        try await writeTestMessage(
-            .inventoryResult(IrohInventoryResult(
-                protocolVersion: IrohProtocolV1.version,
-                roomId: invite.roomID,
-                requestId: inventoryRequest.requestId,
-                kind: "inventoryResult",
-                entries: [],
-                next: nil
-            )),
-            to: clientRequestStream.send(),
-            secret: invite.roomSecret
-        )
-        _ = await connection.closed()
-    }
-
-    private func authenticateDialingServicePeer(_ connection: Connection, invite: IrohRoomInvite) async throws -> Bool {
-        let helloStream = try await connection.acceptBi()
-        let hello = try await readTestMessage(from: helloStream.recv(), secret: invite.roomSecret)
-        guard case .hello(let request) = hello else {
-            Issue.record("Expected hello")
-            return false
-        }
-        try await writeTestMessage(
-            .hello(IrohHello(
-                protocolVersion: IrohProtocolV1.version,
-                roomId: invite.roomID,
-                requestId: request.requestId,
-                kind: "hello",
-                deviceId: "device-peer0001",
-                endpointTicket: invite.endpointTicket,
-                platform: "linux",
-                displayName: nil
-            )),
-            to: helloStream.send(),
-            secret: invite.roomSecret
-        )
-        return true
-    }
-
-    private func expectReverseInventory(_ connection: Connection, invite: IrohRoomInvite) async throws -> Bool {
-        let reverseRequestID = try IrohProtocolV1.makeRequestID()
-        let reverseStream = try await connection.openBi()
-        try await writeTestMessage(
-            .inventory(IrohInventoryRequest(
-                protocolVersion: IrohProtocolV1.version,
-                roomId: invite.roomID,
-                requestId: reverseRequestID,
-                kind: "inventory",
-                after: nil,
-                limit: IrohProtocolV1.maxInventoryEntries
-            )),
-            to: reverseStream.send(),
-            secret: invite.roomSecret
-        )
-        let reverseResponse = try await readTestMessage(from: reverseStream.recv(), secret: invite.roomSecret)
-        guard case .inventoryResult(let inventory) = reverseResponse else {
-            Issue.record("Expected reverse inventory response")
-            return false
-        }
-        #expect(inventory.requestId == reverseRequestID)
-        #expect(inventory.entries.contains { $0.domain == .genesis && $0.id == "genesis" })
-        return true
     }
 
     @Test func roomStoreIsIdempotentAndPersistsImmutableConflict() throws {
@@ -3388,24 +2990,6 @@ struct IrohReplicationTests {
             hlcCounter: 0,
             observedElapsedMs: elapsed
         )
-    }
-
-    private func readTestMessage(from stream: RecvStream, secret: Data) async throws -> IrohRPCMessage {
-        let header = try await stream.readExact(size: 36)
-        let length = header.prefix(4).reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
-        let body = try await stream.readExact(size: length)
-        var frame = header
-        frame.append(body)
-        return try IrohMessageCodec.decode(IrohFrameCodec.decode(frame, roomSecret: secret))
-    }
-
-    private func writeTestMessage(
-        _ message: IrohRPCMessage,
-        to stream: SendStream,
-        secret: Data
-    ) async throws {
-        try await stream.writeAll(buf: IrohFrameCodec.encode(body: try message.encoded(), roomSecret: secret))
-        try await stream.finish()
     }
 }
 

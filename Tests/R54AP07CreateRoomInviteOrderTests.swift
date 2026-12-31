@@ -270,7 +270,7 @@ private struct InviteOrderFixture {
         store = IrohRoomStore(fileURL: roomsURL, secretStore: secrets)
         service = InviteOrderRoomService(ticket: ticket)
         let local = PersistedTimerState.fresh()
-        environment = RoomReplicationEnvironment(deviceID: local.deviceId, displayName: nil, platform: "macos")
+        environment = RoomReplicationEnvironment(displayName: nil)
         controller = RoomReplicationController(
             mode: .centralized,
             dependencies: Self.dependencies(

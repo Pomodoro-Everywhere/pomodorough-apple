@@ -5,124 +5,9 @@ import Testing
 
 @Suite("QA v0.65.0 sync and UI regressions", .sentryCaptureScope)
 struct QA065SyncAndUIRegressionTests {
-    // MARK: - S3: Capability-gated Iroh peer gossip wire & store
+    // MARK: - S1 & S3: Live inbound exchange, gossip and concurrent peer sync
 
-    @Test func peerGossipCapabilityAndWireCodecRoundTripAndRejectMalformed() throws {
-        #expect(IrohCapabilities.advertised.contains(IrohCapabilities.peerGossipV1))
-        #expect(IrohCapabilities.supportsPeerGossip(["peer-gossip-v1"]))
-        #expect(!IrohCapabilities.supportsPeerGossip(["retarget-v1", "task-plans-v1"]))
-        #expect(!IrohCapabilities.supportsPeerGossip(nil))
-
-        let roomID = try IrohProtocolV1.roomID(for: Data(0...31))
-        let reqID = try IrohProtocolV1.makeRequestID(at: Date(timeIntervalSince1970: 1_000))
-        let request = IrohRPCMessage.peers(.init(
-            protocolVersion: IrohProtocolV1.version,
-            roomId: roomID,
-            requestId: reqID,
-            kind: "peers"
-        ))
-        #expect(try IrohRPCMessageCodec.decode(try request.encoded()) == request)
-
-        let peer = IrohPeerDescriptor(
-            endpointId: "endpoint-abc",
-            endpointTicket: "ticket-abc",
-            deviceId: "device-peer0001",
-            displayName: "Android"
-        )
-        let unnamed = IrohPeerDescriptor(
-            endpointId: "endpoint-def",
-            endpointTicket: "ticket-def",
-            deviceId: "device-peer0002",
-            displayName: nil
-        )
-        let result = IrohRPCMessage.peersResult(.init(
-            protocolVersion: IrohProtocolV1.version,
-            roomId: roomID,
-            requestId: reqID,
-            kind: "peersResult",
-            peers: [peer, unnamed]
-        ))
-        #expect(try IrohRPCMessageCodec.decode(try result.encoded()) == result)
-
-        let extraKeyReq = try JSONSerialization.data(withJSONObject: [
-            "protocolVersion": 2, "roomId": roomID, "requestId": reqID,
-            "kind": "peers", "extra": true
-        ])
-        #expect(throws: IrohProtocolError.self) { _ = try IrohRPCMessageCodec.decode(extraKeyReq) }
-
-        try assertInvalidPeersResultsRejected(roomID: roomID, requestID: reqID)
-    }
-
-    private func assertInvalidPeersResultsRejected(roomID: String, requestID: String) throws {
-        let tooMany = (0...IrohProtocolV1.maxPeers).map { index in
-            [
-                "endpointId": "ep-\(index)",
-                "endpointTicket": "ticket-\(index)",
-                "deviceId": String(format: "device-%08d", index)
-            ]
-        }
-        let invalidPayloads: [Any] = [
-            tooMany,
-            [["endpointId": "", "endpointTicket": "t", "deviceId": "device-valid001"]],
-            [["endpointId": "ep1", "endpointTicket": "t", "deviceId": "bad"]],
-            [["endpointId": "ep1", "endpointTicket": "t", "deviceId": "device-valid001", "displayName": 42]],
-            [["endpointId": "ep1", "endpointTicket": "t", "deviceId": "device-valid001", "extra": "no"]]
-        ]
-        for peers in invalidPayloads {
-            let data = try JSONSerialization.data(withJSONObject: [
-                "protocolVersion": 2, "roomId": roomID, "requestId": requestID,
-                "kind": "peersResult", "peers": peers
-            ])
-            #expect(throws: IrohProtocolError.self) { _ = try IrohRPCMessageCodec.decode(data) }
-        }
-    }
-
-    @Test func gossipValidationFiltersSelfAndMismatchedTicketsAndPreservesFresherPeers() throws {
-        let (localID, localTicket) = try makeTicket(seed: 1)
-        let (peerAID, peerATicket) = try makeTicket(seed: 2)
-        let (peerBID, peerBTicket) = try makeTicket(seed: 3)
-
-        let validated = IrohReplicationService.validatedGossipPeers([
-            .init(endpointId: localID, endpointTicket: localTicket, deviceId: "device-local001"),
-            .init(endpointId: peerAID, endpointTicket: peerBTicket, deviceId: "device-spoof001"),
-            .init(endpointId: peerAID, endpointTicket: "not-a-ticket", deviceId: "device-bad00001"),
-            .init(endpointId: peerAID, endpointTicket: peerATicket, deviceId: "device-peera001", displayName: "Peer A"),
-            .init(endpointId: peerBID, endpointTicket: peerBTicket, deviceId: "device-peerb001", displayName: "Peer B")
-        ], localEndpointID: localID)
-
-        #expect(validated.map(\.endpointID) == [peerAID, peerBID])
-
-        let (store, roomID, cleanup) = try makeRoomStore(genesis: emptyGenesis())
-        defer { cleanup() }
-        let directSeen = Date(timeIntervalSince1970: 1_780_000_000)
-        try store.upsertPeer(
-            IrohPeer(
-                endpointID: peerAID,
-                endpointTicket: "fresher-direct-ticket",
-                deviceID: "device-direct01",
-                displayName: "Direct A",
-                lastSeenAt: directSeen,
-                capabilities: IrohCapabilities.advertised
-            ),
-            roomID: roomID
-        )
-        try store.upsertGossipPeers(validated, roomID: roomID)
-
-        let saved = try store.peers(roomID: roomID)
-        let savedA = try #require(saved.first { $0.endpointID == peerAID })
-        #expect(savedA.endpointTicket == "fresher-direct-ticket")
-        #expect(savedA.displayName == "Direct A")
-        #expect(savedA.lastSeenAt == directSeen)
-
-        let savedB = try #require(saved.first { $0.endpointID == peerBID })
-        #expect(savedB.endpointTicket == peerBTicket)
-        #expect(savedB.deviceID == "device-peerb001")
-        #expect(savedB.lastSeenAt == nil)
-    }
-
-    // MARK: - S1 & S3: Live inbound bidirectional pull, gossip gating, and concurrent peer sync
-
-    @Test func inboundAuthenticatedPeerTriggersBidirectionalPullAndCapabilityGatedGossip() async throws {
+    @Test func inboundAuthenticatedPeerSharesItsChangesAndKnownPeers() async throws {
         let secret = Data(0...31)
         let roomID = try IrohProtocolV1.roomID(for: secret)
         let (storeA, _, cleanupA) = try makeRoomStore(secret: secret, genesis: emptyGenesis())
@@ -179,48 +64,6 @@ struct QA065SyncAndUIRegressionTests {
         #expect(try storeA.peers(roomID: roomID).contains { $0.endpointID == gossipID })
         await serviceA.stop()
         await serviceB.stop()
-    }
-
-    @Test func legacyPeerWithoutPeerGossipCapabilityNeverReceivesPeersRequest() async throws {
-        let secret = Data(1...32)
-        let roomID = try IrohProtocolV1.roomID(for: secret)
-        let (store, _, cleanup) = try makeRoomStore(secret: secret, genesis: emptyGenesis(), onRecords: true)
-        defer { cleanup() }
-
-        let peer = try await Endpoint.bind(options: EndpointOptions(
-            preset: presetMinimal(), alpns: [IrohProtocolV1.alpn], relayMode: RelayMode.disabled()
-        ))
-        let service = IrohReplicationService(
-            store: store,
-            keyStore: StaticTestEndpointKeyStore(secret: Data(repeating: 21, count: 32)),
-            network: .directOnly,
-            statusHandler: { _ in },
-            projectionHandler: { _, _ in }
-        )
-        defer { Task { await service.stop(); try? await peer.close() } }
-
-        let peerAddr = try peer.addr().localTestPeer()
-        let peerTicket = try EndpointTicket.fromAddr(addr: peerAddr).description
-        try store.upsertPeer(
-            IrohPeer(endpointID: peerAddr.id().description, endpointTicket: peerTicket, deviceID: "device-legacy01", displayName: nil, lastSeenAt: nil),
-            roomID: roomID
-        )
-        let invite = try IrohRoomInvite(roomID: roomID, roomName: nil, endpointTicket: peerTicket, roomSecret: secret)
-        _ = try await service.start(serviceContext(roomID: roomID, secret: secret, deviceID: "device-apple-c01"))
-
-        let sawPeersRequest = LockedTestValue(false)
-        let peerTask = Task {
-            guard let incoming = await peer.acceptNext(),
-                  let conn = try? await incoming.accept().connect() else { return }
-            defer { try? conn.close(errorCode: 0, reason: Data("done".utf8)) }
-            try? await serveLegacyPeerWithoutGossip(conn, invite: invite, sawPeersRequest: sawPeersRequest)
-        }
-
-        #expect(await service.foregroundSync() == .synchronizedWithPeer)
-        await peerTask.value
-        #expect(!sawPeersRequest.value)
-        await service.stop()
-        try? await peer.close()
     }
 
     @Test func unreachablePeerDoesNotBlockConcurrentSyncWithHealthyPeer() async throws {
@@ -282,58 +125,6 @@ struct QA065SyncAndUIRegressionTests {
         syncTask.cancel()
         await serviceA.stop()
         await serviceHealthy.stop()
-    }
-
-    @Test func slowInventoryPeerDoesNotHitTwoSecondIdleCloseDuringOutboundPull() async throws {
-        let secret = Data(4...35)
-        let roomID = try IrohProtocolV1.roomID(for: secret)
-        let (store, _, cleanup) = try makeRoomStore(secret: secret, genesis: emptyGenesis(), onRecords: true)
-        defer { cleanup() }
-
-        let peer = try await Endpoint.bind(options: EndpointOptions(
-            preset: presetMinimal(), alpns: [IrohProtocolV1.alpn], relayMode: RelayMode.disabled()
-        ))
-        let service = IrohReplicationService(
-            store: store,
-            keyStore: StaticTestEndpointKeyStore(secret: Data(repeating: 41, count: 32)),
-            network: .directOnly,
-            statusHandler: { _ in },
-            projectionHandler: { _, _ in }
-        )
-        defer { Task { await service.stop(); try? await peer.close() } }
-
-        let peerAddr = try peer.addr().localTestPeer()
-        let peerTicket = try EndpointTicket.fromAddr(addr: peerAddr).description
-        try store.upsertPeer(
-            IrohPeer(endpointID: peerAddr.id().description, endpointTicket: peerTicket, deviceID: "device-slow0001", displayName: "Slow", lastSeenAt: nil),
-            roomID: roomID
-        )
-        _ = try await service.start(serviceContext(roomID: roomID, secret: secret, deviceID: "device-apple-s01"))
-
-        let inventoryAnswered = LockedTestValue(false)
-        let reverseOpsElapsedMs = LockedTestValue<Int?>(nil)
-        let peerTask = Task {
-            guard let incoming = await peer.acceptNext(),
-                  let conn = try? await incoming.accept().connect() else { return }
-            defer { try? conn.close(errorCode: 0, reason: Data("done".utf8)) }
-            try? await serveSlowInventoryPeer(
-                conn,
-                roomID: roomID,
-                secret: secret,
-                peerTicket: peerTicket,
-                inventoryAnswered: inventoryAnswered,
-                reverseOpsElapsedMs: reverseOpsElapsedMs
-            )
-        }
-
-        let outcome = await service.foregroundSync()
-        await peerTask.value
-        #expect(outcome == .synchronizedWithPeer)
-        #expect(inventoryAnswered.value)
-        let elapsed = try #require(reverseOpsElapsedMs.value)
-        #expect(elapsed < 1500, "Second reverse request blocked on outbound pull: \(elapsed)ms")
-        await service.stop()
-        try? await peer.close()
     }
 
     // MARK: - S4: Reset selectedPhase from joined room genesis/projection
@@ -538,7 +329,7 @@ struct QA065SyncAndUIRegressionTests {
     }
 
     private func serviceContext(roomID: String, secret: Data, deviceID: String) -> IrohServiceContext {
-        IrohServiceContext(roomID: roomID, roomSecret: secret, deviceID: deviceID, displayName: deviceID, platform: "macos")
+        IrohServiceContext(roomID: roomID, roomSecret: secret, displayName: deviceID)
     }
 
     private func makeRoomStore(
@@ -566,116 +357,6 @@ struct QA065SyncAndUIRegressionTests {
         let key = try SecretKey.fromBytes(bytes: Data(repeating: seed, count: 32))
         let addr = EndpointAddr(id: key.public(), relayUrl: nil, addresses: ["192.0.2.1:9"])
         return (key.public().description, try EndpointTicket.fromAddr(addr: addr).description)
-    }
-
-    private func serveLegacyPeerWithoutGossip(
-        _ connection: Connection,
-        invite: IrohRoomInvite,
-        sawPeersRequest: LockedTestValue<Bool>
-    ) async throws {
-        let helloStream = try await connection.acceptBi()
-        let helloMsg = try await readMessage(from: helloStream.recv(), secret: invite.roomSecret)
-        guard case .hello(let hello) = helloMsg else { return }
-        try await writeMessage(
-            .hello(IrohHello(
-                protocolVersion: IrohProtocolV1.version, roomId: invite.roomID, requestId: hello.requestId,
-                kind: "hello", deviceId: "device-legacy01", endpointTicket: invite.endpointTicket,
-                platform: "linux", displayName: nil, capabilities: ["retarget-v1", "task-plans-v1"]
-            )),
-            to: helloStream.send(),
-            secret: invite.roomSecret
-        )
-        while connection.closeReason() == nil {
-            guard let stream = try? await connection.acceptBi(),
-                  let msg = try? await readMessage(from: stream.recv(), secret: invite.roomSecret) else { break }
-            switch msg {
-            case .inventory(let req):
-                try? await writeMessage(
-                    .inventoryResult(.init(
-                        protocolVersion: IrohProtocolV1.version, roomId: invite.roomID,
-                        requestId: req.requestId, kind: "inventoryResult", entries: [], next: nil
-                    )),
-                    to: stream.send(), secret: invite.roomSecret
-                )
-            case .peers:
-                sawPeersRequest.value = true
-                return
-            default:
-                return
-            }
-        }
-    }
-
-    private func serveSlowInventoryPeer(
-        _ connection: Connection,
-        roomID: String,
-        secret: Data,
-        peerTicket: String,
-        inventoryAnswered: LockedTestValue<Bool>,
-        reverseOpsElapsedMs: LockedTestValue<Int?>
-    ) async throws {
-        let helloStream = try await connection.acceptBi()
-        let helloMsg = try await readMessage(from: helloStream.recv(), secret: secret)
-        guard case .hello(let hello) = helloMsg else { return }
-        try await writeMessage(
-            .hello(IrohHello(
-                protocolVersion: IrohProtocolV1.version, roomId: roomID, requestId: hello.requestId,
-                kind: "hello", deviceId: "device-slow0001", endpointTicket: peerTicket,
-                platform: "linux", displayName: nil, capabilities: ["retarget-v1", "task-plans-v1"]
-            )),
-            to: helloStream.send(),
-            secret: secret
-        )
-        let invStream = try await connection.acceptBi()
-        let invMsg = try await readMessage(from: invStream.recv(), secret: secret)
-        guard case .inventory(let req) = invMsg else { return }
-
-        // While holding the initiator's outbound inventory open for 2.5s, send two
-        // consecutive reverse requests to verify serving never blocks between them.
-        let started = ContinuousClock.now
-        let revInv = try await connection.openBi()
-        try await writeMessage(
-            .inventory(.init(protocolVersion: IrohProtocolV1.version, roomId: roomID, requestId: try IrohProtocolV1.makeRequestID(at: .now), kind: "inventory", after: nil, limit: 100)),
-            to: revInv.send(), secret: secret
-        )
-        guard case .inventoryResult(let revInvResult) = try await readMessage(from: revInv.recv(), secret: secret) else { return }
-        let refs = revInvResult.entries.map { IrohInventoryReference(domain: $0.domain, id: $0.id) }
-        let revOps = try await connection.openBi()
-        try await writeMessage(
-            .operations(.init(protocolVersion: IrohProtocolV1.version, roomId: roomID, requestId: try IrohProtocolV1.makeRequestID(at: .now), kind: "operations", refs: refs)),
-            to: revOps.send(), secret: secret
-        )
-        guard case .operationsResult = try await readMessage(from: revOps.recv(), secret: secret) else { return }
-        let elapsed = ContinuousClock.now - started
-        reverseOpsElapsedMs.value = Int(elapsed.components.seconds * 1000 + elapsed.components.attoseconds / 1_000_000_000_000_000)
-
-        try await Task.sleep(for: .milliseconds(2500))
-        try await writeMessage(
-            .inventoryResult(.init(
-                protocolVersion: IrohProtocolV1.version, roomId: roomID,
-                requestId: req.requestId, kind: "inventoryResult", entries: [], next: nil
-            )),
-            to: invStream.send(),
-            secret: secret
-        )
-        inventoryAnswered.value = true
-        // Closing now could discard the answer before the initiator reads it,
-        // so let the initiator end the connection.
-        _ = await connection.closed()
-    }
-
-    private func readMessage(from stream: RecvStream, secret: Data) async throws -> IrohRPCMessage {
-        let header = try await stream.readExact(size: 36)
-        let length = header.prefix(4).reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
-        let body = try await stream.readExact(size: length)
-        var frame = header
-        frame.append(body)
-        return try IrohMessageCodec.decode(IrohFrameCodec.decode(frame, roomSecret: secret))
-    }
-
-    private func writeMessage(_ message: IrohRPCMessage, to stream: SendStream, secret: Data) async throws {
-        try await stream.writeAll(buf: IrohFrameCodec.encode(body: try message.encoded(), roomSecret: secret))
-        try await stream.finish()
     }
 
     private func waitUntil(timeout: Duration, condition: @Sendable () -> Bool) async {

@@ -1,9 +1,7 @@
 import Foundation
 
 struct RoomReplicationEnvironment: Equatable, Sendable {
-    let deviceID: String
     let displayName: String?
-    let platform: String
 }
 
 struct RoomReplicationCentralizedState: Equatable, Sendable {

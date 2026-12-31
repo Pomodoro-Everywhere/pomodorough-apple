@@ -94,8 +94,7 @@ private func r55AP04RecordCaptures() -> LockedTestValue<[String]> {
 private func r55AP04Context(secretByte: UInt8) throws -> IrohServiceContext {
     let secret = Data(repeating: secretByte, count: 32)
     return IrohServiceContext(
-        roomID: try IrohProtocolV1.roomID(for: secret), roomSecret: secret,
-        deviceID: "device-r55-ap04", displayName: nil, platform: "ios"
+        roomID: try IrohProtocolV1.roomID(for: secret), roomSecret: secret, displayName: nil
     )
 }
 
@@ -532,7 +531,7 @@ private struct R55AP04ControllerFixture {
     let controller: RoomReplicationController
     let service: R55AP04FailingStartService
     let events = LockedTestValue<[RoomReplicationEvent]>([])
-    let environment = RoomReplicationEnvironment(deviceID: "device-r55-ap04", displayName: nil, platform: "ios")
+    let environment = RoomReplicationEnvironment(displayName: nil)
 
     /// In room mode the store holds an active room. In centralized mode it
     /// holds no room, so a test can create or join one.

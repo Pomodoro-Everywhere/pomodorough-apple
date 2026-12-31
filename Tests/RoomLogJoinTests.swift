@@ -132,8 +132,8 @@ private struct JoiningDevice {
         let service = store.localService(seed: 52)
         do {
             _ = try await service.start(IrohServiceContext(
-                roomID: invite.roomID, roomSecret: invite.roomSecret, deviceID: Self.deviceID,
-                displayName: nil, platform: "macos"
+                roomID: invite.roomID, roomSecret: invite.roomSecret,
+                displayName: nil
             ))
             try await service.join(invite: invite)
         } catch {

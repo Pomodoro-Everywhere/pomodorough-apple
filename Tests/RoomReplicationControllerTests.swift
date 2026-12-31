@@ -869,7 +869,7 @@ struct RoomReplicationControllerTests {
     }
 
     private func environment(for state: PersistedTimerState = .fresh()) -> RoomReplicationEnvironment {
-        RoomReplicationEnvironment(deviceID: state.deviceId, displayName: nil, platform: "macos")
+        RoomReplicationEnvironment(displayName: nil)
     }
 
     private func durationOperation(minutes: Int64) -> DurationOperation {

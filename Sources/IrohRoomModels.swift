@@ -6,11 +6,6 @@ struct IrohPeer: Codable, Equatable, Sendable {
     var deviceID: String?
     var displayName: String?
     var lastSeenAt: Date?
-    var capabilities: [String]? = nil
-
-    var supportsRetarget: Bool { IrohCapabilities.supportsRetarget(capabilities) }
-    var supportsTaskPlans: Bool { IrohCapabilities.supportsTaskPlans(capabilities) }
-    var supportsPeerGossip: Bool { IrohCapabilities.supportsPeerGossip(capabilities) }
 }
 
 struct IrohConflictEvidence: Codable, Equatable, Sendable {
@@ -106,7 +101,6 @@ struct IrohRoomWorkspace: Codable, Equatable, Sendable {
               peers.allSatisfy({
                   $0.endpointTicket.utf8.count <= IrohProtocolV1.maxEndpointTicketBytes
                       && IrohProtocolV1.isValidDisplayName($0.displayName)
-                      && IrohCapabilities.isValidList($0.capabilities)
               }) else {
             throw IrohProtocolError.invalidMessage("saved room metadata is invalid")
         }

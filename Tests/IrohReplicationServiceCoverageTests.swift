@@ -83,32 +83,6 @@ struct IrohServicePositiveIntegrationCoverageTests {
         await fixture.service.stop()
     }
 
-    @Test func incomingMacPeerAuthenticatesAndServesRoomRecords() async throws {
-        let fixture = try IrohServiceFixture()
-        let session = try await IncomingMacPeerSession.connect(to: fixture)
-        do {
-            let inventory = try await session.requestInventory(roomID: fixture.context.roomID)
-            let genesis = try #require(inventory.entries.first { entry in
-                entry.reference == .init(domain: .genesis, id: "genesis")
-            })
-            let operations = try await session.requestOperations(
-                [genesis.reference],
-                roomID: fixture.context.roomID
-            )
-
-            #expect(operations.records.count == 1)
-            #expect(operations.records.first?.domain == .genesis)
-            #expect(try operations.records.first?.digest() == genesis.digest)
-            let peers = try fixture.store.peers(roomID: fixture.context.roomID)
-            #expect(peers.first?.deviceID == "device-macos-peer")
-            #expect(peers.first?.displayName == "Mac peer")
-        } catch {
-            await session.close(service: fixture.service)
-            throw error
-        }
-        await session.close(service: fixture.service)
-    }
-
     /// A dialing peer sends its first packet to every address in the ticket.
     /// Here the first address answers first and then slows down past the resend
     /// timer, so the resent packet arrives through the second address. A QUIC
@@ -140,7 +114,7 @@ struct IrohServicePositiveIntegrationCoverageTests {
         ))
         let address = EndpointAddr(id: service.id(), relayUrl: nil, addresses: [slowing.address, steady.address])
         let dial = await Task {
-            try await peer.connect(addr: address, alpn: IrohProtocolV1.alpn)
+            try await peer.connect(addr: address, alpn: IrohReplicationService.logALPN)
                 .close(errorCode: 0, reason: Data("dial complete".utf8))
         }.result
         try? await peer.close()
@@ -318,44 +292,6 @@ struct IrohServiceNegativeIntegrationCoverageTests {
             try await fixture.service.currentEndpointTicket()
         }
     }
-
-    @Test func authenticatedMacPeerGetsTypedErrorsAndConnectionRecovers() async throws {
-        let fixture = try IrohServiceFixture()
-        let session = try await IncomingMacPeerSession.connect(to: fixture)
-        do {
-            let wrongRoom = try await session.request(.inventory(.init(
-                protocolVersion: IrohProtocolV1.version,
-                roomId: try IrohProtocolV1.roomID(for: Data(repeating: 42, count: 32)),
-                requestId: IrohProtocolV1.makeRequestID(),
-                kind: "inventory",
-                after: nil,
-                limit: 1
-            )))
-            let rejectedKind = try await session.request(.hello(try session.peerHello(
-                roomID: fixture.context.roomID,
-                requestID: IrohProtocolV1.makeRequestID()
-            )))
-            let missing = try await session.requestOperationsMessage(
-                [.init(domain: .timer, id: "missing-operation")],
-                roomID: fixture.context.roomID
-            )
-
-            #expect(errorCode(in: wrongRoom) == .wrongRoom)
-            #expect(errorCode(in: rejectedKind) == .invalidRequest)
-            #expect(errorCode(in: missing) == .notFound)
-            let recovered = try await session.requestInventory(roomID: fixture.context.roomID)
-            #expect(recovered.entries.contains { $0.domain == .genesis })
-        } catch {
-            await session.close(service: fixture.service)
-            throw error
-        }
-        await session.close(service: fixture.service)
-    }
-
-    private func errorCode(in message: IrohRPCMessage) -> IrohErrorCode? {
-        guard case .error(let response) = message else { return nil }
-        return response.code
-    }
 }
 
 @MainActor
@@ -384,9 +320,7 @@ private final class IrohServiceFixture {
         context = IrohServiceContext(
             roomID: roomID,
             roomSecret: secret,
-            deviceID: "device-service01",
-            displayName: "Service",
-            platform: "macos"
+            displayName: "Service"
         )
         service = IrohReplicationService(
             store: store,
@@ -456,140 +390,4 @@ private enum EndpointKeyStoreTestError: Error { case saveFailed }
 private struct FailingEndpointKeyStore: IrohEndpointKeyStoring {
     func load() throws -> Data? { nil }
     func save(_ secret: Data) throws { throw EndpointKeyStoreTestError.saveFailed }
-}
-
-private final class IncomingMacPeerSession: @unchecked Sendable {
-    let endpoint: Endpoint
-    let connection: Connection
-    let endpointTicket: String
-    let secret: Data
-
-    private init(endpoint: Endpoint, connection: Connection, endpointTicket: String, secret: Data) {
-        self.endpoint = endpoint
-        self.connection = connection
-        self.endpointTicket = endpointTicket
-        self.secret = secret
-    }
-
-    static func connect(to fixture: IrohServiceFixture) async throws -> IncomingMacPeerSession {
-        var endpoint: Endpoint?
-        var connection: Connection?
-        do {
-            let serviceTicket = try await fixture.service.start(fixture.context)
-            let bound = try await Endpoint.bind(options: EndpointOptions(
-                preset: presetMinimal(),
-                relayMode: RelayMode.disabled()
-            ))
-            endpoint = bound
-            let endpointTicket = try EndpointTicket.fromAddr(addr: bound.addr()).description
-            let ticket = try EndpointTicket.fromString(str: serviceTicket)
-            let connected = try await bound.connect(
-                addr: ticket.endpointAddr().localTestPeer(),
-                alpn: IrohProtocolV1.alpn
-            )
-            connection = connected
-            let session = IncomingMacPeerSession(
-                endpoint: bound,
-                connection: connected,
-                endpointTicket: endpointTicket,
-                secret: fixture.context.roomSecret
-            )
-            try await session.authenticate(roomID: fixture.context.roomID, platform: fixture.context.platform)
-            return session
-        } catch {
-            try? connection?.close(errorCode: 0, reason: Data("connect failed".utf8))
-            try? await endpoint?.close()
-            await fixture.service.stop()
-            throw error
-        }
-    }
-
-    func peerHello(roomID: String, requestID: String) throws -> IrohHello {
-        IrohHello(
-            protocolVersion: IrohProtocolV1.version,
-            roomId: roomID,
-            requestId: requestID,
-            kind: "hello",
-            deviceId: "device-macos-peer",
-            endpointTicket: endpointTicket,
-            platform: "macos",
-            displayName: "Mac peer"
-        )
-    }
-
-    func requestInventory(roomID: String) async throws -> IrohInventoryResult {
-        let response = try await request(.inventory(.init(
-            protocolVersion: IrohProtocolV1.version,
-            roomId: roomID,
-            requestId: IrohProtocolV1.makeRequestID(),
-            kind: "inventory",
-            after: nil,
-            limit: IrohProtocolV1.maxInventoryEntries
-        )))
-        guard case .inventoryResult(let inventory) = response else {
-            throw IrohProtocolError.invalidMessage("expected inventory result")
-        }
-        return inventory
-    }
-
-    func requestOperations(
-        _ references: [IrohInventoryReference],
-        roomID: String
-    ) async throws -> IrohOperationsResult {
-        let response = try await requestOperationsMessage(references, roomID: roomID)
-        guard case .operationsResult(let operations) = response else {
-            throw IrohProtocolError.invalidMessage("expected operations result")
-        }
-        return operations
-    }
-
-    func requestOperationsMessage(
-        _ references: [IrohInventoryReference],
-        roomID: String
-    ) async throws -> IrohRPCMessage {
-        try await request(.operations(.init(
-            protocolVersion: IrohProtocolV1.version,
-            roomId: roomID,
-            requestId: IrohProtocolV1.makeRequestID(),
-            kind: "operations",
-            refs: references
-        )))
-    }
-
-    func request(_ message: IrohRPCMessage) async throws -> IrohRPCMessage {
-        let stream = try await connection.openBi()
-        try await write(message, to: stream.send())
-        return try await read(from: stream.recv())
-    }
-
-    func close(service: IrohReplicationService) async {
-        try? connection.close(errorCode: 0, reason: Data("coverage complete".utf8))
-        try? await endpoint.close()
-        await service.stop()
-    }
-
-    private func authenticate(roomID: String, platform: String) async throws {
-        let requestID = try IrohProtocolV1.makeRequestID()
-        let response = try await request(.hello(try peerHello(roomID: roomID, requestID: requestID)))
-        guard case .hello(let hello) = response,
-              hello.requestId == requestID,
-              hello.platform == platform else {
-            throw IrohProtocolError.authenticationFailed
-        }
-    }
-
-    private func read(from stream: RecvStream) async throws -> IrohRPCMessage {
-        let header = try await stream.readExact(size: 36)
-        let length = header.prefix(4).reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
-        let body = try await stream.readExact(size: length)
-        var frame = header
-        frame.append(body)
-        return try IrohMessageCodec.decode(IrohFrameCodec.decode(frame, roomSecret: secret))
-    }
-
-    private func write(_ message: IrohRPCMessage, to stream: SendStream) async throws {
-        let frame = try IrohFrameCodec.encode(body: message.encoded(), roomSecret: secret)
-        try await stream.writeAll(buf: frame)
-        try await stream.finish()
-    }
 }
