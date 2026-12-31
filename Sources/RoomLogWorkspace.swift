@@ -66,10 +66,12 @@ extension IrohRoomWorkspace {
     // MARK: - Seed
 
     private func firstLog(core: SharedCore, now: Date) throws -> PersistedEventLogState {
+        // Without a genesis record the join never finished, and the room state
+        // is still a copy of the workspace of this device.
+        guard genesis != nil else { return emptyLog }
         // Records that contradict each other project nothing new, so such a
         // room keeps what it showed last.
         if conflict != nil { return try seededLog(from: roomState, core: core) }
-        guard genesis != nil else { return emptyLog }
         return try seededLog(from: stateBeforeOwnSessionRanOut(at: now), core: core)
     }
 

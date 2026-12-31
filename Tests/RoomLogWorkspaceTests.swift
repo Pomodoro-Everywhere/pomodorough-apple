@@ -117,6 +117,25 @@ struct RoomLogWorkspaceTests {
         #expect(workspace.roomState.tasks.map(\.title) == ["Kept"])
     }
 
+    /// The state of a room whose join never finished is still a copy of the
+    /// workspace of this device. Peers must never get it.
+    @Test func conflictedJoinWithoutGenesisStartsEmpty() throws {
+        let room = try recordRoom { $0.pendingTaskOperations = [try Self.upsert("Private")] }
+        defer { room.remove() }
+        var workspace = try room.store.openRoom(room.roomID)
+        workspace.records = []
+        workspace.conflict = IrohConflictEvidence(
+            domain: .task, id: "operation", localDigest: "a", receivedDigest: "b", detectedAt: Self.start
+        )
+        #expect(workspace.roomState.tasks.map(\.title) == ["Private"])
+
+        try workspace.startLog(core: room.core, now: Self.start.addingTimeInterval(10))
+
+        #expect(workspace.conflict == nil)
+        #expect(workspace.roomLog?.snapshotJSON == nil)
+        #expect(workspace.roomState.tasks.isEmpty)
+    }
+
     @Test func roomWithoutRecordsStartsEmpty() throws {
         let room = try recordRoom { _ in }
         defer { room.remove() }
