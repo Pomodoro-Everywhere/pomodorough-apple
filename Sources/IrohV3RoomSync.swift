@@ -8,7 +8,9 @@ enum IrohV3Protocol {
     static let invitePrefix = "pomodorough3."
     static let maxSafeInteger: UInt64 = 9_007_199_254_740_991
     private static let frameDomain = Data("pomodorough-iroh-frame-v3\0".utf8)
-    private static let maxFrameBytes = 16 * 1024 * 1024
+    static let maxFrameBytes = 16 * 1024 * 1024
+    /// Length, then MAC.
+    static let frameHeaderBytes = 36
 
     struct InviteV3: Equatable, Sendable {
         let roomID: String
@@ -32,21 +34,26 @@ enum IrohV3Protocol {
     }
 
     static func decodeEpochFrame(_ frame: Data, secret: Data, keyEpoch: UInt64) throws -> [String: Any] {
-        guard secret.count == 32, keyEpoch >= 1, keyEpoch <= maxSafeInteger, frame.count >= 36 else {
-            throw AppError.invalidResponse
-        }
-        let size = frame.prefix(4).reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
-        guard size >= 1, Int(size) <= maxFrameBytes, frame.count == 36 + Int(size) else {
+        guard secret.count == 32, keyEpoch >= 1, keyEpoch <= maxSafeInteger,
+              frame.count == frameHeaderBytes + (try frameBodySize(frame)) else {
             throw AppError.invalidResponse
         }
         let mac = frame.subdata(in: 4..<36)
         let body = frame.subdata(in: 36..<frame.count)
         let expected = epochMAC(secret: secret, keyEpoch: keyEpoch, body: body)
         guard constantTimeEqual(mac, expected),
-              let obj = try JSONSerialization.jsonObject(with: body) as? [String: Any] else {
+              let obj = try StrictJSON.object(from: body) else {
             throw AppError.invalidResponse
         }
         return obj
+    }
+
+    /// The body size a frame announces. It is checked before the body is read.
+    static func frameBodySize(_ frame: Data) throws -> Int {
+        guard frame.count >= frameHeaderBytes else { throw AppError.invalidResponse }
+        let size = Int(frame.prefix(4).reduce(UInt32(0)) { ($0 << 8) | UInt32($1) })
+        guard (1...maxFrameBytes).contains(size) else { throw AppError.invalidResponse }
+        return size
     }
 
     static func createInvite(_ invite: InviteV3) throws -> String {

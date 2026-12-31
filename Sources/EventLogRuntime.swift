@@ -456,6 +456,16 @@ enum EventLogRuntime {
         return try decodeProjection(raw)
     }
 
+    /// The projection at `atMs`, even if the log holds later events.
+    static func reduceProjection(
+        of log: PersistedEventLogState,
+        coreCall: @escaping EventLogSyncEngine.CoreCall,
+        atMs: Int64
+    ) throws -> EventLogReduceProjection {
+        let engine = try EventLogSyncEngine(persisted: log, coreCall: coreCall)
+        return try decodeProjection(engine.reduce(nowMs: max(atMs, 1)))
+    }
+
     static func recordActions(
         _ actions: [(String?, [String: Any])],
         state: inout PersistedTimerState,
