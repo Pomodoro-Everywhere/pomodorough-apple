@@ -553,7 +553,7 @@ final class RoomReplicationController {
         switch error {
         case is CancellationError, is RoomTransitionRevokedError, IrohProtocolError.invalidInvite:
             return
-        case IrohProtocolError.roomAlreadyActive:
+        case IrohProtocolError.outdatedInvite, IrohProtocolError.roomAlreadyActive:
             return
         default:
             Self.logger.error("joinRoom failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")

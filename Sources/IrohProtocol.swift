@@ -104,7 +104,7 @@ enum IrohProtocolError: Error, LocalizedError, Sendable {
     var diagnosticDetail: String {
         switch self {
         case .invalidInvite(let reason): String(localized: "Invalid room invite: \(reason)")
-        case .outdatedInvite: String(localized: "Invalid room invite: version 1 invite requires updating the other device")
+        case .outdatedInvite: String(localized: "Invalid room invite: it is from an older app version")
         case .invalidFrame: String(localized: "Peer sent a malformed synchronization frame.")
         case .authenticationFailed: String(localized: "Room authentication failed.")
         case .wrongRoom: String(localized: "Peer requested a different room.")

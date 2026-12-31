@@ -6,7 +6,6 @@ typealias IrohProtocolV2 = IrohProtocolV1
 enum IrohProtocolV1 {
     static let version = 2
     static let alpn = Data("me.egigoka.pomodorough/sync/2".utf8)
-    static let invitePrefix = "pomodorough1."
     static let maxFrameBodyBytes = 16 * 1_024 * 1_024
     static let maxOperationBytes = 64 * 1_024
     static let maxEndpointTicketBytes = 16 * 1_024

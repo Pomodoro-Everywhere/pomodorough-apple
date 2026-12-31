@@ -6,19 +6,13 @@ enum IrohV3Protocol {
     static let alpn = "me.egigoka.pomodorough/sync/3"
     static let version = 3
     static let invitePrefix = "pomodorough3."
+    /// Invites from an app version whose rooms used the old record format.
+    static let outdatedInvitePrefix = "pomodorough1."
     static let maxSafeInteger: UInt64 = 9_007_199_254_740_991
     private static let frameDomain = Data("pomodorough-iroh-frame-v3\0".utf8)
     static let maxFrameBytes = 16 * 1024 * 1024
     /// Length, then MAC.
     static let frameHeaderBytes = 36
-
-    struct InviteV3: Equatable, Sendable {
-        let roomID: String
-        let keyEpoch: UInt64
-        let roomName: String?
-        let endpointTicket: String
-        let roomSecret: Data
-    }
 
     static func encodeEpochFrame(secret: Data, keyEpoch: UInt64, payload: [String: Any]) throws -> Data {
         guard secret.count == 32, keyEpoch >= 1, keyEpoch <= maxSafeInteger else {
@@ -54,44 +48,6 @@ enum IrohV3Protocol {
         let size = Int(frame.prefix(4).reduce(UInt32(0)) { ($0 << 8) | UInt32($1) })
         guard (1...maxFrameBytes).contains(size) else { throw AppError.invalidResponse }
         return size
-    }
-
-    static func createInvite(_ invite: InviteV3) throws -> String {
-        guard !invite.roomID.isEmpty, invite.keyEpoch >= 1, invite.keyEpoch <= maxSafeInteger,
-              invite.roomSecret.count == 32, invite.endpointTicket.hasPrefix("endpoint") else {
-            throw AppError.invalidResponse
-        }
-        var obj: [String: Any] = [
-            "v": version,
-            "roomId": invite.roomID,
-            "keyEpoch": invite.keyEpoch,
-            "endpointTicket": invite.endpointTicket,
-            "roomSecret": base64URLEncode(invite.roomSecret),
-        ]
-        if let name = invite.roomName, !name.isEmpty { obj["roomName"] = name }
-        let body = try JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys])
-        return invitePrefix + base64URLEncode(body)
-    }
-
-    static func parseInvite(_ value: String) throws -> InviteV3 {
-        guard value.hasPrefix(invitePrefix),
-              let raw = base64URLDecode(String(value.dropFirst(invitePrefix.count))),
-              let obj = try JSONSerialization.jsonObject(with: raw) as? [String: Any],
-              strictUInt64(obj["v"]) == UInt64(version),
-              let roomID = obj["roomId"] as? String, !roomID.isEmpty,
-              let keyEpoch = strictUInt64(obj["keyEpoch"]), keyEpoch >= 1, keyEpoch <= maxSafeInteger,
-              let ticket = obj["endpointTicket"] as? String, ticket.hasPrefix("endpoint"),
-              let secretStr = obj["roomSecret"] as? String,
-              let secret = base64URLDecode(secretStr), secret.count == 32 else {
-            throw AppError.invalidResponse
-        }
-        return InviteV3(
-            roomID: roomID,
-            keyEpoch: keyEpoch,
-            roomName: obj["roomName"] as? String,
-            endpointTicket: ticket,
-            roomSecret: secret
-        )
     }
 
     static func strictUInt64(_ raw: Any?) -> UInt64? {

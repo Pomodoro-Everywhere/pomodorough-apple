@@ -2756,12 +2756,12 @@
         }
       }
     },
-    "Invalid room invite: version 1 invite requires updating the other device": {
+    "Invalid room invite: it is from an older app version": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Invalid room invite: version 1 invite requires updating the other device"
+            "value": "Invalid room invite: it is from an older app version"
           }
         }
       }
@@ -3859,12 +3859,12 @@
         }
       }
     },
-    "Paste complete invite beginning with pomodorough1 dot": {
+    "Paste complete invite beginning with pomodorough3 dot": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Paste complete invite beginning with pomodorough1 dot"
+            "value": "Paste complete invite beginning with pomodorough3 dot"
           }
         }
       }
@@ -6956,12 +6956,12 @@
         }
       }
     },
-    "pomodorough1.…": {
+    "pomodorough3.…": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "pomodorough1.…"
+            "value": "pomodorough3.…"
           }
         }
       }

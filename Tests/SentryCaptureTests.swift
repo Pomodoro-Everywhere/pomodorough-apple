@@ -1820,8 +1820,12 @@ struct SentryCaptureTests {
         #expect(fixture.store.activeRoomID == nil)
     }
 
-    @Test @MainActor
-    func joinInvalidInviteStaysDark() async {
+    @Test(arguments: [
+        ("not-an-iroh-invite", IrohProtocolError.invalidInvite("expected pomodorough3. prefix")),
+        ("pomodorough1.eyJ2IjoyfQ", IrohProtocolError.outdatedInvite),
+    ])
+    @MainActor
+    func joinWithAnUnusableInviteStaysDark(inviteText: String, failure: IrohProtocolError) async {
         let recorded = LockedTestValue<[String]>([])
         SentryCapture.setTestBackend { error in
             var c = recorded.value; c.append(error.localizedDescription); recorded.value = c
@@ -1829,12 +1833,12 @@ struct SentryCaptureTests {
         defer { SentryCapture.resetForTesting() }
         let fixture = sentryRoomFixture(mode: .offline)
         let transition = await fixture.controller.joinRoom(
-            inviteText: "not-an-iroh-invite", environment: sentryRoomEnvironment()
+            inviteText: inviteText, environment: sentryRoomEnvironment()
         )
         guard case .failed(let message) = transition else {
             Issue.record("Expected failed, got \(transition)"); return
         }
-        #expect(message == IrohProtocolError.invalidInvite("expected pomodorough1. prefix").localizedDescription)
+        #expect(message == failure.localizedDescription)
         #expect(recorded.value.isEmpty)
         #expect(fixture.store.activeRoomID == nil)
         #expect(await fixture.service.startedContexts.isEmpty)

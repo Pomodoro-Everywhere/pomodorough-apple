@@ -8,7 +8,7 @@ struct IrohProtocolCompatibilityTests {
     @Test func wireConstantsAndCanonicalBase64StayStable() throws {
         #expect(IrohProtocolV1.version == 2)
         #expect(IrohProtocolV1.alpn == Data("me.egigoka.pomodorough/sync/2".utf8))
-        #expect(IrohProtocolV1.invitePrefix == "pomodorough1.")
+        #expect(IrohV3Protocol.invitePrefix == "pomodorough3.")
         #expect(IrohProtocolV1.maxFrameBodyBytes == 16 * 1_024 * 1_024)
         #expect(IrohProtocolV1.maxOperationBytes == 64 * 1_024)
         #expect(IrohProtocolV1.maxEndpointTicketBytes == 16 * 1_024)
@@ -36,13 +36,13 @@ struct IrohProtocolCompatibilityTests {
             endpointTicket: ticket,
             roomSecret: secret
         )
-        let expectedJSONString = "{\"endpointTicket\":\"\(ticket)\",\"roomId\":\"\(roomID)\"," +
+        let expectedJSONString = "{\"endpointTicket\":\"\(ticket)\",\"keyEpoch\":1,\"roomId\":\"\(roomID)\"," +
             "\"roomName\":\"Protocol Room\",\"roomSecret\":" +
-            "\"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8\",\"v\":2}"
+            "\"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8\",\"v\":3}"
         let expectedJSON = Data(expectedJSONString.utf8) // gitleaks:allow -- public protocol vector
 
         let encoded = try invite.encoded()
-        #expect(encoded == IrohProtocolV1.invitePrefix + Base64URL.encode(expectedJSON))
+        #expect(encoded == IrohV3Protocol.invitePrefix + Base64URL.encode(expectedJSON))
         #expect(try IrohRoomInvite.decode(encoded) == invite)
         #expect(invite.endpointID == endpoint.id().description)
         #expect(try IrohEndpointIdentity.endpointID(from: ticket) == invite.endpointID)

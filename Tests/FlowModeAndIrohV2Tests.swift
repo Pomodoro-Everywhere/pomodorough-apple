@@ -249,17 +249,17 @@ struct FlowModeAndIrohV2Tests {
         #expect(scaledBreakMs == 600_000) // 5 min * 50/25 = 10 min
     }
 
-    @Test func irohV2RejectsV1InviteWithPlainLanguageUpdateMessage() throws {
+    @Test(arguments: [1, 2]) func inviteFromAnOlderAppVersionAsksForAnUpdate(version: Int) throws {
         let secret = Data(0...31)
         let roomID = try IrohProtocolV1.roomID(for: secret)
-        let v1JSON = Data("""
-        {"endpointTicket":"endpoint","roomId":"\(roomID)","roomSecret":"\(Base64URL.encode(secret))","v":1}
+        let oldJSON = Data("""
+        {"endpointTicket":"endpoint","roomId":"\(roomID)","roomSecret":"\(Base64URL.encode(secret))","v":\(version)}
         """.utf8)
-        let v1Invite = IrohProtocolV1.invitePrefix + Base64URL.encode(v1JSON)
+        let oldInvite = "pomodorough1." + Base64URL.encode(oldJSON)
 
         do {
-            _ = try IrohRoomInvite.decode(v1Invite)
-            Issue.record("Expected outdatedInvite for v1 invite")
+            _ = try IrohRoomInvite.decode(oldInvite)
+            Issue.record("Expected outdatedInvite for a version \(version) invite")
         } catch IrohProtocolError.outdatedInvite {
             let text = IrohProtocolError.outdatedInvite.localizedDescription.lowercased()
             #expect(text.contains("update"))

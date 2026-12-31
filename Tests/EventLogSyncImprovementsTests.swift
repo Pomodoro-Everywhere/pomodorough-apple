@@ -114,17 +114,6 @@ final class EventLogSyncImprovementsTests: XCTestCase {
         XCTAssertFalse(localRevoked)
         XCTAssertEqual(sessB.keyEpoch, 2)
 
-        let inviteStr = try IrohV3Protocol.createInvite(IrohV3Protocol.InviteV3(
-            roomID: sessA.roomID,
-            keyEpoch: sessA.keyEpoch,
-            roomName: "Focus",
-            endpointTicket: "endpoint-apple-ticket",
-            roomSecret: sessA.roomSecret
-        ))
-        let parsed = try IrohV3Protocol.parseInvite(inviteStr)
-        XCTAssertEqual(parsed.keyEpoch, 2)
-        XCTAssertEqual(parsed.roomSecret, sessA.roomSecret)
-
         let staleHello = try sessC.buildHelloFrame()
         XCTAssertThrowsError(try sessA.handleHelloFrame(peerID: "peer-removed", frame: staleHello))
     }
