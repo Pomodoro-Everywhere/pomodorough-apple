@@ -237,6 +237,64 @@ struct RoomLogWorkspaceTests {
         #expect(try room.store.committedLegacyTaskMigration(source: source) == state.irohLegacyTaskMigration)
     }
 
+    @Test func editAfterANewInstallIdentityIsWrittenUnderIt() throws {
+        let room = try LogRoom(Self.device)
+        defer { room.remove() }
+        var state = try room.state
+        state.pendingTaskOperations = [try Self.upsert("Before")]
+        state = try room.store.captureLocalOperations(from: state)
+        #expect(try DeviceInstallIdentity.reconcileBackupRestore(
+            state: &state, coreCall: EventLogRuntime.makeCoreCall(room.core), installDeviceID: "device-room-new1"
+        ))
+        state.pendingTaskOperations = [try Self.upsert("After", sequence: 2)]
+
+        let shown = try room.store.captureLocalOperations(from: state)
+
+        #expect(shown.deviceId == "device-room-new1")
+        #expect(shown.eventLogState?.deviceID == "device-room-new1")
+        #expect(Set(shown.tasks.map(\.title)) == ["Before", "After"])
+        #expect(shown.eventLogState?.pendingEventsJSON.contains("device-room-new1") == true)
+    }
+
+    @Test func historyKeepsTheNameOfADeletedTask() throws {
+        let room = try LogRoom(Self.device)
+        defer { room.remove() }
+        let task = try #require(FocusTask(title: "Gone"))
+        var state = try room.state
+        state.pendingTaskOperations = [try Self.upsert("Gone")]
+        state = try room.store.captureLocalOperations(from: state)
+        state.pendingTaskOperations = [TaskOperation(
+            id: UUID().uuidString.lowercased(), taskId: task.id.uuidString.lowercased(), type: .delete,
+            title: nil, occurredAt: Self.start, hlcWallMs: Self.startMs, hlcCounter: 2
+        )]
+
+        let shown = try room.store.captureLocalOperations(from: state)
+
+        #expect(shown.tasks.isEmpty)
+        #expect(shown.knownTasks.map(\.title) == ["Gone"])
+    }
+
+    @Test @MainActor
+    func signingOutKeepsTheLogOfTheOpenRoom() throws {
+        let room = try LogRoom(Self.device)
+        defer { room.remove() }
+        let lifecycle = AccountLifecycleController(
+            api: APIClient(), googleIdentityProvider: RecordingGoogleIdentityProvider()
+        )
+        let state = try room.state
+
+        let signedOut = lifecycle.signedOutStorageTransition(
+            state: state, replicationMode: .iroh, preservesBootstrapResolution: false, activeReturnState: .fresh()
+        ).state
+
+        #expect(signedOut.eventLogState == state.eventLogState)
+        var account = state
+        account.eventLogState?.ownerID = "user-1"
+        #expect(lifecycle.signedOutStorageTransition(
+            state: account, replicationMode: .iroh, preservesBootstrapResolution: false, activeReturnState: .fresh()
+        ).state.eventLogState == nil)
+    }
+
     // MARK: - Opening a room that has a log
 
     @Test func roomWithALogCanBeLeftAndOpenedAgain() throws {

@@ -962,6 +962,11 @@ extension CentralizedAccountSessionCoordinator {
                 payload: .selectedTask(IrohSelectedTaskOperation($0))
             )
         }
+        // The log took all operations of the receipt in one commit, and
+        // compaction can have removed their events since.
+        if stored.eventLogState?.belongsToRoom == true {
+            return records.allSatisfy { stored.irohLegacyTaskMigration?.records.contains($0) == true }
+        }
         do {
             return try records.allSatisfy { record in
                 let committed = try roomStore.operations(

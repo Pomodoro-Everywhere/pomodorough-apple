@@ -12,8 +12,12 @@ enum RoomLogProjection {
         let projection = try projectionKeepingOwnSessionOpen(
             log, owners: state, coreCall: coreCall, nowMs: nowMs
         )
+        let knownTasks = state.knownTasks
         state.eventLogState = log
         EventLogRuntime.installProjection(projection, into: &state)
+        // The history still names tasks that are deleted by now.
+        state.knownTasks = knownTasks
+        state.mergeKnownTasks(projection.tasks)
         // A peer clearing the completed focus dismisses its suggested break.
         // Never override a phase the user explicitly selected on this device.
         if state.canonicalTimer == nil, !state.hasExplicitPhaseSelection,

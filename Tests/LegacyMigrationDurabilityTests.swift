@@ -228,6 +228,31 @@ struct LegacyMigrationDurabilityTests {
     }
 
     @Test @MainActor
+    func migrationRecordedInARoomLogAuthorizesCleanup() throws {
+        let fixture = try LegacyMigrationFixture()
+        defer { fixture.cleanup() }
+        let persistence = fixture.persistence()
+        let roomStore = fixture.roomStore()
+        try fixture.createRoom(in: roomStore)
+        try roomStore.changeOpenRoom(IrohProtocolV1.roomID(for: Data(0...31))) { room in
+            try room.startLog(core: SharedCore.bundled(), now: TestFixtures.anchor)
+            return .durable
+        }
+        let loaded = fixture.loadRoom(persistence, roomStore: roomStore)
+        let coordinator = fixture.coordinator(persistence, roomStore: roomStore)
+        _ = coordinator.loadCompletionEffects(for: loaded, projectionSucceeded: true)
+        let uncaptured = try #require(roomStore.activeRoomState)
+        #expect(coordinator.persist(loaded.state, to: .iroh(.captured(uncaptured))).effects.isEmpty)
+
+        let captured = try roomStore.captureLocalOperations(from: loaded.state)
+
+        #expect(Set(captured.tasks.map(\.id)) == Set(fixture.legacy.tasks.map(\.id)))
+        #expect(coordinator.persist(loaded.state, to: .iroh(.captured(captured))).effects == [.removeLegacyTasks])
+        coordinator.removeLegacyTasks()
+        #expect(fixture.legacyBytesOnDisk == nil)
+    }
+
+    @Test @MainActor
     func migrationCannotConsumeCaptureInDifferentRoom() throws {
         let fixture = try LegacyMigrationFixture()
         defer { fixture.cleanup() }
