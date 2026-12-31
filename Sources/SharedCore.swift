@@ -292,6 +292,15 @@ final class SharedCore: @unchecked Sendable {
         return try output.validated(for: input)
     }
 
+    func skipPlan(_ input: CoreSkipInput) throws -> CoreSkipOutput {
+        let output: CoreSkipOutput = try dispatch(
+            "timer.completionState.v1",
+            input: input,
+            as: CoreSkipOutput.self
+        )
+        return try output.validated(for: input)
+    }
+
     func tickHLC(_ input: CoreHLCTickInput) throws -> CoreHLCTickOutput {
         let output: CoreHLCTickOutput = try dispatch(
             "hlc.tick.v1",

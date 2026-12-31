@@ -1708,7 +1708,8 @@ final class AppModel {
     /// on every surface that shows it: Timer screen, Timer menu, widget link.
     @discardableResult
     func skipSelectedPhase() -> Bool {
-        selectPhase(skipDestination, from: .timerControls)
+        reportTimerControlUse(on: .timerControls)
+        return performWorkspaceMutation(.skipToPhase(skipDestination))
     }
 
     @discardableResult
@@ -4728,7 +4729,7 @@ final class AppModel {
         case .command(let command):
             let commandTask = command.taskID.flatMap(UUID.init(uuidString:))
             return commandTask == hidden || (command.type == .resume && timerTask == hidden)
-        case .selectPhase, .setAutoStartBreaks, .setDurationMinutes,
+        case .selectPhase, .skipToPhase, .setAutoStartBreaks, .setDurationMinutes,
              .pauseTimer, .cancelTimer, .clearTimer, .commit:
             return false
         }

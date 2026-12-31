@@ -177,6 +177,42 @@ enum CoreCompletionPlanInput: Encodable, Sendable {
     }
 }
 
+struct CoreCompletionSelection: Codable, Equatable, Sendable {
+    let phase: TimerPhase
+    let generation: String
+    let explicit: Bool
+}
+
+struct CoreCalendarInterval: Encodable, Equatable, Sendable {
+    let start: Date
+    let end: Date
+}
+
+struct CoreSkipInput: Encodable, Sendable {
+    let kind = "skip"
+    let selection: CoreCompletionSelection
+    let sourcePhase: TimerPhase
+    let history: [HistoryItem]
+    let referenceTime: Date
+    let calendarIntervals: [CoreCalendarInterval]
+    let canonicalTimer: CanonicalTimer
+}
+
+struct CoreSkipOutput: Decodable, Equatable, Sendable {
+    let selection: CoreCompletionSelection
+    let reason: String
+    /// The ended timer this skip clears for the room, if any.
+    let clearTimerId: String?
+
+    func validated(for input: CoreSkipInput) throws -> Self {
+        guard reason == "skipSelected",
+              clearTimerId == nil || clearTimerId == input.canonicalTimer.id else {
+            throw SharedCoreError.invalidResponse("timer.completionState.v1 skip output is invalid")
+        }
+        return self
+    }
+}
+
 struct CoreCompletionPlanOutput: Decodable, Equatable, Sendable {
     let expired: Bool
     let commandEligible: Bool

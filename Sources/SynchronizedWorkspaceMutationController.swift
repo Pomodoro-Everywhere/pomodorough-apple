@@ -57,6 +57,8 @@ final class SynchronizedWorkspaceMutationController {
 
     enum Intent: Sendable {
         case selectPhase(TimerPhase)
+        /// Skip to the phase its button offers.
+        case skipToPhase(TimerPhase)
         case selectTask(UUID?)
         case assignFocus(FocusAssignment, FocusSessionScope)
         case setAutoStartBreaks(Bool)
@@ -110,6 +112,8 @@ final class SynchronizedWorkspaceMutationController {
         switch intent {
         case .selectPhase(let phase):
             return try planPhase(phase, snapshot: snapshot)
+        case .skipToPhase(let phase):
+            return try planSkip(to: phase, snapshot: snapshot)
         case .selectTask(let taskID):
             return try planSelectedTask(taskID, snapshot: snapshot)
         case .assignFocus(let assignment, let scope):
@@ -179,16 +183,7 @@ private extension SynchronizedWorkspaceMutationController {
             throw AppError.invalidLocalClock
         }
         guard let timer = snapshot.canonicalTimer, !isActive(timer) else {
-            var state = snapshot.state
-            state.selectedPhaseGeneration = TimerSessionController.nextPhaseGeneration(
-                after: state.selectedPhaseGeneration
-            )
-            state.settings.selectedPhase = phase
-            state.hasExplicitPhaseSelection = true
-            return local(
-                state,
-                effect: .persistAtomically(previous: snapshot.state, rebuildsOnRollback: true)
-            )
+            return choosePhaseOnThisDevice(phase, snapshot: snapshot)
         }
         let occurredAt = try occurrenceDate(snapshot)
         let command = try makeCommand(
@@ -211,6 +206,58 @@ private extension SynchronizedWorkspaceMutationController {
             afterSync: [cancelAlarm(timer.id)],
             kind: .selectPhase(phase),
             category: .phase
+        )
+    }
+
+    /// A clear reaches every device in the room. Core keeps a finished focus
+    /// that is still followed by its break, so that Skip stays on this device.
+    func planSkip(to phase: TimerPhase, snapshot: Snapshot) throws -> Transition {
+        guard let timer = snapshot.canonicalTimer, !isActive(timer),
+              try !skipClears(timer, snapshot: snapshot) else {
+            return try planPhase(phase, snapshot: snapshot)
+        }
+        guard snapshot.state.hasValidPendingWireOperations else {
+            throw AppError.invalidLocalClock
+        }
+        let selection = choosePhaseOnThisDevice(phase, snapshot: snapshot)
+        return Transition(
+            state: selection.state,
+            projection: nil,
+            requirements: Requirements(),
+            effects: selection.effects + [cancelAlarm(timer.id)]
+        )
+    }
+
+    func skipClears(_ timer: CanonicalTimer, snapshot: Snapshot) throws -> Bool {
+        guard let day = Calendar.current.dateInterval(of: .day, for: snapshot.localDate) else {
+            throw SharedCoreError.invalidInput("skip date has no calendar day")
+        }
+        let state = snapshot.state
+        let plan = try sharedCoreProvider().skipPlan(CoreSkipInput(
+            selection: CoreCompletionSelection(
+                phase: state.settings.selectedPhase,
+                generation: String(state.selectedPhaseGeneration),
+                explicit: state.hasExplicitPhaseSelection
+            ),
+            sourcePhase: state.settings.selectedPhase,
+            history: snapshot.history,
+            referenceTime: snapshot.localDate,
+            calendarIntervals: [CoreCalendarInterval(start: day.start, end: day.end)],
+            canonicalTimer: timer
+        ))
+        return plan.clearTimerId != nil
+    }
+
+    func choosePhaseOnThisDevice(_ phase: TimerPhase, snapshot: Snapshot) -> Transition {
+        var state = snapshot.state
+        state.selectedPhaseGeneration = TimerSessionController.nextPhaseGeneration(
+            after: state.selectedPhaseGeneration
+        )
+        state.settings.selectedPhase = phase
+        state.hasExplicitPhaseSelection = true
+        return local(
+            state,
+            effect: .persistAtomically(previous: snapshot.state, rebuildsOnRollback: true)
         )
     }
 
@@ -797,7 +844,7 @@ extension SynchronizedWorkspaceMutationController.Intent {
         switch self {
         case .startTimer, .startTimerWithOptions, .pauseTimer, .resumeTimer, .cancelTimer, .clearTimer:
             return true
-        case .selectPhase, .selectTask, .assignFocus, .setAutoStartBreaks, .setDurationMinutes,
+        case .selectPhase, .skipToPhase, .selectTask, .assignFocus, .setAutoStartBreaks, .setDurationMinutes,
              .task, .renameTask, .command, .commit:
             return false
         }
