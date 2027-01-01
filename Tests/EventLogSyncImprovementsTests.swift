@@ -90,6 +90,25 @@ final class EventLogSyncImprovementsTests: XCTestCase {
         XCTAssertNotNil(divOutcome.fingerprintMismatch)
     }
 
+    func testFoldsTheConfirmedEventsThatTheServerFolded() throws {
+        let engine = EventLogSyncEngine(deviceID: "apple-fold", coreCall: coreCall)
+        let atMs: Int64 = 1_766_728_800_000
+        let events: [[String: Any]] = (1...3).map { seq in
+            ["id": "pref-\(seq)", "deviceId": "peer", "originSeq": seq, "seq": seq, "atMs": atMs + Int64(seq),
+             "action": ["type": "pref.autoStart", "enabled": seq != 2]]
+        }
+        let page: [String: Any] = [
+            "serverTimeMs": atMs + 10, "logEpoch": 1, "reset": false, "headSeq": 3, "baseSeq": 0,
+            "hasMore": false, "acks": [], "events": events,
+        ]
+        _ = try engine.applySyncResponseChecked(page)
+        XCTAssertEqual(engine.syncedEventCount, 3)
+
+        _ = try engine.applySyncResponseChecked(page.merging(["events": [], "compactedSeq": 3]) { $1 })
+        XCTAssertEqual(engine.syncedEventCount, 0)
+        XCTAssertEqual(try engine.reduce(nowMs: atMs + 10)["autoStartBreaks"] as? Bool, true)
+    }
+
     func testIrohV3EventLogSyncAndMemberKeyRotation() throws {
         let secret1 = Data(SymmetricKey(size: .bits256).withUnsafeBytes { Array($0) })
         let members = ["peer-owner", "peer-retained", "peer-removed"]

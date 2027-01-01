@@ -477,7 +477,8 @@ enum EventLogRuntime {
 
     /// This device ends its own session itself, with the end signal and the
     /// automatic break. Until it has, the log alone must not show the session
-    /// as over because its time has passed.
+    /// as over because its time has passed. A session that it already showed as
+    /// over was a late automatic break, which nobody has to end.
     static func projectionKeepingOwnSessionOpen(
         _ engine: EventLogSyncEngine,
         owners state: PersistedTimerState,
@@ -493,6 +494,7 @@ enum EventLogRuntime {
     ) throws -> EventLogReduceProjection {
         guard let timer = projection.canonicalTimer, timer.status == .completed,
               (state.localTimerOwners[timer.id] ?? timer.startedByDeviceId) == state.deviceId,
+              !(state.canonicalTimer?.id == timer.id && state.canonicalTimer?.status == .completed),
               let intent = timer.lastIntent, intent.type == .start || intent.type == .resume,
               let intentMs = WireBounds.physicalMilliseconds(for: intent.occurredAt) else { return projection }
         return try decodeProjection(engine().reduce(nowMs: max(intentMs, 1)))

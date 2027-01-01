@@ -728,6 +728,11 @@ final class EventLogRuntimeTests: XCTestCase {
         }
         XCTAssertEqual(model.pendingChangeCount, 0)
         try await fixture.assertBreakIsOver(model, focusEnd: focusEnd, "synced")
+        // The finish of the focus is then no longer in the log to show that the break is over.
+        fixture.server.compacts.value = true
+        _ = await model.sync(force: true)
+        try await fixture.assertBreakIsOver(model, focusEnd: focusEnd, "compacted")
+        XCTAssertEqual(model.pendingChangeCount, 0)
         await model.stopCentralizedReplicationForTesting()
 
         let restarted = fixture.makeModel()
@@ -946,7 +951,7 @@ private struct OwnFocusFixture {
     let elapsed: LockedTestValue<TimeInterval>
     let alarms: RecordingAlarmScheduler
     let model: AppModel
-    private let server: AcceptingServer
+    let server: AcceptingServer
 
     init() throws {
         defaults = try XCTUnwrap(UserDefaults(suiteName: scenario))
@@ -1016,6 +1021,8 @@ private struct OwnFocusFixture {
 private struct AcceptingServer {
     let elapsed: LockedTestValue<TimeInterval>
     let log = LockedTestValue<[Data]>([])
+    /// Whether the server has folded its whole log into the snapshot.
+    let compacts = LockedTestValue(false)
 
     func respond(to request: URLRequest) throws -> (Int, Data) {
         guard request.url?.path == "/api/v2/sync" else {
@@ -1036,7 +1043,7 @@ private struct AcceptingServer {
         return (200, try JSONSerialization.data(withJSONObject: [
             "logEpoch": 1, "baseSeq": afterSeq, "headSeq": log.value.count,
             "serverTimeMs": startMs + Int64(elapsed.value * 1_000), "hasMore": false, "reset": false,
-            "acks": acks,
+            "acks": acks, "compactedSeq": compacts.value ? log.value.count : 0,
             "events": try log.value.dropFirst(afterSeq).map { try JSONSerialization.jsonObject(with: $0) },
         ]))
     }

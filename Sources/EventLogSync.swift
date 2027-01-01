@@ -438,6 +438,8 @@ final class EventLogSyncEngine {
         if let originHead = response["originHead"] { norm["originHead"] = Self.int64(originHead) }
         if let snap = response["snapshot"] as? [String: Any] { norm["snapshot"] = Self.normalizeSnapshot(snap) }
         if let fp = response["fingerprint"] as? String { norm["fingerprint"] = fp }
+        // Core folds the confirmed events that the server already folded into its own snapshot.
+        if let compactedSeq = response["compactedSeq"] { norm["compactedSeq"] = Self.int64(compactedSeq) }
         return norm
     }
 
