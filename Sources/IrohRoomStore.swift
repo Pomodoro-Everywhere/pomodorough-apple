@@ -205,11 +205,14 @@ final class IrohRoomStore: @unchecked Sendable {
         }
     }
 
+    /// `current` is the board on screen, which the new room continues. Without
+    /// it that is `returnState`.
     func createRoom(
         roomID: String,
         roomSecret: Data,
         name: String?,
         returnState: PersistedTimerState,
+        continuing current: PersistedTimerState? = nil,
         seed: RoomLogSeed,
         now: Date = .now
     ) throws -> PersistedTimerState {
@@ -227,6 +230,7 @@ final class IrohRoomStore: @unchecked Sendable {
                 roomSecret: roomSecret,
                 name: name,
                 returnState: returnState,
+                current: current ?? returnState,
                 seed: seed,
                 now: now
             )
@@ -264,14 +268,15 @@ final class IrohRoomStore: @unchecked Sendable {
         roomSecret: Data,
         name: String?,
         returnState: PersistedTimerState,
+        current: PersistedTimerState,
         seed: RoomLogSeed,
         now: Date
     ) throws -> IrohRoomWorkspace {
-        var roomState = Self.makeRoomDeviceState(from: returnState)
+        var roomState = Self.makeRoomDeviceState(from: current)
         if let timer = seed.canonicalTimer,
            timer.status == .running || timer.status == .paused,
-           timer.startedByDeviceId == returnState.deviceId {
-            roomState.localTimerOwners[timer.id] = returnState.deviceId
+           timer.startedByDeviceId == current.deviceId {
+            roomState.localTimerOwners[timer.id] = current.deviceId
         }
         roomState.knownTasks = seed.tasks
         var workspace = IrohRoomWorkspace(

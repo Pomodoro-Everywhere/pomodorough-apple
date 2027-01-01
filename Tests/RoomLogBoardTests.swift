@@ -53,12 +53,12 @@ private final class BoardApp {
         peer = try LogRoom("device-room-b001", now: { clock.now })
     }
 
-    func launch() -> AppModel {
+    func launch(store: IrohRoomStore? = nil) -> AppModel {
         let clock = clock
         return AppModel(
             api: APIClient(session: TestFixtures.session(for: suite), keychain: StaticTokenStore()),
             defaults: defaults,
-            roomStore: room.store,
+            roomStore: store ?? room.store,
             roomServiceFactory: { [weak self] handlers in
                 let service = BoardRoomService(handlers)
                 self?.service = service
@@ -499,6 +499,54 @@ struct RoomLogBoardTests {
         #expect(shared.taskCompletions?.map(\.taskId) == [task.id])
         #expect(shared.taskCompletions?.map(\.done) == [true])
         #expect(app.launch().taskBoardDone == [task.id])
+    }
+
+    /// A room created while another one is open is not a way back into that other room.
+    @Test @MainActor
+    func leavingARoomCreatedInsideAnotherOneShowsTheWorkspaceOfThisDevice() async throws {
+        let app = try BoardApp()
+        defer { app.cleanUp() }
+        _ = try app.room.store.captureAndSuspendActiveRoom(from: app.room.state)
+        app.defaults.set(ReplicationMode.offline.rawValue, forKey: "replication-mode-v1")
+        let model = app.launch()
+        #expect(await model.addTask("Mine"))
+        #expect(await model.createIrohRoom(name: "First"))
+        let own = try #require(app.room.store.activeReturnState)
+        #expect(own.pendingTaskOperations.count == 1)
+        app.clock.advance(1)
+        #expect(await model.addTask("Shared"))
+        #expect(model.selectPhase(.shortBreak, from: .timerControls))
+
+        #expect(await model.createIrohRoom(name: "Second"))
+
+        #expect(model.selectedPhase == .shortBreak)
+        #expect(Set(model.tasks.map(\.title)) == ["Mine", "Shared"])
+        #expect(app.room.store.activeReturnState == own)
+        model.requestIrohRoomLeave()
+        await model.confirmIrohRoomLeave()?.value
+        #expect(model.replicationMode == .offline)
+        #expect(model.tasks.map(\.title) == ["Mine"])
+        #expect(model.selectedPhase == .focus)
+    }
+
+    /// A launch that cannot read the room shows the workspace of this device and leaves the room open in the store.
+    @Test @MainActor
+    func aRoomCreatedAfterAnUnreadableOneReturnsToTheLatestWorkspaceOfThisDevice() async throws {
+        let app = try BoardApp()
+        defer { app.cleanUp() }
+        let unreadable = IrohRoomStore(fileURL: app.room.fileURL, secretStore: MemoryIrohRoomSecretStore())
+        #expect(app.launch(store: unreadable).replicationMode == .offline)
+        let model = app.launch()
+        #expect(model.replicationMode == .offline)
+        #expect(app.room.store.activeRoomID == app.room.roomID)
+        #expect(await model.addTask("Mine"))
+
+        #expect(await model.createIrohRoom(name: "Second"))
+
+        model.requestIrohRoomLeave()
+        await model.confirmIrohRoomLeave()?.value
+        #expect(model.replicationMode == .offline)
+        #expect(model.tasks.map(\.title) == ["Mine"])
     }
 
     @Test
