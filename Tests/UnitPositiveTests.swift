@@ -588,7 +588,7 @@ struct UnitPositiveTests {
             .appendingPathComponent("Fixtures/convergence-v1.json")
         let data = try Data(contentsOf: fixtureURL)
         let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
-        #expect(digest == "60ee91bed591a89fb728e6d252cfc47a202ca87cac3adc7f4c4bfab3de7038f3")
+        #expect(digest == "aa14907ac47e12ae77d448874dfcddbd5ae3fdc6997fcc7514a7efdb76ad0018")
 
         let fixture = try JSONDecoder().decode(ConvergenceFixture.self, from: data)
         #expect(fixture.version == 2)
@@ -2113,7 +2113,7 @@ struct UnitPositiveTests {
         let completion = try #require(result.1.first)
 
         #expect(completed.status == .completed)
-        #expect(completed.anchorAt == finish.occurredAt)
+        #expect(completed.anchorAt == running.anchorAt.addingTimeInterval(30))
         #expect(completed.lastIntent?.commandId == finish.id)
         #expect(completion.commandId == finish.id)
         #expect(completion.phase == running.phase)

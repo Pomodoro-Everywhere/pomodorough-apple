@@ -5,16 +5,20 @@ import OSLog
 final class SealedHistory {
     private static let reduce = "eventLog.reduce.v1"
     private static let projectSegments = "eventLog.projectSegments.v1"
+    private static let requiredSegments = "historyRequiredSegmentIds"
     private static let logger = Logger(subsystem: "me.egigoka.pomodorough", category: "SealedHistory")
 
     private let store: HistorySegmentStore
+    private let maxProjectedBytes: Int
     /// Read from the folder once. Only this instance changes the folder.
     private var storedIDs: Set<String>?
     /// The last projected rows, kept in memory because sealed months rarely change.
     private var cached: (key: NSArray, rows: [HistoryItem])?
 
-    init(store: HistorySegmentStore) {
+    /// The default leaves room for the snapshot and the events in each projection call.
+    init(store: HistorySegmentStore, maxProjectedBytes: Int = 4 * 1024 * 1024) {
         self.store = store
+        self.maxProjectedBytes = maxProjectedBytes
     }
 
     /// The segments that a snapshot refers to, by segment ID.
@@ -44,8 +48,8 @@ final class SealedHistory {
     func completing(_ coreCall: @escaping EventLogSyncEngine.CoreCall) -> EventLogSyncEngine.CoreCall {
         { operation, input in
             let output = try coreCall(operation, input)
-            guard operation == Self.reduce, output.contains("\"historySegments\"") else { return output }
-            return try self.complete(input: input, output: output, coreCall: coreCall) ?? output
+            guard operation == Self.reduce else { return output }
+            return try self.restoreRequired(input: input, output: output, coreCall: coreCall)
         }
     }
 
@@ -91,17 +95,36 @@ final class SealedHistory {
         return ids
     }
 
-    /// Returns nil, so the recent history stays alone, when a segment is missing.
-    private func complete(
+    /// Gives Core the sealed months that a late event reaches, until it asks for no more.
+    /// When one is missing, or they do not fit in one request, the last projection
+    /// stays valid and the event waits.
+    private func restoreRequired(
         input: String,
         output: String,
         coreCall: EventLogSyncEngine.CoreCall
-    ) throws -> String? {
-        guard try object(output)["historyRequiredEventIds"] != nil else { return nil }
-        var request = try object(input)
-        guard let bodies = try bodies(Self.refs(in: request["snapshot"] as? [String: Any]).keys) else { return nil }
-        request["segments"] = bodies
-        return try coreCall(Self.reduce, text(request))
+    ) throws -> String {
+        var output = output
+        var suppliedCount = 0
+        while let required = try requiredSegmentIDs(in: output) {
+            guard required.count > suppliedCount else { throw AppError.invalidResponse }
+            guard let bodies = try bodies(required) else { return output }
+            var request = try object(input)
+            request["segments"] = bodies
+            do {
+                output = try coreCall(Self.reduce, text(request))
+            } catch SharedCoreError.inputTooLarge {
+                // Core reports the event as waiting for archived history.
+                return output
+            }
+            suppliedCount = required.count
+        }
+        return output
+    }
+
+    private func requiredSegmentIDs(in output: String) throws -> [String]? {
+        // Parsing every projection only to find nothing would slow down each action.
+        guard output.contains(Self.requiredSegments) else { return nil }
+        return try object(output)[Self.requiredSegments] as? [String]
     }
 
     /// The rows that the history of `state` leaves out, newest first. They stay away while
@@ -124,25 +147,59 @@ final class SealedHistory {
     ) throws -> [HistoryItem]? {
         let snapshot = try object(log.snapshotJSON ?? "{}")
         let refs = try Self.refs(in: snapshot).filter { ids.contains($0.key) }
-        // Only a rename changes sealed rows. A pending one depends on the events around it.
-        let events = [log.syncedEventsJSON, log.pendingEventsJSON]
-        let isRenaming = events.contains { $0.contains("\"task.rename\"") }
-        var key: [Any] = [refs, snapshot["renames"] ?? NSNull()]
-        if isRenaming { key += [snapshot["vectorClock"] ?? NSNull(), events] }
+        let key: [Any] = [refs, try renamingInputs(snapshot, log) ?? NSNull()]
         if let cached, cached.key.isEqual(to: key) { return cached.rows }
-        guard let bodies = try bodies(refs.keys) else { return nil }
-        let output = try call(Self.projectSegments, [
-            "segments": bodies,
-            "expectedRefs": Array(refs.values),
-            "snapshot": snapshot,
-            "events": Array(try object(log.syncedEventsJSON).merging(object(log.pendingEventsJSON)) { $1 }.values)
-        ], coreCall)
-        guard let history = output["history"] as? [Any] else { throw AppError.invalidResponse }
-        let rows = try JSONDecoder.apiResponse(
-            [HistoryItem].self, from: JSONSerialization.data(withJSONObject: history)
-        ).sorted { Self.isNewer($0, $1) }
+        let sortedIDs = refs.keys.sorted()
+        var input: [String: Any] = [
+            "historySegments": sortedIDs.compactMap { refs[$0] }, "snapshot": snapshot, "events": try events(of: log)
+        ]
+        var rows: [HistoryItem] = []
+        var remaining = sortedIDs[...]
+        while !remaining.isEmpty {
+            let first = remaining.startIndex
+            guard let batch = try nextBatch(of: &remaining) else { return nil }
+            input["segments"] = batch
+            input["expectedRefs"] = sortedIDs[first..<remaining.startIndex].compactMap { refs[$0] }
+            guard let history = try call(Self.projectSegments, input, coreCall)["history"] as? [Any] else {
+                throw AppError.invalidResponse
+            }
+            rows += try JSONDecoder.apiResponse(
+                [HistoryItem].self, from: JSONSerialization.data(withJSONObject: history)
+            )
+        }
+        rows.sort { Self.isNewer($0, $1) }
         cached = (key as NSArray, rows)
         return rows
+    }
+
+    /// Only renames change sealed rows. They depend on the tasks and on the task events around them.
+    private func renamingInputs(_ snapshot: [String: Any], _ log: PersistedEventLogState) throws -> [Any]? {
+        let renames = snapshot["renames"] as? [String: Any] ?? [:]
+        let hasPendingRename = [log.syncedEventsJSON, log.pendingEventsJSON].contains { $0.contains("\"task.rename\"") }
+        guard hasPendingRename || !renames.isEmpty else { return nil }
+        let taskEvents = try events(of: log).filter {
+            ($0["action"] as? [String: Any])?["type"].flatMap { $0 as? String }?.hasPrefix("task.") == true
+        }
+        return [renames, snapshot["tasks"] ?? NSNull(), snapshot["vectorClock"] ?? NSNull(), taskEvents]
+    }
+
+    private func events(of log: PersistedEventLogState) throws -> [[String: Any]] {
+        try object(log.syncedEventsJSON).merging(object(log.pendingEventsJSON)) { $1 }
+            .sorted { $0.key < $1.key }.compactMap { $0.value as? [String: Any] }
+    }
+
+    /// Takes the segments that fit in one projection call from the front of `ids`.
+    private func nextBatch(of ids: inout ArraySlice<String>) throws -> [[String: Any]]? {
+        var batch: [[String: Any]] = []
+        var bytes = 0
+        while let id = ids.first {
+            guard let body = try storedBody(id) else { return nil }
+            bytes += body.bytes
+            if !batch.isEmpty, bytes > maxProjectedBytes { break }
+            batch.append(body.json)
+            ids.removeFirst()
+        }
+        return batch
     }
 
     /// The order that Core gives the recent rows.
@@ -151,28 +208,26 @@ final class SealedHistory {
         return ends.0 == ends.1 ? left.timerId < right.timerId : ends.0 > ends.1
     }
 
-    /// A file that is gone or unreadable counts as missing, so the next page downloads it again.
-    private func bodies(_ ids: some Sequence<String>) throws -> [[String: Any]]? {
+    private func bodies(_ ids: [String]) throws -> [[String: Any]]? {
         var bodies: [[String: Any]] = []
         for id in ids {
-            guard let body = body(id) else {
-                storedIDs = try self.ids().subtracting([id])
-                return nil
-            }
-            bodies.append(body)
+            guard let body = try storedBody(id) else { return nil }
+            bodies.append(body.json)
         }
         return bodies
     }
 
-    private func body(_ id: String) -> [String: Any]? {
+    /// A file that is gone or unreadable counts as missing, so the next page downloads it again.
+    private func storedBody(_ id: String) throws -> (json: [String: Any], bytes: Int)? {
         do {
-            guard let data = try store.body(id) else { return nil }
-            return try JSONSerialization.jsonObject(with: data) as? [String: Any]
+            if let data = try store.body(id),
+               let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] { return (json, data.count) }
         } catch {
             Self.logger.error("read sealed month failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
             SentryCapture.capture(error, operation: .persistence)
-            return nil
         }
+        storedIDs = try ids().subtracting([id])
+        return nil
     }
 
     private func call(

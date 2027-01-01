@@ -169,14 +169,16 @@ final class EventLogSyncEngine {
         eventID: String = UUID().uuidString.lowercased()
     ) -> [String: Any] {
         // Core only needs identity/counters to mint and validate a local event (O(1) wire payload).
+        let identity: [String: Any] = [
+            "deviceId": deviceID,
+            "logEpoch": logEpoch,
+            "lastSeq": lastSeq,
+            "nextOriginSeq": nextOriginSeq,
+            "maxAtMs": maxAtMs,
+        ]
         let input: [String: Any] = [
-            "state": [
-                "deviceId": deviceID,
-                "logEpoch": logEpoch,
-                "lastSeq": lastSeq,
-                "nextOriginSeq": nextOriginSeq,
-                "maxAtMs": maxAtMs,
-            ],
+            // An automatic break starts when its focus ended, which the log tells.
+            "state": action["afterTimerId"] == nil ? identity : exportCoreState(),
             "action": action,
             "nowMs": max(wallNowMs, 1),
             "eventId": eventID,

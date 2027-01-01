@@ -685,6 +685,60 @@ final class EventLogRuntimeTests: XCTestCase {
     }
 
     @MainActor
+    func testAFocusFinishedLateStartsItsBreakWhenItEnded() async throws {
+        let fixture = try OwnFocusFixture()
+        defer { fixture.cleanUp() }
+        let model = fixture.model
+        let focusEnd = try await fixture.startFocusThatEndsUnattended()
+
+        fixture.elapsed.value += 60 + 120
+        model.completeIfNeeded(timerID: try XCTUnwrap(model.canonicalTimer?.id))
+
+        let breakTimer = try XCTUnwrap(model.canonicalTimer)
+        XCTAssertEqual(breakTimer.phase, .shortBreak)
+        XCTAssertEqual(breakTimer.status, .running)
+        XCTAssertEqual(breakTimer.anchorAt.timeIntervalSince(focusEnd), 0.001, accuracy: 0.0001)
+        XCTAssertEqual(model.history.map(\.date), [focusEnd])
+        for _ in 0..<1_000 where fixture.scheduledDurations(of: breakTimer.id).isEmpty {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(fixture.scheduledDurations(of: breakTimer.id).count, 1)
+        XCTAssertEqual(
+            try XCTUnwrap(fixture.scheduledDurations(of: breakTimer.id).first), 5 * 60 - 120, accuracy: 0.01
+        )
+        await model.stopCentralizedReplicationForTesting()
+    }
+
+    @MainActor
+    func testABreakThatRanOutBeforeTheAppWasOpenedIsOnlyRecorded() async throws {
+        let fixture = try OwnFocusFixture()
+        defer { fixture.cleanUp() }
+        let model = fixture.model
+        let focusEnd = try await fixture.startFocusThatEndsUnattended()
+
+        fixture.elapsed.value += 60 + 30 * 60
+        model.completeIfNeeded(timerID: try XCTUnwrap(model.canonicalTimer?.id))
+        XCTAssertEqual(model.pendingChangeCount, 2)
+        XCTAssertEqual(model.canonicalTimer?.phase, .shortBreak)
+        try await fixture.assertBreakIsOver(model, focusEnd: focusEnd, "recorded")
+        // The sync that the action started may still run, and it takes the place of this one.
+        for _ in 0..<1_000 where model.pendingChangeCount > 0 {
+            _ = await model.sync(force: true)
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(model.pendingChangeCount, 0)
+        try await fixture.assertBreakIsOver(model, focusEnd: focusEnd, "synced")
+        await model.stopCentralizedReplicationForTesting()
+
+        let restarted = fixture.makeModel()
+        try await fixture.assertBreakIsOver(restarted, focusEnd: focusEnd, "restarted")
+        await restarted.restore()
+        _ = await restarted.sync(force: true)
+        try await fixture.assertBreakIsOver(restarted, focusEnd: focusEnd, "restarted and synced")
+        await restarted.stopCentralizedReplicationForTesting()
+    }
+
+    @MainActor
     func testIrohRoomClearsEventLogStateAndIgnoresV2Routing() throws {
         var centralized = PersistedTimerState.fresh()
         try EventLogRuntime.beginAdoption(state: &centralized, cutoverRevision: 1, hasPendingBoardEdits: false)
@@ -889,26 +943,68 @@ final class EventLogRuntimeTests: XCTestCase {
 private struct OwnFocusFixture {
     let scenario = "own-focus-\(UUID().uuidString)"
     let defaults: UserDefaults
-    let elapsed = LockedTestValue<TimeInterval>(0)
+    let elapsed: LockedTestValue<TimeInterval>
+    let alarms: RecordingAlarmScheduler
     let model: AppModel
+    private let server: AcceptingServer
 
     init() throws {
         defaults = try XCTUnwrap(UserDefaults(suiteName: scenario))
         try EventLogRuntimeTests.seedActiveEventLog(in: defaults)
-        let elapsed = elapsed
-        let server = AcceptingServer(elapsed: elapsed)
+        elapsed = LockedTestValue(0)
+        alarms = RecordingAlarmScheduler()
+        server = AcceptingServer(elapsed: elapsed)
+        model = Self.makeModel(scenario, defaults, server, alarms)
+    }
+
+    /// The app after a restart, with the same stored state and the same server.
+    func makeModel() -> AppModel { Self.makeModel(scenario, defaults, server, alarms) }
+
+    private static func makeModel(
+        _ scenario: String, _ defaults: UserDefaults, _ server: AcceptingServer, _ alarms: RecordingAlarmScheduler
+    ) -> AppModel {
+        let elapsed = server.elapsed
         let now: @Sendable () -> Date = { PagedTimerServer.start.addingTimeInterval(elapsed.value) }
-        model = AppModel(
+        return AppModel(
             api: APIClient(
                 session: EventLogV2URLProtocol.session(for: scenario, handler: server.respond),
                 keychain: StaticTokenStore(), wallNow: now, uptime: { elapsed.value }
             ),
             defaults: defaults,
-            alarmScheduler: RecordingAlarmScheduler(),
+            alarmScheduler: alarms,
             googleIdentityProvider: RecordingGoogleIdentityProvider(),
             now: now,
             uptime: { elapsed.value }
         )
+    }
+
+    /// Starts a one-minute focus with automatic breaks. Returns when it ends.
+    func startFocusThatEndsUnattended() async throws -> Date {
+        await model.restore()
+        model.autoStartBreaks = true
+        XCTAssertTrue(model.start(plannedDurationMs: 60_000))
+        _ = await model.sync(force: true)
+        return try XCTUnwrap(model.canonicalTimer?.anchorAt).addingTimeInterval(60)
+    }
+
+    func scheduledDurations(of timerID: String) -> [TimeInterval] {
+        alarms.operations.compactMap {
+            guard case .schedule(timerID, _, let duration) = $0 else { return nil }
+            return duration
+        }
+    }
+
+    /// The focus and its break are in the history, nothing runs or rings, and focus comes next.
+    func assertBreakIsOver(_ model: AppModel, focusEnd: Date, _ moment: String) async throws {
+        let breakID = try XCTUnwrap(model.history.first?.timerId, moment)
+        XCTAssertNotEqual(model.canonicalTimer?.status, .running, moment)
+        model.completeIfNeeded(timerID: breakID)
+        XCTAssertNotEqual(model.canonicalTimer?.status, .running, moment)
+        XCTAssertEqual(model.selectedPhase, .focus, moment)
+        XCTAssertEqual(model.history.map(\.phase), [.shortBreak, .focus], moment)
+        XCTAssertEqual(model.history.map { $0.date?.timeIntervalSince(focusEnd).rounded() }, [5 * 60, 0], moment)
+        for _ in 1...20 { await Task.yield() }
+        XCTAssertEqual(scheduledDurations(of: breakID), [], moment)
     }
 
     func cleanUp() {

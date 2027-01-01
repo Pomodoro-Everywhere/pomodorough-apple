@@ -585,7 +585,7 @@ extension TimerSessionController {
 }
 
 extension TimerSessionController {
-    static func nextPhaseGeneration(after generation: Int64) -> Int64 {
+    nonisolated static func nextPhaseGeneration(after generation: Int64) -> Int64 {
         generation == .max ? 0 : generation + 1
     }
 
