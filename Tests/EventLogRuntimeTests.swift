@@ -525,7 +525,7 @@ final class EventLogRuntimeTests: XCTestCase {
     }
 
     @MainActor
-    private static func seedActiveEventLog(in defaults: UserDefaults) throws {
+    fileprivate static func seedActiveEventLog(in defaults: UserDefaults) throws {
         var seed = PersistedTimerState.fresh()
         seed.cachedUser = TestFixtures.user
         seed.eventLogState = PersistedEventLogState(
@@ -590,6 +590,62 @@ final class EventLogRuntimeTests: XCTestCase {
         XCTAssertFalse(model.testForegroundSyncPending)
         XCTAssertEqual(model.canonicalTimer?.status, .paused)
         XCTAssertEqual(model.completedFocusCount, 0)
+        await model.stopCentralizedReplicationForTesting()
+    }
+
+    /// This device ends its own focus itself. A sync that answers after the end
+    /// must not show the focus as over before the device has ended it.
+    @MainActor
+    func testSyncAfterTheEndOfOwnFocusStillStartsTheAutomaticBreak() async throws {
+        for leavesForeground in [false, true] {
+            let fixture = try OwnFocusFixture()
+            let model = fixture.model
+            await model.restore()
+            model.autoStartBreaks = true
+            XCTAssertTrue(model.start(plannedDurationMs: 60_000))
+            let focusID = try XCTUnwrap(model.canonicalTimer?.id)
+            _ = await model.sync(force: true)
+            XCTAssertEqual(model.pendingChangeCount, 0)
+            XCTAssertEqual(model.canonicalTimer?.status, .running)
+
+            if leavesForeground { model.setSceneActive(false) }
+            fixture.elapsed.value += 65
+            if leavesForeground {
+                model.setSceneActive(true)
+                await model.refreshAfterForeground()
+            } else {
+                _ = await model.sync(force: true)
+                model.completeIfNeeded(timerID: focusID)
+            }
+
+            let shown = "leaves foreground: \(leavesForeground)"
+            XCTAssertEqual(model.canonicalTimer?.phase, .shortBreak, shown)
+            XCTAssertEqual(model.canonicalTimer?.status, .running, shown)
+            XCTAssertEqual(model.completedFocusCount, 1, shown)
+            await model.stopCentralizedReplicationForTesting()
+            fixture.cleanUp()
+        }
+    }
+
+    @MainActor
+    func testEditAfterTheEndOfOwnFocusStillStartsTheAutomaticBreak() async throws {
+        let fixture = try OwnFocusFixture()
+        defer { fixture.cleanUp() }
+        let model = fixture.model
+        await model.restore()
+        model.autoStartBreaks = true
+        XCTAssertTrue(model.start(plannedDurationMs: 60_000))
+        let focusID = try XCTUnwrap(model.canonicalTimer?.id)
+
+        fixture.elapsed.value += 65
+        let added = await model.addTask("Written at the end")
+        XCTAssertTrue(added)
+        model.completeIfNeeded(timerID: focusID)
+
+        XCTAssertEqual(model.tasks.map(\.title), ["Written at the end"])
+        XCTAssertEqual(model.canonicalTimer?.phase, .shortBreak)
+        XCTAssertEqual(model.canonicalTimer?.status, .running)
+        XCTAssertEqual(model.completedFocusCount, 1)
         await model.stopCentralizedReplicationForTesting()
     }
 
@@ -790,6 +846,68 @@ final class EventLogRuntimeTests: XCTestCase {
         XCTAssertTrue(model.hasEventLogState)
         XCTAssertEqual(model.tasks.map(\.title), ["Cloud V2 Task"])
         XCTAssertNil(model.errorMessage)
+    }
+}
+
+/// A signed-in device on the event log, with a server that accepts every event.
+@MainActor
+private struct OwnFocusFixture {
+    let scenario = "own-focus-\(UUID().uuidString)"
+    let defaults: UserDefaults
+    let elapsed = LockedTestValue<TimeInterval>(0)
+    let model: AppModel
+
+    init() throws {
+        defaults = try XCTUnwrap(UserDefaults(suiteName: scenario))
+        try EventLogRuntimeTests.seedActiveEventLog(in: defaults)
+        let elapsed = elapsed
+        let server = AcceptingServer(elapsed: elapsed)
+        let now: @Sendable () -> Date = { PagedTimerServer.start.addingTimeInterval(elapsed.value) }
+        model = AppModel(
+            api: APIClient(
+                session: EventLogV2URLProtocol.session(for: scenario, handler: server.respond),
+                keychain: StaticTokenStore(), wallNow: now, uptime: { elapsed.value }
+            ),
+            defaults: defaults,
+            alarmScheduler: RecordingAlarmScheduler(),
+            googleIdentityProvider: RecordingGoogleIdentityProvider(),
+            now: now,
+            uptime: { elapsed.value }
+        )
+    }
+
+    func cleanUp() {
+        EventLogV2URLProtocol.remove(scenario)
+        defaults.removePersistentDomain(forName: scenario)
+    }
+}
+
+private struct AcceptingServer {
+    let elapsed: LockedTestValue<TimeInterval>
+    let log = LockedTestValue<[Data]>([])
+
+    func respond(to request: URLRequest) throws -> (Int, Data) {
+        guard request.url?.path == "/api/v2/sync" else {
+            return try PagedTimerServer(elapsed: elapsed, lastPageAvailable: LockedTestValue(false))
+                .respond(to: request)
+        }
+        let body = EventLogV2URLProtocol.bodyData(from: request)
+        let input = try JSONSerialization.jsonObject(with: body) as? [String: Any] ?? [:]
+        let afterSeq = (input["afterSeq"] as? NSNumber)?.intValue ?? 0
+        var acks: [[String: Any]] = []
+        for var event in input["push"] as? [[String: Any]] ?? [] {
+            let seq = log.value.count + 1
+            event["seq"] = seq
+            log.value.append(try JSONSerialization.data(withJSONObject: event))
+            acks.append(["id": event["id"] as? String ?? "", "status": "accepted", "seq": seq])
+        }
+        let startMs = Int64(PagedTimerServer.start.timeIntervalSince1970 * 1_000)
+        return (200, try JSONSerialization.data(withJSONObject: [
+            "logEpoch": 1, "baseSeq": afterSeq, "headSeq": log.value.count,
+            "serverTimeMs": startMs + Int64(elapsed.value * 1_000), "hasMore": false, "reset": false,
+            "acks": acks,
+            "events": try log.value.dropFirst(afterSeq).map { try JSONSerialization.jsonObject(with: $0) },
+        ]))
     }
 }
 
