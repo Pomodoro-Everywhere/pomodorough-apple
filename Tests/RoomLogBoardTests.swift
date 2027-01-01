@@ -53,12 +53,12 @@ private final class BoardApp {
         peer = try LogRoom("device-room-b001", now: { clock.now })
     }
 
-    func launch() -> AppModel {
+    func launch(store: IrohRoomStore? = nil) -> AppModel {
         let clock = clock
         return AppModel(
             api: APIClient(session: TestFixtures.session(for: suite), keychain: StaticTokenStore()),
             defaults: defaults,
-            roomStore: room.store,
+            roomStore: store ?? room.store,
             roomServiceFactory: { [weak self] handlers in
                 let service = BoardRoomService(handlers)
                 self?.service = service
@@ -520,6 +520,26 @@ struct RoomLogBoardTests {
 
         #expect(Set(model.tasks.map(\.title)) == ["Mine", "Shared"])
         #expect(app.room.store.activeReturnState == own)
+        model.requestIrohRoomLeave()
+        await model.confirmIrohRoomLeave()?.value
+        #expect(model.replicationMode == .offline)
+        #expect(model.tasks.map(\.title) == ["Mine"])
+    }
+
+    /// A launch that cannot read the room shows the workspace of this device and leaves the room open in the store.
+    @Test @MainActor
+    func aRoomCreatedAfterAnUnreadableOneReturnsToTheLatestWorkspaceOfThisDevice() async throws {
+        let app = try BoardApp()
+        defer { app.cleanUp() }
+        let unreadable = IrohRoomStore(fileURL: app.room.fileURL, secretStore: MemoryIrohRoomSecretStore())
+        #expect(app.launch(store: unreadable).replicationMode == .offline)
+        let model = app.launch()
+        #expect(model.replicationMode == .offline)
+        #expect(app.room.store.activeRoomID == app.room.roomID)
+        #expect(await model.addTask("Mine"))
+
+        #expect(await model.createIrohRoom(name: "Second"))
+
         model.requestIrohRoomLeave()
         await model.confirmIrohRoomLeave()?.value
         #expect(model.replicationMode == .offline)

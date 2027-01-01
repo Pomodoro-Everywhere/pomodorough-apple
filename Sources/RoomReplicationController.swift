@@ -410,7 +410,7 @@ final class RoomReplicationController {
             roomID: roomID,
             roomSecret: secret,
             name: name.isEmpty ? nil : name,
-            returnState: workspace.state,
+            returnState: workspaceToReturnTo(from: workspace.state),
             seed: workspace.seed
         )
         mode = .iroh
@@ -420,6 +420,15 @@ final class RoomReplicationController {
             invite: invite,
             status: .listening(endpointMark: String(ticket.suffix(6)))
         )
+    }
+
+    /// The workspace of an open room is not one to return to: that room holds
+    /// the one it was opened from. The stored room can be open while the app is
+    /// offline, after a launch that could not read it. Then `current` is this
+    /// device's own workspace.
+    private func workspaceToReturnTo(from current: PersistedTimerState) -> PersistedTimerState {
+        guard mode == .iroh else { return current }
+        return dependencies.roomStore.activeReturnState ?? current
     }
 
     func refreshInvite(environment: RoomReplicationEnvironment) async -> RoomReplicationTransition {

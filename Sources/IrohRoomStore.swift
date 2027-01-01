@@ -205,14 +205,11 @@ final class IrohRoomStore: @unchecked Sendable {
         }
     }
 
-    /// Creates and opens a room that starts with `seed`. `current` is the
-    /// workspace on screen. The one of an open room is not one to return to:
-    /// that room holds the workspace it was opened from.
     func createRoom(
         roomID: String,
         roomSecret: Data,
         name: String?,
-        returnState current: PersistedTimerState,
+        returnState: PersistedTimerState,
         seed: RoomLogSeed,
         now: Date = .now
     ) throws -> PersistedTimerState {
@@ -225,15 +222,14 @@ final class IrohRoomStore: @unchecked Sendable {
             guard state.rooms.first(where: { $0.roomID == roomID }) == nil else {
                 throw IrohProtocolError.immutableConflict
             }
-            var workspace = try makeNewWorkspace(
+            let workspace = try makeNewWorkspace(
                 roomID: roomID,
                 roomSecret: roomSecret,
                 name: name,
-                returnState: current,
+                returnState: returnState,
                 seed: seed,
                 now: now
             )
-            if let open = activeWorkspaceLocked { workspace.returnState = open.returnState }
             let installedSecret = try installSecretLocked(roomID: roomID, secret: roomSecret)
             do {
                 return try committingLocked {
