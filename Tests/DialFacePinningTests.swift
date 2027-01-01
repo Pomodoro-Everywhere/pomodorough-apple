@@ -71,8 +71,17 @@ struct DialFacePinningTests {
         #expect(PortraitDialFace(progress: 0.5, phase: .focus, status: .running, timeText: "17:00").completedFocusCount == 0)
         #expect(LandscapeDialFace(progress: 0.5, phase: .focus, status: .running, timeText: "17:00").completedFocusCount == 0)
         #expect(AccessibleDialFace(progress: 0.5, phase: .focus, status: .running, timeText: "17:00").completedFocusCount == 0)
-        #expect(IdleTimerDial(phase: .focus, minutes: 25, layout: .portrait).completedFocusCount == 0)
         #expect(DialFace(progress: 0.5, phase: .focus, status: .running, timeText: "17:00", layout: .portrait).completedFocusCount == 0)
+    }
+
+    @Test func dialTaskTitleTrimsBlankValuesAndScalesProportionally() {
+        #expect(PortraitDialFace.displayTaskTitle(nil) == nil)
+        #expect(PortraitDialFace.displayTaskTitle("") == nil)
+        #expect(PortraitDialFace.displayTaskTitle("   \n  ") == nil)
+        #expect(PortraitDialFace.displayTaskTitle("  Quarterly taxes  ") == "Quarterly taxes")
+        #expect(PortraitDialFace.taskMaxWidth(for: 300) > PortraitDialFace.taskMaxWidth(for: 200))
+        #expect(PortraitDialFace.taskMaxWidth(for: 300) < 300)
+        #expect(PortraitDialFace.taskFontSize(for: 400, captionSize: 12) > PortraitDialFace.taskFontSize(for: 200, captionSize: 12))
     }
 
     @Test func longBreakIndicatorDefaultsToTicketAndAcceptsCustomColor() {
@@ -80,28 +89,6 @@ struct DialFacePinningTests {
         #expect(LongBreakProgressIndicator(completedToday: 5, color: PomodoroughTheme.platform).color == PomodoroughTheme.platform)
         #expect(LongBreakProgressIndicator(progress: 2, completedToday: 6, color: PomodoroughTheme.platform).color == PomodoroughTheme.platform)
     }
-
-    #if os(iOS)
-    @Test @MainActor func portraitCardAreaExpandsToSymmetricFullScreenGapWhenTabsHide() {
-        let visible = CGSize(width: 402, height: 685)
-        let hidden = CGSize(width: 402, height: 734)
-        // Both states produce the exact same full-screen card area (685 + 83 + 7 == 734 + 34 + 7 == 775),
-        // so the card animates in one curve without a second jump when the safe area updates.
-        let hiddenBeforeSafeArea = TimerScreen.portraitCardAreaHeight(
-            size: visible, safeAreaBottom: 83, withTabs: visible, tabsHidden: true
-        )
-        let hiddenAfterSafeArea = TimerScreen.portraitCardAreaHeight(
-            size: hidden, safeAreaBottom: 34, withTabs: visible, tabsHidden: true
-        )
-        #expect(hiddenBeforeSafeArea == 775)
-        #expect(hiddenAfterSafeArea == 775)
-        #expect(TimerScreen.portraitCardAreaHeight(size: hidden, safeAreaBottom: 34, withTabs: visible, tabsHidden: false) == 685)
-        #expect(TimerScreen.portraitCardAreaHeight(size: visible, safeAreaBottom: 83, withTabs: visible, tabsHidden: false) == 685)
-        #expect(TimerScreen.portraitBottomPadding(fullHeight: 768, cardAreaHeight: 775, spansBottomEdge: true, tabsHidden: true) == 16)
-        #expect(TimerScreen.portraitBottomPadding(fullHeight: 768, cardAreaHeight: 685, spansBottomEdge: true, tabsHidden: false) == 106)
-        #expect(TimerScreen.portraitBottomPadding(fullHeight: 768, cardAreaHeight: 685, spansBottomEdge: false, tabsHidden: false) == 23)
-    }
-    #endif
 
     @Test func pauseKeepsOneTimelineAndPrimaryControl() throws {
         let views = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
@@ -111,15 +98,6 @@ struct DialFacePinningTests {
         #expect(dial.components(separatedBy: "TimelineView(").count == 2)
         let controls = try String(contentsOf: views.appending(path: "TimerControls.swift"), encoding: .utf8)
         #expect(controls.components(separatedBy: "glassID: .primary,").count == 2)
-    }
-
-    @Test func syncToolbarPreferenceTakesMax() {
-        var value: CGFloat = 3
-        SyncToolbarBottomPreferenceKey.reduce(value: &value) { 7 }
-        #expect(value == 7)
-        SyncToolbarBottomPreferenceKey.reduce(value: &value) { 2 }
-        #expect(value == 7)
-        #expect(SyncToolbarBottomPreferenceKey.defaultValue == 0)
     }
 
     @Test func dialShadowPresetIsZeroAtDayAndNightAndPeaksAtTwilight() {

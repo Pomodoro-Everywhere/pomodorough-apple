@@ -110,7 +110,7 @@ struct DurationRow: View {
     private var minutesLabel: some View {
         Text(TaskTimeText.shortMinutes(minutes))
             .contentTransition(.numericText(value: Double(minutes)))
-            .font(.callout.monospaced().bold())
+            .font(.callout.monospacedDigit().bold())
             .lineLimit(1)
             .minimumScaleFactor(0.75)
             .frame(minWidth: minutesMinWidth)

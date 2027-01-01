@@ -244,6 +244,36 @@ final class SharedCore: @unchecked Sendable {
         return try dispatch(operation, inputJSON: inputJSON, as: outputType)
     }
 
+    func dispatchRawJSON(_ operation: String, inputJSON: String) throws -> String {
+        let response: Data
+        lock.lock()
+        do {
+            response = try invoke(operation: operation, inputJSON: Data(inputJSON.utf8))
+            lock.unlock()
+        } catch {
+            lock.unlock()
+            throw error
+        }
+        guard let envelope = try JSONSerialization.jsonObject(with: response) as? [String: Any] else {
+            throw SharedCoreError.invalidResponse("envelope is not an object")
+        }
+        guard (envelope["ok"] as? Bool) == true else {
+            throw SharedCoreError.core((envelope["error"] as? String) ?? "missing error message")
+        }
+        guard let value = envelope["value"] else {
+            throw SharedCoreError.invalidResponse("successful envelope is missing value")
+        }
+        if JSONSerialization.isValidJSONObject(value) {
+            let encoded = try JSONSerialization.data(withJSONObject: value, options: [])
+            return String(decoding: encoded, as: UTF8.self)
+        }
+        if value is String || value is NSNumber || value is NSNull {
+            let encoded = try JSONSerialization.data(withJSONObject: value, options: [.fragmentsAllowed])
+            return String(decoding: encoded, as: UTF8.self)
+        }
+        throw SharedCoreError.invalidResponse("envelope value is not valid JSON")
+    }
+
     func applyProjection(_ input: CoreProjectionInput) throws -> CoreProjectionOutput {
         let output: CoreProjectionOutput = try dispatch(
             "projection.apply.v2",
@@ -258,6 +288,15 @@ final class SharedCore: @unchecked Sendable {
             "timer.completionPlan.v1",
             input: input,
             as: CoreCompletionPlanOutput.self
+        )
+        return try output.validated(for: input)
+    }
+
+    func skipPlan(_ input: CoreSkipInput) throws -> CoreSkipOutput {
+        let output: CoreSkipOutput = try dispatch(
+            "timer.completionState.v1",
+            input: input,
+            as: CoreSkipOutput.self
         )
         return try output.validated(for: input)
     }
@@ -584,7 +623,7 @@ func sharedCoreTimestamp(for date: Date) throws -> String {
 /// that `APIDateCodec.parse` reads back would reach Core 1 ms early.
 /// Flooring against representable millisecond boundaries matches
 /// `APIDateCodec.string`, so a stored value round-trips exactly.
-private func truncatedUnixMilliseconds(for date: Date) -> Int64 {
+func truncatedUnixMilliseconds(for date: Date) -> Int64 {
     let interval = date.timeIntervalSinceReferenceDate
     let nearest = (interval * 1_000).rounded()
     let isBelowNearest = interval < nearest / 1_000

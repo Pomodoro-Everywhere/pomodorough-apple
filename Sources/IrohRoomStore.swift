@@ -32,6 +32,8 @@ final class IrohRoomStore: @unchecked Sendable {
     private var state: IrohReplicationState
     private var persistedPeerLastSeen: [PeerLastSeenKey: Date] = [:]
     private var loadError: String?
+    private var unrecordedLegacyDoneTasks: Set<UUID> = []
+    private var olderRoomBoard: (completions: [TaskCompletionEdit], plans: [TaskPlan]) = ([], [])
 
     init(
         fileURL: URL = IrohRoomStore.defaultFileURL(),
@@ -86,6 +88,7 @@ final class IrohRoomStore: @unchecked Sendable {
             }
             loaded.rooms[index].roomSecret = secret
         }
+        loaded.restoreOwnWorkspaces()
         if migratedLegacySecret { try persistLocked(loaded) }
         return loaded
     }
@@ -108,7 +111,7 @@ final class IrohRoomStore: @unchecked Sendable {
     func committedLegacyTaskMigration(source: Data) throws -> IrohLegacyTaskMigration? {
         try lock.withLock {
             try ensureAvailableLocked()
-            guard let workspace = activeWorkspaceLocked, workspace.conflict == nil else {
+            guard let workspace = activeWorkspaceLocked else {
                 throw IrohProtocolError.unavailable("No writable Iroh room is active.")
             }
             guard let migration = workspace.roomState.irohLegacyTaskMigration else { return nil }
@@ -203,19 +206,22 @@ final class IrohRoomStore: @unchecked Sendable {
         }
     }
 
+    /// `current` is the board on screen, which the new room continues. Without
+    /// it that is `returnState`.
     func createRoom(
         roomID: String,
         roomSecret: Data,
         name: String?,
         returnState: PersistedTimerState,
-        genesis: IrohGenesis,
+        continuing current: PersistedTimerState? = nil,
+        seed: RoomLogSeed,
         now: Date = .now
     ) throws -> PersistedTimerState {
         try lock.withLock {
             try ensureAvailableLocked()
             guard try validRoomMetadata(roomID: roomID, secret: roomSecret, name: name),
-                  genesis.isValid else {
-                throw IrohProtocolError.invalidMessage("room genesis is invalid")
+                  seed.isValid else {
+                throw IrohProtocolError.invalidMessage("new room is invalid")
             }
             guard state.rooms.first(where: { $0.roomID == roomID }) == nil else {
                 throw IrohProtocolError.immutableConflict
@@ -225,7 +231,8 @@ final class IrohRoomStore: @unchecked Sendable {
                 roomSecret: roomSecret,
                 name: name,
                 returnState: returnState,
-                genesis: genesis,
+                current: current ?? returnState,
+                seed: seed,
                 now: now
             )
             let installedSecret = try installSecretLocked(roomID: roomID, secret: roomSecret)
@@ -262,16 +269,17 @@ final class IrohRoomStore: @unchecked Sendable {
         roomSecret: Data,
         name: String?,
         returnState: PersistedTimerState,
-        genesis: IrohGenesis,
+        current: PersistedTimerState,
+        seed: RoomLogSeed,
         now: Date
     ) throws -> IrohRoomWorkspace {
-        let storedGenesis = try storedGenesis(genesis, deviceID: returnState.deviceId)
-        var roomState = Self.makeRoomDeviceState(from: returnState)
-        if let timer = genesis.canonicalTimer,
+        var roomState = Self.makeRoomDeviceState(from: current)
+        if let timer = seed.canonicalTimer,
            timer.status == .running || timer.status == .paused,
-           timer.startedByDeviceId == returnState.deviceId {
-            roomState.localTimerOwners[timer.id] = returnState.deviceId
+           timer.startedByDeviceId == current.deviceId {
+            roomState.localTimerOwners[timer.id] = current.deviceId
         }
+        roomState.knownTasks = seed.tasks
         var workspace = IrohRoomWorkspace(
             roomID: roomID,
             roomSecret: roomSecret,
@@ -279,29 +287,10 @@ final class IrohRoomStore: @unchecked Sendable {
             returnState: returnState,
             roomState: roomState,
             peers: [],
-            records: [storedGenesis],
-            conflict: nil,
             createdAt: now
         )
-        workspace.roomState = try IrohRoomProjection.project(workspace, at: self.now())
+        try workspace.startLog(from: seed, core: SharedCore.bundled(), now: self.now())
         return workspace
-    }
-
-    private func storedGenesis(_ genesis: IrohGenesis, deviceID: String) throws -> IrohStoredRecord {
-        let record = IrohOperationRecord(
-            domain: .genesis,
-            deviceId: deviceID,
-            payload: .genesis(genesis)
-        )
-        guard record.isValid,
-              try record.operationByteCount() <= IrohProtocolV1.maxOperationBytes else {
-            throw IrohProtocolError.invalidMessage("room genesis exceeds operation limits")
-        }
-        return try IrohStoredRecord(
-            record: record,
-            digest: try record.digest(),
-            canonicalData: try record.canonicalBytes()
-        )
     }
 
     @discardableResult
@@ -357,19 +346,15 @@ final class IrohRoomStore: @unchecked Sendable {
             throw IrohProtocolError.roomAlreadyActive
         }
         if let original {
-            guard original.roomSecret == secret, original.conflict == nil else {
+            guard original.roomSecret == secret else {
                 throw IrohProtocolError.immutableConflict
-            }
-            try Self.validateRecordSet(original.records)
-            if let genesis = original.genesis, !genesis.isValid {
-                throw IrohProtocolError.invalidMessage("retained room genesis is invalid")
             }
         }
         if let stored = try secretStore.load(roomID: roomID), stored != secret {
             throw IrohProtocolError.immutableConflict
         }
-        if state.activeRoomID == roomID, original?.genesis == nil {
-            throw IrohProtocolError.invalidMessage("active room has no valid genesis")
+        if state.activeRoomID == roomID, original?.hasSharedState != true {
+            throw IrohProtocolError.invalidMessage("active room has no shared state")
         }
     }
 
@@ -402,18 +387,43 @@ final class IrohRoomStore: @unchecked Sendable {
                 if preparation.installedSecret { try secretStore.delete(roomID: preparation.roomID) }
                 return
             }
-            let conflict = state.rooms[index].conflict
             try committingLocked {
-                if var original = preparation.original {
-                    original.conflict = conflict ?? original.conflict
+                if let original = preparation.original {
                     state.rooms[index] = original
-                } else if conflict == nil {
+                } else {
                     state.rooms.remove(at: index)
                 }
             }
-            if preparation.installedSecret, conflict == nil {
+            if preparation.installedSecret {
                 try secretStore.delete(roomID: preparation.roomID)
             }
+        }
+    }
+
+    /// A room this device is about to join. The open room is not one.
+    func joiningRoom(_ roomID: String) throws -> IrohRoomWorkspace {
+        try lock.withLock {
+            try ensureAvailableLocked()
+            guard state.activeRoomID != roomID, let index = roomIndexLocked(roomID) else {
+                throw IrohProtocolError.notFound
+            }
+            return state.rooms[index]
+        }
+    }
+
+    /// Stores the log that an exchange has completed. The peers stay as they
+    /// are, because the exchange has saved new ones meanwhile.
+    func finishJoin(_ joined: IrohRoomWorkspace) throws {
+        guard joined.roomLog != nil else {
+            throw IrohProtocolError.invalidMessage("joined room has no event log")
+        }
+        try changeRoom(joined.roomID) { room in
+            guard state.activeRoomID != room.roomID, room.roomSecret == joined.roomSecret else {
+                throw IrohProtocolError.immutableConflict
+            }
+            room.roomState = joined.roomState
+            room.startsFromSavedState = false
+            return .durable
         }
     }
 
@@ -424,56 +434,89 @@ final class IrohRoomStore: @unchecked Sendable {
         try lock.withLock {
             try ensureAvailableLocked()
             guard let index = roomIndexLocked(roomID),
-                  state.rooms[index].genesis?.isValid == true,
-                  state.rooms[index].conflict == nil else {
-                throw IrohProtocolError.invalidMessage("joined room has no valid genesis")
+                  state.rooms[index].hasSharedState else {
+                throw IrohProtocolError.invalidMessage("joined room has no shared state")
             }
             guard state.activeRoomID == nil || state.activeRoomID == roomID else {
                 throw IrohProtocolError.roomAlreadyActive
             }
             if state.activeRoomID == roomID { return state.rooms[index].roomState }
-            let projected = Self.inheritingAccountIdentity(
-                try IrohRoomProjection.project(state.rooms[index], at: self.now()),
+            var room = state.rooms[index]
+            let openedAt = self.now()
+            try room.startLog(core: SharedCore.bundled(), now: openedAt)
+            room.roomState = Self.inheritingAccountIdentity(
+                try room.projectedState(at: openedAt),
                 from: returnState
             )
+            room.roomState.hasExplicitPhaseSelection = false
+            room.roomState.settings.selectedPhase = Self.joinedSelectedPhase(for: room.roomState)
+            room.returnState = returnState
             return try committingLocked {
-                state.rooms[index].returnState = returnState
-                state.rooms[index].roomState = projected
+                state.rooms[index] = room
                 state.activeRoomID = roomID
-                return projected
+                return room.roomState
             }
+        }
+    }
+
+    static func joinedSelectedPhase(for state: PersistedTimerState) -> TimerPhase {
+        guard let timer = state.canonicalTimer else { return .focus }
+        switch timer.status {
+        case .running, .paused:
+            return timer.phase
+        case .completed:
+            if timer.phase.isBreak { return .focus }
+            return TimerSessionController.derivedNextPhase(
+                from: state.history,
+                on: timer.anchorAt
+            ) ?? .shortBreak
+        case .cancelled, .superseded:
+            return .focus
         }
     }
 
     func activateExistingRoom(roomID: String, returnState: PersistedTimerState) throws -> PersistedTimerState {
         try lock.withLock {
             try ensureAvailableLocked()
-            guard let index = roomIndexLocked(roomID), state.rooms[index].conflict == nil,
-                  state.rooms[index].genesis?.isValid == true else {
+            guard let index = roomIndexLocked(roomID), state.rooms[index].hasSharedState else {
                 throw IrohProtocolError.invalidMessage("room is unavailable or requires repair")
             }
             if state.activeRoomID == roomID { return state.rooms[index].roomState }
+            var room = state.rooms[index]
+            let openedAt = self.now()
+            try room.startLog(core: SharedCore.bundled(), now: openedAt)
+            room.roomState = try room.projectedState(at: openedAt)
+            room.returnState = returnState
             return try committingLocked {
-                state.rooms[index].returnState = returnState
+                state.rooms[index] = room
                 state.activeRoomID = roomID
-                let projected = try IrohRoomProjection.project(state.rooms[index], at: self.now())
-                state.rooms[index].roomState = projected
-                return projected
+                return room.roomState
             }
         }
     }
 
-    func discardUnconflictedInactiveRoom(roomID: String) throws {
+    /// The stored room can be open while the app shows this device's own
+    /// workspace, after a launch that could not read it. That workspace may
+    /// have changed since the room was opened.
+    func replaceActiveReturnState(with own: PersistedTimerState) throws {
         try lock.withLock {
             try ensureAvailableLocked()
-            guard state.activeRoomID != roomID else {
-                throw IrohProtocolError.invalidMessage("active room cannot be discarded")
-            }
-            guard let index = roomIndexLocked(roomID), state.rooms[index].conflict == nil,
-                  state.rooms[index].genesis == nil else { return }
-            try committingLocked { _ = state.rooms.remove(at: index) }
-            try secretStore.delete(roomID: roomID)
+            guard let roomID = state.activeRoomID, let index = roomIndexLocked(roomID) else { return }
+            try committingLocked { state.rooms[index].returnState = own }
         }
+    }
+
+    /// Done marks of legacy tasks that the open room does not have yet.
+    /// The capture that adds the tasks to the room records the marks in the same write.
+    var legacyDoneTasks: Set<UUID> {
+        get { lock.withLock { unrecordedLegacyDoneTasks } }
+        set { lock.withLock { unrecordedLegacyDoneTasks = newValue } }
+    }
+
+    /// Keeps the Done marks and the day plans of an open room of an older
+    /// version, whose state does not hold them, until its log starts.
+    func keepOlderRoomBoard(completions: [TaskCompletionEdit], plans: [TaskPlan]) {
+        lock.withLock { olderRoomBoard = (completions, plans) }
     }
 
     func captureLocalOperations(from stateToCapture: PersistedTimerState) throws -> PersistedTimerState {
@@ -483,10 +526,12 @@ final class IrohRoomStore: @unchecked Sendable {
                 throw IrohProtocolError.unavailable("No Iroh room is active.")
             }
             let workspace = try capturedWorkspaceLocked(from: stateToCapture, index: index)
-            return try committingLocked {
+            let captured = try committingLocked {
                 state.rooms[index] = workspace
                 return workspace.roomState
             }
+            unrecordedLegacyDoneTasks.subtract(captured.tasks.map(\.id))
+            return captured
         }
     }
 
@@ -498,136 +543,41 @@ final class IrohRoomStore: @unchecked Sendable {
             }
             let returnState = state.rooms[index].returnState
             let workspace = try capturedWorkspaceLocked(from: stateToCapture, index: index)
-            return try committingLocked {
+            try committingLocked {
                 state.rooms[index] = workspace
                 state.activeRoomID = nil
-                return returnState
             }
+            unrecordedLegacyDoneTasks.subtract(workspace.roomState.tasks.map(\.id))
+            return returnState
         }
     }
 
-    @discardableResult
-    func insertRemoteRecords(
-        _ records: [IrohOperationRecord],
-        roomID: String,
-        now: Date = .now
-    ) throws -> PersistedTimerState {
+    func captureTaskPlanEdits(_ edits: [TaskPlan]) throws {
+        guard !edits.isEmpty else { return }
+        _ = try recordInOpenRoom(EventLogRuntime.taskPlanActions(from: edits))
+    }
+
+    /// Records actions of this device in the log of the open room.
+    func recordInOpenRoom(_ actions: [(String?, [String: Any])]) throws -> PersistedTimerState {
         try lock.withLock {
             try ensureAvailableLocked()
-            guard !records.isEmpty,
-                  records.count <= IrohProtocolV1.maxOperationReferences,
-                  let index = roomIndexLocked(roomID) else {
-                throw IrohProtocolError.invalidMessage("operation batch is invalid")
+            guard let roomID = state.activeRoomID, let index = roomIndexLocked(roomID) else {
+                throw IrohProtocolError.unavailable("No Iroh room is active.")
             }
-            guard state.rooms[index].conflict == nil else { throw IrohProtocolError.immutableConflict }
-
-            let original = state.rooms[index]
-            let incoming = try storedRecords(from: records)
-            try validateUniqueReferences(incoming)
-            try detectImmutableConflict(incoming, original: original, index: index, at: now)
-            var staged = try insertingStored(incoming, into: original)
-            if staged.genesis != nil {
-                staged.roomState = try IrohRoomProjection.project(staged, at: self.now())
-            }
-            return try committingLocked {
-                state.rooms[index] = staged
-                return staged.roomState
-            }
+            return try recordLocked(actions, index: index)
         }
     }
 
-    func inventory(
-        roomID: String,
-        after: String?,
-        limit: Int
-    ) throws -> (entries: [IrohInventoryEntry], next: String?) {
-        try lock.withLock {
-            try ensureAvailableLocked()
-            guard (1...IrohProtocolV1.maxInventoryEntries).contains(limit),
-                  let room = state.rooms.first(where: { $0.roomID == roomID }) else {
-                throw IrohProtocolError.invalidMessage("inventory request is invalid")
-            }
-            let ordered = room.records.map {
-                IrohInventoryEntry(domain: $0.record.domain, id: $0.record.id, digest: $0.digest)
-            }.sorted(by: Self.inventoryPrecedes)
-            let start: Int
-            if let after {
-                guard let separator = after.firstIndex(of: "\0"),
-                      let domain = IrohDomain(rawValue: String(after[..<separator])) else {
-                    throw IrohProtocolError.invalidMessage("inventory cursor is invalid")
-                }
-                let id = String(after[after.index(after: separator)...])
-                let cursor = IrohInventoryReference(domain: domain, id: id)
-                start = ordered.firstIndex { entry in
-                    Self.referencePrecedes(cursor, entry.reference)
-                } ?? ordered.endIndex
-            } else {
-                start = ordered.startIndex
-            }
-            let end = min(ordered.endIndex, start + limit)
-            let page = Array(ordered[start..<end])
-            let next = end < ordered.endIndex ? page.last.map(Self.cursor) : nil
-            return (page, next)
+    private func recordLocked(_ actions: [(String?, [String: Any])], index: Int) throws -> PersistedTimerState {
+        var workspace = state.rooms[index]
+        try workspace.record(actions, core: SharedCore.bundled(), now: self.now())
+        let shown = try committingLocked {
+            state.rooms[index] = workspace
+            return workspace.roomState
         }
-    }
-
-    func operations(
-        roomID: String,
-        references: [IrohInventoryReference]
-    ) throws -> [IrohOperationRecord] {
-        try lock.withLock {
-            try ensureAvailableLocked()
-            guard !references.isEmpty,
-                  references.count <= IrohProtocolV1.maxOperationReferences,
-                  Set(references).count == references.count,
-                  let room = state.rooms.first(where: { $0.roomID == roomID }) else {
-                throw IrohProtocolError.invalidMessage("operation request is invalid")
-            }
-            let byReference = recordLookup(for: room.records)
-            let records = try references.map { reference in
-                guard let stored = byReference[reference] else { throw IrohProtocolError.notFound }
-                return stored.record
-            }
-            guard records.count == references.count else { throw IrohProtocolError.notFound }
-            return records
-        }
-    }
-
-    func missingReferences(
-        roomID: String,
-        remoteEntries: [IrohInventoryEntry]
-    ) throws -> [IrohInventoryReference] {
-        try lock.withLock {
-            try ensureAvailableLocked()
-            guard remoteEntries.count <= IrohProtocolV1.maxInventoryEntries,
-                  let room = state.rooms.first(where: { $0.roomID == roomID }) else {
-                throw IrohProtocolError.invalidMessage("inventory result is invalid")
-            }
-            let byReference = recordLookup(for: room.records)
-            var missing: [IrohInventoryReference] = []
-            for entry in remoteEntries {
-                if let local = byReference[entry.reference] {
-                    guard local.digest == entry.digest else {
-                        guard let index = roomIndexLocked(roomID) else {
-                            throw IrohProtocolError.immutableConflict
-                        }
-                        try committingLocked {
-                            state.rooms[index].conflict = IrohConflictEvidence(
-                                domain: entry.domain,
-                                id: entry.id,
-                                localDigest: local.digest,
-                                receivedDigest: entry.digest,
-                                detectedAt: .now
-                            )
-                        }
-                        throw IrohProtocolError.immutableConflict
-                    }
-                } else {
-                    missing.append(entry.reference)
-                }
-            }
-            return missing
-        }
+        // A newer choice replaces the saved mark of a legacy task.
+        unrecordedLegacyDoneTasks.subtract(EventLogRuntime.completedOrReopenedTaskIDs(in: actions))
+        return shown
     }
 
     private static let peerLastSeenPersistInterval: TimeInterval = 300
@@ -665,6 +615,50 @@ final class IrohRoomStore: @unchecked Sendable {
         }
     }
 
+    /// The open room. A room that is not open cannot take part in an exchange.
+    func openRoom(_ roomID: String) throws -> IrohRoomWorkspace {
+        try lock.withLock {
+            try ensureAvailableLocked()
+            guard let room = activeWorkspaceLocked, room.roomID == roomID else { throw IrohProtocolError.notFound }
+            return room
+        }
+    }
+
+    /// What a change to a room needs from storage.
+    enum RoomChange {
+        case unchanged
+        /// Kept until the next durable change. Losing it does no harm.
+        case inMemory
+        case durable
+    }
+
+    /// Changes the open room as one step, so no other change can slip in between.
+    func changeOpenRoom(
+        _ roomID: String,
+        _ change: (inout IrohRoomWorkspace) throws -> RoomChange
+    ) throws {
+        try changeRoom(roomID) { room in
+            guard state.activeRoomID == roomID else { throw IrohProtocolError.notFound }
+            return try change(&room)
+        }
+    }
+
+    func changeRoom(
+        _ roomID: String,
+        _ change: (inout IrohRoomWorkspace) throws -> RoomChange
+    ) throws {
+        try lock.withLock {
+            try ensureAvailableLocked()
+            guard let index = roomIndexLocked(roomID) else { throw IrohProtocolError.notFound }
+            var workspace = state.rooms[index]
+            switch try change(&workspace) {
+            case .unchanged: return
+            case .inMemory: state.rooms[index] = workspace
+            case .durable: try committingLocked { state.rooms[index] = workspace }
+            }
+        }
+    }
+
     func replaceActiveReturnState(_ returnState: PersistedTimerState) throws {
         try lock.withLock {
             try ensureAvailableLocked()
@@ -685,205 +679,22 @@ final class IrohRoomStore: @unchecked Sendable {
         }
     }
 
-    private func recordLookup(for records: [IrohStoredRecord]) -> [IrohInventoryReference: IrohStoredRecord] {
-        var lookup: [IrohInventoryReference: IrohStoredRecord] = [:]
-        lookup.reserveCapacity(records.count)
-        for stored in records {
-            lookup[IrohInventoryReference(domain: stored.record.domain, id: stored.record.id)] = stored
-        }
-        return lookup
-    }
-
-    private func inserting(
-        _ records: [IrohOperationRecord],
-        into original: IrohRoomWorkspace
-    ) throws -> IrohRoomWorkspace {
-        guard !records.isEmpty else { return original }
-        let prepared = try storedRecords(from: records)
-        return try insertingStored(prepared, into: original)
-    }
-
-    private struct RecordSetIndex {
-        var digestByReference: [IrohInventoryReference: String] = [:]
-        var hasGenesis = false
-        var sequences: [String: String] = [:]
-
-        init(records: [IrohStoredRecord], additionalCapacity: Int) {
-            digestByReference.reserveCapacity(records.count + additionalCapacity)
-            for stored in records {
-                let ref = IrohInventoryReference(domain: stored.record.domain, id: stored.record.id)
-                digestByReference[ref] = stored.digest
-                if stored.record.domain == .genesis && stored.record.id == "genesis" { hasGenesis = true }
-                if case .timer(let command) = stored.record.payload {
-                    sequences[stored.record.deviceId + "\0" + String(command.deviceSequence)] = command.id
-                }
-            }
-        }
-
-        mutating func accept(_ candidate: IrohStoredRecord) throws -> Bool {
-            let ref = IrohInventoryReference(domain: candidate.record.domain, id: candidate.record.id)
-            if let existingDigest = digestByReference[ref] {
-                guard existingDigest == candidate.digest else { throw IrohProtocolError.immutableConflict }
-                return false
-            }
-            if candidate.record.domain == .genesis && candidate.record.id == "genesis" {
-                guard !hasGenesis else { throw IrohProtocolError.invalidMessage("room operation set is invalid") }
-                hasGenesis = true
-            }
-            try registerSequence(for: candidate.record)
-            digestByReference[ref] = candidate.digest
-            return true
-        }
-
-        private mutating func registerSequence(for record: IrohOperationRecord) throws {
-            guard case .timer(let command) = record.payload else { return }
-            let key = record.deviceId + "\0" + String(command.deviceSequence)
-            if let existing = sequences[key], existing != command.id {
-                throw IrohProtocolError.invalidMessage("device sequence is reused")
-            }
-            sequences[key] = command.id
-        }
-    }
-
-    private func insertingStored(
-        _ incoming: [IrohStoredRecord],
-        into original: IrohRoomWorkspace
-    ) throws -> IrohRoomWorkspace {
-        guard !incoming.isEmpty else { return original }
-        var workspace = original
-        var index = RecordSetIndex(records: original.records, additionalCapacity: incoming.count)
-        for candidate in incoming where try index.accept(candidate) {
-            workspace.records.append(candidate)
-        }
-        return workspace
-    }
-
-    private func storedRecords(from records: [IrohOperationRecord]) throws -> [IrohStoredRecord] {
-        let decoder = JSONDecoder.api
-        return try records.map { record in
-            guard record.isValid else {
-                throw IrohProtocolError.invalidMessage("operation record failed validation")
-            }
-            let canonicalData = try record.canonicalBytes()
-            guard canonicalData.count <= IrohProtocolV1.maxOperationBytes else {
-                throw IrohProtocolError.invalidMessage("operation record failed validation")
-            }
-            return try IrohStoredRecord(
-                record: record,
-                digest: IrohOperationRecord.digest(of: canonicalData),
-                canonicalData: canonicalData,
-                decoder: decoder
-            )
-        }
-    }
-
-    private func validateUniqueReferences(_ records: [IrohStoredRecord]) throws {
-        var seen: Set<IrohInventoryReference> = []
-        seen.reserveCapacity(records.count)
-        for stored in records {
-            let ref = IrohInventoryReference(domain: stored.record.domain, id: stored.record.id)
-            guard seen.insert(ref).inserted else {
-                throw IrohProtocolError.invalidMessage("operation batch contains duplicate references")
-            }
-        }
-    }
-
-    private func detectImmutableConflict(
-        _ incoming: [IrohStoredRecord],
-        original: IrohRoomWorkspace,
-        index: Int,
-        at date: Date
-    ) throws {
-        let byReference = recordLookup(for: original.records)
-        for candidate in incoming {
-            let ref = IrohInventoryReference(domain: candidate.record.domain, id: candidate.record.id)
-            guard let existing = byReference[ref] else { continue }
-            guard existing.digest == candidate.digest else {
-                var conflicted = original
-                conflicted.conflict = IrohConflictEvidence(
-                    domain: candidate.record.domain,
-                    id: candidate.record.id,
-                    localDigest: existing.digest,
-                    receivedDigest: candidate.digest,
-                    detectedAt: date
-                )
-                try committingLocked { state.rooms[index] = conflicted }
-                throw IrohProtocolError.immutableConflict
-            }
-        }
-    }
-
-    private func pendingRecords(from timerState: PersistedTimerState) -> [IrohOperationRecord] {
-        var records = timerState.pendingCommands.map {
-            IrohOperationRecord(domain: .timer, deviceId: timerState.deviceId, payload: .timer($0))
-        }
-        records += timerState.pendingTaskOperations.map {
-            IrohOperationRecord(domain: .task, deviceId: timerState.deviceId, payload: .task($0))
-        }
-        records += timerState.pendingDurationOperations.map {
-            IrohOperationRecord(domain: .duration, deviceId: timerState.deviceId, payload: .duration($0))
-        }
-        records += timerState.pendingAutoStartOperations.map {
-            IrohOperationRecord(
-                domain: .autoStart,
-                deviceId: timerState.deviceId,
-                payload: .autoStart(IrohAutoStartOperation($0))
-            )
-        }
-        records += timerState.pendingSelectedTaskOperations.map {
-            IrohOperationRecord(
-                domain: .selectedTask,
-                deviceId: timerState.deviceId,
-                payload: .selectedTask(IrohSelectedTaskOperation($0))
-            )
-        }
-        return records
-    }
-
-    private func stateWithoutPendingOperations(
-        _ captured: PersistedTimerState,
-        published records: [IrohOperationRecord]
-    ) -> PersistedTimerState {
-        var state = captured
-        // Iroh publication makes ops possibly delivered to peers; retire
-        // neverSent claims before dropping queues so a later server sync
-        // never falsely claims neverSent for Iroh-published work.
-        state.retireNeverSentProof(
-            commands: records.filter { $0.domain == .timer }.map(\.id),
-            taskOperations: records.filter { $0.domain == .task }.map(\.id),
-            durationOperations: records.filter { $0.domain == .duration }.map(\.id),
-            autoStartOperations: records.filter { $0.domain == .autoStart }.map(\.id),
-            selectedTaskOperations: records.filter { $0.domain == .selectedTask }.map(\.id)
-        )
-        state.pendingCommands = []
-        state.legacyTimerDependencyUpgrade = false
-        state.legacyUnresolvedCommandIDs = []
-        state.pendingTimerDependencies = []
-        state.localCommandDates = [:]
-        state.pendingTaskOperations = []
-        state.pendingDurationOperations = []
-        state.pendingAutoStartOperations = []
-        state.pendingSelectedTaskOperations = []
-        state.provisionalBreaks = []
-        state.pruneNeverSentProofToPending()
-        return state
-    }
-
     private func capturedWorkspaceLocked(
         from stateToCapture: PersistedTimerState,
         index: Int
     ) throws -> IrohRoomWorkspace {
-        guard state.rooms[index].conflict == nil else { throw IrohProtocolError.immutableConflict }
-        let records = pendingRecords(from: stateToCapture)
-        let existingWorkspace = state.rooms[index]
-        try detectCapturedConflict(records, existing: existingWorkspace, index: index)
-        var workspace = existingWorkspace
-        workspace.roomState = stateWithoutPendingOperations(stateToCapture, published: records)
-        workspace = try inserting(records, into: workspace)
-        try validateCapturedMigration(workspace, existing: existingWorkspace)
-        if workspace.genesis != nil {
-            workspace.roomState = try IrohRoomProjection.project(workspace, at: self.now())
-        }
+        let existing = state.rooms[index]
+        var workspace = existing
+        // The launch could not start the log of a room of an older version.
+        try workspace.startLog(
+            completions: olderRoomBoard.completions, plans: olderRoomBoard.plans,
+            core: SharedCore.bundled(), now: self.now()
+        )
+        try workspace.recordPending(
+            from: stateToCapture, legacyDoneTasks: unrecordedLegacyDoneTasks,
+            core: SharedCore.bundled(), now: self.now()
+        )
+        try validateCapturedMigration(workspace, existing: existing)
         return workspace
     }
 
@@ -896,60 +707,6 @@ final class IrohRoomStore: @unchecked Sendable {
             throw IrohProtocolError.invalidMessage("committed legacy task migration cannot be replaced")
         }
         try workspace.roomState.irohLegacyTaskMigration?.validate(in: workspace)
-    }
-
-    private func detectCapturedConflict(
-        _ records: [IrohOperationRecord],
-        existing: IrohRoomWorkspace,
-        index: Int
-    ) throws {
-        guard !records.isEmpty else { return }
-        let byReference = recordLookup(for: existing.records)
-        for record in records {
-            let ref = IrohInventoryReference(domain: record.domain, id: record.id)
-            guard let stored = byReference[ref] else { continue }
-            let receivedDigest = try record.digest()
-            guard stored.digest == receivedDigest else {
-                let evidence = IrohConflictEvidence(
-                    domain: record.domain,
-                    id: record.id,
-                    localDigest: stored.digest,
-                    receivedDigest: receivedDigest,
-                    detectedAt: .now
-                )
-                try committingLocked { state.rooms[index].conflict = evidence }
-                throw IrohProtocolError.immutableConflict
-            }
-        }
-    }
-
-    static func validateRecordSet(_ records: [IrohStoredRecord]) throws {
-        let decoder = JSONDecoder.api
-        var genesisCount = 0
-        var seenReferences: Set<IrohInventoryReference> = []
-        seenReferences.reserveCapacity(records.count)
-        var sequences: [String: String] = [:]
-        for stored in records {
-            if stored.record.domain == .genesis && stored.record.id == "genesis" {
-                genesisCount += 1
-                if genesisCount > 1 { throw IrohProtocolError.invalidMessage("room operation set is invalid") }
-            }
-            guard stored.record.isValid,
-                  stored.canonicalData.count <= IrohProtocolV1.maxOperationBytes,
-                  IrohOperationRecord.digest(of: stored.canonicalData) == stored.digest,
-                  let decoded = try? decoder.decode(IrohOperationRecord.self, from: stored.canonicalData),
-                  decoded == stored.record,
-                  seenReferences.insert(IrohInventoryReference(domain: stored.record.domain, id: stored.record.id)).inserted else {
-                throw IrohProtocolError.invalidMessage("room operation set is invalid")
-            }
-            if case .timer(let command) = stored.record.payload {
-                let key = stored.record.deviceId + "\0" + String(command.deviceSequence)
-                if let existing = sequences[key], existing != command.id {
-                    throw IrohProtocolError.invalidMessage("device sequence is reused")
-                }
-                sequences[key] = command.id
-            }
-        }
     }
 
     private func ensureAvailableLocked() throws {
@@ -1049,9 +806,7 @@ final class IrohRoomStore: @unchecked Sendable {
         IrohRoomSnapshot(
             roomID: room.roomID,
             roomName: room.roomName,
-            peerCount: room.peers.count,
-            operationCount: room.records.count,
-            conflict: room.conflict
+            peerCount: room.peers.count
         )
     }
 
@@ -1069,10 +824,13 @@ final class IrohRoomStore: @unchecked Sendable {
         anonymous.bootstrapUser = nil
         anonymous.pendingBootstrapResolution = nil
         anonymous.projectionCheckpoint = nil
+        var roomState = makeRoomDeviceState(from: anonymous)
+        roomState.hasExplicitPhaseSelection = false
+        roomState.settings.selectedPhase = .focus
         return IrohRoomWorkspace(
             roomID: roomID, roomSecret: roomSecret, roomName: name,
-            returnState: anonymous, roomState: makeRoomDeviceState(from: anonymous),
-            peers: [], records: [], conflict: nil, createdAt: now
+            returnState: anonymous, roomState: roomState,
+            peers: [], createdAt: now
         )
     }
 
@@ -1115,37 +873,13 @@ final class IrohRoomStore: @unchecked Sendable {
         state.bootstrapUser = nil
         state.pendingBootstrapResolution = nil
         state.projectionCheckpoint = nil
+        state.eventLogState = nil
         // New room device state carries no server delivery claims: pending is
         // empty so proof prunes to empty and head resets for fresh HLC barriers.
         state.pruneNeverSentProofToPending()
         state.canonicalHeadWallMs = nil
         state.canonicalHeadCounter = nil
         return state
-    }
-
-    private static func cursor(_ entry: IrohInventoryEntry) -> String {
-        entry.domain.rawValue + "\0" + entry.id
-    }
-
-    private static func inventoryPrecedes(_ lhs: IrohInventoryEntry, _ rhs: IrohInventoryEntry) -> Bool {
-        referencePrecedes(lhs.reference, rhs.reference)
-    }
-
-    private static func referencePrecedes(
-        _ lhs: IrohInventoryReference,
-        _ rhs: IrohInventoryReference
-    ) -> Bool {
-        if lhs.domain != rhs.domain {
-            return IrohProtocolV1.utf8Precedes(lhs.domain.rawValue, rhs.domain.rawValue)
-        }
-        return IrohProtocolV1.utf8Precedes(lhs.id, rhs.id)
-    }
-
-    static func referencePrecedesForProtocol(
-        _ lhs: IrohInventoryReference,
-        _ rhs: IrohInventoryReference
-    ) -> Bool {
-        referencePrecedes(lhs, rhs)
     }
 
     static func resetDefaultStorage() throws {

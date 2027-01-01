@@ -44,31 +44,31 @@ struct IrohEndpointNetworkTests {
     /// relays. Which preset each case names is pinned by the source contract.
     @Test func n0OptionsKeepThePresetRelays() {
         let secret = Data(repeating: 5, count: 32)
-        let options = IrohEndpointNetwork.n0.endpointOptions(secretKey: secret, alpns: [IrohProtocolV1.alpn])
+        let options = IrohEndpointNetwork.n0.endpointOptions(secretKey: secret, alpns: [IrohReplicationService.logALPN])
         #expect(options.preset != nil)
         #expect(options.relayMode == nil)
         #expect(options.bindAddr == nil)
         #expect(options.secretKey == secret)
-        #expect(options.alpns == [IrohProtocolV1.alpn])
+        #expect(options.alpns == [IrohReplicationService.logALPN])
         #expect(options.protocols == nil)
     }
 
     @Test func directOnlyOptionsDisableRelays() throws {
         let secret = Data(repeating: 6, count: 32)
-        let options = IrohEndpointNetwork.directOnly.endpointOptions(secretKey: secret, alpns: [IrohProtocolV1.alpn])
+        let options = IrohEndpointNetwork.directOnly.endpointOptions(secretKey: secret, alpns: [IrohReplicationService.logALPN])
         let relayMode = try #require(options.relayMode)
         #expect(relayMode.relayMap().isEmpty())
         #expect(options.preset != nil)
         #expect(options.bindAddr == nil)
         #expect(options.secretKey == secret)
-        #expect(options.alpns == [IrohProtocolV1.alpn])
+        #expect(options.alpns == [IrohReplicationService.logALPN])
         #expect(options.protocols == nil)
     }
 
     @Test func directOnlyEndpointHasDirectAddressesAndNoRelay() async throws {
         let secret = SecretKey.generate().toBytes()
         let endpoint = try await Endpoint.bind(
-            options: IrohEndpointNetwork.directOnly.endpointOptions(secretKey: secret, alpns: [IrohProtocolV1.alpn])
+            options: IrohEndpointNetwork.directOnly.endpointOptions(secretKey: secret, alpns: [IrohReplicationService.logALPN])
         )
         let address = endpoint.addr()
         let hasRelay = address.relayUrl() != nil

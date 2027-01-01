@@ -38,6 +38,7 @@ struct MenuBarTimerStatus {
     let status: CanonicalTimer.Status?
     let remaining: TimeInterval
     let total: TimeInterval
+    var flowOvertime: TimeInterval? = nil
 
     var symbol: String {
         if status == .paused { return "pause.circle" }
@@ -45,7 +46,12 @@ struct MenuBarTimerStatus {
         return phase == .focus ? "timer" : "cup.and.saucer"
     }
 
-    var currentText: String { Self.clock(remaining, roundingUp: true) }
+    var currentText: String {
+        if let flowOvertime {
+            return FlowModePreference.overtimeText(flowOvertime)
+        }
+        return Self.clock(remaining, roundingUp: true)
+    }
     var totalText: String { Self.clock(total, roundingUp: false) }
 
     static func clock(_ interval: TimeInterval, roundingUp: Bool) -> String {
@@ -126,11 +132,15 @@ struct MenuBarTimerLabel: View {
             ? 0
             : Double(model.dayFocusTotals(for: date).timeSpentMs) / 1000
                 + (timer?.phase == .focus ? timer.map(model.elapsedForDisplay) ?? 0 : 0)
+        let flowOvertime: TimeInterval? = timer.flatMap {
+            model.isInFlowOvertime($0) ? model.overtimeForDisplay($0) : nil
+        }
         let status = MenuBarTimerStatus(
             phase: timer?.phase ?? model.selectedPhase,
             status: timer?.status,
             remaining: remaining,
-            total: total
+            total: total,
+            flowOvertime: flowOvertime
         )
         HStack {
             Image(systemName: status.symbol)
@@ -159,7 +169,15 @@ struct MenuBarTimerMenu: View {
 
     var body: some View {
         VStack(alignment: .leading) {
-            MenuBarTimerLiveLabel(model: model)
+            HStack {
+                MenuBarTimerLiveLabel(model: model)
+                    .font(.largeTitle.weight(.semibold))
+                    .foregroundStyle(PomodoroughTheme.signalText)
+                Spacer()
+                primaryAction
+                    .primaryActionButtonStyle()
+                    .disabled(!model.acceptsTimerMenuCommands)
+            }
             controls
         }
         .padding()
@@ -170,7 +188,11 @@ struct MenuBarTimerMenu: View {
     @ViewBuilder
     private var controls: some View {
         if let timer = model.activeTimer {
-            Text(timer.phase.title)
+            HStack {
+                Text(timer.phase.title)
+                Spacer()
+                if model.isTimerActive { finishButton }
+            }
         } else {
             Picker("Phase", selection: Binding(
                 get: { model.selectedPhase },
@@ -179,42 +201,51 @@ struct MenuBarTimerMenu: View {
                 ForEach(TimerPhase.allCases) { phase in Text(phase.title).tag(phase) }
             }
             .disabled(!model.acceptsTimerMenuCommands)
+            .pickerStyle(.segmented)
+            .labelsHidden()
         }
         if let timer = model.activeTimer,
            let task = model.displayTask(for: timer) {
             Text(verbatim: task.title)
         }
-        Group {
-            if model.canonicalTimer?.status == .running {
-                Button("Pause timer", systemImage: "pause.fill") { model.pause() }
-                    .keyboardShortcut(TimerMenuAction.pause.shortcut)
-            } else if model.canonicalTimer?.status == .paused {
-                Button("Resume timer", systemImage: "play.fill") { model.resume() }
-                    .keyboardShortcut(TimerMenuAction.resume.shortcut)
-            } else {
-                Button("Start \(model.selectedPhase.title.lowercased())", systemImage: "play.fill") { _ = model.start() }
-                    .keyboardShortcut(TimerMenuAction.start.shortcut)
-            }
-            if model.isTimerActive {
-                Button("Finish timer", systemImage: "flag.fill") { model.finish() }
-                    .keyboardShortcut(TimerMenuAction.finish.shortcut)
-            }
-            if model.hasActiveCompletionAlert {
-                Button("Stop sound", systemImage: "speaker.slash", action: model.stopSound)
-            }
+        if model.hasActiveCompletionAlert {
+            Button("Stop sound", systemImage: "speaker.slash", action: model.stopSound)
+                .disabled(!model.acceptsTimerMenuCommands)
         }
-        .disabled(!model.acceptsTimerMenuCommands)
         Divider()
         MenuBarTaskSearch(model: model)
         Divider()
         MenuBarTimerPicker()
-        Divider()
-        Button("Open Pomodorough") {
-            openWindow(id: "main")
-            NSApp.activate(ignoringOtherApps: true)
+        HStack {
+            Button("Open Pomodorough") {
+                openWindow(id: "main")
+                NSApp.activate(ignoringOtherApps: true)
+            }
+            Spacer()
+            Button("Quit Pomodorough") { NSApp.terminate(nil) }
+                .keyboardShortcut("q")
         }
-        Button("Quit Pomodorough") { NSApp.terminate(nil) }
-            .keyboardShortcut("q")
+        .buttonStyle(.link)
+    }
+
+    private var finishButton: some View {
+        Button("Finish timer", systemImage: "flag.fill") { model.finish() }
+            .keyboardShortcut(TimerMenuAction.finish.shortcut)
+            .disabled(!model.acceptsTimerMenuCommands)
+    }
+
+    @ViewBuilder
+    private var primaryAction: some View {
+        if model.canonicalTimer?.status == .running {
+            Button("Pause timer", systemImage: "pause.fill") { model.pause() }
+                .keyboardShortcut(TimerMenuAction.pause.shortcut)
+        } else if model.canonicalTimer?.status == .paused {
+            Button("Resume timer", systemImage: "play.fill") { model.resume() }
+                .keyboardShortcut(TimerMenuAction.resume.shortcut)
+        } else {
+            Button("Start \(model.selectedPhase.title.lowercased())", systemImage: "play.fill") { _ = model.start() }
+                .keyboardShortcut(TimerMenuAction.start.shortcut)
+        }
     }
 }
 #endif

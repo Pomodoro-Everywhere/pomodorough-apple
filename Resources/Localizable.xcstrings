@@ -11,6 +11,36 @@
         }
       }
     },
+    "%@ %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ %@"
+          }
+        }
+      }
+    },
+    "%@ %lld min": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ %lld min"
+          }
+        }
+      }
+    },
+    "%@ %lld min, %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ %lld min, %@"
+          }
+        }
+      }
+    },
     "%@ arrivals": {
       "localizations": {
         "en": {
@@ -149,6 +179,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ · Σ %@"
+          }
+        }
+      }
+    },
+    "%@ – %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ – %@"
           }
         }
       }
@@ -457,6 +497,28 @@
         }
       }
     },
+    "%lld done": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld done"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld done"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld finished pomodoros": {
       "localizations": {
         "en": {
@@ -598,6 +660,38 @@
         }
       }
     },
+    "%lld of %lld sessions": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld of %2$lld %#@sessions@"
+          },
+          "substitutions": {
+            "sessions": {
+              "argNum": 2,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "session"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "sessions"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld of %lld · %@": {
       "localizations": {
         "en": {
@@ -690,28 +784,6 @@
                 "stringUnit": {
                   "state": "translated",
                   "value": "%lld queued"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "%lld records": {
-      "localizations": {
-        "en": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld record"
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld records"
                 }
               }
             }
@@ -896,6 +968,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Account"
+          }
+        }
+      }
+    },
+    "Account & notifications": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Account & notifications"
           }
         }
       }
@@ -1091,6 +1173,16 @@
         }
       }
     },
+    "Add to today: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add to today: %@"
+          }
+        }
+      }
+    },
     "Allow notifications or alarms in Settings to receive timer alerts when Pomodorough is not open.": {
       "localizations": {
         "en": {
@@ -1107,6 +1199,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Allow timer alerts"
+          }
+        }
+      }
+    },
+    "Appearance": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Appearance"
           }
         }
       }
@@ -1190,6 +1292,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Auto-start breaks"
+          }
+        }
+      }
+    },
+    "Back to it?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Back to it?"
           }
         }
       }
@@ -1360,6 +1472,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Checkmarks waiting. Retry sync."
+          }
+        }
+      }
+    },
+    "Choose a task": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a task"
           }
         }
       }
@@ -1597,6 +1719,16 @@
         }
       }
     },
+    "Continue": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continue"
+          }
+        }
+      }
+    },
     "Continue %@": {
       "localizations": {
         "en": {
@@ -1688,6 +1820,26 @@
         }
       }
     },
+    "Could not read that command.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not read that command."
+          }
+        }
+      }
+    },
+    "Could not start right now.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not start right now."
+          }
+        }
+      }
+    },
     "Couldn’t apply all durations. Check timer settings and try again.": {
       "localizations": {
         "en": {
@@ -1714,6 +1866,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Couldn’t read presets. Saving a new preset will replace them."
+          }
+        }
+      }
+    },
+    "Couldn’t save day plan.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t save day plan."
           }
         }
       }
@@ -1808,16 +1970,6 @@
         }
       }
     },
-    "Create replacement room": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Create replacement room"
-          }
-        }
-      }
-    },
     "Creating room": {
       "localizations": {
         "en": {
@@ -1838,12 +1990,42 @@
         }
       }
     },
+    "Dark": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dark"
+          }
+        }
+      }
+    },
     "Day": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Day"
+          }
+        }
+      }
+    },
+    "Day plan saved on this device": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Day plan saved on this device"
+          }
+        }
+      }
+    },
+    "Day plan waiting. Retry sync.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Day plan waiting. Retry sync."
           }
         }
       }
@@ -1944,6 +2126,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dismiss summary"
+          }
+        }
+      }
+    },
+    "Do today": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Do today"
           }
         }
       }
@@ -2079,6 +2271,28 @@
         }
       }
     },
+    "Estimated sessions: %lld": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Estimated session: %lld"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Estimated sessions: %lld"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "Exchanging changes": {
       "localizations": {
         "en": {
@@ -2149,6 +2363,16 @@
         }
       }
     },
+    "Finish or pause the running timer first": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finish or pause the running timer first"
+          }
+        }
+      }
+    },
     "Finish this timer?": {
       "localizations": {
         "en": {
@@ -2195,6 +2419,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Finishes deleting the task"
+          }
+        }
+      }
+    },
+    "Flat land — no completed focus in this span.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Flat land — no completed focus in this span."
+          }
+        }
+      }
+    },
+    "Flow": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Flow"
+          }
+        }
+      }
+    },
+    "Flow, %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Flow, %@"
           }
         }
       }
@@ -2420,16 +2674,6 @@
         }
       }
     },
-    "Immutable-ID conflict. Iroh sync is stopped; rotate to a new room to repair.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Immutable-ID conflict. Iroh sync is stopped; rotate to a new room to repair."
-          }
-        }
-      }
-    },
     "In sync": {
       "localizations": {
         "en": {
@@ -2456,6 +2700,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Invalid room invite: %@"
+          }
+        }
+      }
+    },
+    "Invalid room invite: it is from an older app version": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invalid room invite: it is from an older app version"
           }
         }
       }
@@ -2520,6 +2774,16 @@
         }
       }
     },
+    "Iroh: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Iroh: %@"
+          }
+        }
+      }
+    },
     "Join an Iroh room": {
       "localizations": {
         "en": {
@@ -2560,12 +2824,12 @@
         }
       }
     },
-    "Joining saves your current workspace, downloads the room's fixed genesis and operations, then switches views. Leaving restores your previous workspace unchanged.": {
+    "Joining saves your current workspace, downloads the room's tasks and sessions, then switches views. Leaving restores your previous workspace unchanged.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Joining saves your current workspace, downloads the room's fixed genesis and operations, then switches views. Leaving restores your previous workspace unchanged."
+            "value": "Joining saves your current workspace, downloads the room's tasks and sessions, then switches views. Leaving restores your previous workspace unchanged."
           }
         }
       }
@@ -2620,6 +2884,26 @@
         }
       }
     },
+    "Keep counting after zero": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep counting after zero"
+          }
+        }
+      }
+    },
+    "Keep data on this device": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep data on this device"
+          }
+        }
+      }
+    },
     "Keeping local history requires a server update. Your saved choice and local data remain on this device.": {
       "localizations": {
         "en": {
@@ -2646,6 +2930,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Keychain %@ failed (OSStatus %d): %@"
+          }
+        }
+      }
+    },
+    "Last sync": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last sync"
+          }
+        }
+      }
+    },
+    "Later": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Later"
           }
         }
       }
@@ -2686,6 +2990,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Less than 1 minute remaining"
+          }
+        }
+      }
+    },
+    "Light": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Light"
           }
         }
       }
@@ -2820,6 +3134,16 @@
         }
       }
     },
+    "Month": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Month"
+          }
+        }
+      }
+    },
     "More actions, %@": {
       "localizations": {
         "en": {
@@ -2846,6 +3170,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Most time spent"
+          }
+        }
+      }
+    },
+    "Mountains": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mountains"
+          }
+        }
+      }
+    },
+    "Move down": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move down"
+          }
+        }
+      }
+    },
+    "Move up": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move up"
           }
         }
       }
@@ -2900,6 +3254,16 @@
         }
       }
     },
+    "Navigate between Today, Mountains, and Settings": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Navigate between Today, Mountains, and Settings"
+          }
+        }
+      }
+    },
     "Network": {
       "localizations": {
         "en": {
@@ -2920,12 +3284,32 @@
         }
       }
     },
+    "Never": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Never"
+          }
+        }
+      }
+    },
     "New task": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "New task"
+          }
+        }
+      }
+    },
+    "Next %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Next %@"
           }
         }
       }
@@ -2947,6 +3331,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Next focus: %@"
+          }
+        }
+      }
+    },
+    "Next: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Next: %@"
+          }
+        }
+      }
+    },
+    "No active timer": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No active timer"
           }
         }
       }
@@ -3091,6 +3495,26 @@
         }
       }
     },
+    "Nothing to start.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing to start."
+          }
+        }
+      }
+    },
+    "Now": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Now"
+          }
+        }
+      }
+    },
     "Now: %@": {
       "localizations": {
         "en": {
@@ -3212,6 +3636,16 @@
         }
       }
     },
+    "Open %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open %@"
+          }
+        }
+      }
+    },
     "Open Pomodorough": {
       "localizations": {
         "en": {
@@ -3303,6 +3737,16 @@
         }
       }
     },
+    "Opens Mountains": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opens Mountains"
+          }
+        }
+      }
+    },
     "Opens cloud synchronization and Iroh room controls.": {
       "localizations": {
         "en": {
@@ -3363,12 +3807,12 @@
         }
       }
     },
-    "Paste complete invite beginning with pomodorough1 dot": {
+    "Paste complete invite beginning with pomodorough3 dot": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Paste complete invite beginning with pomodorough1 dot"
+            "value": "Paste complete invite beginning with pomodorough3 dot"
           }
         }
       }
@@ -3443,12 +3887,12 @@
         }
       }
     },
-    "Peers may see each other's IP addresses. Relays keep content encrypted but can observe endpoint IDs, addresses, timing, and traffic volume. Anyone with an invite has full room access; v1 has no member revocation.": {
+    "Peers may see each other's IP addresses. Relays keep content encrypted but can observe endpoint IDs, addresses, timing, and traffic volume. Anyone with an invite has full room access; rooms have no member revocation.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Peers may see each other's IP addresses. Relays keep content encrypted but can observe endpoint IDs, addresses, timing, and traffic volume. Anyone with an invite has full room access; v1 has no member revocation."
+            "value": "Peers may see each other's IP addresses. Relays keep content encrypted but can observe endpoint IDs, addresses, timing, and traffic volume. Anyone with an invite has full room access; rooms have no member revocation."
           }
         }
       }
@@ -3493,6 +3937,16 @@
         }
       }
     },
+    "Planned time reached. Still counting.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Planned time reached. Still counting."
+          }
+        }
+      }
+    },
     "Pomodoro progress": {
       "localizations": {
         "en": {
@@ -3529,6 +3983,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Pomodorough Timer"
+          }
+        }
+      }
+    },
+    "Pomodorough is not ready yet.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pomodorough is not ready yet."
           }
         }
       }
@@ -3583,6 +4047,16 @@
         }
       }
     },
+    "Previous %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Previous %@"
+          }
+        }
+      }
+    },
     "Privacy and account": {
       "localizations": {
         "en": {
@@ -3599,6 +4073,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Privacy policy"
+          }
+        }
+      }
+    },
+    "Quarter": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quarter"
           }
         }
       }
@@ -3639,6 +4123,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "ROOM INVITE"
+          }
+        }
+      }
+    },
+    "Range": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Range"
           }
         }
       }
@@ -3773,16 +4267,6 @@
         }
       }
     },
-    "Repair required": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Repair required"
-          }
-        }
-      }
-    },
     "Repeat focus": {
       "localizations": {
         "en": {
@@ -3809,16 +4293,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Replace this device's timer, history, tasks, settings, and queued changes with account data."
-          }
-        }
-      }
-    },
-    "Replacement room name (optional)": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Replacement room name (optional)"
           }
         }
       }
@@ -4013,16 +4487,6 @@
         }
       }
     },
-    "Room repair needed": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Room repair needed"
-          }
-        }
-      }
-    },
     "Room secret cleanup failed: %@": {
       "localizations": {
         "en": {
@@ -4033,12 +4497,12 @@
         }
       }
     },
-    "Rotating room": {
+    "Run typed command": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Rotating room"
+            "value": "Run typed command"
           }
         }
       }
@@ -4193,6 +4657,28 @@
         }
       }
     },
+    "Server rejected %lld queued changes.": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Server rejected %lld queued change."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Server rejected %lld queued changes."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "Server resolved a duration change.": {
       "localizations": {
         "en": {
@@ -4263,6 +4749,26 @@
         }
       }
     },
+    "Sessions saved only on this device can't move to your account. Every choice above removes them from this device.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sessions saved only on this device can't move to your account. Every choice above removes them from this device."
+          }
+        }
+      }
+    },
+    "Sessions saved only on this device will be removed.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sessions saved only on this device will be removed."
+          }
+        }
+      }
+    },
     "Set as focus task": {
       "localizations": {
         "en": {
@@ -4289,6 +4795,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Settings, Pattern"
+          }
+        }
+      }
+    },
+    "Settings, needs attention": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Settings, needs attention"
           }
         }
       }
@@ -4459,6 +4975,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Short break next"
+          }
+        }
+      }
+    },
+    "Show as clock": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show as clock"
+          }
+        }
+      }
+    },
+    "Show earlier (%lld)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show earlier (%lld)"
+          }
+        }
+      }
+    },
+    "Show fewer": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show fewer"
           }
         }
       }
@@ -4684,12 +5230,32 @@
         }
       }
     },
+    "Started": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Started"
+          }
+        }
+      }
+    },
     "Starts the break after the current focus automatically. Short after focus. Long every fourth completed focus.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Starts the break after the current focus automatically. Short after focus. Long every fourth completed focus."
+          }
+        }
+      }
+    },
+    "Stop for now": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop for now"
           }
         }
       }
@@ -4740,6 +5306,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Switch current session"
+          }
+        }
+      }
+    },
+    "Switch task": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switch task"
           }
         }
       }
@@ -4804,6 +5380,16 @@
         }
       }
     },
+    "Sync & rooms": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sync & rooms"
+          }
+        }
+      }
+    },
     "Sync is already running.": {
       "localizations": {
         "en": {
@@ -4830,6 +5416,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sync needs attention"
+          }
+        }
+      }
+    },
+    "Sync needs attention. %@. %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sync needs attention. %1$@. %2$@"
           }
         }
       }
@@ -4986,6 +5582,16 @@
         }
       }
     },
+    "System": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "System"
+          }
+        }
+      }
+    },
     "TASK": {
       "localizations": {
         "en": {
@@ -5056,6 +5662,16 @@
         }
       }
     },
+    "Task name is too long": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Task name is too long"
+          }
+        }
+      }
+    },
     "Task title": {
       "localizations": {
         "en": {
@@ -5116,6 +5732,16 @@
         }
       }
     },
+    "The sign-in took too long or was refused. Sign in again.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The sign-in took too long or was refused. Sign in again."
+          }
+        }
+      }
+    },
     "The task was not deleted. Changes are paused right now.": {
       "localizations": {
         "en": {
@@ -5153,6 +5779,16 @@
           "stringUnit": {
             "state": "new",
             "value": "This device has %1$@ completed entries. Your account has %2$@. Timers, tasks, or settings may also differ."
+          }
+        }
+      }
+    },
+    "This device is": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This device is"
           }
         }
       }
@@ -5382,6 +6018,16 @@
         }
       }
     },
+    "Today's mountains": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Today's mountains"
+          }
+        }
+      }
+    },
     "Total Pomodoro time": {
       "localizations": {
         "en": {
@@ -5402,12 +6048,72 @@
         }
       }
     },
+    "Turns off cloud sync and keeps this device's data": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turns off cloud sync and keeps this device's data"
+          }
+        }
+      }
+    },
     "Type DELETE": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Type DELETE"
+          }
+        }
+      }
+    },
+    "Type a task name": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Type a task name"
+          }
+        }
+      }
+    },
+    "Type above or drag a task here to plan today.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Type above or drag a task here to plan today."
+          }
+        }
+      }
+    },
+    "Type to start": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Type to start"
+          }
+        }
+      }
+    },
+    "Type to start or drag a task here to plan your day.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Type to start or drag a task here to plan your day."
+          }
+        }
+      }
+    },
+    "Type to start, for example 50 taxes": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Type to start, for example 50 taxes"
           }
         }
       }
@@ -5592,6 +6298,16 @@
         }
       }
     },
+    "Waiting to sync": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waiting to sync"
+          }
+        }
+      }
+    },
     "Watch Finish not applied.": {
       "localizations": {
         "en": {
@@ -5628,6 +6344,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Watch Start not applied."
+          }
+        }
+      }
+    },
+    "Week": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Week"
           }
         }
       }
@@ -5672,12 +6398,42 @@
         }
       }
     },
+    "Year": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Year"
+          }
+        }
+      }
+    },
     "You appear offline. Reconnect, then retry.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "You appear offline. Reconnect, then retry."
+          }
+        }
+      }
+    },
+    "You are signed in, but cloud sync is off. Choose Pomodorough Cloud in Sync & rooms to sync.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You are signed in, but cloud sync is off. Choose Pomodorough Cloud in Sync & rooms to sync."
+          }
+        }
+      }
+    },
+    "You are signed in, but cloud sync is off. Choose this line to sync.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You are signed in, but cloud sync is off. Choose this line to sync."
           }
         }
       }
@@ -5772,12 +6528,72 @@
         }
       }
     },
+    "break.suggestion.drink": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drink some water."
+          }
+        }
+      }
+    },
+    "break.suggestion.look-far": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Look at something far away."
+          }
+        }
+      }
+    },
+    "break.suggestion.stand": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stand up. Stretch."
+          }
+        }
+      }
+    },
     "core=%arg": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "core=%arg"
+          }
+        }
+      }
+    },
+    "device.role.dial": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A clock"
+          }
+        }
+      }
+    },
+    "device.role.full": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Everything"
+          }
+        }
+      }
+    },
+    "device.role.remote": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A remote"
           }
         }
       }
@@ -5978,6 +6794,16 @@
         }
       }
     },
+    "iroh-error.outdated-invite": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This invite comes from an older version of Pomodorough. Update the other device, then ask for a new invite."
+          }
+        }
+      }
+    },
     "iroh-error.room-already-active": {
       "localizations": {
         "en": {
@@ -6038,12 +6864,12 @@
         }
       }
     },
-    "pomodorough1.…": {
+    "pomodorough3.…": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "pomodorough1.…"
+            "value": "pomodorough3.…"
           }
         }
       }
@@ -6088,6 +6914,76 @@
         }
       }
     },
+    "sync.attention.account-choice": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose which history this device keeps."
+          }
+        }
+      }
+    },
+    "sync.attention.action.choose": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose"
+          }
+        }
+      }
+    },
+    "sync.attention.action.details": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Details"
+          }
+        }
+      }
+    },
+    "sync.attention.action.sign-in": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign in"
+          }
+        }
+      }
+    },
+    "sync.attention.long-wait": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some changes have waited more than a day to sync."
+          }
+        }
+      }
+    },
+    "sync.attention.sign-in-expired": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your sign-in expired. Sign in again to keep syncing."
+          }
+        }
+      }
+    },
+    "sync.attention.storage-failed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This device could not save your data."
+          }
+        }
+      }
+    },
     "task-deletion.delete-now": {
       "localizations": {
         "en": {
@@ -6124,6 +7020,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$02lld:%2$02lld"
+          }
+        }
+      }
+    },
+    "timer.time.overtime": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+%1$02lld:%2$02lld"
           }
         }
       }

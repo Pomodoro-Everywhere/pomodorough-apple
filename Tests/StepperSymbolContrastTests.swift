@@ -57,7 +57,7 @@ struct StepperSymbolContrastTests {
         #expect(abs(ratio(
             symbol: PomodoroughTheme.stepperSymbolSRGB(for: .light),
             fill: fill
-        ) - 5.97401) < 0.01)
+        ) - 4.68975) < 0.01)
     }
 
     @Test func stepperFallsBackToSecondaryLabelOnLowContrastFill() {

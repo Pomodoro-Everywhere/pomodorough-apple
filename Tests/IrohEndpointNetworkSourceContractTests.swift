@@ -368,7 +368,7 @@ struct IrohEndpointNetworkSourceContractTests {
         ])
         #expect(bindCalls.keys.sorted() == ["IrohReplicationService.swift"])
         #expect(bindCalls["IrohReplicationService.swift"]?.map(\.arguments) == [
-            ["options:network.endpointOptions(secretKey:secret,alpns:[IrohProtocolV1.alpn])"],
+            ["options:network.endpointOptions(secretKey:secret,alpns:[Self.logALPN])"],
         ])
     }
 

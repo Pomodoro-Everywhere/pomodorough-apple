@@ -242,79 +242,6 @@ struct HistoryElapsedTests {
     }
 }
 
-@Suite("Iroh history elapsed codec", .serialized)
-struct IrohHistoryElapsedCodecTests {
-    @Test func genesisHistoryRoundTripsElapsed() throws {
-        var row = try ElapsedJSON.row(id: "history-genesis0001", status: "completed", at: Date(timeIntervalSince1970: 1_780_000_000))
-        row["elapsedMs"] = 420_000
-        let message = try IrohElapsedMessage.operationsResult(historyRow: row)
-
-        let decoded = try IrohRPCMessageCodec.decode(message)
-        guard case .operationsResult(let result) = decoded else {
-            Issue.record("expected an operations result")
-            return
-        }
-        let record = try #require(result.records.first)
-        guard case .genesis(let genesis) = record.payload else {
-            Issue.record("expected a genesis record")
-            return
-        }
-        let encoded = try #require(JSONSerialization.jsonObject(with: JSONEncoder.api.encode(record)) as? [String: Any])
-        let operation = try #require(encoded["operation"] as? [String: Any])
-        let history = try #require(operation["history"] as? [[String: Any]])
-        #expect(genesis.history.count == 1)
-        #expect(history.first.flatMap(ElapsedJSON.elapsed) == 420_000)
-    }
-
-    @Test func genesisHistoryWithoutElapsedStillDecodes() throws {
-        let row = try ElapsedJSON.row(id: "history-genesis0002", status: "completed", at: Date(timeIntervalSince1970: 1_780_000_000))
-        let message = try IrohElapsedMessage.operationsResult(historyRow: row)
-        let decoded = try IrohRPCMessageCodec.decode(message)
-        guard case .operationsResult(let result) = decoded else {
-            Issue.record("expected an operations result")
-            return
-        }
-        let record = try #require(result.records.first)
-        guard case .genesis(let genesis) = record.payload else {
-            Issue.record("expected a genesis record")
-            return
-        }
-        #expect(genesis.history.count == 1)
-        #expect(genesis.history.first?.id == "history-genesis0002")
-        #expect(genesis.history.first?.elapsedMs == nil)
-        let encoded = try #require(JSONSerialization.jsonObject(with: JSONEncoder.api.encode(record)) as? [String: Any])
-        let history = try #require((encoded["operation"] as? [String: Any])?["history"] as? [[String: Any]])
-        #expect(history.first?.keys.contains("elapsedMs") == false)
-    }
-
-    /// The range check of `IrohSnapshotValidation` (not the field allow-list)
-    /// rejects the record, so the message names the record set.
-    @Test(arguments: ["completed", "cancelled", "superseded"], [Int64(-1), Int64(1_500_001)])
-    func genesisHistoryElapsedOutsideZeroToPlanFailsClosed(status: String, elapsed: Int64) throws {
-        var row = try ElapsedJSON.row(id: "history-genesis0003", status: status, at: Date(timeIntervalSince1970: 1_780_000_000))
-        row["elapsedMs"] = elapsed
-        let message = try IrohElapsedMessage.operationsResult(historyRow: row)
-        #expect(IrohElapsedMessage.rejection(of: message) == "operation records are invalid")
-        row["elapsedMs"] = 1_500_000
-        #expect(IrohElapsedMessage.rejection(of: try IrohElapsedMessage.operationsResult(historyRow: row)) == nil)
-    }
-
-    @Test(arguments: ElapsedJSON.malformedValues)
-    func genesisHistoryMalformedElapsedFailsClosed(value: ElapsedJSON.Malformed) throws {
-        var row = try ElapsedJSON.row(id: "history-genesis0005", status: "completed", at: Date(timeIntervalSince1970: 1_780_000_000))
-        row["elapsedMs"] = value.json
-        let message = try IrohElapsedMessage.operationsResult(historyRow: row)
-        #expect(throws: (any Error).self) { try IrohRPCMessageCodec.decode(message) }
-    }
-
-    @Test func genesisHistoryExplicitNullElapsedFailsClosed() throws {
-        var row = try ElapsedJSON.row(id: "history-genesis0004", status: "completed", at: Date(timeIntervalSince1970: 1_780_000_000))
-        row["elapsedMs"] = NSNull()
-        let message = try IrohElapsedMessage.operationsResult(historyRow: row)
-        #expect(throws: IrohProtocolError.self) { try IrohRPCMessageCodec.decode(message) }
-    }
-}
-
 enum ElapsedJSON {
     /// A JSON value that is not a whole number of milliseconds.
     struct Malformed: Sendable, CustomTestStringConvertible {
@@ -373,46 +300,6 @@ enum ElapsedJSON {
     static func roundTrip(_ row: [String: Any]) throws -> [String: Any] {
         let data = try JSONEncoder.api.encode(decodeItem(row))
         return try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
-    }
-}
-
-private enum IrohElapsedMessage {
-    /// An `operationsResult` frame body whose one genesis record carries `row`.
-    static func operationsResult(historyRow row: [String: Any]) throws -> Data {
-        let record = IrohOperationRecord(
-            domain: .genesis,
-            deviceId: "device-elapsed0001",
-            payload: .genesis(IrohGenesis(
-                canonicalTimer: nil, history: [], tasks: [], durationsMs: .defaults,
-                autoStartBreaks: false, hlcWallMs: 0, hlcCounter: 0
-            ))
-        )
-        var recordObject = try #require(
-            JSONSerialization.jsonObject(with: JSONEncoder.api.encode(record)) as? [String: Any]
-        )
-        var operation = try #require(recordObject["operation"] as? [String: Any])
-        operation["history"] = [row]
-        recordObject["operation"] = operation
-        let message: [String: Any] = [
-            "protocolVersion": 1,
-            "roomId": try IrohProtocolV1.roomID(for: Data(0...31)),
-            "requestId": try IrohProtocolV1.makeRequestID(at: Date(timeIntervalSince1970: 1_000)),
-            "kind": "operationsResult",
-            "records": [recordObject]
-        ]
-        return try JSONSerialization.data(withJSONObject: message)
-    }
-
-    /// The `invalidMessage` text a decode fails with, or nil if it decodes.
-    static func rejection(of message: Data) -> String? {
-        do {
-            _ = try IrohRPCMessageCodec.decode(message)
-            return nil
-        } catch IrohProtocolError.invalidMessage(let text) {
-            return text
-        } catch {
-            return "unexpected \(error)"
-        }
     }
 }
 
@@ -511,9 +398,9 @@ private struct ElapsedModelFixture {
         _ = try roomStore.createRoom(
             roomID: IrohProtocolV1.roomID(for: secret), roomSecret: secret, name: nil,
             returnState: state,
-            genesis: IrohGenesis(
+            seed: RoomLogSeed(
                 canonicalTimer: timer, history: [], tasks: [], durationsMs: .defaults,
-                autoStartBreaks: false, hlcWallMs: 0, hlcCounter: 0
+                autoStartBreaks: false
             ), now: clock.anchor
         )
         defaults.set(ReplicationMode.iroh.rawValue, forKey: "replication-mode-v1")

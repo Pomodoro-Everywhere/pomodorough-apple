@@ -7,13 +7,13 @@ import Testing
 /// profile and must not run on a developer Mac.
 @MainActor
 struct MacOSSectionCommandTests {
-    @Test func sectionsFollowTheToolbarOrderAndIncludePattern() {
-        #expect(MacOSSectionCommands.sections == [.timer, .tasks, .pattern, .history, .network])
+    @Test func sectionsFollowTheToolbarOrderAndIncludeSettings() {
+        #expect(MacOSSectionCommands.sections == [.today, .mountains, .settings])
     }
 
     @Test func sectionsUseCommandAndTheirPosition() {
         let expected: [(MainTab, Character)] = [
-            (.timer, "1"), (.tasks, "2"), (.pattern, "3"), (.history, "4"), (.network, "5"),
+            (.today, "1"), (.mountains, "2"), (.settings, "3"),
         ]
         for (section, digit) in expected {
             let shortcut = MacOSSectionCommands.shortcut(for: section)
@@ -22,8 +22,8 @@ struct MacOSSectionCommandTests {
         }
     }
 
-    @Test func settingsOpensPatternWithCommandComma() {
-        #expect(MacOSSectionCommands.settingsSection == .pattern)
+    @Test func settingsOpensSettingsWithCommandComma() {
+        #expect(MacOSSectionCommands.settingsSection == .settings)
         #expect(MacOSSectionCommands.settingsShortcut.key.character == ",")
         #expect(MacOSSectionCommands.settingsShortcut.modifiers == .command)
     }
@@ -35,7 +35,7 @@ struct MacOSSectionCommandTests {
         let back = MacOSDestinationState()
         let requests = MacOSSectionRequests()
         front.taskDraft = "Draft"
-        back.selectedTab = .tasks
+        back.selectedTab = .mountains
         var openedWindows = 0
         MacOSSectionNavigator.select(
             MacOSSectionCommands.settingsSection,
@@ -43,9 +43,9 @@ struct MacOSSectionCommandTests {
             requests: requests,
             openMainWindow: { openedWindows += 1 }
         )
-        #expect(front.selectedTab == .pattern)
+        #expect(front.selectedTab == .settings)
         #expect(front.taskDraft == "Draft")
-        #expect(back.selectedTab == .tasks)
+        #expect(back.selectedTab == .mountains)
         #expect(openedWindows == 0)
         #expect(requests.pendingSection == nil)
     }

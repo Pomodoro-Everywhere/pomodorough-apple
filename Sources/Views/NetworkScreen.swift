@@ -33,7 +33,15 @@ struct NetworkScreen: View {
         .background(TimerBackdrop())
         .navigationTitle("Sync")
         .inlineNavigationTitleIfSupported()
-        .sheet(isPresented: $showsJoinRoom) {
+#if os(iOS)
+        // Sync can open directly from Settings, without Account hosting the alert.
+        .modifier(ErrorMessageAlert(model: model, host: .accountSheet))
+#endif
+        .sheet(isPresented: $showsJoinRoom, onDismiss: {
+#if os(iOS)
+            if model.errorAlertHost == .root { model.errorAlertHost = .accountSheet }
+#endif
+        }) {
             JoinIrohRoomView(model: model)
         }
     }

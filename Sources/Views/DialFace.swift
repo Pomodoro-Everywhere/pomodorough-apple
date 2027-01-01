@@ -1,29 +1,5 @@
 import SwiftUI
 
-extension DialSkyFrame {
-    var ringAccent: Color {
-        tint(day: PomodoroughTheme.signal, shortBreak: PomodoroughTheme.mint,
-             longBreak: PomodoroughTheme.ticket, via: PomodoroughTheme.ticket)
-    }
-
-    var track: Color {
-        tint(day: PomodoroughTheme.platformDeep, shortBreak: PomodoroughTheme.mint,
-             longBreak: PomodoroughTheme.ticket, via: PomodoroughTheme.platform)
-    }
-
-    var halo: Color {
-        let day = Color(red: 0xEE / 255.0, green: 0xF9 / 255.0, blue: 1.0)
-        let twilightTone = Color(red: 0x3A / 255.0, green: 0x5A / 255.0, blue: 0x73 / 255.0)
-        let nightTone = Color(red: 0x0C / 255.0, green: 0x1B / 255.0, blue: 0x39 / 255.0)
-        return night <= 0.5
-            ? day.mix(with: twilightTone, by: night * 2)
-            : twilightTone.mix(with: nightTone, by: (night - 0.5) * 2)
-    }
-
-    var digitInk: Color { ink(day: PomodoroughTheme.platformDeep, night: PomodoroughTheme.ticket) }
-    var labelInk: Color { ink(day: PomodoroughTheme.platformDeep, night: PomodoroughTheme.porcelain) }
-}
-
 struct DialDeparture {
     let minutes: Int
     let progress: Double?
@@ -42,8 +18,9 @@ private extension CanonicalTimerStatus {
 extension Optional where Wrapped == CanonicalTimerStatus {
     var spokenText: String { self?.localizedText ?? String(localized: "Idle") }
 
-    func dialTitle(_ phase: TimerPhase) -> String {
-        showsSymbol ? phase.title + CanonicalTimerStatus.symbolSeparator + dialText : phase.title
+    func dialTitle(_ phase: TimerPhase, isFlowOvertime: Bool = false) -> String {
+        let label = isFlowOvertime ? FlowModePreference.flowLabel : phase.title
+        return showsSymbol ? label + CanonicalTimerStatus.symbolSeparator + dialText : label
     }
 
     var showsSymbol: Bool { self == .running || self == .paused }
@@ -69,15 +46,17 @@ struct DialFace: View {
     var minutes: Int = 60
     var completedFocusCount = 0
     var isIdle = false
+    var isFlowOvertime = false
+    var taskTitle: String? = nil
 
     @ViewBuilder
     var body: some View {
         if dynamicTypeSize.isAccessibilitySize {
-            AccessibleDialFace(progress: progress, phase: phase, status: status, timeText: timeText, completedFocusCount: completedFocusCount)
+            AccessibleDialFace(progress: progress, phase: phase, status: status, timeText: timeText, completedFocusCount: completedFocusCount, isFlowOvertime: isFlowOvertime, taskTitle: taskTitle)
         } else if layout == .landscape {
-            LandscapeDialFace(progress: progress, phase: phase, status: status, timeText: timeText, completedFocusCount: completedFocusCount, isIdle: isIdle)
+            LandscapeDialFace(progress: progress, phase: phase, status: status, timeText: timeText, completedFocusCount: completedFocusCount, isIdle: isIdle, isFlowOvertime: isFlowOvertime, taskTitle: taskTitle)
         } else {
-            PortraitDialFace(progress: progress, phase: phase, status: status, timeText: timeText, minutes: minutes, completedFocusCount: completedFocusCount, isIdle: isIdle)
+            PortraitDialFace(progress: progress, phase: phase, status: status, timeText: timeText, minutes: minutes, completedFocusCount: completedFocusCount, isIdle: isIdle, isFlowOvertime: isFlowOvertime, taskTitle: taskTitle)
         }
     }
 }

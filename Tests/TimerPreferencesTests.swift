@@ -13,14 +13,30 @@ struct TimerPreferencesTests {
         #expect(TimerPhase.shortBreak.dialSymbol == "moon.fill")
         #expect(TimerPhase.longBreak.dialSymbol == "moon.fill")
         #expect(TimerPhase.shortBreak.dialSkyColors != TimerPhase.longBreak.dialSkyColors)
+        // DIAL.md: text over the sky keeps 4.5:1 between 35 and 62 units from the top.
         for phase in TimerPhase.allCases {
-            let ink = luminance(phase.isBreak ? PomodoroughTheme.ticket : PomodoroughTheme.platformDeep)
-            for color in phase.dialSkyColors {
-                let sky = luminance(color)
-                #expect(phase.isBreak ? sky < 0.10 : sky > 0.30)
-                #expect(PomodoroughTheme.contrastRatio(lighter: max(sky, ink), darker: min(sky, ink)) >= 4.5)
+            let theme = phase.dialTheme
+            for ink in [theme.digits, theme.label].map({ luminance($0.color) }) {
+                for row in stride(from: 35.0, through: 62.0, by: 0.5) {
+                    let sky = luminance(Self.sky(theme.sky, at: row / 100))
+                    #expect(phase.isBreak ? sky < 0.10 : sky > 0.30)
+                    #expect(PomodoroughTheme.contrastRatio(lighter: max(sky, ink), darker: min(sky, ink)) >= 4.5)
+                }
             }
         }
+    }
+
+    /// The sky gradient's colour at an offset, interpolated between its stops in sRGB.
+    private static func sky(_ stops: [DialStop], at offset: Double) -> Color {
+        guard let next = stops.firstIndex(where: { $0.offset >= offset }), next > 0 else {
+            return (offset <= stops[0].offset ? stops[0] : stops[stops.count - 1]).color.color
+        }
+        let (from, to) = (stops[next - 1], stops[next])
+        let amount = (offset - from.offset) / (to.offset - from.offset)
+        func mix(_ a: Double, _ b: Double) -> Double { a + (b - a) * amount }
+        return Color(red: mix(from.color.red, to.color.red),
+                     green: mix(from.color.green, to.color.green),
+                     blue: mix(from.color.blue, to.color.blue))
     }
 
     @Test(arguments: [TimerPhase.shortBreak, .longBreak], [true, false])

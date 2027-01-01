@@ -12,6 +12,21 @@ struct RoomMembershipActions: View {
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
+    static func canJoinAnotherRoom(canLeave: Bool) -> Bool {
+        !canLeave
+    }
+
+    static var leaveBeforeJoiningGuidance: String {
+        String(
+            localized: "iroh-error.room-already-active",
+            defaultValue: "Leave the current room before joining another room."
+        )
+    }
+
+    static func joinAccessibilityHint(canLeave: Bool) -> String {
+        canLeave ? leaveBeforeJoiningGuidance : ""
+    }
+
     var body: some View {
         ViewThatFits(in: .horizontal) {
             if !dynamicTypeSize.isAccessibilitySize {
@@ -31,6 +46,8 @@ struct RoomMembershipActions: View {
                 .contentShape(.rect)
         }
         .buttonStyle(.bordered)
+        .disabled(!Self.canJoinAnotherRoom(canLeave: canLeave))
+        .accessibilityHint(Self.joinAccessibilityHint(canLeave: canLeave))
         if canLeave {
             Button(role: .destructive, action: leave) {
                 Text("Leave room")

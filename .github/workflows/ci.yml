@@ -2,13 +2,8 @@ name: CI
 run-name: candidate-${{ inputs.candidate-request || github.run_id }}
 
 on:
-  push:
-    # Run push CI on main only; PR branches run via pull_request and release tags via release.yml.
-    branches:
-      - "main"
-  pull_request:
-  schedule:
-    - cron: "37 4 * * *"
+  # Routine Apple CI runs on the fleet Mac via `fleet-run fuckingm1 -- python3 scripts/fleet_ci.py`.
+  # Keep GitHub Actions manual-only as a fallback when fleet hosts are unavailable; release tags use release.yml.
   workflow_dispatch:
     inputs:
       candidate-request:

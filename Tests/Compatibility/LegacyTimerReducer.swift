@@ -301,7 +301,8 @@ extension TimerReducer {
         let elapsed = status == .completed
             ? elapsedAt(target, date: command.occurredAt)
             : command.observedElapsedMs
-        let transitioned = updated(target, status: status, elapsed: elapsed, at: command.occurredAt, intent: intent)
+        let endedAt = status == .completed ? finishedAt(target, command: command) : command.occurredAt
+        let transitioned = updated(target, status: status, elapsed: elapsed, at: endedAt, intent: intent)
         let item = HistoryItem(
             id: history.first(where: { $0.timerId == command.timerId })?.id ?? command.timerId,
             timerId: command.timerId,
@@ -310,8 +311,8 @@ extension TimerReducer {
             phase: target.phase,
             status: status.rawValue,
             plannedDurationMs: target.plannedDurationMs,
-            completedAt: status == .completed ? command.occurredAt : nil,
-            endedAt: command.occurredAt,
+            completedAt: status == .completed ? endedAt : nil,
+            endedAt: endedAt,
             elapsedMs: transitioned.elapsedAtAnchorMs
         )
         let priorHistory = activating(target, current: timer, history: history, command: command)
@@ -438,6 +439,16 @@ extension TimerReducer {
     }
 
     /// Mirrors Core `elapsed_at`: a running session counts the time since its anchor.
+    /// Since Core 0.68.0 a session that ran out before the Finish ended at its deadline.
+    private static func finishedAt(_ timer: CanonicalTimer, command: TimerCommand) -> Date {
+        guard let ended = autoCompleting(timer, history: [], at: command.occurredAt).0 else {
+            return command.occurredAt
+        }
+        let ranOut = ended.status == .completed && ended.elapsedAtAnchorMs == ended.plannedDurationMs
+            && ended.anchorAt <= command.occurredAt
+        return ranOut ? ended.anchorAt : command.occurredAt
+    }
+
     private static func elapsedAt(_ timer: CanonicalTimer, date: Date) -> Int64 {
         let stored = min(timer.plannedDurationMs, max(0, timer.elapsedAtAnchorMs))
         guard timer.status == .running else { return stored }

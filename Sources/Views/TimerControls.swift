@@ -7,19 +7,22 @@ extension EnvironmentValues {
 
 struct TimerControls: View {
     @Environment(\.portraitTimerFocus) private var portraitTimerFocus
+    @Environment(\.backToItOffer) private var backToItOffer
 
-    private enum GlassControlID: Hashable {
+    enum GlassControlID: Hashable {
         case primary
         case finish
         case stopSound
         case cancel
         case skip
-        case showTabs
+        case switchTask
+        case stopForNow
     }
 
     private struct SecondaryRowState: Equatable {
         let isTimerActive: Bool
         let hasActiveCompletionAlert: Bool
+        let showsBackToIt: Bool
     }
     /// The controls one instance shows. The primary control is Start, Pause
     /// or Resume. While the screen docks the primary control (R54-AU05), the
@@ -45,10 +48,10 @@ struct TimerControls: View {
     let model: AppModel
     let layout: TimerLayout
     var compact = false
+    var preferVerticalStack = false
     var group = ControlGroup.all
     var finishCancelArrangement = FinishCancelArrangement.fitted
     var hinge = TimerHingeLayout(containerSize: .zero, divisions: [])
-    var onShowTabs: (() -> Void)? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -57,12 +60,112 @@ struct TimerControls: View {
     #if os(macOS)
     @Environment(\.controlActiveState) private var controlActiveState
     #endif
+    @Environment(\.scenePhase) private var scenePhase
     @Namespace private var glassNamespace
 
     var body: some View {
-        controls(glass: usesGlass)
+        let _ = scenePhase
+        ZStack {
+            if preferVerticalStack { oneWordTitleRuler }
+            TimelineView(.animation(minimumInterval: 0.5, paused: !needsFlowZeroTick)) { _ in
+                controlStack
+            }
+        }
+    }
+
+    /// Keeps a column beside the dial wide enough for every one-word title
+    /// and its icon. It holds the titles of all timer states, so the dial
+    /// keeps its size when the timer starts, pauses or stops.
+    private var oneWordTitleRuler: some View {
+        let titles = [
+            String(localized: "Pause"), String(localized: "Resume"),
+            String(localized: "Finish"), String(localized: "Cancel")
+        ]
+        return ZStack {
+            ForEach(titles, id: \.self) { title in
+                styledButton(
+                    Button(action: {}) { Label(title, systemImage: "flag.fill").lineLimit(1) },
+                    prominent: true, glass: usesGlass, glassID: .primary
+                )
+            }
+        }
+        .font(.headline)
+        .fixedSize()
+        .hidden()
+        .accessibilityHidden(true)
+    }
+
+    private var controlStack: some View {
+        VStack(spacing: 14) {
+            if model.hasActiveFlowZeroAlert, group != .primaryOnly {
+                flowZeroAlertBanner
+            }
+            if backToIt != nil, group != .primaryOnly {
+                Text("Back to it?")
+                    .font(.title3.weight(.semibold))
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("back-to-it")
+            }
+            controls(glass: usesGlass)
+        }
             .animation(reduceMotion ? nil : .spring(duration: 0.40, bounce: 0.0), value: secondaryRowState)
             .animateChange(of: model.selectedPhase)
+    }
+
+    private var needsFlowZeroTick: Bool {
+        Self.needsFlowZeroTick(for: model.activeTimer, isFlowOvertime: isFlowOvertime)
+    }
+
+    static func needsFlowZeroTick(for timer: CanonicalTimer?, isFlowOvertime: Bool) -> Bool {
+        guard let timer, timer.isOpenEnded, timer.status == .running else { return false }
+        return !isFlowOvertime
+    }
+
+    static func accessibilityTitle(
+        for glassID: GlassControlID,
+        title: String,
+        primaryTitle: String,
+        isFlowOvertime: Bool,
+        timerStatus: CanonicalTimer.Status?
+    ) -> String {
+        switch glassID {
+        case .primary:
+            return primaryTitle
+        case .finish:
+            if isFlowOvertime {
+                return timerStatus == .running
+                    ? String(localized: "Pause timer")
+                    : String(localized: "Resume timer")
+            }
+            return String(localized: "Finish timer")
+        case .cancel:
+            return String(localized: "Cancel timer")
+        default:
+            return title
+        }
+    }
+
+    private var flowZeroAlertBanner: some View {
+        HStack {
+            Text(FlowModePreference.softZeroAlertMessage)
+                .font(.subheadline.weight(.medium))
+            Spacer(minLength: 8)
+            Button {
+                model.dismissFlowZeroAlert()
+            } label: {
+                Image(systemName: "xmark")
+                    .frame(minWidth: 44, minHeight: 44)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Dismiss")
+        }
+        .padding(.horizontal, 12)
+        .background(.thinMaterial, in: .rect(cornerRadius: 12))
+        .accessibilityIdentifier("flow-zero-alert")
+    }
+
+    private var isFlowOvertime: Bool {
+        model.activeTimer.map(model.isInFlowOvertime) == true
     }
 
     private var usesGlass: Bool {
@@ -70,7 +173,17 @@ struct TimerControls: View {
         return false
     }
 
+    /// The finished break's question, while no timer runs.
+    private var backToIt: BackToItOffer? {
+        let set = TimerControlSet.resolve(offerPresent: backToItOffer != nil, isTimerActive: model.isTimerActive)
+        return set == .backToIt ? backToItOffer : nil
+    }
+
     private var primaryAccessibilityTitle: String {
+        if backToIt != nil {
+            return BackToItOffer.continueTitle(task: BackToItOffer.selectedTaskTitle(in: model))
+        }
+        if isFlowOvertime { return String(localized: "Finish") }
         if model.canonicalTimer?.status == .running { return String(localized: "Pause") }
         if model.canonicalTimer?.status == .paused { return String(localized: "Resume") }
         return String(localized: "Start \(model.selectedPhase.title.lowercased())")
@@ -81,6 +194,7 @@ struct TimerControls: View {
     /// first row across idle and active states so toggling never tears down
     /// the primary button's structural container or squeezes Finish/Cancel.
     private var singleRow: Bool {
+        if preferVerticalStack { return false }
 #if os(macOS)
         return true
 #else
@@ -136,17 +250,8 @@ struct TimerControls: View {
     @ViewBuilder
     private func controls(glass: Bool) -> some View {
         switch group {
-        case .all:
+        case .all, .buttonsOnly:
             allControls(glass: glass)
-        case .buttonsOnly:
-            if let onShowTabs {
-                VStack(spacing: 14) {
-                    allControls(glass: glass)
-                    showTabsButton(glass: glass, action: onShowTabs)
-                }
-            } else {
-                allControls(glass: glass)
-            }
         case .primaryOnly:
             primaryButton(glass: glass)
         case .secondaryOnly:
@@ -191,9 +296,28 @@ struct TimerControls: View {
 
     @ViewBuilder
     private func finishCancelButtons(glass: Bool) -> some View {
-        controlButton(String(localized: "Finish"), symbol: "flag.fill", glassID: .finish, prominent: false, glass: glass) {
-            withAnimation(reduceMotion ? nil : .spring(duration: 0.40, bounce: 0.0)) {
-                if model.finish() { portraitTimerFocus.wrappedValue = false }
+        if isFlowOvertime {
+            let isRunning = model.canonicalTimer?.status == .running
+            controlButton(
+                isRunning ? String(localized: "Pause") : String(localized: "Resume"),
+                symbol: isRunning ? "pause.fill" : "play.fill",
+                glassID: .finish,
+                prominent: false,
+                glass: glass
+            ) {
+                withAnimation(reduceMotion ? nil : .spring(duration: 0.40, bounce: 0.0)) {
+                    if isRunning {
+                        if model.pause() { portraitTimerFocus.wrappedValue = false }
+                    } else if model.resume() {
+                        portraitTimerFocus.wrappedValue = true
+                    }
+                }
+            }
+        } else {
+            controlButton(String(localized: "Finish"), symbol: "flag.fill", glassID: .finish, prominent: false, glass: glass) {
+                withAnimation(reduceMotion ? nil : .spring(duration: 0.40, bounce: 0.0)) {
+                    if model.finish() { portraitTimerFocus.wrappedValue = false }
+                }
             }
         }
         controlButton(String(localized: "Cancel"), symbol: "xmark", glassID: .cancel, prominent: false, glass: glass) {
@@ -208,7 +332,12 @@ struct TimerControls: View {
     private func secondaryInlineButtons(glass: Bool) -> some View {
         secondaryContainer {
             HStack(spacing: 14) {
-                if model.isTimerActive {
+                if let backToIt {
+                    backToItChoices(backToIt, glass: glass)
+                    if model.hasActiveCompletionAlert {
+                        controlButton(stopSoundTitle, symbol: "speaker.slash", glassID: .stopSound, prominent: false, glass: glass, action: model.stopSound)
+                    }
+                } else if model.isTimerActive {
                     finishCancelButtons(glass: glass)
                     if model.hasActiveCompletionAlert {
                         controlButton(stopSoundTitle, symbol: "speaker.slash", glassID: .stopSound, prominent: false, glass: glass, action: model.stopSound)
@@ -263,12 +392,18 @@ struct TimerControls: View {
     private func secondaryStackedButtons(glass: Bool, pairInline: Bool = true) -> some View {
         secondaryContainer {
             VStack(spacing: 14) {
-                if model.isTimerActive, pairInline {
+                if let backToIt {
+                    backToItChoicePair(backToIt, glass: glass)
+                } else if model.isTimerActive, pairInline {
                     finishCancelPair(glass: glass)
                 } else if model.isTimerActive {
                     finishCancelButtons(glass: glass)
                 }
-                if model.isTimerActive {
+                if backToIt != nil {
+                    if model.hasActiveCompletionAlert {
+                        controlButton(stopSoundTitle, symbol: "speaker.slash", glassID: .stopSound, prominent: false, glass: glass, action: model.stopSound)
+                    }
+                } else if model.isTimerActive {
                     if model.hasActiveCompletionAlert {
                         controlButton(stopSoundTitle, symbol: "speaker.slash", glassID: .stopSound, prominent: false, glass: glass, action: model.stopSound)
                     }
@@ -288,17 +423,19 @@ struct TimerControls: View {
         }
     }
 
-    private func showTabsButton(glass: Bool, action: @escaping () -> Void) -> some View {
-        controlButton(
-            PrimaryRouteShowTabsAction.accessibilityLabel,
-            symbol: PrimaryRouteShowTabsAction.symbolName,
-            glassID: .showTabs,
-            prominent: false,
-            glass: glass,
-            action: action
-        )
-        .accessibilityHint(String(localized: "Shows the tab bar and the toolbar"))
-        .accessibilityIdentifier(PrimaryRouteShowTabsAction.accessibilityIdentifier)
+    /// Switch task and Stop for now sit where Finish and Cancel do.
+    @ViewBuilder
+    private func backToItChoices(_ offer: BackToItOffer, glass: Bool) -> some View {
+        controlButton(String(localized: "Switch task"), symbol: "list.bullet", glassID: .switchTask, prominent: false, glass: glass, action: offer.chooseTask)
+            .disabled(model.isWorkspaceMutationBlocked)
+        controlButton(String(localized: "Stop for now"), symbol: "moon.zzz", glassID: .stopForNow, prominent: false, glass: glass, action: offer.dismiss)
+    }
+
+    private func backToItChoicePair(_ offer: BackToItOffer, glass: Bool) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 14) { backToItChoices(offer, glass: glass) }
+            VStack(spacing: 14) { backToItChoices(offer, glass: glass) }
+        }
     }
 
     private var skipTitle: String {
@@ -309,11 +446,6 @@ struct TimerControls: View {
         TimerAlarmScheduler.stopSoundTitle
     }
 
-    /// Prominent-button tint follows the selected phase so Start/Pause/
-    /// Resume leaves red behind on breaks, matching the dial ring.
-    private var phaseAccent: Color {
-        PomodoroughTheme.accent(for: model.selectedPhase)
-    }
 
     /// At accessibility sizes the icon is dropped and the title may take
     /// two lines: icon + headline text no longer fits side by side, and a
@@ -325,10 +457,14 @@ struct TimerControls: View {
         // second small element under the same title.
         let label: some View = Group {
             if dynamicTypeSize.isAccessibilitySize {
-                Text(title)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.center)
-                    .minimumScaleFactor(0.5)
+                wrappedTitle(title)
+            } else if preferVerticalStack {
+                // Long titles such as "Skip to Short break" do not fit on one
+                // line beside the dial of an iPad.
+                ViewThatFits(in: .horizontal) {
+                    Label(title, systemImage: symbol).lineLimit(1)
+                    wrappedTitle(title)
+                }
             } else {
                 Label(title, systemImage: symbol)
                     .lineLimit(1)
@@ -342,13 +478,26 @@ struct TimerControls: View {
             .accessibilityHidden(true)
     }
 
+    private func wrappedTitle(_ title: String) -> some View {
+        Text(title)
+            .lineLimit(2)
+            .multilineTextAlignment(.center)
+            .minimumScaleFactor(0.5)
+    }
+
     private var primarySymbol: String {
-        model.canonicalTimer?.status == .running ? "pause.fill" : "play.fill"
+        if isFlowOvertime { return "flag.fill" }
+        return model.canonicalTimer?.status == .running ? "pause.fill" : "play.fill"
     }
 
     private func performPrimaryAction() {
         withAnimation(reduceMotion ? nil : .spring(duration: 0.40, bounce: 0.0)) {
-            if model.canonicalTimer?.status == .running {
+            if let backToIt {
+                backToIt.accept(task: model.selectedTaskID, model: model)
+                if model.isTimerActive { portraitTimerFocus.wrappedValue = true }
+            } else if isFlowOvertime {
+                if model.finish() { portraitTimerFocus.wrappedValue = false }
+            } else if model.canonicalTimer?.status == .running {
                 if model.pause() { portraitTimerFocus.wrappedValue = false }
             } else if model.canonicalTimer?.status == .paused {
                 if model.resume() { portraitTimerFocus.wrappedValue = true }
@@ -375,7 +524,8 @@ struct TimerControls: View {
     private var secondaryRowState: SecondaryRowState {
         SecondaryRowState(
             isTimerActive: model.isTimerActive,
-            hasActiveCompletionAlert: model.hasActiveCompletionAlert
+            hasActiveCompletionAlert: model.hasActiveCompletionAlert,
+            showsBackToIt: backToIt != nil
         )
     }
     private func controlButton(
@@ -396,7 +546,13 @@ struct TimerControls: View {
                 .frame(maxWidth: .infinity, minHeight: compact ? 32 : 44)
         }
             .font(.headline)
-        let accessibilityTitle = glassID == .primary ? primaryAccessibilityTitle : glassID == .finish ? String(localized: "Finish timer") : glassID == .cancel ? String(localized: "Cancel timer") : title
+        let accessibilityTitle = Self.accessibilityTitle(
+            for: glassID,
+            title: title,
+            primaryTitle: primaryAccessibilityTitle,
+            isFlowOvertime: isFlowOvertime,
+            timerStatus: model.canonicalTimer?.status
+        )
         return sizedButton(
             styledButton(button, prominent: prominent, glass: glass, glassID: glassID),
             accessibilityTitle: accessibilityTitle
@@ -424,54 +580,85 @@ struct TimerControls: View {
         glass: Bool,
         glassID: GlassControlID
     ) -> some View {
-        if usesInactiveMacStyle {
-            inactiveMacButton(button, prominent: prominent)
-        } else if #available(iOS 26, macOS 26, *), glass {
+#if os(macOS)
+        if prominent {
+            button
+                .buttonStyle(MacOSPrimaryActionButtonStyle())
+                .controlSize(compact ? .regular : .large)
+        } else {
+            styledSecondaryButton(button, glass: glass, glassID: glassID)
+        }
+#else
+        if #available(iOS 26, *), glass {
             if prominent {
                 // Keep the prominent button out of GlassEffectContainer's
                 // matched-geometry pool: it stays mounted across every state
                 // and otherwise lags behind Finish/Cancel during vertical slides.
                 button
                     .buttonStyle(.glassProminent)
-                    .tint(phaseAccent)
+                    .tint(PrimaryActionStyle.fill)
                     .foregroundStyle(prominentText)
                     .controlSize(compact ? .regular : .large)
             } else {
-                let morphID: GlassControlID = glassID == .skip ? .finish : glassID
-                button
-                    .buttonStyle(.glass)
-                    .tint(PomodoroughTheme.porcelain.opacity(0.16))
-                    .foregroundStyle(glassSecondaryText)
-                    .controlSize(compact ? .regular : .large)
-                    .glassEffectID(morphID, in: glassNamespace)
-                    .glassEffectTransition(reduceMotion ? .identity : .matchedGeometry)
+                styledSecondaryButton(button, glass: glass, glassID: glassID)
             }
+        } else if prominent {
+            button
+                .buttonStyle(.borderedProminent)
+                .tint(PrimaryActionStyle.fill)
+                .foregroundStyle(prominentText)
+                .controlSize(compact ? .regular : .large)
+        } else {
+            styledSecondaryButton(button, glass: false, glassID: glassID)
+        }
+#endif
+    }
+
+    @ViewBuilder
+    private func styledSecondaryButton<Content: View>(
+        _ button: Content,
+        glass: Bool,
+        glassID: GlassControlID
+    ) -> some View {
+        if usesInactiveMacStyle {
+            inactiveMacSecondaryButton(button)
+        } else if #available(iOS 26, macOS 26, *), glass {
+            let morphID = Self.morphID(for: glassID)
+            button
+                .buttonStyle(.glass)
+                .tint(PomodoroughTheme.porcelain.opacity(0.16))
+                .foregroundStyle(glassSecondaryText)
+                .controlSize(compact ? .regular : .large)
+                .glassEffectID(morphID, in: glassNamespace)
+                .glassEffectTransition(reduceMotion ? .identity : .matchedGeometry)
         } else {
             button
                 .buttonStyle(.borderedProminent)
-                .tint(prominent ? phaseAccent : PomodoroughTheme.sky)
-                .foregroundStyle(prominent ? prominentText : secondaryFallbackText)
+                .tint(PomodoroughTheme.sky)
+                .foregroundStyle(secondaryFallbackText)
                 .controlSize(compact ? .regular : .large)
         }
     }
 
-    /// macOS 26 glass/bordered styles dim both capsule tint and label ink
-    /// when the window loses focus, dropping contrast below legibility.
-    /// Full-opacity theme fills keep the audited WCAG AA contrast pairs.
-    private func inactiveMacButton<Content: View>(
-        _ button: Content,
-        prominent: Bool
-    ) -> some View {
+    /// macOS 26 glass and bordered styles dim both the capsule tint and the
+    /// label ink when the window loses focus. The primary button already has
+    /// its own style; this keeps the secondary pair readable too.
+    private func inactiveMacSecondaryButton<Content: View>(_ button: Content) -> some View {
         button
             .buttonStyle(.plain)
             .padding(.horizontal)
-            .frame(maxWidth: .infinity, minHeight: rowMinHeight)
-            .foregroundStyle(prominent ? prominentText : secondaryFallbackText)
-            .background(
-                prominent ? phaseAccent : PomodoroughTheme.sky,
-                in: .capsule
-            )
+            .foregroundStyle(secondaryFallbackText)
+            .background(PomodoroughTheme.sky, in: .capsule)
             .contentShape(.capsule)
+    }
+
+    /// Skip and the Back to it? choices morph from the Finish and Cancel slots.
+    private static func morphID(for glassID: GlassControlID) -> GlassControlID {
+        switch glassID {
+        case .skip, .switchTask: .finish
+        case .stopForNow: .cancel
+        default: glassID
+        }
     }
 
     /// Fallback secondary label from the actual sky fill (R48-AP08):
@@ -492,16 +679,9 @@ struct TimerControls: View {
         colorScheme == .dark ? .dark : .light
     }
 
-    /// Prominent-button label (AP116): dark-mode-aware via the theme's
-    /// audited pair, black in both appearances so focus and both break
-    /// tints clear WCAG AA 4.5:1. Previous white-on-dark reached only
-    /// ~2.9:1 on signal red and ~1.5:1 on mint/ticket.
-    private var prominentText: Color {
-        let label = PomodoroughTheme.prominentLabelSRGB(
-            for: colorScheme == .dark ? .dark : .light
-        )
-        return Color(red: label.red, green: label.green, blue: label.blue)
-    }
+    /// Primary label (DESIGN.md §3): platformDeep on ticket in both
+    /// appearances; the pair is pinned at WCAG AA by PrimaryActionStyleTests.
+    private var prominentText: Color { PrimaryActionStyle.label }
 
     /// Floor after the style: the iOS 26 glass style imposes its own
     /// content sizing on the label it exposes, so the inner floor above is

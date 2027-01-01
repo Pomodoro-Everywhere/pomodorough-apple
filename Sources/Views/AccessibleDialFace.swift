@@ -8,9 +8,14 @@ struct AccessibleDialFace: View {
     let status: CanonicalTimerStatus?
     let timeText: String
     var completedFocusCount = 0
+    var isFlowOvertime = false
+    var taskTitle: String? = nil
 
     @Environment(\.dialSkyFrame) private var skyFrame
-    private var sky: DialSkyFrame { skyFrame ?? DialSkyFrame(phase: phase) }
+    private var sky: DialSkyFrame {
+        if isFlowOvertime { return .dusk }
+        return skyFrame ?? DialSkyFrame(phase: phase)
+    }
 
     @ScaledMetric(relativeTo: .largeTitle) private var countdownSize: CGFloat = 56
 
@@ -22,7 +27,7 @@ struct AccessibleDialFace: View {
             .background { sky.background.clipShape(.rect(cornerRadius: 18)) }
             .overlay {
                 RoundedRectangle(cornerRadius: 18)
-                    .stroke(sky.track.opacity(0.8), lineWidth: 2)
+                    .stroke(sky.rim, lineWidth: 2)
             }
     }
 
@@ -30,6 +35,14 @@ struct AccessibleDialFace: View {
         VStack(alignment: .leading, spacing: 10) {
             readout.zIndex(1)
             LongBreakProgressIndicator(completedToday: completedFocusCount, color: sky.digitInk)
+            if let task = PortraitDialFace.displayTaskTitle(taskTitle) {
+                Text(verbatim: task)
+                    .font(.headline)
+                    .foregroundStyle(sky.titleInk)
+                    .lineLimit(2)
+                    .truncationMode(.tail)
+                    .accessibilityIdentifier("dial.task-title")
+            }
             // The timer element already reads the remaining time, so the
             // bar stays out of VoiceOver except for the UITest probe.
             ProgressView(value: max(0, min(1, progress)))
@@ -41,10 +54,10 @@ struct AccessibleDialFace: View {
 
     private var readout: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label { Text(status.dialTitle(phase)) } icon: { DialSkySymbol(frame: sky) }
+            Label { Text(status.dialTitle(phase, isFlowOvertime: isFlowOvertime)) } icon: { DialSkySymbol(frame: sky) }
                 .labelStyle(.titleAndIcon)
                 .font(.title2.bold())
-                .foregroundStyle(sky.ink(day: PomodoroughTheme.platformDeep, night: sky.ringAccent))
+                .foregroundStyle(sky.titleInk)
             Text(timeText)
                 .font(.system(size: countdownSize, weight: .black, design: .rounded))
                 .monospacedDigit()

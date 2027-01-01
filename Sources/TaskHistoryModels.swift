@@ -12,12 +12,16 @@ struct HistoryItem: Codable, Identifiable, Equatable, Sendable {
     let completedAt: Date?
     let endedAt: Date?
     /// The time the run counted, pauses excluded, as Core recorded it
-    /// (0 through `plannedDurationMs`). Nil means the row was stored before
-    /// Core 0.55.0. The client never fills it in, and a nil value is left out
-    /// when the row is written, so Core keeps applying its rule for old rows.
+    /// (0 through `plannedDurationMs`, or 14,400,000 ms for open-ended focus).
+    /// Nil means the row was stored before Core 0.55.0.
     var elapsedMs: Int64? = nil
+    var openEnded: Bool? = nil
+    var startedAt: Date? = nil
+    var startEstimated: Bool? = nil
 
     var date: Date? { completedAt ?? endedAt }
+    var isOpenEnded: Bool { openEnded == true && phase == .focus }
+    var knownStartedAt: Date? { startEstimated == true ? nil : startedAt }
     var minutes: Int { max(1, Int((plannedDurationMs + 59_999) / 60_000)) }
     /// Minutes Core recorded, by the rule that totals use too
     /// (`TaskTimeText.elapsedMinutes`).
@@ -60,10 +64,12 @@ struct HistoryItem: Codable, Identifiable, Equatable, Sendable {
         return String(localized: "\(minutes) minutes planned")
     }
 
-    /// Core's range for the field: 0 to the plan. A row without it is valid.
+    /// Core's range for the field: 0 to the plan, or 4 hours for open-ended
+    /// focus. A row without it is valid.
     var hasElapsedWithinPlan: Bool {
         guard let elapsedMs else { return true }
-        return (0...plannedDurationMs).contains(elapsedMs)
+        let limit = isOpenEnded ? FlowModePreference.maxOpenEndedDurationMs : plannedDurationMs
+        return (0...limit).contains(elapsedMs)
     }
 
     var isValid: Bool {
@@ -81,11 +87,13 @@ struct HistoryItem: Codable, Identifiable, Equatable, Sendable {
             && !timerId.isEmpty
             && (commandId == nil || commandId?.isEmpty == false)
             && (taskId == nil || taskId.flatMap(UUID.init(uuidString:)) != nil)
-            && DurationValues.isValidWireDuration(plannedDurationMs)
+            && (openEnded == nil || (openEnded == true && phase == .focus))
+            && DurationValues.isValidSessionDuration(plannedDurationMs)
             && hasElapsedWithinPlan
             && validTerminalDate
             && date.flatMap(WireBounds.physicalMilliseconds(for:)) != nil
             && (endedAt == nil || endedAt.flatMap(WireBounds.physicalMilliseconds(for:)) != nil)
+            && (startedAt == nil || startedAt.flatMap(WireBounds.physicalMilliseconds(for:)) != nil)
     }
 }
 

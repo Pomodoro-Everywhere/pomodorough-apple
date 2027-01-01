@@ -599,15 +599,13 @@ private final class SignOutDurabilityFixture {
             roomSecret: secret,
             name: nil,
             returnState: returnState,
-            genesis: IrohGenesis(
+            seed: RoomLogSeed(
                 canonicalTimer: nil,
                 history: [],
                 tasks: [roomTask],
                 durationsMs: .defaults,
                 autoStartBreaks: false,
-                selectedTaskId: roomTask.id.uuidString.lowercased(),
-                hlcWallMs: 0,
-                hlcCounter: 0
+                selectedTaskId: roomTask.id.uuidString.lowercased()
             )
         )
         irohStore = store

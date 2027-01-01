@@ -122,6 +122,8 @@ enum UITestStorageReset {
             let completedAgoMinutes: Int?
         }
 
+        /// The account that last used this device; the app starts signed out.
+        let accountEmail: String?
         let tasks: [String]?
         let selectedTaskIndex: Int?
         let history: [SeedHistory]?
@@ -141,6 +143,9 @@ enum UITestStorageReset {
 
     private static func seededState(from payload: SeedPayload, now: Date) -> PersistedTimerState {
         var state = PersistedTimerState.fresh()
+        state.cachedUser = payload.accountEmail.map {
+            User(id: "ui-seed-account", email: $0, name: "UI seed", avatarUrl: "")
+        }
         let tasks = (payload.tasks ?? []).compactMap { FocusTask(title: $0) }
         state.tasks = tasks
         state.knownTasks = tasks

@@ -12,8 +12,7 @@ final class PomodoroughTimerAlertsRecoveryUITests: XCTestCase {
         app.buttons["Not now"].tap()
 
         XCTAssertTrue(app.buttons["Start focus"].waitQuickly(timeout: 10))
-        app.buttons["Account"].tap()
-        XCTAssertTrue(app.navigationBars["Account"].waitQuickly(timeout: 5))
+        app.openTodayAccount()
 
         // Fresh sim install: notification authorization is undetermined, so
         // the status row and the Enable action must be present.
@@ -24,6 +23,8 @@ final class PomodoroughTimerAlertsRecoveryUITests: XCTestCase {
 
         // Do not tap Enable: it raises a system permission prompt that
         // XCUITest cannot reliably dismiss. Presence is the regression guard.
+        app.navigationBars["Account"].buttons.firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitQuickly(timeout: 5))
         app.buttons["Done"].tap()
         XCTAssertTrue(app.buttons["Start focus"].waitQuickly(timeout: 5))
     }

@@ -256,9 +256,9 @@ private final class R54AP03Fixture {
         let roomID = try IrohProtocolV1.roomID(for: secret)
         _ = try roomStore.createRoom(
             roomID: roomID, roomSecret: secret, name: nil, returnState: returnState,
-            genesis: IrohGenesis(
+            seed: RoomLogSeed(
                 canonicalTimer: runningTimer(startedBy: returnState.deviceId), history: [], tasks: [],
-                durationsMs: .defaults, autoStartBreaks: true, hlcWallMs: 0, hlcCounter: 0
+                durationsMs: .defaults, autoStartBreaks: true
             ),
             now: clock.anchor
         )
@@ -507,7 +507,6 @@ private actor R54AP05RoomService: RoomReplicationServing {
     func stop() async {}
     func currentEndpointTicket() async throws -> String { "endpoint-ticket" }
     func syncNow() async {}
-    func markConflict(roomID: String?) async {}
     func join(invite: IrohRoomInvite) async throws {}
 }
 

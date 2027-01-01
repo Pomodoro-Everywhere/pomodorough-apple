@@ -108,6 +108,15 @@ struct UserFacingFailureTests {
         #expect(UserFacingFailure.sentence(for: room, during: .joinRoom) == room.localizedDescription)
     }
 
+    /// The server refuses a sign-in when the person spends too long at Google.
+    /// There was no session yet, so the sentence must not say that one expired.
+    @Test func aRefusedSignInDoesNotSayThatASessionExpired() {
+        #expect(UserFacingFailure.sentence(for: AppError.unauthorized, during: .signIn)
+            == "The sign-in took too long or was refused. Sign in again.")
+        #expect(UserFacingFailure.sentence(for: AppError.unauthorized, during: .resolveHistory)
+            == AppError.unauthorized.localizedDescription)
+    }
+
     /// The server's text and an Iroh error's reason never reach the person.
     @Test func serverTextAndRoomReasonsStayOutOfTheSentence() {
         let canary = "RawCanary server text 503"

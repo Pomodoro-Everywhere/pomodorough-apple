@@ -1,4 +1,5 @@
 import Foundation
+import IrohLib
 import Testing
 @testable import Pomodorough
 
@@ -10,13 +11,13 @@ struct IrohProtocolNegativeCompatibilityTests {
     }
 
     @Test func inviteValidationKeepsStructuralErrorsBeforeFieldErrors() throws {
-        let missingFields = IrohProtocolV1.invitePrefix
+        let missingFields = IrohV3Protocol.invitePrefix
             + Base64URL.encode(Data(#"{"v":false}"#.utf8))
         #expect(protocolErrorSignature { _ = try IrohRoomInvite.decode(missingFields) }
-            == "invalidInvite:payload has missing or unknown fields")
+            == "invalidInvite:payload has missing fields")
 
-        let invalidTypes = IrohProtocolV1.invitePrefix + Base64URL.encode(Data(
-            #"{"endpointTicket":"bad","roomId":false,"roomSecret":"not+base64","v":1}"#.utf8
+        let invalidTypes = IrohV3Protocol.invitePrefix + Base64URL.encode(Data(
+            #"{"endpointTicket":"bad","keyEpoch":1,"roomId":false,"roomSecret":"not+base64","v":3}"#.utf8
         ))
         #expect(protocolErrorSignature { _ = try IrohRoomInvite.decode(invalidTypes) }
             == "invalidInvite:payload field types are invalid")
@@ -24,52 +25,57 @@ struct IrohProtocolNegativeCompatibilityTests {
             == "invalidInvite:endpoint ticket is malformed")
     }
 
-    @Test func authenticatedFrameKeepsErrorOrdering() throws {
-        let secret = Data(0...31)
-        let frame = try IrohAuthenticatedFrameCodec.encode(body: Data("x".utf8), roomSecret: secret)
-
-        var wrongLength = frame
-        wrongLength[3] = 2
-        #expect(protocolErrorSignature { _ = try IrohFrameCodec.decode(wrongLength, roomSecret: secret) }
-            == "invalidFrame")
-
-        var wrongMAC = frame
-        wrongMAC[4] ^= 1
-        #expect(protocolErrorSignature { _ = try IrohFrameCodec.decode(wrongMAC, roomSecret: secret) }
-            == "authenticationFailed")
-        #expect(protocolErrorSignature { _ = try IrohFrameCodec.decode(wrongMAC, roomSecret: Data()) }
-            == "invalidFrame")
+    @Test(arguments: [
+        ("v", "2", "unsupported version"),
+        ("v", "true", "unsupported version"),
+        ("keyEpoch", "2", "unsupported room key epoch"),
+        ("keyEpoch", "\"1\"", "unsupported room key epoch"),
+        ("roomName", "null", "roomName must be text or omitted"),
+        ("roomName", "7", "roomName must be text or omitted"),
+        ("roomSecret", "\"AAEC\"", "room secret must be 32 bytes"),
+    ])
+    func inviteRefusesAFieldItCannotUse(field: String, json: String, reason: String) throws {
+        let invite = try inviteText { $0[field] = json }
+        #expect(protocolErrorSignature { _ = try IrohRoomInvite.decode(invite) } == "invalidInvite:\(reason)")
     }
 
-    @Test func RPCValidationKeepsEnvelopeAndRecordStructureOrdering() throws {
-        let invalidEnvelope = Data(
-            #"{"kind":"unknown","protocolVersion":false,"requestId":"bad","roomId":"bad"}"#.utf8
-        )
-        #expect(protocolErrorSignature { _ = try IrohMessageCodec.decode(invalidEnvelope) }
-            == "invalidMessage:envelope is invalid")
-
-        let roomID = try IrohProtocolV1.roomID(for: Data(0...31))
-        let requestID = try IrohProtocolV1.makeRequestID(at: Date(timeIntervalSince1970: 1_000))
-        let missingSelectedTaskID = Data("""
-        {
-          "protocolVersion": 1,
-          "roomId": "\(roomID)",
-          "requestId": "\(requestID)",
-          "kind": "operationsResult",
-          "records": [{
-            "domain": "selectedTask",
-            "deviceId": "device-test0001",
-            "operation": {
-              "id": "selected-task-operation-test0001",
-              "occurredAt": "1970-01-01T00:00:00Z",
-              "hlcWallMs": 0,
-              "hlcCounter": 0
-            }
-          }]
+    @Test func inviteIgnoresFieldsOfANewerApp() async throws {
+        let ticket = try await localEndpointTicket()
+        let invite = try inviteText {
+            $0["endpointTicket"] = "\"\(ticket)\""
+            $0["extra"] = "true"
         }
-        """.utf8)
-        #expect(protocolErrorSignature { _ = try IrohMessageCodec.decode(missingSelectedTaskID) }
-            == "invalidMessage:message has missing or unknown fields")
+        #expect(try IrohRoomInvite.decode(invite).endpointTicket == ticket)
+    }
+
+    @Test func inviteRefusesADamagedOrOversizedPayload() {
+        let damaged = IrohV3Protocol.invitePrefix + Base64URL.encode(Data(#"{"v":3"#.utf8))
+        #expect(protocolErrorSignature { _ = try IrohRoomInvite.decode(damaged) }
+            == "invalidInvite:payload must be a JSON object")
+        let oversized = IrohV3Protocol.invitePrefix + String(repeating: "A", count: 174_764)
+        #expect(protocolErrorSignature { _ = try IrohRoomInvite.decode(oversized) }
+            == "invalidInvite:payload exceeds the maximum size")
+    }
+
+    private func inviteText(_ change: (inout [String: String]) -> Void) throws -> String {
+        let secret = Data(0...31)
+        var fields = [
+            "v": "3", "keyEpoch": "1", "endpointTicket": "\"endpoint\"",
+            "roomId": "\"\(try IrohProtocolV1.roomID(for: secret))\"",
+            "roomSecret": "\"\(Base64URL.encode(secret))\"",
+        ]
+        change(&fields)
+        let json = "{" + fields.map { "\"\($0)\":\($1)" }.joined(separator: ",") + "}"
+        return IrohV3Protocol.invitePrefix + Base64URL.encode(Data(json.utf8))
+    }
+
+    private func localEndpointTicket() async throws -> String {
+        let endpoint = try await Endpoint.bind(options: EndpointOptions(
+            preset: presetMinimal(), secretKey: Data(repeating: 7, count: 32), relayMode: RelayMode.disabled()
+        ))
+        let ticket = try EndpointTicket.fromAddr(addr: endpoint.addr()).description
+        try await endpoint.close()
+        return ticket
     }
 
     private func protocolErrorSignature(_ operation: () throws -> Void) -> String {

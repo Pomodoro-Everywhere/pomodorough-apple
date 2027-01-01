@@ -112,7 +112,7 @@ extension CentralizedAccountSessionCoordinator {
         case removeLegacyTasks
         case reportInvalidPendingOperations
         case presentError(String)
-        case presentPersistenceFailure(String, quarantined: Bool)
+        case presentPersistenceFailure(String)
     }
 }
 
@@ -339,7 +339,10 @@ extension CentralizedAccountSessionCoordinator {
         let isMutationBlocked: Bool
 
         var hasPendingOperations: Bool {
-            state.outgoingSyncClaim != nil
+            if let eventLog = state.eventLogState {
+                return !eventLog.active || eventLog.pendingEventCount > 0
+            }
+            return state.outgoingSyncClaim != nil
                 || !state.pendingCommands.isEmpty
                 || !state.pendingTaskOperations.isEmpty
                 || !state.pendingDurationOperations.isEmpty
@@ -620,8 +623,18 @@ extension CentralizedAccountSessionCoordinator {
             publication.historyResolutionState = .choosing
             return transition(.choose)
         case .auto:
-            guard autoSubmits, let strategy = result.plan.strategy else {
-                publication.historyResolutionState = .retryable(result.plan.strategy)
+            guard let strategy = result.plan.strategy else {
+                publication.historyResolutionState = .retryable(nil)
+                return transition(.choose)
+            }
+            // Core plans from completed history and queued changes. Content no
+            // queue covers would be replaced without a word, so ask first.
+            guard result.state.uncoveredLocalContent == nil else {
+                publication.historyResolutionState = .choosing
+                return transition(.choose)
+            }
+            guard autoSubmits else {
+                publication.historyResolutionState = .retryable(strategy)
                 return transition(.choose)
             }
             return transition(.submit(strategy, result.response))
@@ -796,8 +809,7 @@ extension CentralizedAccountSessionCoordinator {
         case .persist: return [.persist]
         case .reportInvalidLocalClock:
             return [.presentPersistenceFailure(
-                String(localized: "Saved sequence or trusted-time state is invalid. No local change was saved."),
-                quarantined: false
+                String(localized: "Saved sequence or trusted-time state is invalid. No local change was saved.")
             ), .presentError(AppError.invalidLocalClock.localizedDescription)]
         }
     }
@@ -922,41 +934,19 @@ extension CentralizedAccountSessionCoordinator {
               let roomID = pendingLegacyMigrationRoomID,
               roomStore.activeRoomID == roomID,
               roomStore.activeRoomState == stored,
-              roomStore.activeSnapshot?.conflict == nil else { return false }
-        if let receipt = migrated.irohLegacyTaskMigration {
-            guard receipt.roomID == roomID,
-                  receipt.source == pendingLegacyMigration?.legacyTaskSource,
-                  stored.irohLegacyTaskMigration == receipt else {
-                return false
-            }
-            do {
-                guard try roomStore.committedLegacyTaskMigration(source: receipt.source) == receipt else {
-                    return false
-                }
-            } catch {
-                Self.logger.error("containsCommittedLegacyRecords failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
-                SentryCapture.capture(error, operation: .persistence)
-                return false
-            }
-        } else {
-            return false
-        }
-        let records = migrated.pendingTaskOperations.map {
-            IrohOperationRecord(domain: .task, deviceId: migrated.deviceId, payload: .task($0))
-        } + migrated.pendingSelectedTaskOperations.map {
-            IrohOperationRecord(
-                domain: .selectedTask, deviceId: migrated.deviceId,
-                payload: .selectedTask(IrohSelectedTaskOperation($0))
-            )
-        }
+              stored.eventLogState?.belongsToRoom == true else { return false }
+        guard let receipt = migrated.irohLegacyTaskMigration,
+              receipt.roomID == roomID,
+              receipt.source == pendingLegacyMigration?.legacyTaskSource,
+              stored.irohLegacyTaskMigration == receipt else { return false }
         do {
-            return try records.allSatisfy { record in
-                let committed = try roomStore.operations(
-                    roomID: roomID,
-                    references: [IrohInventoryReference(domain: record.domain, id: record.id)]
-                )
-                return committed == [record]
+            guard try roomStore.committedLegacyTaskMigration(source: receipt.source) == receipt else {
+                return false
             }
+            // The log took all operations of the receipt in one commit, and
+            // compaction can have removed their events since.
+            guard receipt.holdsPendingOperations(of: migrated) else { throw IrohProtocolError.notFound }
+            return true
         } catch {
             Self.logger.error("containsCommittedLegacyRecords failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
             SentryCapture.capture(error, operation: .persistence)
@@ -980,9 +970,15 @@ extension CentralizedAccountSessionCoordinator {
 
     func sendSync(
         _ plan: AccountSynchronization.SyncPlan, state: PersistedTimerState,
+        omitOpenEnded: Bool = false,
         willSend: @MainActor () -> Void = {}
     ) async throws -> TimedHTTPResponse<SyncResponse> {
-        try await synchronization.sendSync(plan, state: state, willSend: willSend)
+        try await synchronization.sendSync(
+            plan,
+            state: state,
+            omitOpenEnded: omitOpenEnded,
+            willSend: willSend
+        )
     }
 
     func reconcileSync(
@@ -1034,9 +1030,14 @@ extension CentralizedAccountSessionCoordinator {
     }
 
     func sendBootstrapResolution(
-        _ request: BootstrapResolveRequest, state: PersistedTimerState
+        _ request: BootstrapResolveRequest, state: PersistedTimerState,
+        omitOpenEnded: Bool = false
     ) async throws -> TimedHTTPResponse<BootstrapResponse> {
-        try await synchronization.sendBootstrapResolution(request, state: state)
+        try await synchronization.sendBootstrapResolution(
+            request,
+            state: state,
+            omitOpenEnded: omitOpenEnded
+        )
     }
 
     func reconcileBootstrapResolution(
@@ -1107,10 +1108,7 @@ private extension CentralizedAccountSessionCoordinator {
         to effects: inout [Effect]
     ) {
         guard let message = application.conflictMessage else { return }
-        effects.append(.presentPersistenceFailure(
-            message,
-            quarantined: application.marksIrohConflict
-        ))
+        effects.append(.presentPersistenceFailure(message))
     }
 
     func clearBootstrapPresentation() {

@@ -4,6 +4,18 @@ import Testing
 
 @Suite("Integration Positive")
 struct IntegrationPositiveTests {
+#if os(macOS)
+    @Test @MainActor
+    func macLaunchLoadsSavedRoomsOffMainThread() async {
+        let expected = TestFixtures.emptyIrohRoomStore()
+        let store = await PomodoroughApp.loadRooms {
+            #expect(!Thread.isMainThread)
+            return expected
+        }
+        #expect(store === expected)
+    }
+#endif
+
     @Test @MainActor
     func centralizedPullRefreshForcesSyncAndAwaitsResponse() async throws {
         let scenario = "sync-contract-revision-pull-refresh-\(UUID().uuidString)"
@@ -529,7 +541,9 @@ struct IntegrationPositiveTests {
             let restoredState = try persistedState(defaults)
             #expect(restoredState.serverTimeOffsetMs == persisted.serverTimeOffsetMs)
             #expect(restoredState.serverTimeUncertaintyMs == persisted.serverTimeUncertaintyMs)
-            #expect(restoredState.pendingTaskOperations.last?.occurredAt == serverTime.addingTimeInterval(2))
+            // The task before the restart has the same trusted time, so this one is 1 ms later.
+            #expect(restoredState.pendingTaskOperations.last?.occurredAt
+                == WireBounds.date(milliseconds: 1_784_620_802_001))
             #expect(restored.canonicalTimer?.anchorAt == persisted.localCommandDates[command.id])
         }
     }
@@ -5648,21 +5662,6 @@ struct IntegrationPositiveTests {
     private func requestJSON(_ request: RecordedRequest) throws -> [String: Any] {
         let data = try #require(request.body)
         return try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
-    }
-
-    @Test func authenticatedIrohFrameRoundTripsStrictJSONMessage() throws {
-        let secret = Data(0...31)
-        let body = Data(#"{"kind":"hello","protocolVersion":1}"#.utf8)
-
-        let received = try IrohFrameCodec.decode(
-            try IrohFrameCodec.encode(body: body, roomSecret: secret),
-            roomSecret: secret
-        )
-        let decoded = try StrictJSON.object(from: received)
-        let object = try #require(decoded)
-
-        #expect(object["kind"] as? String == "hello")
-        #expect(object["protocolVersion"] as? Int == 1)
     }
 
     @MainActor

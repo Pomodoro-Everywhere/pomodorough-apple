@@ -8,26 +8,27 @@ import AppKit
 
 enum PomodoroughTheme {
     // sRGB components double as the contrast-audit source, so the
-    // shipped Colors below cannot drift from the pinned values.
-    static let platformSRGB = (red: 20.0 / 255, green: 44.0 / 255, blue: 92.0 / 255)
-    static let platformDeepSRGB = (red: 12.0 / 255, green: 27.0 / 255, blue: 57.0 / 255)
-    static let porcelainSRGB = (red: 247.0 / 255, green: 248.0 / 255, blue: 242.0 / 255)
-    static let steelSRGB = (red: 143.0 / 255, green: 168.0 / 255, blue: 184.0 / 255)
-    static let dangerSRGB = (red: 195.0 / 255, green: 61.0 / 255, blue: 56.0 / 255)
-    static let platform = Color(red: platformSRGB.red, green: platformSRGB.green, blue: platformSRGB.blue)
-    static let platformDeep = Color(red: platformDeepSRGB.red, green: platformDeepSRGB.green, blue: platformDeepSRGB.blue)
-    static let signalSRGB = (red: 255.0 / 255, green: 96.0 / 255, blue: 79.0 / 255)
-    static let mintSRGB = (red: 168.0 / 255, green: 217.0 / 255, blue: 203.0 / 255)
-    static let ticketSRGB = (red: 245.0 / 255, green: 208.0 / 255, blue: 91.0 / 255)
-    static let signal = Color(red: signalSRGB.red, green: signalSRGB.green, blue: signalSRGB.blue)
-    static let ticket = Color(red: ticketSRGB.red, green: ticketSRGB.green, blue: ticketSRGB.blue)
-    static let skySRGB = (red: 220.0 / 255, green: 234.0 / 255, blue: 241.0 / 255)
-    static let sky = Color(red: skySRGB.red, green: skySRGB.green, blue: skySRGB.blue)
-    static let porcelain = Color(red: porcelainSRGB.red, green: porcelainSRGB.green, blue: porcelainSRGB.blue)
-    static let track = Color(red: 17 / 255, green: 25 / 255, blue: 35 / 255)
-    static let steel = Color(red: steelSRGB.red, green: steelSRGB.green, blue: steelSRGB.blue)
-    static let mint = Color(red: mintSRGB.red, green: mintSRGB.green, blue: mintSRGB.blue)
-    static let danger = Color(red: dangerSRGB.red, green: dangerSRGB.green, blue: dangerSRGB.blue)
+    // shipped Colors below cannot drift from the pinned values. All brand
+    // colours come from the shared dial spec.
+    static let platformSRGB = DialSpec.brandPlatform.srgb
+    static let platformDeepSRGB = DialSpec.brandPlatformDeep.srgb
+    static let porcelainSRGB = DialSpec.brandPorcelain.srgb
+    static let steelSRGB = DialSpec.brandSteel.srgb
+    static let dangerSRGB = DialSpec.brandDanger.srgb
+    static let platform = DialSpec.brandPlatform.color
+    static let platformDeep = DialSpec.brandPlatformDeep.color
+    static let signalSRGB = DialSpec.brandSignal.srgb
+    static let mintSRGB = DialSpec.brandMint.srgb
+    static let ticketSRGB = DialSpec.brandTicket.srgb
+    static let signal = DialSpec.brandSignal.color
+    static let ticket = DialSpec.brandTicket.color
+    static let skySRGB = DialSpec.brandSky.srgb
+    static let sky = DialSpec.brandSky.color
+    static let porcelain = DialSpec.brandPorcelain.color
+    static let track = DialSpec.brandTrack.color
+    static let steel = DialSpec.brandSteel.color
+    static let mint = DialSpec.brandMint.color
+    static let danger = DialSpec.brandDanger.color
     static let night = Color(red: 13 / 255, green: 23 / 255, blue: 34 / 255)
     static let nightSurface = Color(red: 23 / 255, green: 36 / 255, blue: 48 / 255)
 
@@ -146,7 +147,7 @@ enum PomodoroughTheme {
 
     /// sRGB components of the darkened signal red used for small text on light
     /// surfaces. Kept separate so the vivid accent stays for decoration only.
-    static let signalTextLightRGB = (red: 172.0 / 255, green: 32.0 / 255, blue: 28.0 / 255)
+    static let signalTextLightRGB = DialSpec.brandSignalDeep.srgb
 
     /// Small signal text follows its actual fill. Keep the vivid accent when
     /// it clears AA, otherwise use darkened signal or a readable neutral.
@@ -271,11 +272,12 @@ enum PomodoroughTheme {
 extension PomodoroughTheme {
     // The surfaces inherit the system appearance. Keep the fixed palette for
     // accents and artwork with their own opaque backgrounds.
-    private static let daylight = Color(red: 215 / 255, green: 239 / 255, blue: 1)
     private static let haze = Color(red: 236 / 255, green: 249 / 255, blue: 1)
-    static let panel = adaptive(light: daylight, dark: platform)
+    static let panel = adaptive(light: sky, dark: platform)
+    /// Controls raised above a panel-coloured page keep their own surface.
+    static let panelRaised = adaptive(light: porcelain, dark: platform)
     static let panelEdge = adaptive(light: haze, dark: platformDeep)
-    static let panelEnd = adaptive(light: daylight, dark: night)
+    static let panelEnd = adaptive(light: sky, dark: night)
     static let panelInset = adaptive(light: .white, dark: track)
     static let panelInk = adaptive(light: platform, dark: porcelain)
     static let panelDetail = adaptive(light: platform, dark: sky)
@@ -294,4 +296,8 @@ extension PomodoroughTheme {
         })
 #endif
     }
+}
+
+private extension DialColor {
+    var srgb: (red: Double, green: Double, blue: Double) { (red, green, blue) }
 }

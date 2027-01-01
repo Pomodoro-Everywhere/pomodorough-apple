@@ -141,39 +141,6 @@ struct RoomReplicationControllerTests {
     }
 
     @Test @MainActor
-    func immutableConflictReturnsQuarantineAndStopsPeerSynchronization() async throws {
-        let fixture = makeFixture(mode: .iroh)
-        let local = PersistedTimerState.fresh()
-        var roomState = try makeActiveRoom(in: fixture.store, returnState: local)
-        roomState.pendingDurationOperations = [durationOperation(minutes: 30)]
-        roomState.settings.durationsMs.focus = 30 * 60_000
-        let first = fixture.controller.captureLocalState(roomState)
-        guard case .captured(let durable) = first else {
-            Issue.record("Expected captured state, got \(first)")
-            return
-        }
-
-        var conflicting = durable
-        conflicting.pendingDurationOperations = [durationOperation(minutes: 35)]
-        conflicting.settings.durationsMs.focus = 35 * 60_000
-        let transition = fixture.controller.captureLocalState(conflicting)
-
-        guard case .captureFailed(let restored, let message, let quarantined) = transition else {
-            Issue.record("Expected captureFailed, got \(transition)")
-            return
-        }
-        #expect(restored == durable)
-        // The person reads the authored sentence; the protocol detail stays
-        // in diagnostics.
-        #expect(message == IrohProtocolError.immutableConflict.localizedDescription)
-        #expect(message != IrohProtocolError.immutableConflict.diagnosticDetail)
-        #expect(quarantined)
-        #expect(fixture.store.activeSnapshot?.conflict != nil)
-        await waitUntil { await fixture.service.markedConflictRoomIDs.count == 1 }
-        #expect(await fixture.service.markedConflictRoomIDs == [fixture.store.activeRoomID])
-    }
-
-    @Test @MainActor
     func centralizedOwnershipIsInvalidatedByModeTransition() async {
         let fixture = makeFixture(mode: .centralized)
         let owner = fixture.controller.ownership(sessionGeneration: 7)
@@ -668,13 +635,12 @@ struct RoomReplicationControllerTests {
         mutated.settings.durationsMs.focus = 99 * 60_000
         let transition = fixture.controller.captureLocalState(mutated)
 
-        guard case .captureFailed(let restored, let message, let quarantined) = transition else {
+        guard case .captureFailed(let restored, let message) = transition else {
             Issue.record("Expected captureFailed, got \(transition)")
             return
         }
         #expect(restored == durableBefore)
         #expect(!message.isEmpty)
-        #expect(!quarantined)
         #expect(captured.value.count == 1)
         #expect(store.activeRoomState == durableBefore)
     }
@@ -845,33 +811,28 @@ struct RoomReplicationControllerTests {
     ) throws -> PersistedTimerState {
         let secret = Data(repeating: 9, count: 32)
         return try store.createRoom(
-            roomID: IrohProtocolV1.roomID(for: secret),
-            roomSecret: secret,
-            name: "Existing",
-            returnState: returnState,
-            genesis: genesis(from: returnState)
+            roomID: IrohProtocolV1.roomID(for: secret), roomSecret: secret, name: "Existing",
+            returnState: returnState, seed: genesis(from: returnState)
         )
     }
 
-    private func genesis(from state: PersistedTimerState) -> IrohGenesis {
-        IrohGenesis(
+    private func genesis(from state: PersistedTimerState) -> RoomLogSeed {
+        RoomLogSeed(
             canonicalTimer: state.canonicalTimer,
             history: state.history,
             tasks: state.tasks,
             durationsMs: state.settings.durationsMs,
             autoStartBreaks: state.autoStartBreaks,
-            selectedTaskId: state.selectedTaskID?.uuidString.lowercased(),
-            hlcWallMs: state.hlcWallMs,
-            hlcCounter: state.hlcCounter
+            selectedTaskId: state.selectedTaskID?.uuidString.lowercased()
         )
     }
 
     private func workspace(from state: PersistedTimerState) -> RoomReplicationWorkspaceSnapshot {
-        RoomReplicationWorkspaceSnapshot(state: state, genesis: genesis(from: state))
+        RoomReplicationWorkspaceSnapshot(state: state, seed: genesis(from: state))
     }
 
     private func environment(for state: PersistedTimerState = .fresh()) -> RoomReplicationEnvironment {
-        RoomReplicationEnvironment(deviceID: state.deviceId, displayName: nil, platform: "macos")
+        RoomReplicationEnvironment(displayName: nil)
     }
 
     private func durationOperation(minutes: Int64) -> DurationOperation {
@@ -951,7 +912,6 @@ private actor RoomReplicationServiceSpy: RoomReplicationServing {
     private(set) var startedContexts: [IrohServiceContext] = []
     private(set) var startCompletionCount = 0
     private(set) var lifecycleEvents: [LifecycleEvent] = []
-    private(set) var markedConflictRoomIDs: [String?] = []
     private(set) var stopCount = 0
     private(set) var syncCount = 0
     private(set) var ticketRequestCount = 0
@@ -1003,10 +963,6 @@ private actor RoomReplicationServiceSpy: RoomReplicationServing {
 
     func syncNow() async { syncCount += 1 }
     func join(invite: IrohRoomInvite) async throws { joinCount += 1 }
-
-    func markConflict(roomID: String?) async {
-        markedConflictRoomIDs.append(roomID)
-    }
 }
 
 private enum TestRoomServiceError: Error {

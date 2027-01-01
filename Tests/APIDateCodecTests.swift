@@ -43,6 +43,18 @@ struct APIDateCodecTests {
     }
 
     @Test(arguments: [
+        1_000_000, 978_307_199_000, 978_307_200_000, 1_762_507_502_000, 1_798_000_000_000, 4_102_444_799_000
+    ] as [Int64])
+    func dateFromWireMillisecondsKeepsItsMillisecond(base: Int64) throws {
+        for millisecond in 0..<1_000 {
+            let date = try #require(WireBounds.date(milliseconds: base + Int64(millisecond)))
+            let text = try #require(APIDateCodec.string(from: date))
+            #expect(text.hasSuffix(String(format: ".%03dZ", millisecond)), "\(text)")
+            #expect(WireBounds.physicalMilliseconds(for: date) == base + Int64(millisecond))
+        }
+    }
+
+    @Test(arguments: [
         ("2026-08-30T23:02:56.578+05:30", "2026-08-30T17:32:56.578Z"),
         ("2026-08-30T13:32:56.578-04:00", "2026-08-30T17:32:56.578Z"),
         ("2026-08-30T17:32:56.578-00:00", "2026-08-30T17:32:56.578Z"),

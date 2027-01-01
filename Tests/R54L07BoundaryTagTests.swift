@@ -62,11 +62,10 @@ struct BoundaryTagTests {
         defer { SentryCapture.resetForTesting() }
         let captures = RecordedCaptures()
         model.reportFinishPlanFailure(Self.coreFailure)
-        model.reportCentralizedBreakFailure(Self.coreFailure)
-        model.reportIrohBreakFailure(Self.coreFailure)
+        model.reportAutomaticBreakFailure(Self.coreFailure)
         model.reportCompletionDeadlineFailure(Self.coreFailure)
-        // Each reporter owns its own captureOnce key, so all four reach the backend.
-        try #require(captures.errors.count == 4, "expected four captures, got \(captures.errors.count)")
+        // Each reporter owns its own captureOnce key, so all three reach the backend.
+        try #require(captures.errors.count == 3, "expected three captures, got \(captures.errors.count)")
         for capture in captures.errors {
             let sent = try captureThroughOfflineSDK { $0.capture(error: capture, scope: Scope()) }
             expectEnvelope(sent, operation: "timer.failure", identity: "SharedCoreError.core", code: 9)
@@ -711,9 +710,9 @@ private struct LegacyFixture {
     let roomID: String
 }
 
-private func emptyGenesis() -> IrohGenesis {
-    IrohGenesis(canonicalTimer: nil, history: [], tasks: [], durationsMs: .defaults,
-        autoStartBreaks: false, hlcWallMs: 0, hlcCounter: 0)
+private func emptyGenesis() -> RoomLogSeed {
+    RoomLogSeed(canonicalTimer: nil, history: [], tasks: [], durationsMs: .defaults,
+        autoStartBreaks: false)
 }
 
 // createRoom clears the receipt, so the receipt with undecodable source bytes
@@ -725,7 +724,7 @@ private func undecodableReceiptFixture(in directory: URL) throws -> LegacyFixtur
     let fileURL = directory.appendingPathComponent("rooms.json")
     _ = try IrohRoomStore(fileURL: fileURL, secretStore: secrets).createRoom(
         roomID: roomID, roomSecret: secret, name: "Secret Room",
-        returnState: .fresh(), genesis: emptyGenesis()
+        returnState: .fresh(), seed: emptyGenesis()
     )
     let undecodableSource = Data("receipt-source-not-json".utf8)
     var saved = try JSONDecoder.api.decode(IrohReplicationState.self, from: Data(contentsOf: fileURL))
@@ -764,7 +763,7 @@ private func missingRecordFixture(in directory: URL) throws -> LegacyFixture {
     let store = IrohRoomStore(fileURL: directory.appendingPathComponent("rooms.json"),
         secretStore: MemoryIrohRoomSecretStore())
     _ = try store.createRoom(roomID: roomID, roomSecret: secret, name: "Secret Room",
-        returnState: base, genesis: emptyGenesis())
+        returnState: base, seed: emptyGenesis())
     _ = try store.captureLocalOperations(from: base)
     let stored = try #require(store.activeRoomState)
     try #require(stored.irohLegacyTaskMigration == base.irohLegacyTaskMigration)

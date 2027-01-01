@@ -22,7 +22,6 @@ enum IrohConnectionStatus: Equatable, Sendable {
     case listening(endpointMark: String)
     case syncing(peerMark: String)
     case waitingForPeers
-    case conflict
     case unavailable(String)
 
     var label: String {
@@ -32,7 +31,6 @@ enum IrohConnectionStatus: Equatable, Sendable {
         case .listening: String(localized: "Ready for peers")
         case .syncing: String(localized: "Exchanging changes")
         case .waitingForPeers: String(localized: "Waiting for peers")
-        case .conflict: String(localized: "Repair required")
         case .unavailable: String(localized: "Unavailable")
         }
     }
@@ -44,6 +42,7 @@ enum IrohConnectionStatus: Equatable, Sendable {
 /// `diagnosticDetail`; it never reaches the person.
 enum IrohProtocolError: Error, LocalizedError, Sendable {
     case invalidInvite(String)
+    case outdatedInvite
     case invalidFrame
     case authenticationFailed
     case wrongRoom
@@ -60,6 +59,9 @@ enum IrohProtocolError: Error, LocalizedError, Sendable {
         case .invalidInvite:
             String(localized: "iroh-error.invalid-invite",
                    defaultValue: "This room invite is not valid. Ask for a new invite, then try again.")
+        case .outdatedInvite:
+            String(localized: "iroh-error.outdated-invite",
+                   defaultValue: "This invite comes from an older version of Pomodorough. Update the other device, then ask for a new invite.")
         case .invalidFrame, .invalidMessage:
             String(localized: "iroh-error.invalid-data", defaultValue: "Room data could not be read. Try again.")
         case .authenticationFailed:
@@ -90,7 +92,7 @@ enum IrohProtocolError: Error, LocalizedError, Sendable {
         switch self {
         case .invalidInvite(let reason), .invalidMessage(let reason), .limit(let reason), .unavailable(let reason):
             reason
-        case .invalidFrame, .authenticationFailed, .wrongRoom, .immutableConflict, .notFound, .roomAlreadyActive:
+        case .outdatedInvite, .invalidFrame, .authenticationFailed, .wrongRoom, .immutableConflict, .notFound, .roomAlreadyActive:
             nil
         }
     }
@@ -100,6 +102,7 @@ enum IrohProtocolError: Error, LocalizedError, Sendable {
     var diagnosticDetail: String {
         switch self {
         case .invalidInvite(let reason): String(localized: "Invalid room invite: \(reason)")
+        case .outdatedInvite: String(localized: "Invalid room invite: it is from an older app version")
         case .invalidFrame: String(localized: "Peer sent a malformed synchronization frame.")
         case .authenticationFailed: String(localized: "Room authentication failed.")
         case .wrongRoom: String(localized: "Peer requested a different room.")
@@ -120,6 +123,7 @@ extension IrohProtocolError: FixedTaxonomyDiagnostic {
     var diagnosticIdentity: String {
         switch self {
         case .invalidInvite: "IrohProtocolError.invalidInvite"
+        case .outdatedInvite: "IrohProtocolError.outdatedInvite"
         case .invalidFrame: "IrohProtocolError.invalidFrame"
         case .authenticationFailed: "IrohProtocolError.authenticationFailed"
         case .wrongRoom: "IrohProtocolError.wrongRoom"
@@ -135,6 +139,7 @@ extension IrohProtocolError: FixedTaxonomyDiagnostic {
     var diagnosticDescription: String {
         switch self {
         case .invalidInvite: "invalid-invite"
+        case .outdatedInvite: "outdated-invite"
         case .invalidFrame: "invalid-frame"
         case .authenticationFailed: "authentication-failed"
         case .wrongRoom: "wrong-room"
@@ -147,7 +152,3 @@ extension IrohProtocolError: FixedTaxonomyDiagnostic {
         }
     }
 }
-
-typealias IrohFrameCodec = IrohAuthenticatedFrameCodec
-typealias IrohMessageCodec = IrohRPCMessageCodec
-typealias JSONCanonicalizer = IrohCanonicalRecordCodec

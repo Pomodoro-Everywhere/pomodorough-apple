@@ -22,7 +22,7 @@ final class PomodoroughNetworkFormUITests: XCTestCase {
         openJoinSheet(in: app)
         let invite = inviteField(in: app)
         invite.tap()
-        let typed = "pomodorough1.notarealinvite tset "
+        let typed = "pomodorough3.notarealinvite tset "
         invite.typeText(typed)
         let value = invite.value as? String ?? ""
         XCTAssertEqual(value, typed, "invite field changed the typed text")
@@ -47,12 +47,7 @@ final class PomodoroughNetworkFormUITests: XCTestCase {
 
     private func launchNetworkScreen() -> XCUIApplication {
         let app = launchResetTestApplication(contentSize: "UICTContentSizeCategoryL")
-        let account = app.buttons["Account"]
-        XCTAssertTrue(waitUntilHittable(account))
-        account.tap()
-        let network = app.buttons["Sync"]
-        XCTAssertTrue(network.waitQuickly(timeout: 10))
-        network.tap()
+        app.openTodayNetwork()
         XCTAssertTrue(app.buttons["Pomodorough Cloud"].waitQuickly(timeout: 10))
         return app
     }

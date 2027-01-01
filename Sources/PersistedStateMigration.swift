@@ -185,7 +185,8 @@ enum PersistedLegacyMigration {
                 occurredAt: command.occurredAt,
                 hlcWallMs: command.hlcWallMs,
                 hlcCounter: command.hlcCounter,
-                observedElapsedMs: command.observedElapsedMs
+                observedElapsedMs: command.observedElapsedMs,
+                openEnded: command.openEnded
             )
         }
     }
@@ -206,7 +207,10 @@ enum PersistedLegacyMigration {
             elapsedAtAnchorMs: timer.elapsedAtAnchorMs,
             anchorAt: timer.anchorAt,
             startedByDeviceId: timer.startedByDeviceId,
-            lastIntent: timer.lastIntent
+            lastIntent: timer.lastIntent,
+            openEnded: timer.openEnded,
+            startedAt: timer.startedAt,
+            startEstimated: timer.startEstimated
         )
     }
 
@@ -232,7 +236,7 @@ enum PersistedLegacyMigration {
         }
     }
 
-    private static func enqueueTasks(
+    static func enqueueTasks(
         _ tasks: [FocusTask],
         state: inout PersistedTimerState,
         at date: Date

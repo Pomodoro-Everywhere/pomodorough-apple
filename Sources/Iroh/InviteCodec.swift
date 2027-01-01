@@ -1,4 +1,3 @@
-import CoreFoundation
 import Foundation
 import IrohLib
 
@@ -30,55 +29,67 @@ struct IrohRoomInvite: Equatable, Sendable {
 
     func encoded() throws -> String {
         var object: [String: Any] = [
-            "v": IrohProtocolV1.version,
+            "v": IrohV3Protocol.version,
             "roomId": roomID,
+            "keyEpoch": RoomLogExchange.roomKeyEpoch,
             "endpointTicket": endpointTicket,
             "roomSecret": Base64URL.encode(roomSecret)
         ]
         if let roomName { object["roomName"] = roomName }
         let data = try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
-        return IrohProtocolV1.invitePrefix + Base64URL.encode(data)
+        return IrohV3Protocol.invitePrefix + Base64URL.encode(data)
     }
 
     static func decode(_ text: String) throws -> Self {
-        guard text.hasPrefix(IrohProtocolV1.invitePrefix) else {
-            throw IrohProtocolError.invalidInvite("expected \(IrohProtocolV1.invitePrefix) prefix")
+        let prefix = IrohV3Protocol.invitePrefix
+        guard !text.hasPrefix(IrohV3Protocol.outdatedInvitePrefix) else {
+            throw IrohProtocolError.outdatedInvite
         }
-        let encoded = String(text.dropFirst(IrohProtocolV1.invitePrefix.count))
-        let data = try Base64URL.decode(encoded)
-        guard let object = try StrictJSON.object(from: data) else {
+        guard text.hasPrefix(prefix) else {
+            throw IrohProtocolError.invalidInvite("expected \(prefix) prefix")
+        }
+        guard text.utf8.count - prefix.utf8.count <= maxEncodedPayloadBytes else {
+            throw IrohProtocolError.invalidInvite("payload exceeds the maximum size")
+        }
+        let data = try Base64URL.decode(String(text.dropFirst(prefix.count)))
+        guard let object = try? StrictJSON.object(from: data) else {
             throw IrohProtocolError.invalidInvite("payload must be a JSON object")
         }
-        let required = Set(["v", "roomId", "endpointTicket", "roomSecret"])
-        let allowed = required.union(["roomName"])
-        guard required.isSubset(of: object.keys), Set(object.keys).isSubset(of: allowed) else {
-            throw IrohProtocolError.invalidInvite("payload has missing or unknown fields")
+        return try Self(payload: object)
+    }
+
+    /// Every field at its limit, JSON-escaped, stays under 100 KiB.
+    private static let maxPayloadBytes = 128 * 1_024
+    private static let maxEncodedPayloadBytes = (maxPayloadBytes * 4 + 2) / 3
+    private static let requiredFields = Set(["v", "roomId", "keyEpoch", "endpointTicket", "roomSecret"])
+
+    /// A newer app may add fields; they are ignored.
+    private init(payload: [String: Any]) throws {
+        guard Self.requiredFields.isSubset(of: payload.keys) else {
+            throw IrohProtocolError.invalidInvite("payload has missing fields")
         }
-        guard let version = object["v"] as? NSNumber,
-              CFGetTypeID(version) != CFBooleanGetTypeID(),
-              version.intValue == IrohProtocolV1.version,
-              version.doubleValue == Double(version.intValue) else {
+        guard IrohV3Protocol.strictUInt64(payload["v"]) == UInt64(IrohV3Protocol.version) else {
             throw IrohProtocolError.invalidInvite("unsupported version")
         }
-        guard let roomID = object["roomId"] as? String,
+        // Rooms do not save a key epoch yet, so a later epoch could join but never sync.
+        guard IrohV3Protocol.strictUInt64(payload["keyEpoch"]) == RoomLogExchange.roomKeyEpoch else {
+            throw IrohProtocolError.invalidInvite("unsupported room key epoch")
+        }
+        guard let roomID = payload["roomId"] as? String,
               IrohProtocolV1.isValidRoomID(roomID),
-              let endpointTicket = object["endpointTicket"] as? String,
-              let secretText = object["roomSecret"] as? String else {
+              let endpointTicket = payload["endpointTicket"] as? String,
+              let secretText = payload["roomSecret"] as? String else {
             throw IrohProtocolError.invalidInvite("payload field types are invalid")
         }
-        if object.keys.contains("roomName"), object["roomName"] is NSNull {
-            throw IrohProtocolError.invalidInvite("roomName must be omitted instead of null")
+        let roomName = payload["roomName"] as? String
+        guard roomName != nil || payload["roomName"] == nil else {
+            throw IrohProtocolError.invalidInvite("roomName must be text or omitted")
         }
-        let roomName = object["roomName"] as? String
-        let secret = try Base64URL.decode(secretText)
-        guard secret.count == 32 else {
-            throw IrohProtocolError.invalidInvite("room secret must be 32 bytes")
-        }
-        return try Self(
+        try self.init(
             roomID: roomID,
             roomName: roomName,
             endpointTicket: endpointTicket,
-            roomSecret: secret
+            roomSecret: Base64URL.decode(secretText)
         )
     }
 }

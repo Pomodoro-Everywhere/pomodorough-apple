@@ -9,8 +9,11 @@ struct TimerWidgetSnapshot: Codable, Equatable {
     var timerID: String? = nil
 
     func isComplete(at date: Date) -> Bool {
-        guard let timer else { return false }
-        return !timer.isPaused && timer.endsAt <= date
+        guard let timer, !timer.isPaused else { return false }
+        if timer.openEnded == true && timer.phase == "focus" {
+            return timer.startedAt.addingTimeInterval(14_400) <= date
+        }
+        return timer.endsAt <= date
     }
 }
 

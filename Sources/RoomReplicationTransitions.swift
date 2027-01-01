@@ -1,9 +1,7 @@
 import Foundation
 
 struct RoomReplicationEnvironment: Equatable, Sendable {
-    let deviceID: String
     let displayName: String?
-    let platform: String
 }
 
 struct RoomReplicationCentralizedState: Equatable, Sendable {
@@ -15,11 +13,14 @@ struct RoomReplicationCentralizedState: Equatable, Sendable {
     var isSyncing: Bool
     let isTimerActive: Bool
     let isHistoryResolutionBlocking: Bool
+    var eventLogActive: Bool = false
+    var eventLogEpoch: Int64 = 1
+    var eventLogLastSeq: Int64 = 0
 }
 
 struct RoomReplicationWorkspaceSnapshot: Equatable, Sendable {
     let state: PersistedTimerState
-    let genesis: IrohGenesis
+    let seed: RoomLogSeed
 }
 
 struct RoomReplicationOwnership: Equatable, Sendable {
@@ -36,6 +37,7 @@ enum RoomReplicationEvent: Equatable, Sendable {
     case centralizedQuiesced
     case statusChanged(IrohConnectionStatus)
     case projectionReceived(RoomReplicationProjection)
+    case inviteRefreshed(roomID: String, invite: String)
     /// A room sync ended in an outcome that releases the foreground gate.
     case roomSynchronized(roomID: String, modeGeneration: Int)
 }
@@ -61,7 +63,7 @@ enum RoomReplicationTransition: Equatable, Sendable {
     case inviteRefreshed(String)
     case projectionApplied(PersistedTimerState, errorMessage: String?)
     case captured(PersistedTimerState)
-    case captureFailed(PersistedTimerState?, message: String, quarantined: Bool)
+    case captureFailed(PersistedTimerState?, message: String)
     case failed(String)
     // R54-AP01: sign-out revoked the transition lease while the transition
     // was suspended; the transition rolled back without durable activation.
@@ -84,7 +86,6 @@ protocol RoomReplicationServing: Sendable {
     func foregroundSync() async -> RoomSyncOutcome
     /// The observer hears the outcome of every later sync of this service.
     func observeSyncOutcomes(_ observer: @escaping RoomSyncObserver) async
-    func markConflict(roomID: String?) async
     func join(invite: IrohRoomInvite) async throws
 }
 

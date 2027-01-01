@@ -21,6 +21,11 @@ struct WatchTimerRevision: Codable, Equatable, Sendable {
     var anchorAt: Date
 }
 
+struct WatchTaskSummary: Codable, Equatable, Identifiable, Hashable, Sendable {
+    var id: String
+    var title: String
+}
+
 struct WatchTimerSnapshot: Codable, Equatable, Sendable {
     /// TimerPhase rawValue ("focus" | "short_break" | "long_break"); active timer's phase.
     var phase: String
@@ -54,6 +59,7 @@ struct WatchTimerSnapshot: Codable, Equatable, Sendable {
     var shortBreakDurationMs: Int64
     var longBreakDurationMs: Int64
     var updatedAt: Date
+    var openEnded: Bool = false
     /// R55-AP02: the phone refused a command from this Watch and says why.
     /// Nil when nothing was refused, and in snapshots from older iOS apps.
     var commandRefusal: WatchCommandRefusal? = nil
@@ -64,10 +70,17 @@ struct WatchTimerSnapshot: Codable, Equatable, Sendable {
     var longBreakProgressDay: DateInterval? = nil
     var upcomingBreak: String? = nil
     var activeTaskTitle: String? = nil
+    /// Currently selected (or active focus) task id on the phone, lowercased UUID.
+    /// Nil when unassigned or in snapshots from older iOS apps.
+    var selectedTaskId: String? = nil
+    /// Open tasks the watch can switch between; empty in snapshots from older iOS apps.
+    var tasks: [WatchTaskSummary] = []
 
     var forCache: Self {
         var copy = self
         copy.activeTaskTitle = nil
+        copy.selectedTaskId = nil
+        copy.tasks = []
         return copy
     }
 
@@ -105,16 +118,31 @@ struct WatchTimerSnapshot: Codable, Equatable, Sendable {
         }
     }
 
+    func elapsed(at date: Date) -> TimeInterval {
+        let planned = TimeInterval(plannedDurationMs) / 1_000
+        let limit = (openEnded && phase == "focus") ? 14_400 : planned
+        let anchored = TimeInterval(elapsedAtAnchorMs) / 1_000
+        if isRunning {
+            return min(limit, anchored + max(0, date.timeIntervalSince(anchorAt)))
+        }
+        return min(limit, anchored)
+    }
+
     func remaining(at date: Date) -> TimeInterval {
         let planned = TimeInterval(plannedDurationMs) / 1_000
-        let anchored = TimeInterval(elapsedAtAnchorMs) / 1_000
-        let elapsed: TimeInterval
-        if isRunning {
-            elapsed = min(planned, anchored + max(0, date.timeIntervalSince(anchorAt)))
-        } else {
-            elapsed = min(planned, anchored)
-        }
-        return max(0, planned - elapsed)
+        return max(0, planned - elapsed(at: date))
+    }
+
+    func overtime(at date: Date) -> TimeInterval {
+        guard openEnded && phase == "focus" else { return 0 }
+        let planned = TimeInterval(plannedDurationMs) / 1_000
+        return max(0, elapsed(at: date) - planned)
+    }
+
+    func isInFlowOvertime(at date: Date) -> Bool {
+        guard openEnded && phase == "focus", isRunning || isPaused else { return false }
+        let planned = TimeInterval(plannedDurationMs) / 1_000
+        return elapsed(at: date) >= planned
     }
 }
 
@@ -139,7 +167,10 @@ extension WatchTimerSnapshot {
         shortBreakDurationMs = try container.decode(Int64.self, forKey: .shortBreakDurationMs)
         longBreakDurationMs = try container.decode(Int64.self, forKey: .longBreakDurationMs)
         updatedAt = try container.decode(Date.self, forKey: .updatedAt)
+        openEnded = try container.decodeIfPresent(Bool.self, forKey: .openEnded) ?? false
         activeTaskTitle = try container.decodeIfPresent(String.self, forKey: .activeTaskTitle)
+        selectedTaskId = try container.decodeIfPresent(String.self, forKey: .selectedTaskId)
+        tasks = try container.decodeIfPresent([WatchTaskSummary].self, forKey: .tasks) ?? []
         longBreakProgress = try container.decodeIfPresent(Int.self, forKey: .longBreakProgress)
         longBreakProgressDay = try container.decodeIfPresent(DateInterval.self, forKey: .longBreakProgressDay)
         upcomingBreak = try container.decodeIfPresent(String.self, forKey: .upcomingBreak)
@@ -162,12 +193,14 @@ struct WatchTimerCommand: Codable, Equatable, Sendable {
     var workspaceGeneration: UUID? = nil
     /// Compare-and-set precondition from the phone's last snapshot.
     var expectedTimerRevision: WatchTimerRevision? = nil
-    /// "start" | "pause" | "resume" | "finish" | "selectPhase" | "setDuration".
+    /// "start" | "pause" | "resume" | "finish" | "selectPhase" | "setDuration" | "selectTask".
     var name: String
     /// TimerPhase rawValue, for selectPhase / setDuration.
     var phase: String?
     /// Minutes, for setDuration.
     var minutes: Int?
+    /// Lowercased task UUID for selectTask; nil selects no task.
+    var taskId: String? = nil
     var sentAt: Date
 
     /// Starting later changes the meaning of a tap; only live delivery is allowed.
@@ -183,6 +216,7 @@ struct WatchTimerCommand: Codable, Equatable, Sendable {
         name: String,
         phase: String? = nil,
         minutes: Int? = nil,
+        taskId: String? = nil,
         sentAt: Date
     ) {
         self.id = id
@@ -192,12 +226,14 @@ struct WatchTimerCommand: Codable, Equatable, Sendable {
         self.name = name
         self.phase = phase
         self.minutes = minutes
+        self.taskId = taskId
         self.sentAt = sentAt
     }
 
     // Custom decoding: keys absent from older watch apps fall back to the
     // defaults above instead of failing the whole command.
-    init(from decoder: Decoder) throws {        let container = try decoder.container(keyedBy: CodingKeys.self)
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
         timerId = try container.decodeIfPresent(String.self, forKey: .timerId)
         expectedTimerRevision = try container.decodeIfPresent(WatchTimerRevision.self, forKey: .expectedTimerRevision)
@@ -205,6 +241,7 @@ struct WatchTimerCommand: Codable, Equatable, Sendable {
         name = try container.decode(String.self, forKey: .name)
         phase = try container.decodeIfPresent(String.self, forKey: .phase)
         minutes = try container.decodeIfPresent(Int.self, forKey: .minutes)
+        taskId = try container.decodeIfPresent(String.self, forKey: .taskId)
         sentAt = try container.decode(Date.self, forKey: .sentAt)
     }
 
@@ -225,6 +262,9 @@ struct WatchTimerCommand: Codable, Equatable, Sendable {
     }
     static func setDuration(minutes: Int, forPhaseRawValue rawValue: String) -> Self {
         Self(id: UUID(), timerId: nil, name: "setDuration", phase: rawValue, minutes: minutes, sentAt: .now)
+    }
+    static func selectTask(_ taskId: String?) -> Self {
+        Self(id: UUID(), timerId: nil, name: "selectTask", taskId: taskId, sentAt: .now)
     }
 }
 
@@ -364,7 +404,7 @@ func stampWatchSettingsCommand(
     _ command: WatchTimerCommand,
     snapshot: WatchTimerSnapshot?
 ) -> WatchTimerCommand {
-    guard ["selectPhase", "setDuration"].contains(command.name) else { return command }
+    guard ["selectPhase", "setDuration", "selectTask"].contains(command.name) else { return command }
     var stamped = command
     stamped.workspaceGeneration = snapshot?.workspaceGeneration
     return stamped

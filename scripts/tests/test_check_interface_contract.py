@@ -393,17 +393,15 @@ class LocalizationContractTests(unittest.TestCase):
     def test_macos_navigation_rejects_settings_inspector_without_commands(self) -> None:
         main_container = '''
         Picker("Section", selection: $selectedTab) {
-            Text("Timer").tag(MainTab.timer)
-            Text("Tasks").tag(MainTab.tasks)
-            Text("History").tag(MainTab.history)
-            Text("Sync").tag(MainTab.network)
+            Text("Today").tag(MainTab.today)
+            Text("Mountains").tag(MainTab.mountains)
         }
         .inspector(isPresented: $showsSettings) { ServicePatternScreen(model: model) }
         window.setFrame(targetFrame, display: true, animate: true)
         '''
         failures = checker.macos_navigation_failures(main_container, ".windowResizability(.contentMinSize)", "")
         self.assertIn("macOS Settings primary destination missing", failures)
-        self.assertIn("macOS Pattern must not open as an inspector", failures)
+        self.assertIn("macOS Settings must not open as an inspector", failures)
         self.assertIn("macOS navigation must not resize the window", failures)
         self.assertIn("macOS window does not publish its sections to the menu commands", failures)
         self.assertIn("macOS menu commands are not installed", failures)
@@ -411,7 +409,8 @@ class LocalizationContractTests(unittest.TestCase):
         self.assertIn("macOS Settings command lacks Command-comma", failures)
         self.assertIn("macOS Timer menu missing", failures)
         self.assertIn("macOS section commands do nothing without a focused window", failures)
-        self.assertNotIn("macOS Sync primary destination missing", failures)
+        self.assertNotIn("macOS Today primary destination missing", failures)
+        self.assertNotIn("macOS Mountains primary destination missing", failures)
 
     def test_shipping_catalog_rejects_non_english_locales(self) -> None:
         catalog = {
