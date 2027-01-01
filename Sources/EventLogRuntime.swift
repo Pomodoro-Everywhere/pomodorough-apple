@@ -274,7 +274,7 @@ enum EventLogRuntime {
         let engine = try EventLogSyncEngine(persisted: persisted, coreCall: coreCall)
         let outcome = try engine.applySyncResponseChecked(page)
         let serverTimeMs = strictInt64(page["serverTimeMs"]) ?? 1
-        let projection = try decodeProjection(try engine.reduce(nowMs: serverTimeMs))
+        let projection = try projectionKeepingOwnSessionOpen(engine, owners: state, nowMs: serverTimeMs)
         var healing = persisted.divergenceHealing ?? false
         var stagingJSON: String?
         var healed = false
@@ -311,7 +311,7 @@ enum EventLogRuntime {
         let serverTimeMs = strictInt64(page["serverTimeMs"]) ?? 1
         let nowActive = persisted.active || !outcome.hasMore
         if !outcome.hasMore {
-            let projection = try decodeProjection(try stagingEngine.reduce(nowMs: serverTimeMs))
+            let projection = try projectionKeepingOwnSessionOpen(stagingEngine, owners: state, nowMs: serverTimeMs)
             let stillHealing = outcome.fingerprintMismatch != nil || (page["fingerprint"] as? String) == nil
             state.eventLogState = try stagingEngine.persistedState(
                 ownerID: persisted.ownerID,
@@ -346,7 +346,7 @@ enum EventLogRuntime {
         )
         preserved.healingStagingJSON = try nextStaging.encoded()
         let liveEngine = try EventLogSyncEngine(persisted: preserved, coreCall: coreCall)
-        let projection = try decodeProjection(try liveEngine.reduce(nowMs: serverTimeMs))
+        let projection = try projectionKeepingOwnSessionOpen(liveEngine, owners: state, nowMs: serverTimeMs)
         state.eventLogState = preserved
         installProjection(projection, into: &state)
         return makeOutcome(outcome, engine: liveEngine, persisted: persisted, nowActive: nowActive,
@@ -456,14 +456,27 @@ enum EventLogRuntime {
         return try decodeProjection(raw)
     }
 
-    /// The projection at `atMs`, even if the log holds later events.
-    static func reduceProjection(
-        of log: PersistedEventLogState,
-        coreCall: @escaping EventLogSyncEngine.CoreCall,
-        atMs: Int64
+    /// This device ends its own session itself, with the end signal and the
+    /// automatic break. Until it has, the log alone must not show the session
+    /// as over because its time has passed.
+    static func projectionKeepingOwnSessionOpen(
+        _ engine: EventLogSyncEngine,
+        owners state: PersistedTimerState,
+        nowMs: Int64
     ) throws -> EventLogReduceProjection {
-        let engine = try EventLogSyncEngine(persisted: log, coreCall: coreCall)
-        return try decodeProjection(engine.reduce(nowMs: max(atMs, 1)))
+        try keepingOwnSessionOpen(decodeProjection(engine.reduce(nowMs: nowMs)), of: engine, owners: state)
+    }
+
+    private static func keepingOwnSessionOpen(
+        _ projection: EventLogReduceProjection,
+        of engine: @autoclosure () throws -> EventLogSyncEngine,
+        owners state: PersistedTimerState
+    ) throws -> EventLogReduceProjection {
+        guard let timer = projection.canonicalTimer, timer.status == .completed,
+              (state.localTimerOwners[timer.id] ?? timer.startedByDeviceId) == state.deviceId,
+              let intent = timer.lastIntent, intent.type == .start || intent.type == .resume,
+              let intentMs = WireBounds.physicalMilliseconds(for: intent.occurredAt) else { return projection }
+        return try decodeProjection(engine().reduce(nowMs: max(intentMs, 1)))
     }
 
     static func recordActions(
@@ -476,9 +489,14 @@ enum EventLogRuntime {
             throw AppError.invalidResponse
         }
         let recorded = try recordedLog(actions, in: persisted, coreCall: coreCall, nowMs: nowMs)
+        let projection = try keepingOwnSessionOpen(
+            recorded.projection,
+            of: EventLogSyncEngine(persisted: recorded.log, coreCall: coreCall),
+            owners: state
+        )
         state.eventLogState = recorded.log
-        installProjection(recorded.projection, into: &state)
-        return recorded.projection
+        installProjection(projection, into: &state)
+        return projection
     }
 
     /// The log with `actions` added, and what it shows. Throws if Core does
