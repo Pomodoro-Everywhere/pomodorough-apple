@@ -722,7 +722,8 @@ final class AppModel {
     }
 
     /// Moves a room that an older app version left open to the event log.
-    /// A legacy task migration was staged on the state without a log, so it is staged again on the log.
+    /// A legacy task migration and the phase after a completed timer were applied
+    /// to the state without a log, so they are applied again on the log.
     private func startOpenRoomLog(
         after transition: AppStatePersistenceCoordinator.LoadTransition
     ) -> AppStatePersistenceCoordinator.LoadTransition {
@@ -733,7 +734,10 @@ final class AppModel {
                 core: SharedCore.bundled(), now: now()
             ) else { return transition }
             timerState = shown
-            guard transition.legacyTaskSource != nil else { return transition }
+            let shownPhase = transition.state.settings.selectedPhase
+            guard transition.legacyTaskSource != nil || shown.settings.selectedPhase != shownPhase else {
+                return transition
+            }
             let restaged = persistence.load(
                 replicationMode: .iroh, roomStore: roomStore, wallDate: now(), uptime: uptime()
             )
@@ -1304,6 +1308,9 @@ final class AppModel {
         }
         taskBoardPlan.setDone(done, id: id, at: timestamp)
         saveTaskBoardPreferences()
+        if replicationMode == .iroh {
+            roomStore.keepOlderRoomBoard(completions: taskBoardPlan.completionEdits, plans: dayPlanState.plans)
+        }
         if replicationMode == .centralized, isSignedIn {
             Task { await sync(force: true) }
         }

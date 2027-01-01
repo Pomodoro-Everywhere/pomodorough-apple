@@ -95,6 +95,28 @@ private final class BoardApp {
         try room.store.dropRoomLog(room.roomID)
     }
 
+    /// A Done mark that an older version kept on this device only.
+    func saveDoneMark(of task: FocusTask) throws {
+        var plan = TaskBoardPlan()
+        plan.setDone(true, id: task.id, at: Int64(clock.now.timeIntervalSince1970 * 1_000))
+        defaults.set(try JSONEncoder().encode(plan), forKey: TaskBoardPlan.storageKey)
+        clock.advance(1)
+    }
+
+    /// The older version closed before it moved on from a break that ended.
+    func finishBreakInOldRoom() throws {
+        let end = clock.now
+        try room.store.changeRoom(room.roomID) { room in
+            room.roomState.canonicalTimer = CanonicalTimer(
+                id: UUID().uuidString.lowercased(), taskId: nil, phase: .shortBreak, status: .completed,
+                plannedDurationMs: 60_000, elapsedAtAnchorMs: 60_000, anchorAt: end, lastIntent: nil
+            )
+            room.roomState.settings.selectedPhase = .shortBreak
+            room.roomState.hasExplicitPhaseSelection = false
+            return .durable
+        }
+    }
+
     /// What the replication service does after an exchange with the peer.
     func receive() async throws {
         clock.advance(1)
@@ -487,10 +509,7 @@ struct RoomLogBoardTests {
         let task = try #require(FocusTask(title: "Write"))
         try app.captureOldRecords(task: task, focusMs: 60_000)
         app.clock.advance(100)
-        var plan = TaskBoardPlan()
-        plan.setDone(true, id: task.id, at: Int64(app.clock.now.timeIntervalSince1970 * 1_000))
-        app.defaults.set(try JSONEncoder().encode(plan), forKey: TaskBoardPlan.storageKey)
-        app.clock.advance(1)
+        try app.saveDoneMark(of: task)
         let model = try app.withBlockedRoomFile { app.launch() }
         #expect(!app.room.store.hasOpenRoomLog(app.room.roomID))
 
@@ -503,6 +522,45 @@ struct RoomLogBoardTests {
     }
 
     @Test @MainActor
+    func markClearedAfterTheLogCouldNotStartStaysCleared() async throws {
+        let app = try BoardApp(hasLog: false)
+        defer { app.cleanUp() }
+        let task = try #require(FocusTask(title: "Write"))
+        try app.captureOldRecords(task: task, focusMs: 60_000)
+        app.clock.advance(100)
+        try app.saveDoneMark(of: task)
+        let model = try app.withBlockedRoomFile { app.launch() }
+        app.clock.advance(1)
+
+        model.setTaskBoardDone(false, id: task.id)
+        app.clock.advance(1)
+        #expect(await model.addTask("Read"))
+
+        #expect(app.room.store.hasOpenRoomLog(app.room.roomID))
+        #expect(model.taskBoardDone.isEmpty)
+        #expect(try app.boardOfPeer().taskCompletions?.filter(\.done).isEmpty ?? true)
+    }
+
+    @Test @MainActor
+    func olderRoomWithAFinishedBreakKeepsTheMarksOfTheBoard() throws {
+        let app = try BoardApp(hasLog: false)
+        defer { app.cleanUp() }
+        let task = try #require(FocusTask(title: "Write"))
+        try app.captureOldRecords(task: task, focusMs: 60_000)
+        app.clock.advance(100)
+        try app.finishBreakInOldRoom()
+        try app.saveDoneMark(of: task)
+
+        let model = app.launch()
+
+        #expect(model.selectedPhase == .focus)
+        #expect(app.room.store.activeRoomState?.settings.selectedPhase == .focus)
+        #expect(model.taskBoardDone == [task.id])
+        #expect(try app.boardOfPeer().taskCompletions?.filter(\.done).map(\.taskId) == [task.id])
+        #expect(app.launch().taskBoardDone == [task.id])
+    }
+
+    @Test @MainActor
     func openRoomWithOldRecordsStartsItsLogWithTheMarksOfTheBoard() async throws {
         let app = try BoardApp(hasLog: false)
         defer { app.cleanUp() }
@@ -510,10 +568,7 @@ struct RoomLogBoardTests {
         try app.captureOldRecords(task: task, focusMs: 60_000)
         // The mark is newer than the end of the focus that ran out meanwhile.
         app.clock.advance(100)
-        var plan = TaskBoardPlan()
-        plan.setDone(true, id: task.id, at: Int64(app.clock.now.timeIntervalSince1970 * 1_000))
-        app.defaults.set(try JSONEncoder().encode(plan), forKey: TaskBoardPlan.storageKey)
-        app.clock.advance(1)
+        try app.saveDoneMark(of: task)
 
         let model = app.launch()
 

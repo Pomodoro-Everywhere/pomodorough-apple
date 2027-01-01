@@ -650,7 +650,8 @@ final class RoomReplicationController {
     ) -> (mode: ReplicationMode, state: PersistedTimerState, errorMessage: String?) {
         guard mode == .iroh else { return (mode, localState, nil) }
         guard var roomState = roomStore.activeRoomState else { return (.offline, localState, nil) }
-        if advanceDefaultPhaseAfterCompletion(in: &roomState) {
+        // A capture starts the log of an older room, and the marks of the board are not read yet.
+        if advanceDefaultPhaseAfterCompletion(in: &roomState), roomState.eventLogState != nil {
             do {
                 _ = try roomStore.captureLocalOperations(from: roomState)
             } catch {
