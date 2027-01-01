@@ -72,6 +72,20 @@ private final class BoardApp {
         )
     }
 
+    /// The app with a focus of one minute, and automatic breaks on.
+    func launchWithRunningFocus() throws -> (model: AppModel, focus: CanonicalTimer) {
+        try room.record(["type": "pref.autoStart", "enabled": true], at: clock.now)
+        let model = launch()
+        clock.advance(1)
+        #expect(model.start(plannedDurationMs: 60_000))
+        return (model, try #require(model.canonicalTimer))
+    }
+
+    /// What this device recorded about sessions, oldest first.
+    func timerActions() throws -> [[String: Any]] {
+        try room.store.logActions(roomID: room.roomID).filter { ($0["type"] as? String)?.hasPrefix("timer.") == true }
+    }
+
     /// Tasks and a running focus of this device, recorded by an older version.
     func captureOldRecords(task: FocusTask, others: [FocusTask] = [], focusMs: Int64) throws {
         let nowMs = Int64(clock.now.timeIntervalSince1970 * 1_000)
@@ -244,6 +258,98 @@ struct RoomLogBoardTests {
         #expect(received.history.map(\.status) == ["completed"])
         #expect(received.canonicalTimer?.id == model.canonicalTimer?.id)
         #expect(received.canonicalTimer?.status == .running)
+    }
+
+    @Test @MainActor
+    func ownFocusFinishedLateStartsItsBreakWhenItEnded() async throws {
+        let app = try BoardApp()
+        defer { app.cleanUp() }
+        let (model, focus) = try app.launchWithRunningFocus()
+        let focusEnd = focus.anchorAt.addingTimeInterval(60)
+        app.clock.advance(60 + 120)
+
+        model.completeIfNeeded(timerID: focus.id, at: app.clock.now)
+        await model.waitForAlarmOperations()
+
+        let automaticBreak = try #require(model.canonicalTimer)
+        #expect(automaticBreak.phase == .shortBreak)
+        #expect(automaticBreak.status == .running)
+        #expect(abs(automaticBreak.anchorAt.timeIntervalSince(focusEnd) - 0.001) < 0.000_5)
+        #expect(model.history.map(\.date) == [focusEnd])
+        // The app removes the alarm of the focus too.
+        let breakAlarms = app.alarms.operations.filter { $0 != .cancel(timerID: focus.id) }
+        guard breakAlarms.count == 1,
+              case .schedule(automaticBreak.id, .shortBreak, let duration) = breakAlarms.first else {
+            Issue.record("the alarm operations are \(app.alarms.operations)")
+            return
+        }
+        #expect(abs(duration - (300 - 120)) < 1)
+        let actions = try app.timerActions()
+        #expect(actions.map { $0["type"] as? String } == ["timer.start", "timer.finish", "timer.start"])
+        #expect(actions.last?["afterTimerId"] as? String == focus.id)
+    }
+
+    @Test @MainActor
+    func breakThatRanOutBeforeTheRoomWasReopenedIsOnlyRecorded() async throws {
+        let app = try BoardApp()
+        defer { app.cleanUp() }
+        let (_, focus) = try app.launchWithRunningFocus()
+        app.clock.advance(30 * 60)
+        let reopened = app.launch()
+
+        reopened.completeIfNeeded(timerID: focus.id, at: app.clock.now)
+        await reopened.waitForAlarmOperations()
+
+        #expect(!app.alarms.operations.contains { if case .schedule = $0 { true } else { false } })
+        for model in [reopened, app.launch()] {
+            #expect(model.canonicalTimer?.status != .running)
+            #expect(model.selectedPhase == .focus)
+            #expect(model.history.map(\.phase) == [.shortBreak, .focus])
+            #expect(model.history.last?.date == focus.anchorAt.addingTimeInterval(60))
+        }
+        #expect(try app.timerActions().count == 3)
+    }
+
+    @Test @MainActor
+    func oneBreakSurvivesWhenTwoDevicesEndTheSameFocus() async throws {
+        let app = try BoardApp()
+        defer { app.cleanUp() }
+        let (model, focus) = try app.launchWithRunningFocus()
+        await model.syncIrohNow()
+        _ = try app.peer.pull(from: app.room, at: app.clock.now)
+        app.clock.advance(60 + 30)
+        try app.peer.record(["type": "timer.finish", "timerId": focus.id], at: app.clock.now)
+        try app.peer.record([
+            "type": "timer.start", "timerId": "timer-peer-break", "phase": "short_break",
+            "plannedDurationMs": 300_000, "afterTimerId": focus.id
+        ], at: app.clock.now)
+        app.clock.advance(30)
+        model.completeIfNeeded(timerID: focus.id, at: app.clock.now)
+
+        try await app.receive()
+
+        let shownByPeer = try #require(try app.peer.pull(from: app.room, at: app.clock.now))
+        #expect(model.canonicalTimer?.status == .running)
+        #expect(model.canonicalTimer?.phase == .shortBreak)
+        #expect(shownByPeer.canonicalTimer?.id == model.canonicalTimer?.id)
+        #expect(shownByPeer.canonicalTimer?.status == .running)
+        #expect(model.history.filter { $0.status == "completed" }.map(\.timerId) == [focus.id])
+        #expect(shownByPeer.history.filter { $0.status == "completed" }.map(\.timerId) == [focus.id])
+    }
+
+    @Test @MainActor
+    func focusFinishedByHandIsLinkedToItsBreak() async throws {
+        let app = try BoardApp()
+        defer { app.cleanUp() }
+        let (model, focus) = try app.launchWithRunningFocus()
+        app.clock.advance(20)
+
+        #expect(model.finish())
+
+        let automaticBreak = try #require(model.canonicalTimer)
+        #expect(automaticBreak.phase == .shortBreak)
+        #expect(abs(automaticBreak.anchorAt.timeIntervalSince(app.clock.now)) < 1)
+        #expect(try app.timerActions().last?["afterTimerId"] as? String == focus.id)
     }
 
     @Test @MainActor

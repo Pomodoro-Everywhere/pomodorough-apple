@@ -439,11 +439,12 @@ struct TimerCompletionSchedulingTests {
         let automaticBreak = model.canonicalTimer
         #expect(automaticBreak?.status == .running)
         #expect(model.completedFocusCount == 1)
-        #expect(try fixture.roomStore.openRoomEventCount() == operationCount + 1)
+        // One finish and one break.
+        #expect(try fixture.roomStore.openRoomEventCount() == operationCount + 2)
         model.setSceneActive(true)
         #expect(model.canonicalTimer == automaticBreak)
         #expect(model.completedFocusCount == 1)
-        #expect(try fixture.roomStore.openRoomEventCount() == operationCount + 1)
+        #expect(try fixture.roomStore.openRoomEventCount() == operationCount + 2)
     }
 
     @Test @MainActor

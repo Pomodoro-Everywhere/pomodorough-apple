@@ -1544,7 +1544,7 @@ struct IrohReplicationTests {
         #expect(model.canonicalTimer?.id == breakID)
         #expect(model.canonicalTimer?.status == .running)
         #expect(model.history.first?.timerId == timer.id)
-        #expect(model.history.first?.commandId == nil)
+        #expect(model.history.first?.date == deadline)
         #expect(scheduler.operations.contains {
             if case .schedule(let timerID, let phase, _) = $0 {
                 return timerID == breakID && phase == .shortBreak

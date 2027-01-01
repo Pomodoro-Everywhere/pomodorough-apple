@@ -1517,9 +1517,9 @@ struct SentryCaptureTests {
         #expect(recorded.value.count == 1)
     }
 
-    // AP82: centralized break keeps clock message, captures core once.
+    // AP82: automatic break keeps clock message, captures core once.
     @Test @MainActor
-    func centralizedBreakClockVsCoreSplit() async throws {
+    func automaticBreakClockVsCoreSplit() async throws {
         SentryCapture.resetForTesting()
         let recorded = LockedTestValue<[String]>([])
         SentryCapture.setTestBackend { error in
@@ -1533,7 +1533,7 @@ struct SentryCaptureTests {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
         let model = makeAP82Model(suite: suite, defaults: defaults, directory: dir)
-        model.reportCentralizedBreakFailure(AppError.invalidLocalClock)
+        model.reportAutomaticBreakFailure(AppError.invalidLocalClock)
         #expect(model.errorMessage == AppError.invalidLocalClock.localizedDescription)
         #expect(recorded.value.isEmpty)
         SentryCapture.resetForTesting()
@@ -1541,43 +1541,11 @@ struct SentryCaptureTests {
             var c = recorded.value; c.append(error.localizedDescription); recorded.value = c
         }
         let core = SharedCoreError.core("ap82-central")
-        model.reportCentralizedBreakFailure(core)
+        model.reportAutomaticBreakFailure(core)
         #expect(model.errorMessage == "The timer change was not saved. Try again.")
         #expect(model.errorMessage?.contains("ap82") == false, "the raw core text must not reach the person")
         #expect(recorded.value.count == 1)
-        model.reportCentralizedBreakFailure(SharedCoreError.core("ap82-central-retry"))
-        #expect(recorded.value.count == 1)
-    }
-
-    // AP82: iroh break keeps clock message, captures core once.
-    @Test @MainActor
-    func irohBreakClockVsCoreSplit() async throws {
-        SentryCapture.resetForTesting()
-        let recorded = LockedTestValue<[String]>([])
-        SentryCapture.setTestBackend { error in
-            var c = recorded.value; c.append(error.localizedDescription); recorded.value = c
-        }
-        defer { SentryCapture.resetForTesting() }
-        let suite = "PomodoroughTests.AP82Iroh.\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("AP82Iroh-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: dir) }
-        let model = makeAP82Model(suite: suite, defaults: defaults, directory: dir)
-        model.reportIrohBreakFailure(AppError.invalidLocalClock)
-        #expect(model.errorMessage == AppError.invalidLocalClock.localizedDescription)
-        #expect(recorded.value.isEmpty)
-        SentryCapture.resetForTesting()
-        SentryCapture.setTestBackend { error in
-            var c = recorded.value; c.append(error.localizedDescription); recorded.value = c
-        }
-        let core = SharedCoreError.core("ap82-iroh")
-        model.reportIrohBreakFailure(core)
-        #expect(model.errorMessage == "The timer change was not saved. Try again.")
-        #expect(model.errorMessage?.contains("ap82") == false, "the raw core text must not reach the person")
-        #expect(recorded.value.count == 1)
-        model.reportIrohBreakFailure(SharedCoreError.core("ap82-iroh-retry"))
+        model.reportAutomaticBreakFailure(SharedCoreError.core("ap82-central-retry"))
         #expect(recorded.value.count == 1)
     }
 

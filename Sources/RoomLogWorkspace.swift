@@ -70,6 +70,7 @@ extension IrohRoomWorkspace {
             ? log
             : try DeviceInstallIdentity.rotated(log, to: captured.deviceId, coreCall: coreCall)
         try record(actions, core: core, now: now)
+        EventLogRuntime.showFocusAfterEndedBreak(actions, in: &roomState)
         guard let migration = roomState.irohLegacyTaskMigration, migration != committed else { return }
         guard migration.holdsOnlyPendingOperations(of: captured),
               try roomLog?.eventIDs().isSuperset(of: migration.operationIDs) == true else {

@@ -62,11 +62,10 @@ struct BoundaryTagTests {
         defer { SentryCapture.resetForTesting() }
         let captures = RecordedCaptures()
         model.reportFinishPlanFailure(Self.coreFailure)
-        model.reportCentralizedBreakFailure(Self.coreFailure)
-        model.reportIrohBreakFailure(Self.coreFailure)
+        model.reportAutomaticBreakFailure(Self.coreFailure)
         model.reportCompletionDeadlineFailure(Self.coreFailure)
-        // Each reporter owns its own captureOnce key, so all four reach the backend.
-        try #require(captures.errors.count == 4, "expected four captures, got \(captures.errors.count)")
+        // Each reporter owns its own captureOnce key, so all three reach the backend.
+        try #require(captures.errors.count == 3, "expected three captures, got \(captures.errors.count)")
         for capture in captures.errors {
             let sent = try captureThroughOfflineSDK { $0.capture(error: capture, scope: Scope()) }
             expectEnvelope(sent, operation: "timer.failure", identity: "SharedCoreError.core", code: 9)

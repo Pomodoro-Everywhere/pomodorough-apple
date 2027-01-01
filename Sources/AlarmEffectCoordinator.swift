@@ -46,11 +46,7 @@ struct AlarmEffectCoordinator {
     enum FinishPlan: Sendable {
         case ignored
         case finish(TimerSessionController.FinishTransition)
-        case irohBreak(
-            TimerSessionController.AutomaticBreak,
-            TimerSessionController.FinishTransition
-        )
-        case centralizedBreak(
+        case automaticBreak(
             TimerSessionController.AutomaticBreak,
             TimerSessionController.FinishTransition
         )
@@ -58,12 +54,7 @@ struct AlarmEffectCoordinator {
 
     enum IrohCompletionPlan: Sendable {
         case persist(PersistedTimerState, timerID: String)
-        case automaticBreak(
-            state: PersistedTimerState,
-            timer: CanonicalTimer,
-            completedAt: Date,
-            nextPhase: TimerPhase
-        )
+        case automaticBreak
     }
 
     private let timerSessionController: TimerSessionController
@@ -124,10 +115,7 @@ struct AlarmEffectCoordinator {
             state: transition.state,
             history: projectedHistory
         )
-        if input.replicationMode == .iroh {
-            return .irohBreak(automaticBreak, transition)
-        }
-        return .centralizedBreak(automaticBreak, transition)
+        return .automaticBreak(automaticBreak, transition)
     }
 
     func irohCompletionPlan(
@@ -146,18 +134,11 @@ struct AlarmEffectCoordinator {
             physicalNow: physicalNow,
             autoStartsBreak: autoStartsBreak
         ) else { return nil }
+        guard decision.generatedBreakPhase == nil else { return .automaticBreak }
         var updated = state
         if !updated.hasExplicitPhaseSelection, let selectedPhase = decision.selectedPhase {
             updated.settings.selectedPhase = selectedPhase
         }
-        guard let generatedBreakPhase = decision.generatedBreakPhase else {
-            return .persist(updated, timerID: timer.id)
-        }
-        return .automaticBreak(
-            state: updated,
-            timer: timer,
-            completedAt: decision.completedAt,
-            nextPhase: generatedBreakPhase
-        )
+        return .persist(updated, timerID: timer.id)
     }
 }

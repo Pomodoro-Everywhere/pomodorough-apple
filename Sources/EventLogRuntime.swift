@@ -526,22 +526,21 @@ enum EventLogRuntime {
         )
         state.eventLogState = recorded.log
         installProjection(projection, into: &state)
-        // A break that is already over needs no finish and no alert. Focus comes next.
-        if startedEndedBreak(actions, projection), !state.hasExplicitPhaseSelection {
-            state.settings.selectedPhase = .focus
-            state.selectedPhaseGeneration = TimerSessionController.nextPhaseGeneration(after: state.selectedPhaseGeneration)
-        }
+        showFocusAfterEndedBreak(actions, in: &state)
         return projection
     }
 
-    /// Whether the last action started an automatic break that ran out before it was recorded.
-    private static func startedEndedBreak(
+    /// Selects focus if the last action started an automatic break that ran out before it was recorded.
+    static func showFocusAfterEndedBreak(
         _ actions: [(String?, [String: Any])],
-        _ projection: EventLogReduceProjection
-    ) -> Bool {
-        guard let action = actions.last?.1, action["afterTimerId"] != nil,
-              let timer = projection.canonicalTimer, timer.status == .completed else { return false }
-        return action["timerId"] as? String == timer.id
+        in state: inout PersistedTimerState
+    ) {
+        guard let action = actions.last?.1, action["afterTimerId"] != nil, !state.hasExplicitPhaseSelection,
+              let timer = state.canonicalTimer, timer.status == .completed,
+              action["timerId"] as? String == timer.id else { return }
+        // A break that is already over needs no finish and no alert. Focus comes next.
+        state.settings.selectedPhase = .focus
+        state.selectedPhaseGeneration = TimerSessionController.nextPhaseGeneration(after: state.selectedPhaseGeneration)
     }
 
     /// The log with `actions` added, and what it shows. Throws if Core does

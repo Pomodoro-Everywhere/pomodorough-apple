@@ -3148,15 +3148,8 @@ final class AppModel {
                 commandID: preparation.command.id,
                 cancelsAlarm: cancelsAlarm
             )
-        case .irohBreak(let automaticBreak, let preparation):
-            return startIrohBreak(
-                automaticBreak,
-                after: timer,
-                preparation: preparation,
-                cancelsAlarm: cancelsAlarm
-            )
-        case .centralizedBreak(let automaticBreak, let preparation):
-            return startCentralizedBreak(
+        case .automaticBreak(let automaticBreak, let preparation):
+            return startAutomaticBreak(
                 automaticBreak,
                 after: timer,
                 preparation: preparation,
@@ -3181,31 +3174,7 @@ final class AppModel {
         return true
     }
 
-    private func startIrohBreak(
-        _ automaticBreak: TimerSessionController.AutomaticBreak,
-        after timer: CanonicalTimer,
-        preparation: TimerSessionController.FinishTransition,
-        cancelsAlarm: Bool
-    ) -> Bool {
-        let finishID = preparation.command.id
-        guard commitSynchronizedState(
-                  preparation.state,
-                  requiringTimerCommandIDs: [finishID]
-              ),
-              history.contains(where: { $0.commandId == finishID && $0.status == "completed" }),
-              enqueue(
-                  .start,
-                  timerID: automaticBreak.timerID,
-                  taskID: nil,
-                  phase: automaticBreak.phase,
-                  duration: automaticBreak.duration,
-                  elapsed: 0
-              ) else { return false }
-        scheduleAutomaticBreak(automaticBreak, after: timer, cancelsAlarm: cancelsAlarm)
-        return true
-    }
-
-    private func startCentralizedBreak(
+    private func startAutomaticBreak(
         _ automaticBreak: TimerSessionController.AutomaticBreak,
         after timer: CanonicalTimer,
         preparation: TimerSessionController.FinishTransition,
@@ -3213,13 +3182,13 @@ final class AppModel {
     ) -> Bool {
         let transition: TimerSessionController.AutomaticBreakTransition
         do {
-            transition = try timerSessionController.prepareCentralizedAutomaticBreak(
+            transition = try timerSessionController.prepareAutomaticBreak(
                 automaticBreak,
                 after: timer,
                 finish: preparation
             )
         } catch {
-            reportCentralizedBreakFailure(error)
+            reportAutomaticBreakFailure(error)
             return false
         }
         guard commitSynchronizedState(
@@ -3435,14 +3404,8 @@ final class AppModel {
             switch plan {
             case .persist(let state, let timerID):
                 persistCompletedIrohTimer(state, timerID: timerID, isFreshCompletion: isFresh)
-            case .automaticBreak(let state, let timer, let completedAt, let nextPhase):
-                startAutomaticIrohBreak(
-                    after: timer,
-                    completedAt: completedAt,
-                    nextPhase: nextPhase,
-                    state: state,
-                    isFreshCompletion: isFresh
-                )
+            case .automaticBreak:
+                finishIrohTimerWithBreak(timer, at: date, isFreshCompletion: isFresh)
             }
         } catch {
             Self.logger.error("completeIrohTimerIfNeeded failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
@@ -3460,9 +3423,7 @@ final class AppModel {
         timerState = state
         rebuildOptimisticState()
         guard persist() else {
-            guard timerForCompletionDeadline()?.id == timerID else { return }
-            cancelTimerCompletion()
-            scheduleTimerCompletion(minimumDelay: 5)
+            retryIrohCompletion(timerID: timerID)
             return
         }
         noteCompletionAlert(timerID: timerID, isFresh: isFreshCompletion)
@@ -3470,51 +3431,25 @@ final class AppModel {
         watchSync.push()
     }
 
-    private func startAutomaticIrohBreak(
-        after timer: CanonicalTimer,
-        completedAt: Date?,
-        nextPhase: TimerPhase,
-        state: PersistedTimerState,
+    // The finish is recorded with the break, so that every device of the room
+    // dates the break from the end of the focus, however late this runs.
+    private func finishIrohTimerWithBreak(
+        _ timer: CanonicalTimer,
+        at date: Date,
         isFreshCompletion: Bool
     ) {
-        guard let completedAt else { return }
-        let preparation: TimerSessionController.AutomaticBreakTransition?
-        do {
-            let localDate = effectivePhysicalNow() ?? now()
-            let occurredAt = try trustedOccurrenceDate(localDate: localDate)
-            preparation = try timerSessionController.prepareIrohAutomaticBreak(
-                completedAt: completedAt,
-                nextPhase: nextPhase,
-                occurredAt: occurredAt,
-                localDate: localDate,
-                state: state,
-                history: history
-            )
-        } catch {
-            reportIrohBreakFailure(error)
-            return
-        }
-        guard let preparation else { return }
-        guard commitSynchronizedState(
-            preparation.state,
-            requiringTimerCommandIDs: [preparation.command.id]
-        ) else {
-            guard timerForCompletionDeadline()?.id == timer.id else { return }
-            cancelTimerCompletion()
-            scheduleTimerCompletion(minimumDelay: 5)
+        guard finish(at: date, cancelsAlarm: false, timer: timer, automatic: true) else {
+            retryIrohCompletion(timerID: timer.id)
             return
         }
         noteCompletionAlert(timerID: timer.id, isFresh: isFreshCompletion)
         stopCompletionAlertIfTimerStarted()
-        scheduleAlarm(for: preparation.automaticBreak)
     }
 
-    private func scheduleAlarm(for automaticBreak: TimerSessionController.AutomaticBreak) {
-        executeAlarmPlan(timerSessionController.alarmPlan(for: .schedule(
-            timerID: automaticBreak.timerID,
-            phase: automaticBreak.phase,
-            duration: automaticBreak.duration
-        )))
+    private func retryIrohCompletion(timerID: String) {
+        guard timerForCompletionDeadline()?.id == timerID else { return }
+        cancelTimerCompletion()
+        scheduleTimerCompletion(minimumDelay: 5)
     }
 
     func completeIfNeeded(timerID: String) {
@@ -5041,10 +4976,23 @@ final class AppModel {
         from transition: SynchronizedWorkspaceMutationController.Transition
     ) {
         let shownTasks = tasks
-        installPreparedPublication(publication)
+        installPreparedPublication(publicationFromRoomLog() ?? publication)
         installEventLogBoardProjectionIfPresent(from: transition)
         // The log of a room can hold a mark or a plan of a task that came back.
         if isRoomOnEventLog, tasks != shownTasks { restoreEventLogBoardProjection() }
+    }
+
+    /// What the log of the room shows after a write. The log knows when the
+    /// focus of an automatic break ended, and the plan of the write does not.
+    private func publicationFromRoomLog() -> AppStatePublisher.Publication? {
+        guard isRoomOnEventLog else { return nil }
+        do {
+            return prepareWorkspacePublication(state: timerState, output: try project(timerState))
+        } catch {
+            Self.logger.error("publicationFromRoomLog failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
+            SentryCapture.capture(error, operation: .projection)
+            return nil
+        }
     }
 
     private func installEventLogBoardProjectionIfPresent(
@@ -6043,22 +5991,12 @@ final class AppModel {
         }
     }
 
-    func reportCentralizedBreakFailure(_ error: Error) {
+    func reportAutomaticBreakFailure(_ error: Error) {
         if error as? AppError == .invalidLocalClock {
             reportInvalidLocalClock()
         } else {
-            Self.logger.error("centralized break failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
-            SentryCapture.captureOnce(key: "timer-finish-centralized-break", error: error, operation: .timer)
-            errorMessage = UserFacingFailure.sentence(for: error, during: .changeTimer)
-        }
-    }
-
-    func reportIrohBreakFailure(_ error: Error) {
-        if error as? AppError == .invalidLocalClock {
-            reportInvalidLocalClock()
-        } else {
-            Self.logger.error("iroh break failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
-            SentryCapture.captureOnce(key: "timer-finish-iroh-break", error: error, operation: .timer)
+            Self.logger.error("automatic break failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
+            SentryCapture.captureOnce(key: "timer-finish-automatic-break", error: error, operation: .timer)
             errorMessage = UserFacingFailure.sentence(for: error, during: .changeTimer)
         }
     }
