@@ -265,6 +265,7 @@ actor APIClient: LogoutRevoking, LogoutSessionDetaching {
                     let (bytes, response) = try await session.bytes(for: streamRequest)
                     guard let http = response as? HTTPURLResponse else { throw AppError.invalidResponse }
                     if http.statusCode == 401 { throw AppError.unauthorized }
+                    try Self.checkStreamRateLimit(http)
                     guard RevisionStreamResponse.isValid(
                         statusCode: http.statusCode,
                         contentType: http.value(forHTTPHeaderField: "Content-Type")
@@ -300,6 +301,7 @@ actor APIClient: LogoutRevoking, LogoutSessionDetaching {
                     let (bytes, response) = try await session.bytes(for: streamRequest)
                     guard let http = response as? HTTPURLResponse else { throw AppError.invalidResponse }
                     if http.statusCode == 401 { throw AppError.unauthorized }
+                    try Self.checkStreamRateLimit(http)
                     guard RevisionStreamResponse.isValid(
                         statusCode: http.statusCode,
                         contentType: http.value(forHTTPHeaderField: "Content-Type")
@@ -321,6 +323,21 @@ actor APIClient: LogoutRevoking, LogoutSessionDetaching {
             }
             continuation.onTermination = { _ in task.cancel() }
         }
+    }
+
+    private static func checkStreamRateLimit(_ response: HTTPURLResponse) throws {
+        guard response.statusCode == 429 else { return }
+        throw RevisionStreamRateLimitError(
+            retryAfterSeconds: parseRetryAfterSeconds(response.value(forHTTPHeaderField: "Retry-After"))
+        )
+    }
+
+    static func parseRetryAfterSeconds(_ header: String?) -> Double? {
+        guard let raw = header?.trimmingCharacters(in: .whitespacesAndNewlines),
+              let seconds = Double(raw), seconds.isFinite, seconds > 0 else {
+            return nil
+        }
+        return min(max(seconds, 1), 300)
     }
 
     func logout() async throws {

@@ -182,9 +182,19 @@ struct SyncOwnership: Sendable {
 }
 
 enum RemotePolling {
+    static let connectedStreamInterval: TimeInterval = 15
+
     static func interval(isTimerActive: Bool) -> TimeInterval {
         isTimerActive ? 2 : 5
     }
+
+    static func interval(isTimerActive: Bool, isStreamConnected: Bool) -> TimeInterval {
+        isStreamConnected ? connectedStreamInterval : interval(isTimerActive: isTimerActive)
+    }
+}
+
+struct RevisionStreamRateLimitError: Error, Equatable {
+    let retryAfterSeconds: Double?
 }
 
 /// S1 (POMODOROUGH-37 watchdog OOM): the 5s poller fired 57KB syncs even

@@ -24,4 +24,19 @@ struct CentralizedPollingTests {
         #expect(RemotePolling.interval(isTimerActive: true) == 2)
         #expect(RemotePolling.interval(isTimerActive: false) == 5)
     }
+
+    @Test func connectedStreamUsesSafetyNetPollingInterval() {
+        #expect(RemotePolling.interval(isTimerActive: true, isStreamConnected: true) == 15)
+        #expect(RemotePolling.interval(isTimerActive: false, isStreamConnected: true) == 15)
+        #expect(RemotePolling.interval(isTimerActive: true, isStreamConnected: false) == 2)
+        #expect(RemotePolling.interval(isTimerActive: false, isStreamConnected: false) == 5)
+    }
+
+    @Test func retryAfterParserClampsValidSecondsAndRejectsInvalidValues() {
+        #expect(APIClient.parseRetryAfterSeconds("30") == 30)
+        #expect(APIClient.parseRetryAfterSeconds(" 600 ") == 300)
+        #expect(APIClient.parseRetryAfterSeconds("0") == nil)
+        #expect(APIClient.parseRetryAfterSeconds("invalid") == nil)
+        #expect(APIClient.parseRetryAfterSeconds(nil) == nil)
+    }
 }
