@@ -88,6 +88,7 @@ final class IrohRoomStore: @unchecked Sendable {
             }
             loaded.rooms[index].roomSecret = secret
         }
+        loaded.restoreOwnWorkspaces()
         if migratedLegacySecret { try persistLocked(loaded) }
         return loaded
     }

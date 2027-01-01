@@ -101,6 +101,13 @@ struct TaskPlan: Codable, Equatable, Sendable {
         try container.encode(editId, forKey: .editId)
         try container.encode(updatedAtMs, forKey: .updatedAtMs)
     }
+
+    /// The last edit of each task, in the order of the tasks.
+    static func newest(of edits: [Self]) -> [Self] {
+        Dictionary(grouping: edits) { $0.taskId.lowercased() }.values
+            .compactMap { $0.max { ($0.updatedAtMs, $0.editId) < ($1.updatedAtMs, $1.editId) } }
+            .sorted { $0.taskId < $1.taskId }
+    }
 }
 
 struct CoreTaskPlansInput: Encodable, Equatable, Sendable {
