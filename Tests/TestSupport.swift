@@ -2261,6 +2261,7 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
         let statusCode: Int
         let body: Data
         var contentType = "application/json"
+        var extraHeaders: [String: String] = [:]
 
         switch (scenario, path) {
         case let (scenario, "/api/v1/me") where scenario.hasPrefix("apple-api-coverage-model-restore-gated-"):
@@ -2276,6 +2277,11 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
             statusCode = 401
             contentType = "text/event-stream"
             body = Data()
+        case ("apple-api-coverage-stream-rate-limited", "/api/v1/stream"),
+             ("apple-api-coverage-stream-rate-limited", "/api/v2/stream"):
+            statusCode = 429
+            extraHeaders = ["Retry-After": "30"]
+            body = Data(#"{"error":"Too many requests."}"#.utf8)
         case ("apple-api-coverage-stream-json", "/api/v1/stream"):
             statusCode = 200
             body = Data(#"{"revision":42}"#.utf8)
@@ -2402,7 +2408,7 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
             url: request.url!,
             statusCode: statusCode,
             httpVersion: nil,
-            headerFields: ["Content-Type": contentType]
+            headerFields: extraHeaders.merging(["Content-Type": contentType]) { _, contentType in contentType }
         )!
         guard deliverIfLoading({
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)

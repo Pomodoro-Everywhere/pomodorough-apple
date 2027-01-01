@@ -380,6 +380,8 @@ final class AppModel {
     /// A 401 ended the session. Cleared by the next sign-in or a sign-out.
     private(set) var signInExpired = false
     private var supportsTaskCompletionSync: Bool?
+    private var lastSyncedCompletionIncarnation: String?
+    private var lastSyncedCompletionRevision: Int64?
     private var supportsTaskPlanSync: Bool?
     private var supportsOpenEndedSync: Bool?
     /// IOS27-23: the person used a timer control in this process, from the
@@ -1376,6 +1378,8 @@ final class AppModel {
         supportsTaskPlanSync = nil
         supportsOpenEndedSync = nil
         completionSyncFailed = false
+        lastSyncedCompletionIncarnation = nil
+        lastSyncedCompletionRevision = nil
         planSyncFailed = false
         defaults.removeObject(forKey: TaskBoardPlan.storageKey)
         defaults.removeObject(forKey: DayPlanState.storageKey)
@@ -4120,8 +4124,7 @@ final class AppModel {
     ) async {
         guard let account = response.value.accountIncarnation,
               account.utf8.count == 64, account.allSatisfy(\.isHexDigit) else {
-            supportsTaskCompletionSync = false
-            completionSyncFailed = false
+            resetTaskCompletionSyncState(supported: false)
             return
         }
         let live = Set(response.value.tasks.map(\.id))
@@ -4131,28 +4134,45 @@ final class AppModel {
         }
         supportsTaskCompletionSync = response.supportsTaskCompletions
         guard response.supportsTaskCompletions else {
-            completionSyncFailed = false
+            resetTaskCompletionSyncState(supported: false)
             return
         }
+        let revision = response.value.revision
+        if isTaskCompletionSyncUpToDate(account: account, revision: revision, live: live) { return }
         do {
             repeat {
                 let sent = taskBoardPlan.batch(for: live)
                 let snapshot = try await api.syncTaskCompletions(sent, incarnation: account)
                 guard ownsCompletionSync(lease, account: account) else { return }
                 guard let snapshot else {
-                    supportsTaskCompletionSync = false
-                    completionSyncFailed = false
+                    resetTaskCompletionSyncState(supported: false)
                     return
                 }
                 try taskBoardPlan.apply(snapshot, sent: sent, live: live.intersection(tasks.map(\.id)))
                 saveTaskBoardPreferences()
                 completionSyncFailed = false
+                lastSyncedCompletionIncarnation = account
+                lastSyncedCompletionRevision = revision
             } while !taskBoardPlan.batch(for: live).isEmpty && !centralizedWorkspace.hasPendingOperations
         } catch {
             guard ownsCompletionSync(lease, account: account) else { return }
             completionSyncFailed = true
+            lastSyncedCompletionRevision = nil
             Self.logger.error("Task completion sync failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
         }
+    }
+
+    private func resetTaskCompletionSyncState(supported: Bool) {
+        supportsTaskCompletionSync = supported
+        completionSyncFailed = false
+        lastSyncedCompletionIncarnation = nil
+        lastSyncedCompletionRevision = nil
+    }
+
+    private func isTaskCompletionSyncUpToDate(account: String, revision: Int64, live: Set<UUID>) -> Bool {
+        taskBoardPlan.batch(for: live).isEmpty && !completionSyncFailed
+            && lastSyncedCompletionIncarnation == account
+            && lastSyncedCompletionRevision == revision
     }
 
     private func ownsCompletionSync(_ lease: CentralizedAccountSessionCoordinator.SyncLease, account: String) -> Bool {
