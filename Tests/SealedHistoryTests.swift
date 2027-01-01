@@ -175,6 +175,24 @@ struct SealedHistoryTests {
         #expect(model.sealedTestTimerIDs == timerIDs)
     }
 
+    @Test func aMonthThatCannotBeReadCountsAsLost() async throws {
+        let device = try SealedHistoryDevice()
+        defer { device.cleanUp() }
+        _ = await device.start(with: device.account.page())
+        let lost = try #require(device.account.segments.keys.min())
+        try device.setPermissions(0o000, onMonth: lost)
+        device.server.downloads = []
+
+        let model = device.makeModel()
+        #expect(await model.addTask("Another task"))
+        #expect(model.sealedTestTimerIDs == Array(timerIDs.suffix(2)))
+
+        await model.restore()
+        await device.syncWithoutPage(model)
+        #expect(device.server.downloads == [lost])
+        #expect(model.sealedTestTimerIDs == timerIDs)
+    }
+
     @Test func aMonthLostAfterTheStartComesBack() async throws {
         let device = try SealedHistoryDevice()
         defer { device.cleanUp() }
@@ -269,6 +287,9 @@ struct SealedHistoryTests {
         await device.waitForPages(restarted)
         #expect(try device.storedMonths() == Set(account.segments.keys))
         #expect(restarted.sealedTestTimerIDs == timerIDs)
+        let healed = try #require(try device.savedState().eventLogState)
+        #expect(healed.lastSeq == account.headSeq + 2)
+        #expect(healed.healingStagingJSON == nil)
     }
 
     @Test func aSlowMonthDownloadDoesNotMoveTheTrustedClock() async throws {
@@ -304,6 +325,23 @@ struct SealedHistoryTests {
         await model.deleteAccount(confirmation: "DELETE")
 
         #expect(model.user == nil)
+        #expect(!model.hasPendingAccountDeletionRecovery)
+        #expect(try device.storedMonths().isEmpty)
+    }
+
+    @Test func monthsThatCannotBeRemovedKeepTheAccountDeletionPending() async throws {
+        let device = try SealedHistoryDevice()
+        defer { device.cleanUp() }
+        let model = await device.start(with: device.account.page())
+        try device.setPermissions(0o500)
+
+        await model.deleteAccount(confirmation: "DELETE")
+        #expect(model.hasPendingAccountDeletionRecovery)
+        #expect(model.errorMessage != nil)
+
+        try device.setPermissions(0o700)
+        await model.retryAccountDeletionRecovery()
+        #expect(!model.hasPendingAccountDeletionRecovery)
         #expect(try device.storedMonths().isEmpty)
     }
 
@@ -454,6 +492,13 @@ private final class SealedHistoryDevice {
     }
 
     func storedMonths() throws -> Set<String> { try months.segmentIDs() }
+
+    /// Changes the folder of the months, or the file of one month.
+    func setPermissions(_ permissions: Int, onMonth id: String? = nil) throws {
+        var url = stateURL.deletingPathExtension().appendingPathExtension("history-segments")
+        if let id { url.appendPathComponent(id.replacingOccurrences(of: ":", with: "_") + ".json") }
+        try FileManager.default.setAttributes([.posixPermissions: permissions], ofItemAtPath: url.path)
+    }
 
     func savedState() throws -> PersistedTimerState {
         try JSONDecoder.api.decode(PersistedTimerState.self, from: Data(contentsOf: stateURL))
@@ -635,7 +680,7 @@ private final class SealedAccount {
 
     func secondHealingPage() -> [String: Any] {
         emptyPage().merging([
-            "baseSeq": headSeq, "headSeq": headSeq + 2, "events": [upsert(headSeq + 2)]
+            "baseSeq": headSeq + 1, "headSeq": headSeq + 2, "events": [upsert(headSeq + 2)]
         ]) { $1 }
     }
 

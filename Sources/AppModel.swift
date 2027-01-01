@@ -623,13 +623,17 @@ final class AppModel {
         removeSealedHistory(SealedHistory(store: HistorySegmentStore(besides: productionStorageURL("timer-state-v2.json"))))
     }
 
-    /// The months belong to the account that leaves. Unused files are harmless, so a failure is only logged.
-    private static func removeSealedHistory(_ sealedHistory: SealedHistory) {
+    /// The months belong to the account that leaves. Only an account deletion has to retry a failure:
+    /// after a sign-out the next sync removes unused months.
+    @discardableResult
+    private static func removeSealedHistory(_ sealedHistory: SealedHistory) -> Bool {
         do {
             try sealedHistory.removeAll()
+            return true
         } catch {
             logger.error("removeSealedHistory failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
             SentryCapture.capture(error, operation: .persistence)
+            return false
         }
     }
 
@@ -2752,12 +2756,11 @@ final class AppModel {
         let credentialsCleared = await accountSessionCoordinator.clearTokens()
         timerState = .fresh()
         rebuildOptimisticState()
-        guard persistLocalAccountPurge() else {
+        guard persistLocalAccountPurge(), Self.removeSealedHistory(sealedHistory) else {
             quarantineAccountDeletion()
             errorMessage = String(localized: "Account deletion was confirmed; use Retry account deletion to continue local cleanup.")
             return
         }
-        Self.removeSealedHistory(sealedHistory)
         do {
             try roomStore.purgeAccountData(
                 retainedRoomIDs: retainedRoomIDs,

@@ -1,8 +1,8 @@
 import Foundation
 
 /// The months that the server sealed outside the event log snapshot, one file
-/// per segment. They stay out of the timer state file, which every action
-/// writes again.
+/// per segment. The timer state file, which every action writes again, holds
+/// only the history rows that Core projects from them.
 struct HistorySegmentStore: Sendable {
     private let directory: URL
 

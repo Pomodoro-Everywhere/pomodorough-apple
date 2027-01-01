@@ -1,9 +1,11 @@
 import Foundation
+import OSLog
 
 /// Stores verified segments and puts their rows in front of the recent history.
 final class SealedHistory {
     private static let reduce = "eventLog.reduce.v1"
     private static let projectSegments = "eventLog.projectSegments.v1"
+    private static let logger = Logger(subsystem: "me.egigoka.pomodorough", category: "SealedHistory")
 
     private let store: HistorySegmentStore
     /// Read from the folder once. Only this instance changes the folder.
@@ -138,14 +140,24 @@ final class SealedHistory {
     private func bodies(_ refs: [String: Any]) throws -> [[String: Any]]? {
         var bodies: [[String: Any]] = []
         for id in refs.keys {
-            guard let data = try store.body(id),
-                  let body = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-                storedIDs?.remove(id)
+            guard let body = body(id) else {
+                storedIDs = try ids().subtracting([id])
                 return nil
             }
             bodies.append(body)
         }
         return bodies
+    }
+
+    private func body(_ id: String) -> [String: Any]? {
+        do {
+            guard let data = try store.body(id) else { return nil }
+            return try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        } catch {
+            Self.logger.error("read sealed month failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
+            SentryCapture.capture(error, operation: .persistence)
+            return nil
+        }
     }
 
     private func call(
