@@ -3870,10 +3870,11 @@ final class AppModel {
             state: &nextState,
             coreCall: coreCall
         )
+        guard let serverTime = WireBounds.date(milliseconds: outcome.serverTimeMs) else { throw AppError.invalidResponse }
         try nextState.mergeClock(
             serverWallMs: outcome.serverTimeMs,
             serverCounter: 0,
-            serverTime: Date(timeIntervalSince1970: TimeInterval(outcome.serverTimeMs) / 1_000),
+            serverTime: serverTime,
             requestWall: sampledResponse.requestWall,
             requestUptime: sampledResponse.requestUptime,
             responseUptime: sampledResponse.responseUptime

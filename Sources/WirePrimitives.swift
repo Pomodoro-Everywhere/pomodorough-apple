@@ -11,16 +11,17 @@ enum WireBounds {
     }
 
     static func physicalMilliseconds(for date: Date) -> Int64? {
-        let milliseconds = date.timeIntervalSince1970 * 1_000
-        guard milliseconds.isFinite,
-              let value = Int64(exactly: milliseconds.rounded(.towardZero)),
-              (1...maxSafeInteger).contains(value) else { return nil }
-        return value
+        guard abs(date.timeIntervalSinceReferenceDate) <= TimeInterval(maxSafeInteger) / 1_000 else { return nil }
+        let value = truncatedUnixMilliseconds(for: date)
+        return (1...maxSafeInteger).contains(value) ? value : nil
     }
 
+    /// Built on the 2001 reference epoch that `Date` stores. A date built from
+    /// 1970 seconds can land just below its millisecond, and `APIDateCodec.string`
+    /// then writes it, and Core reads it, 1 ms early.
     static func date(milliseconds: Int64) -> Date? {
         guard (1...maxSafeInteger).contains(milliseconds) else { return nil }
-        return Date(timeIntervalSince1970: TimeInterval(milliseconds) / 1_000)
+        return Date(timeIntervalSinceReferenceDate: TimeInterval(milliseconds - 978_307_200_000) / 1_000)
     }
 
     static func adding(milliseconds offset: Int64, to date: Date) -> Date? {

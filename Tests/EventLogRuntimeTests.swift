@@ -524,6 +524,41 @@ final class EventLogRuntimeTests: XCTestCase {
         XCTAssertEqual(Set(model.tasks.map(\.title)), ["Page One", "Page Two"])
     }
 
+    /// 1, 8 and 11 ms after this second a date built from 1970 seconds lies
+    /// just below its millisecond.
+    @MainActor
+    func testServerTimeKeepsItsMillisecondInTheTrustedClock() async throws {
+        let nowMs: Int64 = 1_750_000_020_000
+        let now = try XCTUnwrap(WireBounds.date(milliseconds: nowMs))
+        for offset in [0, 1, 8, 11, 12] as [Int64] {
+            let scenario = "server-millisecond-\(UUID().uuidString)"
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: scenario))
+            defer {
+                EventLogV2URLProtocol.remove(scenario)
+                defaults.removePersistentDomain(forName: scenario)
+            }
+            try Self.seedActiveEventLog(in: defaults)
+            let session = EventLogV2URLProtocol.session(for: scenario) { request in
+                let body: [String: Any] = request.url?.path == "/api/v2/sync"
+                    ? ["logEpoch": 1, "baseSeq": 0, "headSeq": 0, "serverTimeMs": nowMs + offset,
+                       "hasMore": false, "reset": false, "acks": [], "events": []]
+                    : ["user": ["id": TestFixtures.user.id, "email": TestFixtures.user.email,
+                                "name": TestFixtures.user.name, "avatarUrl": TestFixtures.user.avatarUrl],
+                       "csrfToken": "csrf"]
+                return (200, try JSONSerialization.data(withJSONObject: body))
+            }
+            let model = AppModel(
+                api: APIClient(session: session, keychain: StaticTokenStore(), wallNow: { now }, uptime: { 100 }),
+                defaults: defaults, alarmScheduler: RecordingAlarmScheduler(),
+                googleIdentityProvider: RecordingGoogleIdentityProvider(), now: { now }, uptime: { 100 })
+            await model.restore()
+
+            let data = try XCTUnwrap(defaults.data(forKey: PersistedStateLoader.storageKey))
+            let saved = try JSONDecoder.api.decode(PersistedTimerState.self, from: data)
+            XCTAssertEqual(saved.serverTimeOffsetMs, offset)
+        }
+    }
+
     @MainActor
     fileprivate static func seedActiveEventLog(in defaults: UserDefaults) throws {
         var seed = PersistedTimerState.fresh()
