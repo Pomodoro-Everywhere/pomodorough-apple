@@ -167,20 +167,34 @@ extension IrohReplicationState {
     /// and is repaired first.
     mutating func restoreOwnWorkspaces() {
         let oldestFirst = rooms.indices.sorted { rooms[$0].createdAt < rooms[$1].createdAt }
-        for (position, index) in oldestFirst.enumerated() {
+        var visited: Set<Int> = []
+        func restore(_ index: Int) {
+            guard visited.insert(index).inserted else { return }
             let held = rooms[index].returnState
-            guard let outer = oldestFirst[..<position].last(where: { rooms[$0].showed(held) }) else { continue }
+            // A name is exact, even if the clock moved back between the two rooms.
+            let named = oldestFirst.first { $0 != index && rooms[$0].isNamed(by: held) }
+            let earlier = oldestFirst.prefix { $0 != index }
+            guard let outer = named ?? earlier.last(where: { rooms[$0].hasBoard(of: held) }) else { return }
+            restore(outer)
+            // If this device had the same board, `held` can be its newer workspace.
+            guard !rooms[outer].hasBoard(of: rooms[outer].returnState) else { return }
             rooms[index].returnState = rooms[outer].returnState
         }
+        oldestFirst.forEach(restore)
     }
 }
 
 private extension IrohRoomWorkspace {
-    /// Whether `other` is a workspace that this room showed. The log names
-    /// its room. Without one, only a board that stayed the same can tell.
-    func showed(_ other: PersistedTimerState) -> Bool {
-        if let log = other.eventLogState, log.active { return log.ownerID == Self.logOwner(roomID: roomID) }
-        return startsFromSavedState && other.cachedUser == returnState.cachedUser
+    /// Whether `other` is a workspace that this room showed on its log.
+    func isNamed(by other: PersistedTimerState) -> Bool {
+        other.eventLogState.map { $0.active && $0.ownerID == Self.logOwner(roomID: roomID) } ?? false
+    }
+
+    /// Whether `other` can be a workspace that this room showed before it had
+    /// a log. Only a board that stayed the same can tell.
+    func hasBoard(of other: PersistedTimerState) -> Bool {
+        other.eventLogState?.active != true
+            && startsFromSavedState && other.cachedUser == returnState.cachedUser
             && other.revision == 0 && !other.hasPendingOperations
             && !(other.tasks.isEmpty && other.history.isEmpty)
             && other.tasks == roomState.tasks && other.history == roomState.history

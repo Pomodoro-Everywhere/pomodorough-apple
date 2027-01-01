@@ -66,6 +66,42 @@ struct OlderRoomFileTests {
         #expect(try reopened.openRoom(rooms.roomIDs[2]).roomState.tasks.map(\.title) == ["Shared"])
     }
 
+    /// The log names the other room, so the order of the two does not matter.
+    @Test func roomCreatedAfterTheClockMovedBackReturnsToTheWorkspaceOfThisDevice() throws {
+        let rooms = try NestedRooms(onTheLog: true, clockStep: -1)
+        defer { rooms.remove() }
+
+        #expect(rooms.reopened().activeReturnState == rooms.own)
+    }
+
+    /// The workspace of this device can have the board of a room it was in.
+    @Test(arguments: [false, true])
+    func laterWorkspaceOfThisDeviceWithTheBoardOfARoomStays(onTheLogOfTheAccount: Bool) throws {
+        let rooms = try NestedRooms(onTheLog: false)
+        defer { rooms.remove() }
+        if onTheLogOfTheAccount {
+            try rooms.store.changeRoom(rooms.roomIDs[2]) { room in
+                var log = PersistedEventLogState.initial(
+                    ownerID: "account", deviceID: "device", cutoverRevision: 0
+                )
+                log.active = true
+                room.returnState.eventLogState = log
+                return .durable
+            }
+        }
+        let later = try #require(rooms.store.activeReturnState)
+        var earlier = onTheLogOfTheAccount ? rooms.own : later
+        earlier.settings.selectedPhase = .longBreak
+        for roomID in rooms.roomIDs.prefix(2) {
+            try rooms.store.changeRoom(roomID) { room in
+                room.returnState = earlier
+                return .durable
+            }
+        }
+
+        #expect(rooms.reopened().activeReturnState == later)
+    }
+
     /// Only a workspace that is the one of the other room is replaced.
     @Test(arguments: OtherWorkspace.allCases)
     fileprivate func aWorkspaceThatIsNotTheOneOfAnotherRoomStays(_ other: OtherWorkspace) throws {
@@ -210,7 +246,7 @@ private struct NestedRooms {
     private(set) var roomIDs: [String] = []
 
     /// `onTheLog` is how a version between 0.65 and the repair left the rooms.
-    init(onTheLog: Bool) throws {
+    init(onTheLog: Bool, clockStep: TimeInterval = 1) throws {
         store = IrohRoomStore(fileURL: fileURL, secretStore: secrets)
         let start = Date(timeIntervalSince1970: 1_780_000_000)
         let user = User(id: UUID().uuidString, email: "a@example.com", name: "A", avatarUrl: "")
@@ -232,7 +268,7 @@ private struct NestedRooms {
             let roomID = try IrohProtocolV1.roomID(for: secret)
             _ = try store.createRoom(
                 roomID: roomID, roomSecret: secret, name: "Room \(number)", returnState: held, seed: seed,
-                now: start.addingTimeInterval(Double(number))
+                now: start.addingTimeInterval(Double(number) * clockStep)
             )
             if !onTheLog { try store.dropRoomLog(roomID) }
             held = try store.openRoom(roomID).roomState
