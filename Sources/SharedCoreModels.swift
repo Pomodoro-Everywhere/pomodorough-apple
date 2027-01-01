@@ -177,6 +177,42 @@ enum CoreCompletionPlanInput: Encodable, Sendable {
     }
 }
 
+struct CoreCompletionSelection: Codable, Equatable, Sendable {
+    let phase: TimerPhase
+    let generation: String
+    let explicit: Bool
+}
+
+struct CoreCalendarInterval: Encodable, Equatable, Sendable {
+    let start: Date
+    let end: Date
+}
+
+struct CoreSkipInput: Encodable, Sendable {
+    let kind = "skip"
+    let selection: CoreCompletionSelection
+    let sourcePhase: TimerPhase
+    let history: [HistoryItem]
+    let referenceTime: Date
+    let calendarIntervals: [CoreCalendarInterval]
+    let canonicalTimer: CanonicalTimer
+}
+
+struct CoreSkipOutput: Decodable, Equatable, Sendable {
+    let selection: CoreCompletionSelection
+    let reason: String
+    /// The ended timer this skip clears for the room, if any.
+    let clearTimerId: String?
+
+    func validated(for input: CoreSkipInput) throws -> Self {
+        guard reason == "skipSelected",
+              clearTimerId == nil || clearTimerId == input.canonicalTimer.id else {
+            throw SharedCoreError.invalidResponse("timer.completionState.v1 skip output is invalid")
+        }
+        return self
+    }
+}
+
 struct CoreCompletionPlanOutput: Decodable, Equatable, Sendable {
     let expired: Bool
     let commandEligible: Bool
@@ -289,13 +325,10 @@ struct CoreProjectionBase: Codable, Equatable, Sendable {
         // lastIntent. Core 0.56 rejects such a pair with "canonical timer
         // overlaps timer history", so the legacy timer is dropped as before.
         // The account path drops every pair before this init (see
-        // TimerSessionController.projectionBase); room genesis records that
-        // pre-0.56 builds or peers stored can still carry a legacy pair.
-        // Pre-0.56 rooms can also hold a genesis timer whose anchorAt was
-        // shifted to the physical clock while its row kept trusted time.
-        // Core 0.56 rejects that pair too, so it is dropped the same way and
-        // the room keeps syncing. Storing the pair in one clock is a backlog
-        // follow-up.
+        // TimerSessionController.projectionBase).
+        // A timer whose anchorAt was shifted to the physical clock while its
+        // row kept trusted time is a pair that Core 0.56 rejects too, so it
+        // is dropped the same way.
         self.canonicalTimer = Self.isUnpairableOverlap(canonicalTimer, history: history) ? nil : canonicalTimer
         self.history = history
         self.tasks = tasks
@@ -326,6 +359,7 @@ struct CoreTimerCommand: Equatable, Sendable {
     let hlcWallMs: Int64
     let hlcCounter: Int64
     let observedElapsedMs: Int64
+    let openEnded: Bool?
 
     init(_ command: TimerCommand, deviceId: String) {
         id = command.id
@@ -340,6 +374,7 @@ struct CoreTimerCommand: Equatable, Sendable {
         hlcWallMs = command.hlcWallMs
         hlcCounter = command.hlcCounter
         observedElapsedMs = command.observedElapsedMs
+        openEnded = command.openEnded == true ? true : nil
     }
 
     func native(deviceId expectedDeviceId: String) throws -> TimerCommand {
@@ -354,7 +389,8 @@ struct CoreTimerCommand: Equatable, Sendable {
             occurredAt: occurredAt,
             hlcWallMs: hlcWallMs,
             hlcCounter: hlcCounter,
-            observedElapsedMs: observedElapsedMs
+            observedElapsedMs: observedElapsedMs,
+            openEnded: openEnded
         )
         guard deviceId == expectedDeviceId, command.isValid else {
             throw SharedCoreError.invalidResponse("invalid rebased timer command")
@@ -366,7 +402,7 @@ struct CoreTimerCommand: Equatable, Sendable {
 extension CoreTimerCommand: Codable {
     private enum CodingKeys: String, CodingKey {
         case id, deviceId, deviceSequence, timerId, taskId, type, phase
-        case plannedDurationMs, occurredAt, hlcWallMs, hlcCounter, observedElapsedMs
+        case plannedDurationMs, occurredAt, hlcWallMs, hlcCounter, observedElapsedMs, openEnded
     }
 
     init(from decoder: Decoder) throws {
@@ -390,6 +426,19 @@ extension CoreTimerCommand: Codable {
         hlcWallMs = try values.decode(Int64.self, forKey: .hlcWallMs)
         hlcCounter = try values.decode(Int64.self, forKey: .hlcCounter)
         observedElapsedMs = try values.decode(Int64.self, forKey: .observedElapsedMs)
+        if values.contains(.openEnded) {
+            let flag = try values.decode(Bool.self, forKey: .openEnded)
+            guard flag, type == .start, phase == .focus else {
+                throw DecodingError.dataCorruptedError(
+                    forKey: .openEnded,
+                    in: values,
+                    debugDescription: "openEnded may only be true on a focus start."
+                )
+            }
+            openEnded = true
+        } else {
+            openEnded = nil
+        }
     }
 
     func encode(to encoder: Encoder) throws {
@@ -414,6 +463,9 @@ extension CoreTimerCommand: Codable {
         try values.encode(hlcWallMs, forKey: .hlcWallMs)
         try values.encode(hlcCounter, forKey: .hlcCounter)
         try values.encode(observedElapsedMs, forKey: .observedElapsedMs)
+        if openEnded == true, type == .start, phase == .focus {
+            try values.encode(true, forKey: .openEnded)
+        }
     }
 }
 
@@ -546,15 +598,6 @@ struct CoreAutoStartOperation: Codable, Equatable, Sendable {
         hlcCounter = operation.hlcCounter
     }
 
-    init(_ operation: IrohAutoStartOperation, deviceId: String) {
-        id = operation.id
-        self.deviceId = deviceId
-        enabled = operation.enabled
-        occurredAt = operation.occurredAt
-        hlcWallMs = operation.hlcWallMs
-        hlcCounter = operation.hlcCounter
-    }
-
     func native(deviceId expectedDeviceId: String) throws -> AutoStartOperation {
         guard let identifier = UUID(uuidString: id) else {
             throw SharedCoreError.invalidResponse("invalid rebased auto-start operation id")
@@ -585,15 +628,6 @@ struct CoreSelectedTaskOperation: Codable, Equatable, Sendable {
     init(_ operation: SelectedTaskOperation) {
         id = operation.id.uuidString.lowercased()
         deviceId = operation.deviceId
-        taskId = operation.taskId
-        occurredAt = operation.occurredAt
-        hlcWallMs = operation.hlcWallMs
-        hlcCounter = operation.hlcCounter
-    }
-
-    init(_ operation: IrohSelectedTaskOperation, deviceId: String) {
-        id = operation.id
-        self.deviceId = deviceId
         taskId = operation.taskId
         occurredAt = operation.occurredAt
         hlcWallMs = operation.hlcWallMs

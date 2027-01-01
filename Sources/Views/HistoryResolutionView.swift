@@ -68,6 +68,7 @@ struct HistoryResolutionView: View {
                 detail: "Merge queued local changes into account data. Conflicts or rejected changes are possible.",
                 strategy: .merge
             )
+            UncoveredLocalContentNote(model: model)
         }
         .padding(20)
         .background(PomodoroughTheme.panel.opacity(0.94), in: .rect(cornerRadius: 22))
@@ -135,6 +136,12 @@ struct HistoryResolutionView: View {
     }
 
     private func confirmationMessage(for strategy: BootstrapResolutionStrategy) -> String {
+        let outcome = outcome(of: strategy)
+        guard model.uncoveredLocalContent?.holdsSessions == true else { return outcome }
+        return String(localized: "\(outcome) \(UncoveredLocalContentNote.sessionLoss)")
+    }
+
+    private func outcome(of strategy: BootstrapResolutionStrategy) -> String {
         switch strategy {
         case .replaceRemote:
             String(localized: "Account timer, history, tasks, settings, and queued changes will be replaced by this device's data.")

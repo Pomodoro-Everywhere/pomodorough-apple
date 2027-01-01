@@ -6,6 +6,7 @@ struct TimerDial: View {
     let model: AppModel
     let layout: TimerLayout
     let completedFocusCount: Int
+    var taskTitle: String? = nil
 
     var body: some View {
         // Keep one TimelineView and DialFace identity across idle, running, and
@@ -19,19 +20,27 @@ struct TimerDial: View {
         if let timer {
             let elapsed = model.elapsedForDisplay(timer)
             let remaining = model.remainingForDisplay(timer)
-            let progress = timer.plannedDuration > 0 ? elapsed / timer.plannedDuration : 0
+            let isFlowOvertime = model.isInFlowOvertime(timer)
+            let progress = isFlowOvertime
+                ? FlowModePreference.secondLapProgress(elapsed: elapsed, planned: timer.plannedDuration)
+                : (timer.plannedDuration > 0 ? elapsed / timer.plannedDuration : 0)
+            let displayText = isFlowOvertime
+                ? FlowModePreference.overtimeText(model.overtimeForDisplay(timer))
+                : Self.timeText(remaining)
             return DialFace(
                 progress: progress,
                 phase: timer.phase,
                 status: timer.status,
-                timeText: Self.timeText(remaining),
+                timeText: displayText,
                 layout: layout,
                 minutes: Self.minutes(timer),
-                completedFocusCount: completedFocusCount
+                completedFocusCount: completedFocusCount,
+                isFlowOvertime: isFlowOvertime,
+                taskTitle: taskTitle
             )
         }
         let phase = model.selectedPhase
-        let minutes = model.durationMinutes(for: phase)
+        let minutes = model.idleDisplayMinutes(for: phase)
         return DialFace(
             progress: 0,
             phase: phase,
@@ -40,7 +49,8 @@ struct TimerDial: View {
             layout: layout,
             minutes: minutes,
             completedFocusCount: completedFocusCount,
-            isIdle: true
+            isIdle: true,
+            taskTitle: taskTitle
         )
     }
 

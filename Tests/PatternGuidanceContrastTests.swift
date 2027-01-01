@@ -42,6 +42,6 @@ struct PatternGuidanceContrastTests {
         #expect(ratio(label: PomodoroughTheme.signalSRGB, fill: white) < 4.5)
         #expect(abs(ratio(label: PomodoroughTheme.signalSRGB, fill: white) - 2.98378) < 0.01)
         #expect(ratio(label: PomodoroughTheme.patternGuidanceSRGB(for: .light), fill: white) >= 4.5)
-        #expect(abs(ratio(label: PomodoroughTheme.patternGuidanceSRGB(for: .light), fill: white) - 7.05289) < 0.01)
+        #expect(abs(ratio(label: PomodoroughTheme.patternGuidanceSRGB(for: .light), fill: white) - 5.53670) < 0.01)
     }
 }

@@ -46,9 +46,7 @@ final class PomodoroughAccountFailureUITests: XCTestCase {
             contentSize: "UICTContentSizeCategoryL",
             environment: ["POMODOROUGH_UI_TEST_ROOM_SECRETS": "unavailable"]
         )
-        app.buttons["Account"].tap()
-        XCTAssertTrue(app.buttons["Sync"].waitQuickly(timeout: 5))
-        app.buttons["Sync"].tap()
+        app.openTodayNetwork()
         XCTAssertTrue(app.buttons["Create Iroh room"].waitQuickly(timeout: 5))
         return app
     }

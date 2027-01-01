@@ -5,7 +5,7 @@ struct LongBreakProgressIndicator: View {
     let progress: Int
     let completedToday: Int
     var color: Color = PomodoroughTheme.ticket
-    var font: Font = .caption.monospaced().bold()
+    var font: Font = .caption.monospacedDigit().bold()
 
     init(progress: Int, completedToday: Int, color: Color = PomodoroughTheme.ticket) {
         self.progress = progress
@@ -13,7 +13,7 @@ struct LongBreakProgressIndicator: View {
         self.color = color
     }
 
-    init(completedToday: Int, color: Color = PomodoroughTheme.ticket, font: Font = .caption.monospaced().bold()) {
+    init(completedToday: Int, color: Color = PomodoroughTheme.ticket, font: Font = .caption.monospacedDigit().bold()) {
         self.init(progress: completedToday == 0 ? 0 : ((completedToday - 1) % 4) + 1, completedToday: completedToday, color: color)
         self.font = font
     }

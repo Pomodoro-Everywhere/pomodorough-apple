@@ -20,7 +20,7 @@ struct TaskRenameIntentTests {
         let admission = WorkspaceIntentAdmission(sharedCoreProvider: { try SharedCore.bundled() })
         #expect(admission.identityCount(kind: .renameTask(taskId: "t", title: "x")) == 4)
         #expect(admission.identityCount(kind: .deleteTask("t")) == 3)
-        #expect(admission.identityCount(kind: .start) == 2)
+        #expect(admission.identityCount(kind: .start()) == 2)
         #expect(!admission.needsTimerUuid(kind: .renameTask(taskId: "t", title: "x")))
     }
 
@@ -117,5 +117,26 @@ struct TaskRenameIntentTests {
             let restarted = fixture.makeModel()
             #expect(restarted.tasks == [renamed], "the persisted rename reloads")
         }
+    }
+
+    /// Core reads the clock from the date text, while the app allocates the
+    /// operation IDs from the date itself. Both must name the same millisecond.
+    @Test(arguments: 0..<16) @MainActor
+    func renameIsAcceptedInEveryMillisecond(offset: Int64) async throws {
+        let now = try #require(WireBounds.date(milliseconds: 1_762_507_502_000 + offset))
+        let suite = "rename-millisecond-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let draft = try #require(FocusTask(title: "Draft email"))
+        var state = PersistedTimerState.fresh()
+        state.tasks = [draft]
+        state.knownTasks = [draft]
+        state.canonicalHeadWallMs = 1_762_507_000_000
+        state.canonicalHeadCounter = 0
+        defaults.set(try JSONEncoder.api.encode(state), forKey: PersistedStateLoader.storageKey)
+        let model = AppModel(defaults: defaults, now: { now }, uptime: { 100 })
+
+        #expect(await model.renameTask(id: draft.id, title: "Send email"))
+        #expect(model.tasks.map(\.title) == ["Send email"])
     }
 }

@@ -25,7 +25,6 @@ struct APIDateRetainedStoreTests {
             #expect(try reopened.captureAndSuspendActiveRoom(from: joined) == fixture.local)
             let retained = try fixture.persisted()
             #expect(retained == original)
-            #expect(retained.rooms[0].records == original.rooms[0].records)
             #expect(try fixture.roomBytes(at: 1) == untouched)
             #expect(fixture.reopen().activeRoomID == nil)
         }
@@ -64,7 +63,7 @@ private final class DateStoreFixture {
         let store = reopen()
         for index in roomIDs.indices {
             let active = try store.createRoom(roomID: roomIDs[index], roomSecret: secrets[index],
-                name: "Date room \(index)", returnState: local, genesis: genesis(), now: Self.now)
+                name: "Date room \(index)", returnState: local, seed: genesis(), now: Self.now)
             try store.upsertPeer(IrohPeer(endpointID: "date-codec-peer01", endpointTicket: "date-codec-ticket01",
                 deviceID: "date-peer-device01", displayName: "Retained peer", lastSeenAt: Self.now),
                 roomID: roomIDs[index])
@@ -74,15 +73,14 @@ private final class DateStoreFixture {
         _ = try store.captureAndSuspendActiveRoom(from: active)
     }
 
-    func genesis() throws -> IrohGenesis {
+    func genesis() throws -> RoomLogSeed {
         let task = try #require(FocusTask(title: "Retained date task"))
         let history = HistoryItem(id: "date-history01", timerId: "date-timer01", commandId: nil,
             taskId: task.id.uuidString.lowercased(), phase: .focus, status: "completed",
             plannedDurationMs: 120_000, completedAt: Self.now.addingTimeInterval(-60),
             endedAt: Self.now.addingTimeInterval(-60))
-        return IrohGenesis(canonicalTimer: nil, history: [history], tasks: [task], durationsMs: .defaults,
-            autoStartBreaks: false, selectedTaskId: task.id.uuidString.lowercased(),
-            hlcWallMs: 1_720_123_400_000, hlcCounter: 1)
+        return RoomLogSeed(canonicalTimer: nil, history: [history], tasks: [task], durationsMs: .defaults,
+            autoStartBreaks: false, selectedTaskId: task.id.uuidString.lowercased())
     }
 
     func persisted() throws -> IrohReplicationState {

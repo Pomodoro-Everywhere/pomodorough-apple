@@ -16,7 +16,7 @@ struct PermissionIntroductionView: View {
                                   model.start() else { return }
                             model.skipTimerAlertPermissions()
                         }
-                        .buttonStyle(.borderedProminent)
+                        .primaryActionButtonStyle()
                         .controlSize(.large)
                         .disabled(isRequesting)
                     }

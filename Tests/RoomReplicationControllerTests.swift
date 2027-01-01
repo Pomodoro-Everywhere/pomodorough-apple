@@ -141,39 +141,6 @@ struct RoomReplicationControllerTests {
     }
 
     @Test @MainActor
-    func immutableConflictReturnsQuarantineAndStopsPeerSynchronization() async throws {
-        let fixture = makeFixture(mode: .iroh)
-        let local = PersistedTimerState.fresh()
-        var roomState = try makeActiveRoom(in: fixture.store, returnState: local)
-        roomState.pendingDurationOperations = [durationOperation(minutes: 30)]
-        roomState.settings.durationsMs.focus = 30 * 60_000
-        let first = fixture.controller.captureLocalState(roomState)
-        guard case .captured(let durable) = first else {
-            Issue.record("Expected captured state, got \(first)")
-            return
-        }
-
-        var conflicting = durable
-        conflicting.pendingDurationOperations = [durationOperation(minutes: 35)]
-        conflicting.settings.durationsMs.focus = 35 * 60_000
-        let transition = fixture.controller.captureLocalState(conflicting)
-
-        guard case .captureFailed(let restored, let message, let quarantined) = transition else {
-            Issue.record("Expected captureFailed, got \(transition)")
-            return
-        }
-        #expect(restored == durable)
-        // The person reads the authored sentence; the protocol detail stays
-        // in diagnostics.
-        #expect(message == IrohProtocolError.immutableConflict.localizedDescription)
-        #expect(message != IrohProtocolError.immutableConflict.diagnosticDetail)
-        #expect(quarantined)
-        #expect(fixture.store.activeSnapshot?.conflict != nil)
-        await waitUntil { await fixture.service.markedConflictRoomIDs.count == 1 }
-        #expect(await fixture.service.markedConflictRoomIDs == [fixture.store.activeRoomID])
-    }
-
-    @Test @MainActor
     func centralizedOwnershipIsInvalidatedByModeTransition() async {
         let fixture = makeFixture(mode: .centralized)
         let owner = fixture.controller.ownership(sessionGeneration: 7)
@@ -480,6 +447,260 @@ struct RoomReplicationControllerTests {
         #expect(captured.value.count == 1)
     }
 
+    @Test(arguments: [false, true]) @MainActor
+    func rateLimitedStreamWaitsForRetryAfter(eventLogActive: Bool) async {
+        let limited = RevisionStreamRateLimitError(retryAfterSeconds: 30)
+        let fixture = makeFixture(
+            mode: .centralized,
+            revisionEvents: { AsyncThrowingStream { $0.finish(throwing: limited) } },
+            eventLogHeadEvents: { AsyncThrowingStream { $0.finish(throwing: limited) } }
+        )
+        fixture.centralizedState.value.eventLogActive = eventLogActive
+        fixture.controller.setSceneActive(true, environment: environment())
+        fixture.controller.startRevisionStream()
+        await waitUntil { fixture.sleeps.value == [.seconds(30)] }
+        #expect(fixture.sleeps.value == [.seconds(30)])
+        #expect(fixture.revisionRequests.value == (eventLogActive ? 0 : 1))
+    }
+
+    @Test @MainActor
+    func lateRateLimitOfTheOldSessionKeepsTheNewSessionsRetryAfter() async {
+        let limited = RevisionStreamRateLimitError(retryAfterSeconds: 30)
+        let clock = LockedTestValue(ContinuousClock.now)
+        let opened = LockedTestValue(0)
+        let pendingAnswer = LockedTestValue<CheckedContinuation<Void, Never>?>(nil)
+        let fixture = makeFixture(
+            mode: .centralized,
+            revisionEvents: {
+                opened.value += 1
+                if opened.value == 1 {
+                    await withCheckedContinuation { pendingAnswer.value = $0 }
+                }
+                throw limited
+            },
+            now: { clock.value }
+        )
+        func returnToForeground() {
+            fixture.controller.setSceneActive(false, environment: environment())
+            fixture.controller.setSceneActive(true, environment: environment())
+            fixture.controller.startRevisionStream()
+        }
+        returnToForeground()
+        await waitUntil { pendingAnswer.value != nil }
+
+        fixture.centralizedState.value = signedInState(sessionGeneration: 8, eventLogActive: false)
+        returnToForeground()
+        await waitUntil { fixture.sleeps.value == [.seconds(30)] }
+        clock.value = clock.value.advanced(by: .seconds(10))
+        pendingAnswer.value?.resume()
+        for _ in 0..<50 { await Task.yield() }
+
+        returnToForeground()
+        await waitUntil { fixture.sleeps.value.count == 2 }
+        #expect(fixture.sleeps.value == [.seconds(30), .seconds(20)])
+        #expect(opened.value == 2)
+    }
+
+    @Test @MainActor
+    func lateShorterRetryAfterDoesNotShortenTheActiveOne() async {
+        let now = ContinuousClock.now
+        let opened = LockedTestValue(0)
+        let pendingAnswer = LockedTestValue<CheckedContinuation<Void, Never>?>(nil)
+        let fixture = makeFixture(
+            mode: .centralized,
+            revisionEvents: {
+                opened.value += 1
+                guard opened.value == 1 else { throw RevisionStreamRateLimitError(retryAfterSeconds: 60) }
+                await withCheckedContinuation { pendingAnswer.value = $0 }
+                throw RevisionStreamRateLimitError(retryAfterSeconds: 30)
+            },
+            now: { now }
+        )
+        func returnToForeground() {
+            fixture.controller.setSceneActive(false, environment: environment())
+            fixture.controller.setSceneActive(true, environment: environment())
+            fixture.controller.startRevisionStream()
+        }
+        returnToForeground()
+        await waitUntil { pendingAnswer.value != nil }
+        returnToForeground()
+        await waitUntil { fixture.sleeps.value == [.seconds(60)] }
+        pendingAnswer.value?.resume()
+        for _ in 0..<50 { await Task.yield() }
+
+        returnToForeground()
+        await waitUntil { fixture.sleeps.value.count == 2 }
+        #expect(fixture.sleeps.value == [.seconds(60), .seconds(60)])
+        #expect(opened.value == 2)
+    }
+
+    @Test @MainActor
+    func rateLimitDuringTheCooldownWaitExtendsThatWait() async {
+        let clock = LockedTestValue(ContinuousClock.now)
+        let opened = LockedTestValue(0)
+        let sleeps = LockedTestValue<[Duration]>([])
+        let pendingAnswer = LockedTestValue<CheckedContinuation<Void, Never>?>(nil)
+        let pendingWait = LockedTestValue<CheckedContinuation<Void, Never>?>(nil)
+        let fixture = makeFixture(
+            mode: .centralized,
+            revisionEvents: {
+                opened.value += 1
+                guard opened.value == 1 else { throw RevisionStreamRateLimitError(retryAfterSeconds: 10) }
+                await withCheckedContinuation { pendingAnswer.value = $0 }
+                throw RevisionStreamRateLimitError(retryAfterSeconds: 60)
+            },
+            now: { clock.value },
+            sleep: { duration in
+                sleeps.value.append(duration)
+                guard sleeps.value.count == 2 else { throw CancellationError() }
+                await withCheckedContinuation { pendingWait.value = $0 }
+            }
+        )
+        func returnToForeground() {
+            fixture.controller.setSceneActive(false, environment: environment())
+            fixture.controller.setSceneActive(true, environment: environment())
+            fixture.controller.startRevisionStream()
+        }
+        returnToForeground()
+        await waitUntil { pendingAnswer.value != nil }
+        returnToForeground()
+        await waitUntil { sleeps.value.count == 1 }
+        returnToForeground()
+        await waitUntil { pendingWait.value != nil }
+        pendingAnswer.value?.resume()
+        for _ in 0..<50 { await Task.yield() }
+        clock.value = clock.value.advanced(by: .seconds(10))
+        pendingWait.value?.resume()
+
+        await waitUntil { sleeps.value.count == 3 }
+        #expect(sleeps.value == [.seconds(10), .seconds(10), .seconds(50)])
+        #expect(opened.value == 2)
+    }
+
+    @Test @MainActor
+    func lateEndOfAReplacedStreamKeepsSlowPolling() async {
+        let opened = LockedTestValue(0)
+        let pendingAnswer = LockedTestValue<CheckedContinuation<Void, Never>?>(nil)
+        let liveStream = LockedTestValue<AsyncThrowingStream<Int64, Error>.Continuation?>(nil)
+        let fixture = makeFixture(
+            mode: .centralized,
+            revisionEvents: {
+                opened.value += 1
+                if opened.value == 1 {
+                    await withCheckedContinuation { pendingAnswer.value = $0 }
+                    throw CancellationError()
+                }
+                return AsyncThrowingStream { continuation in
+                    liveStream.value = continuation
+                    continuation.yield(12)
+                }
+            }
+        )
+        fixture.controller.setSceneActive(true, environment: environment())
+        fixture.controller.startRevisionStream()
+        await waitUntil { pendingAnswer.value != nil }
+
+        fixture.controller.setSceneActive(false, environment: environment())
+        fixture.controller.setSceneActive(true, environment: environment())
+        fixture.controller.startRevisionStream()
+        await waitUntil { !fixture.operations.value.isEmpty }
+        pendingAnswer.value?.resume()
+        for _ in 0..<50 { await Task.yield() }
+
+        fixture.controller.startRemotePolling()
+        await waitUntil { !fixture.sleeps.value.isEmpty }
+        #expect(fixture.sleeps.value == [.seconds(15)])
+        #expect(opened.value == 2)
+        liveStream.value?.finish()
+    }
+
+    @Test @MainActor
+    func lateRateLimitOfAReplacedStreamDelaysTheNextReconnect() async {
+        let limited = RevisionStreamRateLimitError(retryAfterSeconds: 30)
+        let now = ContinuousClock.now
+        let opened = LockedTestValue(0)
+        let sleeps = LockedTestValue<[Duration]>([])
+        let pendingAnswer = LockedTestValue<CheckedContinuation<Void, Never>?>(nil)
+        let pendingReconnect = LockedTestValue<CheckedContinuation<Void, Never>?>(nil)
+        let fixture = makeFixture(
+            mode: .centralized,
+            revisionEvents: {
+                opened.value += 1
+                guard opened.value == 1 else { return AsyncThrowingStream { $0.finish() } }
+                await withCheckedContinuation { pendingAnswer.value = $0 }
+                throw limited
+            },
+            now: { now },
+            sleep: { duration in
+                sleeps.value.append(duration)
+                guard sleeps.value.count == 1 else { throw CancellationError() }
+                await withCheckedContinuation { pendingReconnect.value = $0 }
+            }
+        )
+        fixture.controller.setSceneActive(true, environment: environment())
+        fixture.controller.startRevisionStream()
+        await waitUntil { pendingAnswer.value != nil }
+
+        fixture.controller.setSceneActive(false, environment: environment())
+        fixture.controller.setSceneActive(true, environment: environment())
+        fixture.controller.startRevisionStream()
+        await waitUntil { pendingReconnect.value != nil }
+        pendingAnswer.value?.resume()
+        for _ in 0..<50 { await Task.yield() }
+        pendingReconnect.value?.resume()
+
+        await waitUntil { sleeps.value.count == 2 }
+        #expect(sleeps.value == [.seconds(1), .seconds(30)])
+        #expect(opened.value == 2)
+    }
+
+    @Test(arguments: [false, true]) @MainActor
+    func sceneChangeKeepsTheServerRetryAfter(eventLogActive: Bool) async {
+        let limited = RevisionStreamRateLimitError(retryAfterSeconds: 30)
+        let clock = LockedTestValue(ContinuousClock.now)
+        let opened = LockedTestValue(0)
+        let fixture = makeFixture(
+            mode: .centralized,
+            revisionEvents: {
+                opened.value += 1
+                return AsyncThrowingStream { $0.finish(throwing: limited) }
+            },
+            eventLogHeadEvents: {
+                opened.value += 1
+                return AsyncThrowingStream { $0.finish(throwing: limited) }
+            },
+            now: { clock.value }
+        )
+        fixture.centralizedState.value.eventLogActive = eventLogActive
+        fixture.controller.setSceneActive(true, environment: environment())
+        fixture.controller.startRevisionStream()
+        await waitUntil { fixture.sleeps.value == [.seconds(30)] }
+
+        func returnToForeground() {
+            fixture.controller.setSceneActive(false, environment: environment())
+            fixture.controller.setSceneActive(true, environment: environment())
+            fixture.controller.startRevisionStream()
+        }
+        clock.value = clock.value.advanced(by: .seconds(10))
+        returnToForeground()
+        await waitUntil { fixture.sleeps.value.count == 2 }
+        #expect(fixture.sleeps.value == [.seconds(30), .seconds(20)])
+        #expect(opened.value == 1)
+
+        // Another account is not limited by this one.
+        fixture.centralizedState.value = signedInState(sessionGeneration: 8, eventLogActive: eventLogActive)
+        returnToForeground()
+        await waitUntil { opened.value == 2 }
+        #expect(opened.value == 2)
+
+        // The elapsed cooldown lets the stream open at once.
+        await waitUntil { fixture.sleeps.value.count == 3 }
+        clock.value = clock.value.advanced(by: .seconds(30))
+        returnToForeground()
+        await waitUntil { opened.value == 3 }
+        #expect(opened.value == 3)
+    }
+
     @Test @MainActor
     func retryCoalescesAndUsesLatestHistoryResolutionState() async {
         let fixture = makeFixture(
@@ -668,13 +889,12 @@ struct RoomReplicationControllerTests {
         mutated.settings.durationsMs.focus = 99 * 60_000
         let transition = fixture.controller.captureLocalState(mutated)
 
-        guard case .captureFailed(let restored, let message, let quarantined) = transition else {
+        guard case .captureFailed(let restored, let message) = transition else {
             Issue.record("Expected captureFailed, got \(transition)")
             return
         }
         #expect(restored == durableBefore)
         #expect(!message.isEmpty)
-        #expect(!quarantined)
         #expect(captured.value.count == 1)
         #expect(store.activeRoomState == durableBefore)
     }
@@ -762,6 +982,23 @@ struct RoomReplicationControllerTests {
         #expect(first != second)
     }
 
+    private func signedInState(
+        sessionGeneration: Int,
+        eventLogActive: Bool
+    ) -> RoomReplicationCentralizedState {
+        RoomReplicationCentralizedState(
+            sessionGeneration: sessionGeneration,
+            isSignedIn: true,
+            isWorkspaceMutationBlocked: false,
+            isSessionVerified: true,
+            localRevision: 0,
+            isSyncing: false,
+            isTimerActive: false,
+            isHistoryResolutionBlocking: false,
+            eventLogActive: eventLogActive
+        )
+    }
+
     @MainActor
     private func makeFixture(
         mode: ReplicationMode,
@@ -771,6 +1008,9 @@ struct RoomReplicationControllerTests {
         cancelsSleep: Bool = true,
         isHistoryResolutionBlocking: Bool = false,
         revisionEvents: (@Sendable () async throws -> AsyncThrowingStream<Int64, Error>)? = nil,
+        eventLogHeadEvents: (@Sendable () async throws -> AsyncThrowingStream<EventLogHeadHint, Error>)? = nil,
+        now: @escaping @Sendable () -> ContinuousClock.Instant = { .now },
+        sleep: (@Sendable (Duration) async throws -> Void)? = nil,
         store: IrohRoomStore? = nil
     ) -> ControllerFixture {
         let store = store ?? IrohRoomStore(
@@ -812,12 +1052,15 @@ struct RoomReplicationControllerTests {
                 }
             },
             sleep: { duration in
+                if let sleep { return try await sleep(duration) }
                 sleeps.value.append(duration)
                 if cancelsSleep { throw CancellationError() }
             },
             secureRandomBytes: { _ in randomBytes.value },
             encodeInvite: { _, _, _, _ in "encoded-invite" },
-            makeService: { _ in service }
+            makeService: { _ in service },
+            eventLogHeadEvents: eventLogHeadEvents,
+            now: now
         )
         let controller = RoomReplicationController(
             mode: mode,
@@ -845,33 +1088,28 @@ struct RoomReplicationControllerTests {
     ) throws -> PersistedTimerState {
         let secret = Data(repeating: 9, count: 32)
         return try store.createRoom(
-            roomID: IrohProtocolV1.roomID(for: secret),
-            roomSecret: secret,
-            name: "Existing",
-            returnState: returnState,
-            genesis: genesis(from: returnState)
+            roomID: IrohProtocolV1.roomID(for: secret), roomSecret: secret, name: "Existing",
+            returnState: returnState, seed: genesis(from: returnState)
         )
     }
 
-    private func genesis(from state: PersistedTimerState) -> IrohGenesis {
-        IrohGenesis(
+    private func genesis(from state: PersistedTimerState) -> RoomLogSeed {
+        RoomLogSeed(
             canonicalTimer: state.canonicalTimer,
             history: state.history,
             tasks: state.tasks,
             durationsMs: state.settings.durationsMs,
             autoStartBreaks: state.autoStartBreaks,
-            selectedTaskId: state.selectedTaskID?.uuidString.lowercased(),
-            hlcWallMs: state.hlcWallMs,
-            hlcCounter: state.hlcCounter
+            selectedTaskId: state.selectedTaskID?.uuidString.lowercased()
         )
     }
 
     private func workspace(from state: PersistedTimerState) -> RoomReplicationWorkspaceSnapshot {
-        RoomReplicationWorkspaceSnapshot(state: state, genesis: genesis(from: state))
+        RoomReplicationWorkspaceSnapshot(state: state, seed: genesis(from: state))
     }
 
     private func environment(for state: PersistedTimerState = .fresh()) -> RoomReplicationEnvironment {
-        RoomReplicationEnvironment(deviceID: state.deviceId, displayName: nil, platform: "macos")
+        RoomReplicationEnvironment(displayName: nil)
     }
 
     private func durationOperation(minutes: Int64) -> DurationOperation {
@@ -951,7 +1189,6 @@ private actor RoomReplicationServiceSpy: RoomReplicationServing {
     private(set) var startedContexts: [IrohServiceContext] = []
     private(set) var startCompletionCount = 0
     private(set) var lifecycleEvents: [LifecycleEvent] = []
-    private(set) var markedConflictRoomIDs: [String?] = []
     private(set) var stopCount = 0
     private(set) var syncCount = 0
     private(set) var ticketRequestCount = 0
@@ -1003,10 +1240,6 @@ private actor RoomReplicationServiceSpy: RoomReplicationServing {
 
     func syncNow() async { syncCount += 1 }
     func join(invite: IrohRoomInvite) async throws { joinCount += 1 }
-
-    func markConflict(roomID: String?) async {
-        markedConflictRoomIDs.append(roomID)
-    }
 }
 
 private enum TestRoomServiceError: Error {

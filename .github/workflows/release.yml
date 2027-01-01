@@ -1262,7 +1262,8 @@ jobs:
           -disableAutomaticPackageResolution
           COMPILATION_CACHE_ENABLE_CACHING=YES
           COMPILER_INDEX_STORE_ENABLE=NO
-          CODE_SIGNING_ALLOWED=NO
+          CODE_SIGNING_ALLOWED=YES
+          CODE_SIGN_IDENTITY=-
           SWIFT_SUPPRESS_WARNINGS=NO
           build
 
@@ -1792,6 +1793,9 @@ jobs:
           ditto "$ios_device_app" "$ios_device_staged_app"
           ditto "$macos_app" "$macos_staged_app"
           codesign --force --deep --sign - "$ios_simulator_staged_app"
+          # Simulator Keychain access depends on the entitlements Xcode embeds at link time.
+          otool -arch arm64 -l "$ios_simulator_staged_app/Pomodorough" | grep 'sectname __entitlements$'
+          strings -arch arm64 "$ios_simulator_staged_app/Pomodorough" | grep '<key>application-identifier</key>'
           if codesign -dv "$ios_device_staged_app" >/dev/null 2>&1; then
             codesign --remove-signature "$ios_device_staged_app"
           fi

@@ -18,6 +18,8 @@ private actor R50AP03RoomService: RoomReplicationServing {
     var synced = 0
     var suspendStart = false
     var startContinuations: [CheckedContinuation<Void, Never>] = []
+    var suspendSync = false
+    var syncContinuations: [CheckedContinuation<Void, Never>] = []
 
     func start(_ context: IrohServiceContext) async throws -> String {
         started += 1
@@ -33,9 +35,11 @@ private actor R50AP03RoomService: RoomReplicationServing {
     func syncNow() async { synced += 1 }
     func foregroundSync() async -> RoomSyncOutcome {
         synced += 1
+        if suspendSync {
+            await withCheckedContinuation { c in syncContinuations.append(c) }
+        }
         return syncOutcome
     }
-    func markConflict(roomID: String?) async {}
     func join(invite: IrohRoomInvite) async throws {}
 }
 
@@ -97,10 +101,9 @@ private struct R50AP03Fixture {
         _ = try roomStore.createRoom(
             roomID: IrohProtocolV1.roomID(for: secret), roomSecret: secret,
             name: nil, returnState: base,
-            genesis: IrohGenesis(
+            seed: RoomLogSeed(
                 canonicalTimer: timer, history: [], tasks: [],
-                durationsMs: .defaults, autoStartBreaks: true,
-                hlcWallMs: 0, hlcCounter: 0
+                durationsMs: .defaults, autoStartBreaks: true
             ),
             now: clock.anchor
         )
@@ -158,6 +161,32 @@ struct R50AP03IrohForegroundGateTests {
     }
 
     @Test @MainActor
+    func refreshRunningAcrossDepartureKeepsTheGateHeldByAWake() async throws {
+        let fixture = try R50AP03Fixture()
+        defer { fixture.cleanUp() }
+        try fixture.seedRunningFocus()
+        let model = fixture.makeModel()
+        model.setSceneActive(false)
+        model.setSceneActive(true)
+        await fixture.service.setSuspendSync(true)
+        let refresh = Task { await model.refreshAfterForeground() }
+        await waitUntil { await fixture.service.synced != 0 }
+        #expect(await fixture.service.syncContinuations.count == 1)
+        await fixture.service.setSuspendSync(false)
+        model.setSceneActive(false)
+        _ = await model.performBackgroundSync()
+        fixture.clock.elapsed = 90
+        await fixture.service.releaseSync()
+        await refresh.value
+        #expect(model.testForegroundSyncPending == true)
+        #expect(model.history.isEmpty)
+
+        model.setSceneActive(true)
+        await model.refreshAfterForeground()
+        #expect(model.testForegroundSyncPending == false)
+    }
+
+    @Test @MainActor
     func failedStartRetainsGate() async throws {
         let fixture = try R50AP03Fixture()
         defer { fixture.cleanUp() }
@@ -174,10 +203,10 @@ struct R50AP03IrohForegroundGateTests {
         #expect(model.canonicalTimer?.status == .running)
     }
 
-    // R55-AP01: the sync outcome is typed. A conflict, a service that is
-    // not running and a sync without an answer keep the gate. Before, every
+    // R55-AP01: the sync outcome is typed. A service that is not
+    // running and a sync without an answer keep the gate. Before, every
     // `false` kept it, including "no saved peer is reachable".
-    @Test(arguments: [RoomSyncOutcome.conflict, .startFailed, .roomUnavailable])
+    @Test(arguments: [RoomSyncOutcome.startFailed, .roomUnavailable])
     @MainActor
     func retainingSyncOutcomeRetainsGate(outcome: RoomSyncOutcome) async throws {
         let fixture = try R50AP03Fixture()
@@ -294,10 +323,9 @@ struct R50AP03IrohForegroundGateTests {
         _ = try store.createRoom(
             roomID: IrohProtocolV1.roomID(for: secretA), roomSecret: secretA,
             name: nil, returnState: .fresh(),
-            genesis: IrohGenesis(
+            seed: RoomLogSeed(
                 canonicalTimer: nil, history: [], tasks: [],
-                durationsMs: .defaults, autoStartBreaks: false,
-                hlcWallMs: 0, hlcCounter: 0
+                durationsMs: .defaults, autoStartBreaks: false
             )
         )
         let service = R50AP03RoomService()
@@ -309,10 +337,9 @@ struct R50AP03IrohForegroundGateTests {
         ))
         let workspace = LockedTestValue(RoomReplicationWorkspaceSnapshot(
             state: .fresh(),
-            genesis: IrohGenesis(
+            seed: RoomLogSeed(
                 canonicalTimer: nil, history: [], tasks: [],
-                durationsMs: .defaults, autoStartBreaks: false,
-                hlcWallMs: 0, hlcCounter: 0
+                durationsMs: .defaults, autoStartBreaks: false
             )
         ))
         let controller = RoomReplicationController(
@@ -329,14 +356,12 @@ struct R50AP03IrohForegroundGateTests {
             ),
             eventHandler: { _ in }, operationHandler: { _ in }
         )
-        controller.setSceneActive(true, environment: RoomReplicationEnvironment(
-            deviceID: "device", displayName: nil, platform: "macos"
-        ))
+        controller.setSceneActive(true, environment: RoomReplicationEnvironment(displayName: nil))
         await waitUntil { await service.started != 0 }
         #expect(await service.started != 0)
         await service.setSuspendStart(true)
         let baseline = await service.started
-        let env = RoomReplicationEnvironment(deviceID: "device", displayName: nil, platform: "macos")
+        let env = RoomReplicationEnvironment(displayName: nil)
         let refresh = Task { await controller.refreshAfterForeground(environment: env) }
         await waitUntil { await service.started != baseline }
         #expect(await service.started != baseline)
@@ -344,10 +369,9 @@ struct R50AP03IrohForegroundGateTests {
         _ = try store.createRoom(
             roomID: IrohProtocolV1.roomID(for: secretB), roomSecret: secretB,
             name: nil, returnState: .fresh(),
-            genesis: IrohGenesis(
+            seed: RoomLogSeed(
                 canonicalTimer: nil, history: [], tasks: [],
-                durationsMs: .defaults, autoStartBreaks: false,
-                hlcWallMs: 0, hlcCounter: 0
+                durationsMs: .defaults, autoStartBreaks: false
             )
         )
         await service.releaseStart()
@@ -377,10 +401,9 @@ struct R50AP04IrohForegroundSyncDiagnosticsTests {
         _ = try store.createRoom(
             roomID: IrohProtocolV1.roomID(for: secret), roomSecret: secret,
             name: nil, returnState: .fresh(),
-            genesis: IrohGenesis(
+            seed: RoomLogSeed(
                 canonicalTimer: nil, history: [], tasks: [],
-                durationsMs: .defaults, autoStartBreaks: false,
-                hlcWallMs: 0, hlcCounter: 0
+                durationsMs: .defaults, autoStartBreaks: false
             )
         )
         let state = LockedTestValue(RoomReplicationCentralizedState(
@@ -391,10 +414,9 @@ struct R50AP04IrohForegroundSyncDiagnosticsTests {
         ))
         let workspace = LockedTestValue(RoomReplicationWorkspaceSnapshot(
             state: .fresh(),
-            genesis: IrohGenesis(
+            seed: RoomLogSeed(
                 canonicalTimer: nil, history: [], tasks: [],
-                durationsMs: .defaults, autoStartBreaks: false,
-                hlcWallMs: 0, hlcCounter: 0
+                durationsMs: .defaults, autoStartBreaks: false
             )
         ))
         let controller = RoomReplicationController(
@@ -411,7 +433,7 @@ struct R50AP04IrohForegroundSyncDiagnosticsTests {
             ),
             eventHandler: { _ in }, operationHandler: { _ in }
         )
-        let env = RoomReplicationEnvironment(deviceID: "device", displayName: nil, platform: "macos")
+        let env = RoomReplicationEnvironment(displayName: nil)
         // iOS activeContext requires an active scene; without this the
         // controller returns .none before foregroundSync, so no
         // sync-false diagnostic is captured. Same pattern as the
@@ -436,7 +458,7 @@ struct R50AP04IrohForegroundSyncDiagnosticsTests {
         let recorded = record()
         defer { SentryCapture.resetForTesting() }
         let service = R50AP03RoomService()
-        await service.setSyncOutcome(.conflict)
+        await service.setSyncOutcome(.roomUnavailable)
         let (controller, store, env) = try makeController(service: service)
         let roomID = try #require(store.activeRoomID)
         let action = await controller.refreshAfterForeground(environment: env)
@@ -452,7 +474,7 @@ struct R50AP04IrohForegroundSyncDiagnosticsTests {
         let recorded = record()
         defer { SentryCapture.resetForTesting() }
         let service = R50AP03RoomService()
-        await service.setSyncOutcome(.conflict)
+        await service.setSyncOutcome(.roomUnavailable)
         let (controller, _, env) = try makeController(service: service)
         for _ in 0..<5 {
             let action = await controller.refreshAfterForeground(environment: env)
@@ -480,7 +502,7 @@ struct R50AP04IrohForegroundSyncDiagnosticsTests {
         defer { SentryCapture.resetForTesting() }
         let service = R50AP03RoomService()
         await service.setStartError(.endpointUnavailable)
-        await service.setSyncOutcome(.conflict)
+        await service.setSyncOutcome(.roomUnavailable)
         let (controller, _, env) = try makeController(service: service)
         let action = await controller.refreshAfterForeground(environment: env)
         #expect(action == .none)
@@ -492,6 +514,13 @@ extension R50AP03RoomService {
     func setStartError(_ error: R50AP03ServiceError?) { startError = error }
     func setSyncOutcome(_ value: RoomSyncOutcome) { syncOutcome = value }
     func setSuspendStart(_ value: Bool) { suspendStart = value }
+    func setSuspendSync(_ value: Bool) { suspendSync = value }
+    // Sticky for the same reason as `releaseStart`.
+    func releaseSync() {
+        suspendSync = false
+        for c in syncContinuations { c.resume() }
+        syncContinuations.removeAll()
+    }
     // Sticky: a start that arrives after the release must not suspend, or a
     // test whose wait gave up before the start call would hang (R55-AP13).
     func releaseStart() {

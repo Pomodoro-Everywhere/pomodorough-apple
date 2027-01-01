@@ -91,14 +91,23 @@ actor APIClient: LogoutRevoking, LogoutSessionDetaching {
         try await send("/api/v1/me", authenticated: true)
     }
 
-    func sync(_ request: SyncRequest) async throws -> TimedHTTPResponse<SyncResponse> {
+    func sync(
+        _ request: SyncRequest,
+        omitOpenEnded: Bool = false
+    ) async throws -> TimedHTTPResponse<SyncResponse> {
+        let generation = tokenGeneration
         do {
             return try await sendTimed(
                 "/api/v1/sync",
                 method: "POST",
-                body: SyncAPIRequest(request),
-                authenticated: true
+                body: SyncAPIRequest(request, omitOpenEnded: omitOpenEnded),
+                authenticated: true,
+                reportsLegacyOpenEndedRejection: !omitOpenEnded
+                    && request.commands.contains(where: { $0.openEnded == true })
             )
+        } catch is LegacyOpenEndedRejectedError {
+            guard generation == tokenGeneration else { throw AppError.unauthorized }
+            return try await sync(request, omitOpenEnded: true)
         } catch is DecodingError {
             throw AppError.invalidResponse
         }
@@ -113,6 +122,20 @@ actor APIClient: LogoutRevoking, LogoutSessionDetaching {
                 authenticated: true, reportsMissingRoute: true, incarnation: incarnation
             )
             return try JSONDecoder.apiResponse(TaskCompletionSnapshot.self, from: result.data)
+        } catch is MissingRouteError {
+            return nil
+        }
+    }
+
+    func syncTaskPlans(
+        _ changes: [TaskPlan], incarnation: String
+    ) async throws -> TaskPlansSnapshot? {
+        do {
+            let result = try await perform(
+                "/api/v1/task-plans", method: "POST", body: ["changes": changes],
+                authenticated: true, reportsMissingRoute: true, incarnation: incarnation
+            )
+            return try JSONDecoder.apiResponse(TaskPlansSnapshot.self, from: result.data)
         } catch is MissingRouteError {
             return nil
         }
@@ -133,19 +156,135 @@ actor APIClient: LogoutRevoking, LogoutSessionDetaching {
         }
     }
 
-    func resolveBootstrap(_ request: BootstrapResolveRequest) async throws -> TimedHTTPResponse<BootstrapResponse> {
+    func resolveBootstrap(
+        _ request: BootstrapResolveRequest,
+        omitOpenEnded: Bool = false
+    ) async throws -> TimedHTTPResponse<BootstrapResponse> {
+        let generation = tokenGeneration
         do {
             return try await sendTimed(
                 "/api/v1/bootstrap/resolve",
                 method: "POST",
-                body: BootstrapResolveAPIRequest(request),
+                body: BootstrapResolveAPIRequest(request, omitOpenEnded: omitOpenEnded),
                 authenticated: true,
-                reportsMissingRoute: true
+                reportsMissingRoute: true,
+                reportsLegacyOpenEndedRejection: !omitOpenEnded
+                    && request.commands.contains(where: { $0.openEnded == true })
             )
+        } catch is LegacyOpenEndedRejectedError {
+            guard generation == tokenGeneration else { throw AppError.unauthorized }
+            return try await resolveBootstrap(request, omitOpenEnded: true)
         } catch is MissingRouteError {
             throw AppError.historyReplacementUnavailable
         } catch is DecodingError {
             throw AppError.invalidResponse
+        }
+    }
+
+    func syncV2(body: Data) async throws -> TimedHTTPResponse<Data> {
+        var request = URLRequest(url: baseURL.appending(path: "/api/v2/sync"))
+        request.httpMethod = "POST"
+        request.httpBody = body
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("Bearer \(try await validAccessToken())", forHTTPHeaderField: "Authorization")
+        let requestWall = wallNow()
+        let requestUptime = uptime()
+        let (data, response) = try await session.data(for: request)
+        let responseUptime = uptime()
+        guard let http = response as? HTTPURLResponse else { throw AppError.invalidResponse }
+        guard (200..<300).contains(http.statusCode) else {
+            if http.statusCode == 401 { throw AppError.unauthorized }
+            let message = (try? JSONDecoder.api.decode(APIError.self, from: data).error)
+                ?? "Request failed (\(http.statusCode))."
+            if http.statusCode == 409 { throw AppError.conflict(message) }
+            throw AppError.server(message)
+        }
+        return TimedHTTPResponse(
+            value: data,
+            requestWall: requestWall,
+            requestUptime: requestUptime,
+            responseUptime: responseUptime
+        )
+    }
+
+    /// Reads one sealed month. The bytes are untrusted until Core verifies them.
+    func historySegment(_ id: String) async throws -> Data {
+        var request = URLRequest(url: baseURL.appending(path: "/api/v2/sync/segments/\(id)"))
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("Bearer \(try await validAccessToken())", forHTTPHeaderField: "Authorization")
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw AppError.invalidResponse }
+        guard http.statusCode != 401 else { throw AppError.unauthorized }
+        // A reset of the account removes the month. The next page no longer names it.
+        guard http.statusCode == 200 else {
+            throw AppError.server("History segment request failed (\(http.statusCode)).")
+        }
+        return data
+    }
+
+    func reportSyncV2Divergence(deviceID: String, mismatch: EventLogFingerprintMismatch) async {
+        guard let token = try? await validAccessToken() else { return }
+        await BackgroundSyncCoordinator.reportDivergence(
+            baseURL: baseURL,
+            accessToken: token,
+            deviceID: deviceID,
+            mismatch: mismatch,
+            session: session
+        )
+    }
+
+    func registerPushToken(
+        with coordinator: BackgroundSyncCoordinator,
+        accountID: String,
+        deviceID: String,
+        sandbox: Bool
+    ) async -> Bool {
+        // Reading the credentials may refresh them over the network.
+        guard await coordinator.hasAPNsToken else { return false }
+        guard let token = try? await validAccessToken() else { return false }
+        return await coordinator.registerCurrentTokenIfNeeded(
+            baseURL: baseURL,
+            accessToken: token,
+            accountID: accountID,
+            deviceID: deviceID,
+            sandbox: sandbox,
+            session: session
+        )
+    }
+
+    func eventLogHeadEvents() async throws -> AsyncThrowingStream<EventLogHeadHint, Error> {
+        var request = URLRequest(url: baseURL.appending(path: "/api/v2/stream"))
+        request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
+        request.setValue("Bearer \(try await validAccessToken())", forHTTPHeaderField: "Authorization")
+        let streamRequest = request
+        let session = self.session
+        return AsyncThrowingStream<EventLogHeadHint, Error>(bufferingPolicy: .bufferingNewest(1)) { continuation in
+            let task = Task {
+                do {
+                    let (bytes, response) = try await session.bytes(for: streamRequest)
+                    guard let http = response as? HTTPURLResponse else { throw AppError.invalidResponse }
+                    if http.statusCode == 401 { throw AppError.unauthorized }
+                    try Self.checkStreamRateLimit(http)
+                    guard RevisionStreamResponse.isValid(
+                        statusCode: http.statusCode,
+                        contentType: http.value(forHTTPHeaderField: "Content-Type")
+                    ) else {
+                        throw AppError.server("Invalid event log stream response (\(http.statusCode)).")
+                    }
+                    var decoder = SSEEventLogHeadDecoder()
+                    for try await byte in bytes {
+                        try Task.checkCancellation()
+                        if let hint = try decoder.consume(byte: byte) {
+                            continuation.yield(hint)
+                        }
+                    }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            continuation.onTermination = { _ in task.cancel() }
         }
     }
 
@@ -162,11 +301,7 @@ actor APIClient: LogoutRevoking, LogoutSessionDetaching {
                     let (bytes, response) = try await session.bytes(for: streamRequest)
                     guard let http = response as? HTTPURLResponse else { throw AppError.invalidResponse }
                     if http.statusCode == 401 { throw AppError.unauthorized }
-                    if http.statusCode == 429 {
-                        throw RevisionStreamRateLimitError(
-                            retryAfterSeconds: Self.parseRetryAfterSeconds(http.value(forHTTPHeaderField: "Retry-After"))
-                        )
-                    }
+                    try Self.checkStreamRateLimit(http)
                     guard RevisionStreamResponse.isValid(
                         statusCode: http.statusCode,
                         contentType: http.value(forHTTPHeaderField: "Content-Type")
@@ -188,6 +323,13 @@ actor APIClient: LogoutRevoking, LogoutSessionDetaching {
             }
             continuation.onTermination = { _ in task.cancel() }
         }
+    }
+
+    private static func checkStreamRateLimit(_ response: HTTPURLResponse) throws {
+        guard response.statusCode == 429 else { return }
+        throw RevisionStreamRateLimitError(
+            retryAfterSeconds: parseRetryAfterSeconds(response.value(forHTTPHeaderField: "Retry-After"))
+        )
     }
 
     static func parseRetryAfterSeconds(_ header: String?) -> Double? {
@@ -440,7 +582,8 @@ actor APIClient: LogoutRevoking, LogoutSessionDetaching {
         method: String = "GET",
         body: Body?,
         authenticated: Bool,
-        reportsMissingRoute: Bool = false
+        reportsMissingRoute: Bool = false,
+        reportsLegacyOpenEndedRejection: Bool = false
     ) async throws -> TimedHTTPResponse<Response> {
         let result = try await perform(
             path,
@@ -448,6 +591,7 @@ actor APIClient: LogoutRevoking, LogoutSessionDetaching {
             body: body,
             authenticated: authenticated,
             reportsMissingRoute: reportsMissingRoute,
+            reportsLegacyOpenEndedRejection: reportsLegacyOpenEndedRejection,
             capturesTiming: true
         )
         guard let requestWall = result.requestWall,
@@ -460,20 +604,20 @@ actor APIClient: LogoutRevoking, LogoutSessionDetaching {
             requestWall: requestWall,
             requestUptime: requestUptime,
             responseUptime: responseUptime,
-            supportsTaskCompletions: result.supportsTaskCompletions
+            supportsTaskCompletions: result.supportsTaskCompletions,
+            supportsTaskPlans: result.supportsTaskPlans,
+            supportsOpenEnded: result.supportsOpenEnded
         )
     }
 
-    private func perform<Body: Encodable>(
+    private func makeURLRequest<Body: Encodable>(
         _ path: String,
         method: String,
         body: Body?,
         authenticated: Bool,
-        reportsMissingRoute: Bool = false,
-        capturesTiming: Bool = false,
-        bearerToken: String? = nil,
-        incarnation: String? = nil
-    ) async throws -> HTTPResult {
+        bearerToken: String?,
+        incarnation: String?
+    ) async throws -> URLRequest {
         var request = URLRequest(url: baseURL.appending(path: path))
         request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Accept")
@@ -489,15 +633,37 @@ actor APIClient: LogoutRevoking, LogoutSessionDetaching {
         } else if authenticated {
             request.setValue("Bearer \(try await validAccessToken())", forHTTPHeaderField: "Authorization")
         }
+        return request
+    }
 
+    private func perform<Body: Encodable>(
+        _ path: String,
+        method: String,
+        body: Body?,
+        authenticated: Bool,
+        reportsMissingRoute: Bool = false,
+        reportsLegacyOpenEndedRejection: Bool = false,
+        capturesTiming: Bool = false,
+        bearerToken: String? = nil,
+        incarnation: String? = nil
+    ) async throws -> HTTPResult {
+        let request = try await makeURLRequest(
+            path, method: method, body: body, authenticated: authenticated,
+            bearerToken: bearerToken, incarnation: incarnation
+        )
         let requestWall = capturesTiming ? wallNow() : nil
         let requestUptime = capturesTiming ? uptime() : nil
         let (data, response) = try await session.data(for: request)
         let responseUptime = capturesTiming ? uptime() : nil
         guard let http = response as? HTTPURLResponse else { throw AppError.invalidResponse }
+        let supportsTaskPlans = http.value(forHTTPHeaderField: "X-Pomodorough-Task-Plans") == "1"
+        let supportsOpenEnded = http.value(forHTTPHeaderField: "X-Pomodorough-Open-Ended") == "1" || supportsTaskPlans
         guard (200..<300).contains(http.statusCode) else {
             if http.statusCode == 401 { throw AppError.unauthorized }
             if http.statusCode == 404, reportsMissingRoute { throw MissingRouteError() }
+            if http.statusCode == 400, reportsLegacyOpenEndedRejection, !supportsOpenEnded {
+                throw LegacyOpenEndedRejectedError()
+            }
             let message = (try? JSONDecoder.api.decode(APIError.self, from: data).error) ?? "Request failed (\(http.statusCode))."
             Self.logger.error("\(method, privacy: .public) \(path, privacy: .private) failed \(http.statusCode, privacy: .public): \(message, privacy: .private)")
             if http.statusCode == 409 { throw AppError.conflict(message) }
@@ -505,6 +671,8 @@ actor APIClient: LogoutRevoking, LogoutSessionDetaching {
         }
         return HTTPResult(
             supportsTaskCompletions: http.value(forHTTPHeaderField: "X-Pomodorough-Task-Completions") == "1",
+            supportsTaskPlans: supportsTaskPlans,
+            supportsOpenEnded: supportsOpenEnded,
             data: data,
             requestWall: requestWall,
             requestUptime: requestUptime,
@@ -522,10 +690,10 @@ private struct SyncAPIRequest: Encodable {
     let autoStartOperations: [AutoStartAPIRequest]?
     let selectedTaskOperations: [SelectedTaskAPIRequest]
 
-    init(_ request: SyncRequest) {
+    init(_ request: SyncRequest, omitOpenEnded: Bool = false) {
         deviceId = request.deviceId
         lastRevision = request.lastRevision
-        commands = request.commands
+        commands = omitOpenEnded ? request.commands.map(\.withoutOpenEnded) : request.commands
         taskOperations = request.taskOperations
         durationOperations = request.durationOperations
         autoStartOperations = request.autoStartOperations?.map(AutoStartAPIRequest.init)
@@ -544,12 +712,12 @@ private struct BootstrapResolveAPIRequest: Encodable {
     let autoStartOperations: [AutoStartAPIRequest]?
     let selectedTaskOperations: [SelectedTaskAPIRequest]?
 
-    init(_ request: BootstrapResolveRequest) {
+    init(_ request: BootstrapResolveRequest, omitOpenEnded: Bool = false) {
         requestId = request.requestId
         deviceId = request.deviceId
         expectedRevision = request.expectedRevision
         strategy = request.strategy
-        commands = request.commands
+        commands = omitOpenEnded ? request.commands.map(\.withoutOpenEnded) : request.commands
         taskOperations = request.taskOperations
         durationOperations = request.durationOperations
         autoStartOperations = request.autoStartOperations?.map(AutoStartAPIRequest.init)
@@ -616,6 +784,8 @@ struct TimedHTTPResponse<Value: Sendable>: Sendable {
     let requestUptime: TimeInterval
     let responseUptime: TimeInterval
     var supportsTaskCompletions = false
+    var supportsTaskPlans = false
+    var supportsOpenEnded = false
 
     func map<Mapped: Sendable>(_ transform: (Value) throws -> Mapped) rethrows -> TimedHTTPResponse<Mapped> {
         TimedHTTPResponse<Mapped>(
@@ -623,13 +793,17 @@ struct TimedHTTPResponse<Value: Sendable>: Sendable {
             requestWall: requestWall,
             requestUptime: requestUptime,
             responseUptime: responseUptime,
-            supportsTaskCompletions: supportsTaskCompletions
+            supportsTaskCompletions: supportsTaskCompletions,
+            supportsTaskPlans: supportsTaskPlans,
+            supportsOpenEnded: supportsOpenEnded
         )
     }
 }
 
 private struct HTTPResult: Sendable {
     let supportsTaskCompletions: Bool
+    let supportsTaskPlans: Bool
+    let supportsOpenEnded: Bool
     let data: Data
     let requestWall: Date?
     let requestUptime: TimeInterval?
@@ -638,6 +812,7 @@ private struct HTTPResult: Sendable {
 
 private struct APIError: Decodable { let error: String }
 private struct MissingRouteError: Error {}
+private struct LegacyOpenEndedRejectedError: Error {}
 
 private extension BootstrapResponse {
     func validatingEmptyAcknowledgements() throws -> Self {

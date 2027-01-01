@@ -700,6 +700,22 @@ struct IntegrationNegativeTests {
         #expect(TestFixtures.recordedRequests(for: scenario).count == 1)
     }
 
+    @Test func bothStreamsReportTheServerRateLimit() async throws {
+        let scenario = "apple-api-coverage-stream-rate-limited"
+        let session = TestFixtures.session(for: scenario)
+        defer { session.cancelRequestsKeepingSessionValid() }
+        let client = APIClient(session: session, keychain: StaticTokenStore())
+        #expect(try await client.restoreTokens())
+        let expected = RevisionStreamRateLimitError(retryAfterSeconds: 30)
+
+        await #expect(throws: expected) {
+            for try await _ in try await client.revisionEvents() {}
+        }
+        await #expect(throws: expected) {
+            for try await _ in try await client.eventLogHeadEvents() {}
+        }
+    }
+
     @Test func exchangeSaveFailureStopsBeforeProfileAndKeepsStoreUnchanged() async throws {
         let scenario = "apple-api-coverage-exchange-save-failure"
         let session = TestFixtures.session(for: scenario)
@@ -2320,19 +2336,6 @@ struct IntegrationNegativeTests {
             durationOperations: [],
             autoStartOperations: []
         )
-    }
-
-    @Test func authenticatedIrohFrameDoesNotBypassStrictJSONValidation() throws {
-        let secret = Data(0...31)
-        let duplicateKeyBody = Data(#"{"kind":"hello","kind":"inventory"}"#.utf8)
-        let received = try IrohFrameCodec.decode(
-            try IrohFrameCodec.encode(body: duplicateKeyBody, roomSecret: secret),
-            roomSecret: secret
-        )
-
-        #expect(throws: IrohProtocolError.self) {
-            try StrictJSON.object(from: received)
-        }
     }
 
     @Test @MainActor

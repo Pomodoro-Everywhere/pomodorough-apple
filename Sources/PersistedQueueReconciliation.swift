@@ -189,7 +189,8 @@ enum PersistedQueueReconciliation {
                 occurredAt: localDate,
                 hlcWallMs: command.hlcWallMs,
                 hlcCounter: command.hlcCounter,
-                observedElapsedMs: command.observedElapsedMs
+                observedElapsedMs: command.observedElapsedMs,
+                openEnded: command.openEnded
             )
         }
     }

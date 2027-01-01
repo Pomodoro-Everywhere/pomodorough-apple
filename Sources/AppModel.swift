@@ -46,6 +46,7 @@ private struct AppModelStartup {
     let accountDeletionJournal: AccountDeletionJournal?
     let timerSessionController: TimerSessionController
     let persistence: AppStatePersistenceCoordinator
+    let sealedHistory: SealedHistory
     let initialState: InitialAppState
     let accountDeletionRecovery: AccountDeletionRecovery
 }
@@ -229,6 +230,7 @@ final class AppModel {
     private let api: APIClient
     private let defaults: UserDefaults
     private let persistence: AppStatePersistenceCoordinator
+    private let sealedHistory: SealedHistory
     private let googleIdentityProvider: any GoogleIdentityProviding
     private let accountDeletionJournal: AccountDeletionJournal?
     private let roomStore: IrohRoomStore
@@ -263,10 +265,12 @@ final class AppModel {
     private var knownTasksRevision = 0
     @ObservationIgnored private var alarmOperationTask: Task<Void, Never>?
     @ObservationIgnored private var timerCompletionTask: Task<Void, Never>?
+    @ObservationIgnored private var flowZeroAlertTask: Task<Void, Never>?
+    @ObservationIgnored private var flowZeroAlertedTimerIDs: Set<String> = []
     @ObservationIgnored private var scheduledCompletionTimer: CanonicalTimer?
     @ObservationIgnored private var timerCompletionSuspensions = 0
-    private enum DeferredTimerControl: Equatable {
-        case start(TimerPhase, UUID?, Int64)
+    nonisolated enum DeferredTimerControl: Codable, Equatable, Sendable {
+        case start(TimerPhase, UUID?, Int64, Int64?, Bool)
         case pause(timerID: String, at: Date)
         case resume(timerID: String, at: Date)
         case cancel(timerID: String, at: Date)
@@ -285,19 +289,46 @@ final class AppModel {
         }
     }
 
-    private struct TimerTap {
+    nonisolated struct TimerTap: Codable, Equatable, Sendable {
         let control: DeferredTimerControl
         let localDate: Date
         let uptime: TimeInterval
+        private static let processID = UUID()
+        private var capturedIn: UUID? = TimerTap.processID
+        private(set) var id: UUID? = UUID()
+        var requiresPermit: Bool?
+        var lastCompletedTimerID: String?
+        var knownTimerIDs: Set<String>?
+
+        // Across launches use the trusted clock's bounded wall-time recovery.
+        var replayUptime: TimeInterval { capturedIn == Self.processID ? uptime : -1 }
+
+        init(control: DeferredTimerControl, localDate: Date, uptime: TimeInterval) {
+            self.control = control
+            self.localDate = localDate
+            self.uptime = uptime
+        }
     }
 
     private var startControl: DeferredTimerControl {
-        .start(selectedPhase, selectedTaskID, timerState.effectiveDurationMs(for: selectedPhase))
+        startControl(plannedDurationMs: nil, openEnded: resolvedOpenEndedForStart(nil))
+    }
+
+    private func startControl(plannedDurationMs: Int64?, openEnded: Bool) -> DeferredTimerControl {
+        .start(selectedPhase, selectedTaskID, timerState.effectiveDurationMs(for: selectedPhase), plannedDurationMs, openEnded)
+    }
+
+    private func resolvedOpenEndedForStart(_ explicit: Bool?) -> Bool {
+        guard selectedPhase == .focus else { return false }
+        return (explicit ?? false) || FlowModePreference.isEnabled(in: defaults)
     }
 
     @ObservationIgnored private var centralizedSyncTask: Task<Bool, Never>?
     @ObservationIgnored private var centralizedSyncTaskID: UUID?
-    @ObservationIgnored private var deferredTimerControl: TimerTap?
+    private var deferredTimerControl: TimerTap? {
+        get { timerState.deferredTimerControl }
+        set { timerState.deferredTimerControl = newValue }
+    }
 #if DEBUG
     @ObservationIgnored private var centralizedReplicationStoppedForTesting = false
 #endif
@@ -309,6 +340,20 @@ final class AppModel {
     private var projectedSelectedTaskID: UUID?
     @ObservationIgnored private var sceneIsActive = false
     @ObservationIgnored private var foregroundSyncPending = false
+    @ObservationIgnored private var hasLeftForeground = false
+    /// Counts departures from and returns to the foreground. A sync releases the
+    /// gate only if it started after the latest of them.
+    @ObservationIgnored private var sceneChangeCount = 0
+    @ObservationIgnored private var syncStartSceneChangeCount = 0
+    /// True from a background wake until the scene is active again. Later remote
+    /// changes may not wake the app, so no sync releases the gate in that time.
+    @ObservationIgnored private var wakeHoldsForegroundGate = false
+    @ObservationIgnored private var activeRestore: SharedRestore?
+    @ObservationIgnored private var installIdentityResolved = false
+    @ObservationIgnored private lazy var backgroundSyncCoordinator = BackgroundSyncCoordinator { [weak self] in
+        guard let self else { return false }
+        return await self.performBackgroundSync()
+    }
     @ObservationIgnored private var watchFinishAttempt: WatchFinishAttempt?
     @ObservationIgnored private var watchCommandRefusal: WatchCommandRefusalRecord?
     @ObservationIgnored private lazy var roomReplicationController = makeRoomReplicationController()
@@ -327,12 +372,18 @@ final class AppModel {
     private(set) var historyStarts: [String: Date] = [:]
     private(set) var taskBoardOrder: [UUID] = []
     private(set) var taskBoardPlan = TaskBoardPlan()
+    var dayPlanState = DayPlanState()
     var taskBoardDone: Set<UUID> { taskBoardPlan.done }
     private(set) var lastAccountSync: Date?
     private(set) var completionSyncFailed = false
+    private(set) var planSyncFailed = false
+    /// A 401 ended the session. Cleared by the next sign-in or a sign-out.
+    private(set) var signInExpired = false
     private var supportsTaskCompletionSync: Bool?
     private var lastSyncedCompletionIncarnation: String?
     private var lastSyncedCompletionRevision: Int64?
+    private var supportsTaskPlanSync: Bool?
+    private var supportsOpenEndedSync: Bool?
     /// IOS27-23: the person used a timer control in this process, from the
     /// Timer screen, the menu bar, a widget link or the Watch. A timer change
     /// that sync or automatic completion delivers leaves it false. It never
@@ -368,11 +419,13 @@ final class AppModel {
     var localPreview: CentralizedAccountSessionCoordinator.HistoryPreview {
         .init(tasks: tasks, sessionCount: history.count, settings: timerState.settings)
     }
+    var uncoveredLocalContent: UncoveredLocalContent? { timerState.uncoveredLocalContent }
     private(set) var needsPermissionIntroduction = false
     private(set) var replicationMode: ReplicationMode
     private(set) var irohStatus: IrohConnectionStatus = .stopped
     private(set) var roomInvite: String?
     private(set) var completionAlertTimerID: String?
+    private(set) var flowZeroAlertTimerID: String?
     private(set) var isIrohRoomLeaveConfirmationPresented = false
     /// A requested room leave that the person has neither confirmed nor
     /// cancelled. It outlives the dialog's dismissal, so the Leave button
@@ -412,12 +465,12 @@ final class AppModel {
         sharedCoreProvider: @escaping @MainActor () throws -> SharedCore = { try SharedCore.bundled() }
     ) {
         let startup = Self.makeStartup(
-            defaults: defaults, accountDeletionJournal: accountDeletionJournal,
-            durableLocalStore: durableLocalStore, roomStore: roomStore,
-            now: now, uptime: uptime, sharedCoreProvider: sharedCoreProvider)
+            defaults: defaults, accountDeletionJournal: accountDeletionJournal, durableLocalStore: durableLocalStore,
+            roomStore: roomStore, now: now, uptime: uptime, sharedCoreProvider: sharedCoreProvider)
         self.api = api
         self.defaults = defaults
         persistence = startup.persistence
+        sealedHistory = startup.sealedHistory
         self.googleIdentityProvider = googleIdentityProvider
         self.accountDeletionJournal = startup.accountDeletionJournal
         self.roomStore = roomStore
@@ -471,6 +524,7 @@ final class AppModel {
             accountDeletionJournal: journal,
             timerSessionController: timerController,
             persistence: persistence,
+            sealedHistory: SealedHistory(store: HistorySegmentStore(besides: localStore?.fileURL)),
             initialState: loadInitialState(
                 defaults: defaults, roomStore: roomStore, persistence: persistence,
                 now: now, uptime: uptime
@@ -492,7 +546,8 @@ final class AppModel {
         AppModelCoordinators(
             workspaceMutationController: SynchronizedWorkspaceMutationController(
                 timerSessionController: startup.timerSessionController,
-                sharedCoreProvider: sharedCoreProvider
+                sharedCoreProvider: sharedCoreProvider,
+                sealedHistory: startup.sealedHistory
             ),
             accountSessionCoordinator: makeAccountSessionCoordinator(
                 api: api, googleIdentityProvider: googleIdentityProvider, retryDelay: retryDelay,
@@ -566,6 +621,21 @@ final class AppModel {
                 logger.error("resetDefaultDurableStorage \(name, privacy: .public) failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
                 SentryCapture.capture(error, operation: .persistence)
             }
+        }
+        removeSealedHistory(SealedHistory(store: HistorySegmentStore(besides: productionStorageURL("timer-state-v2.json"))))
+    }
+
+    /// The months belong to the account that leaves. Only an account deletion has to retry a failure:
+    /// after a sign-out the next sync removes unused months.
+    @discardableResult
+    private static func removeSealedHistory(_ sealedHistory: SealedHistory) -> Bool {
+        do {
+            try sealedHistory.removeAll()
+            return true
+        } catch {
+            logger.error("removeSealedHistory failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
+            SentryCapture.capture(error, operation: .persistence)
+            return false
         }
     }
 
@@ -656,12 +726,76 @@ final class AppModel {
             return
         }
         loadTaskBoardPreferences()
+        let transition = startOpenRoomLog(after: transition)
+        guard snapshotLoadFailure == nil else { return }
+        roomStore.legacyDoneTasks = doneTasksMissingInRoom(for: transition)
         applyCoordinatorPublication(accountSessionCoordinator.publication)
         let projectionSucceeded = rebuildOptimisticState()
         applyCoordinatorEffects(accountSessionCoordinator.loadCompletionEffects(
             for: transition,
             projectionSucceeded: projectionSucceeded
         ))
+        if replicationMode == .iroh {
+            mergeIrohRoomTaskPlans()
+        } else if hasEventLogState {
+            restoreEventLogBoardProjection()
+        }
+    }
+
+    /// Moves a room that an older app version left open to the event log.
+    /// A legacy task migration and the phase after a completed timer were applied
+    /// to the state without a log, so they are applied again on the log.
+    private func startOpenRoomLog(
+        after transition: AppStatePersistenceCoordinator.LoadTransition
+    ) -> AppStatePersistenceCoordinator.LoadTransition {
+        guard replicationMode == .iroh, !isRoomOnEventLog else { return transition }
+        do {
+            guard let shown = try roomStore.startOpenRoomLog(
+                completions: taskBoardPlan.completionEdits, plans: dayPlanState.plans,
+                core: SharedCore.bundled(), now: now()
+            ) else { return transition }
+            timerState = shown
+            let shownPhase = transition.state.settings.selectedPhase
+            guard transition.legacyTaskSource != nil || shown.settings.selectedPhase != shownPhase else {
+                return transition
+            }
+            let restaged = persistence.load(
+                replicationMode: .iroh, roomStore: roomStore, wallDate: now(), uptime: uptime()
+            )
+            snapshotLoadFailure = restaged.snapshotLoadFailure
+            guard snapshotLoadFailure == nil, restaged.replicationMode == .iroh else { return transition }
+            timerState = restaged.state
+            return restaged
+        } catch {
+            // The saved state stays, and the next launch tries again.
+            Self.logger.error("startOpenRoomLog failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
+            SentryCapture.capture(error)
+            errorMessage = UserFacingFailure.sentence(for: error, during: .recoverSavedWorkspace)
+            return transition
+        }
+    }
+
+    /// Tries again to start the log of a room of an older version, which the
+    /// launch could not start. The board edit that needs the log comes next.
+    private func startMissingRoomLog() {
+        guard replicationMode == .iroh, !isRoomOnEventLog, let roomID = roomStore.activeRoomID else { return }
+        do {
+            guard try roomStore.openRoom(roomID).hasSharedState else { return }
+            roomStore.keepOlderRoomBoard(completions: taskBoardPlan.completionEdits, plans: dayPlanState.plans)
+            showRoomLog(try roomStore.captureLocalOperations(from: timerState))
+        } catch {
+            Self.logger.error("startMissingRoomLog failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
+        }
+    }
+
+    /// The Done marks of legacy tasks that this launch adds to the open room.
+    private func doneTasksMissingInRoom(
+        for transition: AppStatePersistenceCoordinator.LoadTransition
+    ) -> Set<UUID> {
+        guard replicationMode == .iroh, transition.legacyTaskSource != nil,
+              let room = roomStore.activeRoomState else { return [] }
+        let known = Set(room.tasks.map(\.id))
+        return taskBoardDone.intersection(transition.state.tasks.map(\.id)).subtracting(known)
     }
 
     func retrySnapshotLoad() async {
@@ -673,6 +807,8 @@ final class AppModel {
         snapshotLoadFailure = initialState.transition.snapshotLoadFailure
         guard snapshotLoadFailure == nil else { return }
         timerState = initialState.transition.state
+        // An interrupted replacement can expose an unconfirmed acknowledgement.
+        timerState.deferredTimerControl = nil
         replicationMode = initialState.replicationMode
         physicalAnchor = initialState.physicalAnchor
         accountSessionCoordinator = Self.makeAccountSessionCoordinator(
@@ -722,12 +858,12 @@ final class AppModel {
                     let state = PersistedTimerState.fresh()
                     return RoomReplicationWorkspaceSnapshot(
                         state: state,
-                        genesis: Self.emptyIrohGenesis(from: state)
+                        seed: RoomLogSeed(state)
                     )
                 }
                 return RoomReplicationWorkspaceSnapshot(
                     state: self.timerState,
-                    genesis: self.irohGenesis()
+                    seed: self.roomSeed()
                 )
             },
             revisionEvents: { [api] in try await api.revisionEvents() },
@@ -746,7 +882,8 @@ final class AppModel {
                     handlers: handlers, roomStore: roomStore,
                     endpointKeyStore: endpointKeyStore, factory: roomServiceFactory
                 )
-            }
+            },
+            eventLogHeadEvents: { [api] in try await api.eventLogHeadEvents() }
         )
     }
 
@@ -761,7 +898,8 @@ final class AppModel {
             store: roomStore,
             keyStore: endpointKeyStore,
             statusHandler: { handlers.status($0) },
-            projectionHandler: { handlers.projection($0, $1) }
+            projectionHandler: { handlers.projection($0, $1) },
+            ticketHandler: { handlers.ticketUpdated($0, $1) }
         )
     }
 
@@ -776,15 +914,16 @@ final class AppModel {
             localRevision: timerState.revision,
             isSyncing: isSyncing,
             isTimerActive: isTimerActive,
-            isHistoryResolutionBlocking: isHistoryResolutionBlocking
+            isHistoryResolutionBlocking: isHistoryResolutionBlocking,
+            eventLogActive: timerState.eventLogState?.active == true,
+            eventLogEpoch: timerState.eventLogState?.logEpoch ?? 1,
+            eventLogLastSeq: timerState.eventLogState?.lastSeq ?? 0
         )
     }
 
     private var roomReplicationEnvironment: RoomReplicationEnvironment {
         RoomReplicationEnvironment(
-            deviceID: timerState.deviceId,
-            displayName: nil,
-            platform: Self.platform
+            displayName: nil
         )
     }
 
@@ -800,6 +939,10 @@ final class AppModel {
             irohStatus = status
         case .projectionReceived(let projection):
             applyRoomProjection(projection)
+        case .inviteRefreshed(let roomID, let invite):
+            if replicationMode == .iroh, roomStore.activeRoomID == roomID, roomInvite != nil {
+                roomInvite = invite
+            }
         case .roomSynchronized(let roomID, let modeGeneration):
             releaseRetainedIrohForegroundGate(roomID: roomID, modeGeneration: modeGeneration)
         }
@@ -850,7 +993,15 @@ final class AppModel {
         guard !isWorkspaceMutationBlocked else { return false }
         if replicationMode == .offline { return false }
         if replicationMode == .iroh { return roomStore.activeSnapshot != nil }
-        return isSignedIn || timerState.cachedUser != nil || timerState.bootstrapUser != nil
+        guard !signInExpired else { return false }
+        switch sessionState {
+        case .signedIn:
+            return true
+        case .restoring:
+            return timerState.cachedUser != nil || timerState.bootstrapUser != nil
+        case .localOnly:
+            return false
+        }
     }
 
     // Test seam for background stale-alarm regressions. DEBUG-only so the
@@ -879,6 +1030,14 @@ final class AppModel {
 #endif
 
     var hasActiveCompletionAlert: Bool { completionAlertTimerID != nil }
+    var hasActiveFlowZeroAlert: Bool {
+        guard let alertID = flowZeroAlertTimerID, let timer = activeTimer else { return false }
+        return timer.id == alertID && timer.isOpenEnded && (timer.status == .running || timer.status == .paused)
+    }
+
+    func dismissFlowZeroAlert() {
+        flowZeroAlertTimerID = nil
+    }
 
     var activeTimer: CanonicalTimer? {
         if isTimerActive { return canonicalTimer }
@@ -891,6 +1050,24 @@ final class AppModel {
 
     func remainingForDisplay(_ timer: CanonicalTimer) -> TimeInterval {
         timer.remaining(at: effectivePhysicalNow() ?? now())
+    }
+
+    func overtimeForDisplay(_ timer: CanonicalTimer) -> TimeInterval {
+        timer.overtime(at: effectivePhysicalNow() ?? now())
+    }
+
+    func isInFlowOvertime(_ timer: CanonicalTimer) -> Bool {
+        timer.isInFlowOvertime(at: effectivePhysicalNow() ?? now())
+    }
+
+    func nextBreakDurationMs(for phase: TimerPhase) -> Int64 {
+        guard phase.isBreak else { return timerState.effectiveDurationMs(for: phase) }
+        return timerSessionController.breakDurationMs(for: phase, state: timerState, history: history)
+    }
+
+    func idleDisplayMinutes(for phase: TimerPhase) -> Int {
+        let durationMs = phase.isBreak ? nextBreakDurationMs(for: phase) : timerState.effectiveDurationMs(for: phase)
+        return max(1, Int((durationMs + 59_999) / 60_000))
     }
 
     @ObservationIgnored private var breakPreview: (version: Int, day: Date, phase: TimerPhase?)?
@@ -932,16 +1109,53 @@ final class AppModel {
     var pendingDurationOperationCount: Int { timerState.pendingDurationOperations.count }
     var pendingAutoStartOperationCount: Int { timerState.pendingAutoStartOperations.count }
     var pendingSelectedTaskOperationCount: Int { timerState.pendingSelectedTaskOperations.count }
+    /// A current timer that a different device started.
+    var activeTimerStartedElsewhere: Bool {
+        guard let timer = activeTimer else { return false }
+        return timerState.startedElsewhere(timer)
+    }
+
+    private var pendingTaskCompletionCount: Int {
+        supportsTaskCompletionSync == false ? 0 : taskBoardPlan.pending.count
+    }
+
+    private var pendingDayPlanCount: Int {
+        supportsTaskPlanSync == false ? 0 : dayPlanState.pendingEdits.count
+    }
+
     var pendingChangeCount: Int {
-        pendingCommandCount
+        if replicationMode != .iroh, let eventLog = timerState.eventLogState {
+            return eventLog.pendingEventCount
+        }
+        return pendingCommandCount
             + timerState.pendingTaskOperations.count
             + pendingDurationOperationCount
             + pendingAutoStartOperationCount
             + pendingSelectedTaskOperationCount
+            + pendingTaskCompletionCount
+            + pendingDayPlanCount
+    }
+
+    /// The one sync state that needs the person now, or nil when sync is
+    /// quiet.
+    var syncAttention: SyncAttention? {
+        let tracksQueueAge = (replicationMode == .centralized && isSignedIn)
+            || (replicationMode == .iroh && hasIrohRoom)
+        return SyncAttention.current(SyncAttention.Signals(
+            signInExpired: replicationMode == .centralized && signInExpired,
+            needsAccountChoice: isHistoryResolutionBlocking,
+            refusedChange: conflictMessage,
+            storageFailed: snapshotLoadFailure != nil,
+            oldestPendingChange: tracksQueueAge ? timerState.oldestPendingChange : nil,
+            now: now()
+        ))
     }
 
     private func hasPendingSyncWork(_ state: PersistedTimerState) -> Bool {
-        !state.pendingCommands.isEmpty
+        if let eventLog = state.eventLogState {
+            return !eventLog.active || eventLog.pendingEventCount > 0
+        }
+        return !state.pendingCommands.isEmpty
             || !state.pendingTaskOperations.isEmpty
             || !state.pendingDurationOperations.isEmpty
             || !state.pendingAutoStartOperations.isEmpty
@@ -1011,7 +1225,6 @@ final class AppModel {
 
     var syncLabel: String {
         if replicationMode == .iroh {
-            if activeRoom?.conflict != nil { return String(localized: "Room repair needed") }
             return irohStatus.label
         }
         if replicationMode == .offline { return String(localized: "Saved on this device") }
@@ -1029,13 +1242,16 @@ final class AppModel {
         }
         if conflictMessage != nil { return String(localized: "Review conflict") }
         if completionSyncFailed { return String(localized: "Checkmarks waiting. Retry sync.") }
-        let localOnly = supportsTaskCompletionSync == false && !taskBoardPlan.pending.isEmpty
-        let waiting = pendingChangeCount + (localOnly ? 0 : taskBoardPlan.pending.count)
+        if planSyncFailed { return String(localized: "Day plan waiting. Retry sync.") }
+        let localOnlyCompletions = supportsTaskCompletionSync == false && !taskBoardPlan.pending.isEmpty
+        let localOnlyPlans = supportsTaskPlanSync == false && !dayPlanState.pendingEdits.isEmpty
+        let waiting = pendingChangeCount
         if waiting == 1 { return String(localized: "1 change waiting") }
         if waiting > 1 { return String(localized: "\(waiting) changes waiting") }
         if isOffline { return String(localized: "Offline") }
         if isSyncing { return String(localized: "Syncing") }
-        if localOnly { return String(localized: "Checkmarks saved on this device") }
+        if localOnlyCompletions { return String(localized: "Checkmarks saved on this device") }
+        if localOnlyPlans { return String(localized: "Day plan saved on this device") }
         if let lastAccountSync, now().timeIntervalSince(lastAccountSync) < 60 {
             return String(localized: "Synced just now")
         }
@@ -1089,18 +1305,54 @@ final class AppModel {
         saveTaskBoardPreferences()
     }
 
+    var isFlowModeEnabled: Bool {
+        FlowModePreference.isEnabled(in: defaults)
+    }
+
+    func parseStartWithCore(_ input: CoreStartParseInput) throws -> CoreStartParseOutput {
+        try SharedCore.bundled().parseStart(input)
+    }
+
+    var currentLocalDate: Date {
+        effectivePhysicalNow() ?? now()
+    }
+
+    func reportDayPlanClockError() {
+        reportInvalidLocalClock()
+    }
+
     func toggleTaskBoardDone(_ id: UUID) {
+        setTaskBoardDone(!taskBoardDone.contains(id), id: id)
+    }
+
+    func setTaskBoardDone(_ done: Bool, id: UUID) {
         guard !isWorkspaceMutationBlocked, tasks.contains(where: { $0.id == id }) else { return }
+        guard taskBoardDone.contains(id) != done else { return }
         let date = effectivePhysicalNow() ?? now()
         guard let timestamp = WireBounds.physicalMilliseconds(for: date) else {
             reportInvalidLocalClock()
             return
         }
-        taskBoardPlan.setDone(!taskBoardDone.contains(id), id: id, at: timestamp)
+        startMissingRoomLog()
+        if hasEventLogState {
+            _ = recordEventLogBoardActions(
+                [EventLogRuntime.taskCompletionAction(taskID: id, done: done)],
+                nowMs: timestamp
+            )
+            return
+        }
+        taskBoardPlan.setDone(done, id: id, at: timestamp)
         saveTaskBoardPreferences()
+        if replicationMode == .iroh {
+            roomStore.keepOlderRoomBoard(completions: taskBoardPlan.completionEdits, plans: dayPlanState.plans)
+        }
         if replicationMode == .centralized, isSignedIn {
             Task { await sync(force: true) }
         }
+    }
+
+    func planTaskForTypedStart(_ id: UUID, position: CoreStartParsePosition) {
+        _ = planTask(id, position: position == .first ? .first : .last)
     }
 
     func togglePin(_ id: UUID, on date: Date) {
@@ -1119,18 +1371,47 @@ final class AppModel {
     func clearTaskBoardPreferences() {
         taskBoardOrder = []
         taskBoardPlan = TaskBoardPlan()
+        roomStore.legacyDoneTasks = []
+        dayPlanState = DayPlanState()
         lastAccountSync = nil
         supportsTaskCompletionSync = nil
+        supportsTaskPlanSync = nil
+        supportsOpenEndedSync = nil
         completionSyncFailed = false
         lastSyncedCompletionIncarnation = nil
         lastSyncedCompletionRevision = nil
+        planSyncFailed = false
         defaults.removeObject(forKey: TaskBoardPlan.storageKey)
+        defaults.removeObject(forKey: DayPlanState.storageKey)
         defaults.removeObject(forKey: Self.taskBoardOrderKey)
         defaults.removeObject(forKey: Self.taskBoardDoneKey)
     }
 
+    func saveDayPlanState() {
+        do {
+            defaults.set(try JSONEncoder().encode(dayPlanState), forKey: DayPlanState.storageKey)
+        } catch {
+            Self.logger.error("Day plan save failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
+            errorMessage = String(localized: "Couldn’t save day plan.")
+        }
+    }
+
+    private func loadDayPlanState() {
+        guard let stored = defaults.data(forKey: DayPlanState.storageKey) else {
+            dayPlanState = DayPlanState()
+            return
+        }
+        do {
+            dayPlanState = try JSONDecoder().decode(DayPlanState.self, from: stored)
+        } catch {
+            Self.logger.error("Day plan load failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
+            dayPlanState = DayPlanState()
+        }
+    }
+
     private func loadTaskBoardPreferences() {
         historyStarts = defaults.dictionary(forKey: Self.historyStartsKey) as? [String: Date] ?? [:]
+        loadDayPlanState()
         let rawOrder = defaults.string(forKey: Self.taskBoardOrderKey) ?? ""
         let rawDone = defaults.string(forKey: Self.taskBoardDoneKey) ?? ""
         taskBoardOrder = Self.parseTaskBoardUUIDs(rawOrder)
@@ -1151,7 +1432,7 @@ final class AppModel {
         let liveIDs = Set(tasks.map(\.id))
         let prunedOrder = taskBoardOrder.filter { liveIDs.contains($0) }
         let previous = taskBoardPlan
-        taskBoardPlan.keepOnly(liveIDs)
+        taskBoardPlan.keepOnly(liveIDs.union(roomStore.legacyDoneTasks))
         guard prunedOrder != taskBoardOrder || taskBoardPlan != previous else { return }
         taskBoardOrder = prunedOrder
         saveTaskBoardPreferences()
@@ -1180,9 +1461,15 @@ final class AppModel {
         let reference = effectivePhysicalNow() ?? now()
         snapshot.longBreakProgress = longBreakProgress(on: reference)
         snapshot.longBreakProgressDay = Calendar.current.dateInterval(of: .day, for: reference)
+        let displayedTaskID: UUID?
         if let timer = activeTimer, timer.phase == .focus {
             snapshot.activeTaskTitle = displayTask(for: timer)?.title
+            displayedTaskID = timer.taskId.flatMap(UUID.init(uuidString:))
+        } else {
+            displayedTaskID = selectedTaskID
         }
+        snapshot.selectedTaskId = displayedTaskID?.uuidString.lowercased()
+        snapshot.tasks = watchTaskSummaries(including: displayedTaskID)
         snapshot.commandRefusal = watchCommandRefusal?.refusal(for: snapshot)
         if let timer = activeTimer, timer.phase == .focus, selectedPhase == .focus,
            !timerState.hasExplicitPhaseSelection {
@@ -1218,7 +1505,8 @@ final class AppModel {
                 focusDurationMs: settings.durationsMs.focus,
                 shortBreakDurationMs: settings.durationsMs.shortBreak,
                 longBreakDurationMs: settings.durationsMs.longBreak,
-                updatedAt: nowDate
+                updatedAt: nowDate,
+                openEnded: timer.isOpenEnded
             )
         }
         let selected = settings.selectedPhase
@@ -1265,10 +1553,32 @@ final class AppModel {
             guard let raw = command.phase, let phase = TimerPhase(rawValue: raw),
                   let minutes = command.minutes else { return false }
             return setDurationMinutes(minutes, for: phase)
+        case "selectTask":
+            return applyWatchSelectTaskCommand(command, isDeferred: isDeferred)
         default:
             reportWatchUnknownCommand(nameCount: command.name.count)
             return false
         }
+    }
+
+    private func watchTaskSummaries(including displayedTaskID: UUID?) -> [WatchTaskSummary] {
+        tasks.compactMap { task in
+            let open = !taskBoardDone.contains(task.id) && task.id != pendingTaskDeletion.entry?.id
+            guard open || task.id == displayedTaskID else { return nil }
+            return WatchTaskSummary(id: task.id.uuidString.lowercased(), title: task.title)
+        }
+    }
+
+    private func applyWatchSelectTaskCommand(_ command: WatchTimerCommand, isDeferred: Bool) -> Bool {
+        guard isWatchSettingsWorkspaceCurrent(command, isDeferred: isDeferred) else { return false }
+        let targetID: UUID?
+        if let raw = command.taskId {
+            guard let parsed = UUID(uuidString: raw) else { return false }
+            targetID = parsed
+        } else {
+            targetID = nil
+        }
+        return selectFocusTask(targetID, from: .timerControls)
     }
 
     private func reportWatchUnknownCommand(nameCount: Int) {
@@ -1485,7 +1795,8 @@ final class AppModel {
     /// on every surface that shows it: Timer screen, Timer menu, widget link.
     @discardableResult
     func skipSelectedPhase() -> Bool {
-        selectPhase(skipDestination, from: .timerControls)
+        reportTimerControlUse(on: .timerControls)
+        return performWorkspaceMutation(.skipToPhase(skipDestination))
     }
 
     @discardableResult
@@ -1703,7 +2014,31 @@ final class AppModel {
             return false
         }
         guard renamed.id != task.id else { return true }
-        return performWorkspaceMutation(.renameTask(task, renamed.title))
+        guard storePendingPlan(beforeRenaming: task) else { return false }
+        guard performWorkspaceMutation(.renameTask(task, renamed.title)) else { return false }
+        if !hasEventLogState {
+            applyDayPlanRename(oldID: task.id, newID: renamed.id)
+        } else if isRoomOnEventLog {
+            // Core returns the board without the rename when there is no server head.
+            showRoomLog(timerState)
+        }
+        return true
+    }
+
+    /// The room log renames only the plans that it holds. A plan that it
+    /// cannot store now would be lost with the old task ID.
+    private func storePendingPlan(beforeRenaming task: FocusTask) -> Bool {
+        guard isRoomOnEventLog else { return true }
+        do {
+            try capturePendingIrohDayPlans()
+        } catch {
+            Self.logger.error("day plan capture before a rename failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
+            guard dayPlanState.pendingEdits[task.id.uuidString.lowercased()] == nil else {
+                errorMessage = UserFacingFailure.sentence(for: error, during: .renameTask)
+                return false
+            }
+        }
+        return true
     }
 
     func task(forTimerID timerID: String) -> FocusTask? {
@@ -1787,13 +2122,6 @@ final class AppModel {
         )
     }
 
-    func focusWeek(_ interval: DateInterval, calendar: Calendar = .current) -> FocusWeek {
-        let tasks = historyTaskLookup
-        return FocusWeek(history: history, interval: interval, calendar: calendar) { item in
-            item.taskId.flatMap(UUID.init(uuidString:)).flatMap { tasks[$0] }
-        }
-    }
-
     func taskContext(for item: HistoryItem) -> String {
         guard item.taskId != nil else { return String(localized: "Unassigned") }
         return statePublisher.taskContext(for: item, taskByID: historyTaskLookup)
@@ -1808,8 +2136,119 @@ final class AppModel {
         )
     }
 
+    func registerBackgroundSync() {
+        _ = backgroundSyncCoordinator.registerBackgroundTasks()
+        backgroundSyncCoordinator.scheduleNextBackgroundSync()
+    }
+
+    func scheduleBackgroundSync() {
+        backgroundSyncCoordinator.scheduleNextBackgroundSync()
+    }
+
+    @discardableResult
+    func handleRemoteNotificationToken(_ tokenData: Data) async -> Bool {
+        guard backgroundSyncCoordinator.storeAPNsToken(tokenData) != nil else { return false }
+        return await registerStoredPushTokenIfSignedIn()
+    }
+
+    @discardableResult
+    private func registerStoredPushTokenIfSignedIn() async -> Bool {
+        guard let currentUser = user else { return false }
+        return await api.registerPushToken(
+            with: backgroundSyncCoordinator,
+            accountID: currentUser.id,
+            deviceID: timerState.deviceId,
+            sandbox: BackgroundSyncCoordinator.isAPNsSandbox()
+        )
+    }
+
+    func handleSilentWakeNotification(userInfo: [AnyHashable: Any]) async -> Bool {
+        await backgroundSyncCoordinator.handleSilentWakeNotification(userInfo: userInfo)
+    }
+
+    func performBackgroundSync() async -> Bool {
+        holdForegroundGateUntilActive()
+        if activeRestore != nil || sessionState == .restoring {
+            await restore()
+            guard !Task.isCancelled else { return false }
+        }
+        // A sync that already runs may have read the server before this wake was
+        // sent. Only a sync that starts after it covers the wake.
+        return await syncStartingAfterRunningSync()
+    }
+
+    /// A process launched by a wake has never left the foreground, so this also
+    /// makes the first activation count as a return.
+    private func holdForegroundGateUntilActive() {
+        guard !sceneIsActive else { return }
+        wakeHoldsForegroundGate = true
+        hasLeftForeground = true
+        foregroundSyncPending = true
+    }
+
+    private func syncStartingAfterRunningSync() async -> Bool {
+        if let earlierSync = centralizedSyncTask {
+            _ = await earlierSync.value
+            if centralizedSyncTask == earlierSync {
+                centralizedSyncTask = nil
+                centralizedSyncTaskID = nil
+            }
+            guard !Task.isCancelled else { return false }
+        }
+        if let laterSync = centralizedSyncTask {
+            return await laterSync.value
+        }
+        let started = await sync(force: true)
+        if !started, let ongoingSync = centralizedSyncTask {
+            return await ongoingSync.value
+        }
+        return started
+    }
+
+    @discardableResult
+    func reconcileInstallIdentityIfNeeded(installDeviceID: String? = nil) -> Bool {
+        guard installDeviceID != nil
+            || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else {
+            installIdentityResolved = true
+            return false
+        }
+        let resolvedID = installDeviceID ?? DeviceInstallIdentity.currentInstallDeviceID(
+            seedDeviceID: timerState.installIdentitySeeded == true ? nil : timerState.deviceId
+        )
+        guard let targetID = resolvedID else { return false }
+        do {
+            let core = try SharedCore.bundled()
+            let changed = try DeviceInstallIdentity.reconcileBackupRestore(
+                state: &timerState,
+                coreCall: EventLogRuntime.makeCoreCall(core),
+                installDeviceID: targetID
+            )
+            if changed { _ = persist() }
+            installIdentityResolved = true
+            return changed
+        } catch {
+            Self.logger.error("reconcileInstallIdentity failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
+            return false
+        }
+    }
+
     func restore() async {
+        while let running = activeRestore {
+            guard running.isAbandoned else { return await running.join() }
+            await running.waitUntilEnded()
+            guard !Task.isCancelled else { return }
+        }
+        let started = SharedRestore { [weak self] in
+            await self?.runRestore()
+            self?.activeRestore = nil
+        }
+        activeRestore = started
+        await started.join()
+    }
+
+    private func runRestore() async {
         guard snapshotLoadFailure == nil else { return }
+        reconcileInstallIdentityIfNeeded()
         // The saved workspace is ready here; finish a deletion the last
         // process left open before the account session can replace it.
         replayTaskDeletionMarker()
@@ -1822,7 +2261,13 @@ final class AppModel {
             cachedUser: timerState.cachedUser ?? timerState.bootstrapUser
         )
         switch applyCoordinatorTransition(transition) {
-        case .ignored, .localOnly:
+        case .ignored:
+            return
+        case .localOnly:
+            if !needsForegroundSync {
+                clearForegroundSyncGate()
+                reconcileTimerCompletion()
+            }
             return
         case .verify(let operation):
             await verifyRestoredSession(operation: operation)
@@ -1943,6 +2388,7 @@ final class AppModel {
             reportAccountSwitchCancelFailure(stage: .credentials)
             return
         }
+        backgroundSyncCoordinator.clearRegistrationState()
         var proposed = timerState
         proposed.pendingAccountSwitchUser = nil
         let previous = timerState
@@ -1984,6 +2430,7 @@ final class AppModel {
         // sign-out, so the person sees why the task is back.
         guard pendingTaskDeletion.flush() else { return }
         let preservesBootstrapResolution = timerState.cachedUser == nil && timerState.bootstrapUser != nil
+        signInExpired = false
         isWorking = true
         isSignOutTransitionActive = true
         roomReplicationController.revokeTransitions()
@@ -2026,6 +2473,8 @@ final class AppModel {
             errorMessage = failure
             return false
         }
+        backgroundSyncCoordinator.clearRegistrationState()
+        Self.removeSealedHistory(sealedHistory)
         finishSignedOutPublication(
             preservesBootstrapResolution: preservesBootstrapResolution,
             proposal: proposal,
@@ -2311,7 +2760,7 @@ final class AppModel {
         let credentialsCleared = await accountSessionCoordinator.clearTokens()
         timerState = .fresh()
         rebuildOptimisticState()
-        guard persistLocalAccountPurge() else {
+        guard persistLocalAccountPurge(), Self.removeSealedHistory(sealedHistory) else {
             quarantineAccountDeletion()
             errorMessage = String(localized: "Account deletion was confirmed; use Retry account deletion to continue local cleanup.")
             return
@@ -2572,11 +3021,24 @@ final class AppModel {
 
     @discardableResult
     func start() -> Bool {
+        start(plannedDurationMs: nil, openEnded: nil)
+    }
+
+    @discardableResult
+    func start(plannedDurationMs: Int64?, openEnded: Bool? = nil) -> Bool {
+        let shouldOpenEnd = resolvedOpenEndedForStart(openEnded)
+        let control = startControl(plannedDurationMs: plannedDurationMs, openEnded: shouldOpenEnd)
         if !isWorkspaceMutationBlocked,
            canonicalTimer?.status != .running,
            canonicalTimer?.status != .paused,
-           deferTimerControlIfSyncInFlight(startControl) {
-            return true
+           let saved = deferTimerControlIfSyncInFlight(control) {
+            return saved
+        }
+        if plannedDurationMs != nil || shouldOpenEnd {
+            return performWorkspaceMutation(.startTimerWithOptions(
+                plannedDurationMs: plannedDurationMs,
+                openEnded: shouldOpenEnd
+            ))
         }
         return performWorkspaceMutation(.startTimer)
     }
@@ -2587,8 +3049,8 @@ final class AppModel {
         if !isWorkspaceMutationBlocked,
            let timer = canonicalTimer,
            timer.status == .running,
-           deferTimerControlIfSyncInFlight(.pause(timerID: timer.id, at: date)) {
-            return true
+           let saved = deferTimerControlIfSyncInFlight(.pause(timerID: timer.id, at: date)) {
+            return saved
         }
         return performWorkspaceMutation(.pauseTimer(at: date))
     }
@@ -2599,8 +3061,8 @@ final class AppModel {
         if !isWorkspaceMutationBlocked,
            let timer = canonicalTimer,
            timer.status == .paused,
-           deferTimerControlIfSyncInFlight(.resume(timerID: timer.id, at: date)) {
-            return true
+           let saved = deferTimerControlIfSyncInFlight(.resume(timerID: timer.id, at: date)) {
+            return saved
         }
         return performWorkspaceMutation(.resumeTimer(at: date))
     }
@@ -2632,8 +3094,8 @@ final class AppModel {
         let date = explicitDate ?? effectivePhysicalNow() ?? now()
         if let timer = canonicalTimer,
            timer.status == .running || timer.status == .paused,
-           deferTimerControlIfSyncInFlight(.finish(timerID: timer.id, at: date)) {
-            return true
+           let saved = deferTimerControlIfSyncInFlight(.finish(timerID: timer.id, at: date)) {
+            return saved
         }
         return finish(at: date, cancelsAlarm: true)
     }
@@ -2652,13 +3114,13 @@ final class AppModel {
               timer.status == .running || timer.status == .paused else { return false }
         let localDate = tap?.localDate ?? effectivePhysicalNow() ?? now()
         do {
-            let occurredAt = try timerState.trustedOccurrenceDate(for: localDate, uptime: tap?.uptime ?? uptime())
+            let occurredAt = try timerState.trustedOccurrenceDate(for: localDate, uptime: replayUptime(tap))
             let plan = try alarmEffectCoordinator.finishPlan(.init(
                 timer: timer,
                 completionDate: date,
                 occurredAt: occurredAt,
                 localDate: localDate,
-                state: timerState,
+                state: timerState.withoutDeferredTimerControl,
                 replicationMode: replicationMode,
                 physicalNow: localDate,
                 autoStartsBreak: autoStartBreaks,
@@ -2690,15 +3152,8 @@ final class AppModel {
                 commandID: preparation.command.id,
                 cancelsAlarm: cancelsAlarm
             )
-        case .irohBreak(let automaticBreak, let preparation):
-            return startIrohBreak(
-                automaticBreak,
-                after: timer,
-                preparation: preparation,
-                cancelsAlarm: cancelsAlarm
-            )
-        case .centralizedBreak(let automaticBreak, let preparation):
-            return startCentralizedBreak(
+        case .automaticBreak(let automaticBreak, let preparation):
+            return startAutomaticBreak(
                 automaticBreak,
                 after: timer,
                 preparation: preparation,
@@ -2723,31 +3178,7 @@ final class AppModel {
         return true
     }
 
-    private func startIrohBreak(
-        _ automaticBreak: TimerSessionController.AutomaticBreak,
-        after timer: CanonicalTimer,
-        preparation: TimerSessionController.FinishTransition,
-        cancelsAlarm: Bool
-    ) -> Bool {
-        let finishID = preparation.command.id
-        guard commitSynchronizedState(
-                  preparation.state,
-                  requiringTimerCommandIDs: [finishID]
-              ),
-              history.contains(where: { $0.commandId == finishID && $0.status == "completed" }),
-              enqueue(
-                  .start,
-                  timerID: automaticBreak.timerID,
-                  taskID: nil,
-                  phase: automaticBreak.phase,
-                  duration: automaticBreak.duration,
-                  elapsed: 0
-              ) else { return false }
-        scheduleAutomaticBreak(automaticBreak, after: timer, cancelsAlarm: cancelsAlarm)
-        return true
-    }
-
-    private func startCentralizedBreak(
+    private func startAutomaticBreak(
         _ automaticBreak: TimerSessionController.AutomaticBreak,
         after timer: CanonicalTimer,
         preparation: TimerSessionController.FinishTransition,
@@ -2755,13 +3186,13 @@ final class AppModel {
     ) -> Bool {
         let transition: TimerSessionController.AutomaticBreakTransition
         do {
-            transition = try timerSessionController.prepareCentralizedAutomaticBreak(
+            transition = try timerSessionController.prepareAutomaticBreak(
                 automaticBreak,
                 after: timer,
                 finish: preparation
             )
         } catch {
-            reportCentralizedBreakFailure(error)
+            reportAutomaticBreakFailure(error)
             return false
         }
         guard commitSynchronizedState(
@@ -2789,7 +3220,7 @@ final class AppModel {
         if !isWorkspaceMutationBlocked,
            let timer = canonicalTimer,
            timer.status == .running || timer.status == .paused,
-           deferTimerControlIfSyncInFlight(.cancel(timerID: timer.id, at: date)) {
+           deferTimerControlIfSyncInFlight(.cancel(timerID: timer.id, at: date)) != nil {
             return
         }
         _ = performWorkspaceMutation(.cancelTimer(at: date))
@@ -2800,45 +3231,94 @@ final class AppModel {
     // command (appleWorkspace checks the safe base). Defer the tap with its
     // exact timestamp until the sync round commits so rapid toggles never
     // fail with an ineligible-mutation alert.
-    private func deferTimerControlIfSyncInFlight(_ control: DeferredTimerControl) -> Bool {
+    private func deferTimerControlIfSyncInFlight(_ control: DeferredTimerControl) -> Bool? {
         guard replicationMode == .centralized,
               centralizedSyncTask != nil || isOffline,
-              timerState.outgoingSyncClaim?.commands.isEmpty == false else { return false }
+              timerState.outgoingSyncClaim?.commands.isEmpty == false else { return nil }
         timerControlUsedInProcess = true
-        if deferredTimerControl?.control.repeats(control) != true {
-            deferredTimerControl = TimerTap(control: control, localDate: effectivePhysicalNow() ?? now(), uptime: uptime())
+        let date = effectivePhysicalNow() ?? now()
+        if let saved = deferredTimerControl, saved.control.repeats(control),
+           let wallMs = WireBounds.physicalMilliseconds(for: date),
+           WireBounds.isWithinClockSkew(wallMs: wallMs, occurredAt: saved.localDate) { return true }
+        let previous = timerState
+        var tap = TimerTap(control: control, localDate: date, uptime: uptime())
+        guard let id = tap.id, persistence.permitReplay(id, replacing: deferredTimerControl?.id) else { return false }
+        tap.requiresPermit = true
+        if case .start = control {
+            tap.lastCompletedTimerID = lastCompletedTimerID
+            let claimed = timerState.outgoingSyncClaim?.commands.map(\.timerId) ?? []
+            tap.knownTimerIDs = Set(history.map(\.timerId)).union(claimed)
         }
-        return true
+        deferredTimerControl = tap
+        return persistAtomically(previous: previous, rebuildsOnRollback: false)
+    }
+
+    private var lastCompletedTimerID: String? {
+        history.lazy.filter { $0.status == "completed" }.max {
+            ($0.date ?? .distantPast, $0.timerId) < ($1.date ?? .distantPast, $1.timerId)
+        }?.timerId
+    }
+
+    private func replayUptime(_ tap: TimerTap?) -> TimeInterval {
+        let current = uptime()
+        guard let tap else { return current }
+        return tap.uptime > current ? -1 : tap.replayUptime
+    }
+
+    private func discardDeferredTimerControl() {
+        guard let tap = deferredTimerControl else { return }
+        // A failed workspace replacement can leave the old tap on disk.
+        if let id = tap.id { persistence.recordDiscardedTap(id) }
+        let previous = timerState
+        deferredTimerControl = nil
+        if !persistAtomically(previous: previous, rebuildsOnRollback: false) {
+            deferredTimerControl = nil
+        }
+    }
+
+    private func retainedTap(after acknowledgements: [Acknowledgement]) -> TimerTap? {
+        guard acknowledgements.contains(where: { $0.outcome == .rejected }) else { return deferredTimerControl }
+        // A failed directory sync can restore the previous workspace after a crash.
+        if let id = deferredTimerControl?.id { persistence.recordDiscardedTap(id) }
+        return nil
     }
 
     private func drainDeferredTimerControl(after acknowledgements: [Acknowledgement]) {
-        guard let tap = deferredTimerControl else { return }
-        deferredTimerControl = nil
-        guard !isWorkspaceMutationBlocked, snapshotLoadFailure == nil,
-              !acknowledgements.contains(where: { $0.outcome == .rejected }) else { return }
-        applyDeferredTimerControl(tap)
+        guard let tap = deferredTimerControl, timerState.outgoingSyncClaim == nil else { return }
+        // Intermediate writes during admission must still include the tap.
+        if !isWorkspaceMutationBlocked, snapshotLoadFailure == nil,
+           !acknowledgements.contains(where: { $0.outcome == .rejected }),
+           applyDeferredTimerControl(tap) != nil { return }
+        // Stale controls have no mutation to persist their removal.
+        discardDeferredTimerControl()
     }
 
-    private func applyDeferredTimerControl(_ tap: TimerTap) {
+    // nil means the target changed; false means admission failed and the tap still belongs to this timer.
+    private func applyDeferredTimerControl(_ tap: TimerTap) -> Bool? {
         switch tap.control {
-        case .start:
-            guard canonicalTimer?.status != .running, canonicalTimer?.status != .paused else { return }
-            guard tap.control == startControl else { return }
-            _ = performWorkspaceMutation(.startTimer, tap: tap)
+        case .start(_, _, _, let plannedDurationMs, let openEnded):
+            if let known = tap.knownTimerIDs, history.contains(where: { !known.contains($0.timerId) }) { return nil }
+            guard tap.lastCompletedTimerID == lastCompletedTimerID else { return nil }
+            guard canonicalTimer?.status != .running, canonicalTimer?.status != .paused else { return nil }
+            guard tap.control == startControl(plannedDurationMs: plannedDurationMs, openEnded: openEnded) else { return nil }
+            let intent: SynchronizedWorkspaceMutationController.Intent = (plannedDurationMs != nil || openEnded)
+                ? .startTimerWithOptions(plannedDurationMs: plannedDurationMs, openEnded: openEnded)
+                : .startTimer
+            return performWorkspaceMutation(intent, tap: tap)
         case .pause(let timerID, let date):
-            guard canonicalTimer?.id == timerID, canonicalTimer?.status == .running else { return }
-            _ = performWorkspaceMutation(.pauseTimer(at: date), tap: tap)
+            guard canonicalTimer?.id == timerID, canonicalTimer?.status == .running else { return nil }
+            return performWorkspaceMutation(.pauseTimer(at: date), tap: tap)
         case .resume(let timerID, let date):
-            guard canonicalTimer?.id == timerID, canonicalTimer?.status == .paused else { return }
-            _ = performWorkspaceMutation(.resumeTimer(at: date), tap: tap)
+            guard canonicalTimer?.id == timerID, canonicalTimer?.status == .paused else { return nil }
+            return performWorkspaceMutation(.resumeTimer(at: date), tap: tap)
         case .cancel(let timerID, let date):
             guard canonicalTimer?.id == timerID,
-                  canonicalTimer?.status == .running || canonicalTimer?.status == .paused else { return }
-            _ = performWorkspaceMutation(.cancelTimer(at: date), tap: tap)
+                  canonicalTimer?.status == .running || canonicalTimer?.status == .paused else { return nil }
+            return performWorkspaceMutation(.cancelTimer(at: date), tap: tap)
         case .finish(let timerID, let date):
             guard canonicalTimer?.id == timerID,
-                  canonicalTimer?.status == .running || canonicalTimer?.status == .paused else { return }
-            _ = finish(at: date, cancelsAlarm: true, tap: tap)
+                  canonicalTimer?.status == .running || canonicalTimer?.status == .paused else { return nil }
+            return finish(at: date, cancelsAlarm: true, tap: tap)
         }
     }
 
@@ -2848,6 +3328,23 @@ final class AppModel {
     // tested planClear API for clearing a terminal timer directly.
     func clear() {
         _ = performWorkspaceMutation(.clearTimer)
+    }
+
+    static let freshCompletionAlertWindow: TimeInterval = 60
+
+    static func isFreshCompletionAlert(for timer: CanonicalTimer, at date: Date) -> Bool {
+        let anchored = TimeInterval(timer.elapsedAtAnchorMs) / 1_000
+        let deadline = timer.anchorAt.addingTimeInterval(max(0, timer.elapsedLimit - anchored))
+        let overdue = date.timeIntervalSince(deadline)
+        return overdue >= 0 && overdue <= freshCompletionAlertWindow
+    }
+
+    func clearCompletionAlert(for timerID: String, cancelsAlarm: Bool = false) {
+        guard completionAlertTimerID == timerID else { return }
+        if cancelsAlarm {
+            cancelAlarm(timerID: timerID)
+        }
+        completionAlertTimerID = nil
     }
 
     func stopSound() {
@@ -2867,14 +3364,18 @@ final class AppModel {
               timer.status == .running,
               completionQueuedFor != timer.id else { return }
         // Fire-time canonical revalidation: drop stale finish when paused or
-        // when canonical remaining is still positive post-sync.
-        guard timer.remaining(at: date) <= 0 else { return }
+        // when canonical auto-completion remaining is still positive post-sync.
+        // Open-ended focus only auto-finishes at its 4-hour limit, never at 0.
+        guard timer.autoCompletionRemaining(at: date) <= 0 else { return }
         if replicationMode == .iroh {
             completeIrohTimerIfNeeded(timer, at: date)
             return
         }
         if finish(at: date, cancelsAlarm: false, timer: timer, automatic: true) {
-            noteCompletionAlert(timerID: timer.id)
+            noteCompletionAlert(
+                timerID: timer.id,
+                isFresh: Self.isFreshCompletionAlert(for: timer, at: date)
+            )
             stopCompletionAlertIfTimerStarted()
             completionQueuedFor = canonicalTimer?.status == .running ? timer.id : nil
         } else {
@@ -2884,7 +3385,7 @@ final class AppModel {
 
     private func retryAutomaticCompletion(timer: CanonicalTimer, at date: Date) {
         guard timerForCompletionDeadline()?.id == timer.id,
-              timer.remaining(at: date) <= 0,
+              timer.autoCompletionRemaining(at: date) <= 0,
               conflictMessage != nil || errorMessage != nil else { return }
         cancelTimerCompletion()
         scheduleTimerCompletion(minimumDelay: 5)
@@ -2903,16 +3404,12 @@ final class AppModel {
                 physicalNow: physicalNow,
                 autoStartsBreak: autoStartBreaks
             ) else { return }
+            let isFresh = Self.isFreshCompletionAlert(for: timer, at: date)
             switch plan {
             case .persist(let state, let timerID):
-                persistCompletedIrohTimer(state, timerID: timerID)
-            case .automaticBreak(let state, let timer, let completedAt, let nextPhase):
-                startAutomaticIrohBreak(
-                    after: timer,
-                    completedAt: completedAt,
-                    nextPhase: nextPhase,
-                    state: state
-                )
+                persistCompletedIrohTimer(state, timerID: timerID, isFreshCompletion: isFresh)
+            case .automaticBreak:
+                finishIrohTimerWithBreak(timer, at: date, isFreshCompletion: isFresh)
             }
         } catch {
             Self.logger.error("completeIrohTimerIfNeeded failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
@@ -2922,63 +3419,41 @@ final class AppModel {
         }
     }
 
-    private func persistCompletedIrohTimer(_ state: PersistedTimerState, timerID: String) {
+    private func persistCompletedIrohTimer(
+        _ state: PersistedTimerState,
+        timerID: String,
+        isFreshCompletion: Bool
+    ) {
         timerState = state
         rebuildOptimisticState()
         guard persist() else {
-            guard timerForCompletionDeadline()?.id == timerID else { return }
-            cancelTimerCompletion()
-            scheduleTimerCompletion(minimumDelay: 5)
+            retryIrohCompletion(timerID: timerID)
             return
         }
-        noteCompletionAlert(timerID: timerID)
+        noteCompletionAlert(timerID: timerID, isFresh: isFreshCompletion)
         stopCompletionAlertIfTimerStarted()
         watchSync.push()
     }
 
-    private func startAutomaticIrohBreak(
-        after timer: CanonicalTimer,
-        completedAt: Date?,
-        nextPhase: TimerPhase,
-        state: PersistedTimerState
+    // The finish is recorded with the break, so that every device of the room
+    // dates the break from the end of the focus, however late this runs.
+    private func finishIrohTimerWithBreak(
+        _ timer: CanonicalTimer,
+        at date: Date,
+        isFreshCompletion: Bool
     ) {
-        guard let completedAt else { return }
-        let preparation: TimerSessionController.AutomaticBreakTransition?
-        do {
-            let localDate = effectivePhysicalNow() ?? now()
-            let occurredAt = try trustedOccurrenceDate(localDate: localDate)
-            preparation = try timerSessionController.prepareIrohAutomaticBreak(
-                completedAt: completedAt,
-                nextPhase: nextPhase,
-                occurredAt: occurredAt,
-                localDate: localDate,
-                state: state
-            )
-        } catch {
-            reportIrohBreakFailure(error)
+        guard finish(at: date, cancelsAlarm: false, timer: timer, automatic: true) else {
+            retryIrohCompletion(timerID: timer.id)
             return
         }
-        guard let preparation else { return }
-        guard commitSynchronizedState(
-            preparation.state,
-            requiringTimerCommandIDs: [preparation.command.id]
-        ) else {
-            guard timerForCompletionDeadline()?.id == timer.id else { return }
-            cancelTimerCompletion()
-            scheduleTimerCompletion(minimumDelay: 5)
-            return
-        }
-        noteCompletionAlert(timerID: timer.id)
+        noteCompletionAlert(timerID: timer.id, isFresh: isFreshCompletion)
         stopCompletionAlertIfTimerStarted()
-        scheduleAlarm(for: preparation.automaticBreak)
     }
 
-    private func scheduleAlarm(for automaticBreak: TimerSessionController.AutomaticBreak) {
-        executeAlarmPlan(timerSessionController.alarmPlan(for: .schedule(
-            timerID: automaticBreak.timerID,
-            phase: automaticBreak.phase,
-            duration: automaticBreak.duration
-        )))
+    private func retryIrohCompletion(timerID: String) {
+        guard timerForCompletionDeadline()?.id == timerID else { return }
+        cancelTimerCompletion()
+        scheduleTimerCompletion(minimumDelay: 5)
     }
 
     func completeIfNeeded(timerID: String) {
@@ -2989,6 +3464,8 @@ final class AppModel {
     private func cancelTimerCompletion() {
         timerCompletionTask?.cancel()
         timerCompletionTask = nil
+        flowZeroAlertTask?.cancel()
+        flowZeroAlertTask = nil
         scheduledCompletionTimer = nil
     }
 
@@ -3014,9 +3491,33 @@ final class AppModel {
         guard scheduledCompletionTimer != timer else { return }
         cancelTimerCompletion()
         scheduledCompletionTimer = timer
-        let delay = max(minimumDelay, timer.remaining(at: date))
+        let delay = max(minimumDelay, timer.autoCompletionRemaining(at: date))
         timerCompletionTask = completionScheduler.schedule(after: delay) { [weak self] in
             self?.timerCompletionDeadlineFired(timerID: timer.id)
+        }
+        scheduleFlowZeroAlertIfNeeded(for: timer, at: date)
+    }
+
+    private func scheduleFlowZeroAlertIfNeeded(for timer: CanonicalTimer, at date: Date) {
+        guard timer.isOpenEnded, !flowZeroAlertedTimerIDs.contains(timer.id) else { return }
+        let untilPlannedEnd = timer.remaining(at: date)
+        guard untilPlannedEnd > 0 else { return }
+        flowZeroAlertTask = completionScheduler.schedule(after: untilPlannedEnd) { [weak self] in
+            self?.flowZeroAlertFired(timerID: timer.id)
+        }
+    }
+
+    private func flowZeroAlertFired(timerID: String) {
+        guard let timer = activeTimer,
+              timer.id == timerID,
+              timer.status == .running,
+              timer.isOpenEnded,
+              let date = effectivePhysicalNow(),
+              timer.remaining(at: date) <= 0,
+              flowZeroAlertedTimerIDs.insert(timerID).inserted else { return }
+        flowZeroAlertTimerID = timerID
+        if CompletionChimePlayer.isForeground {
+            CompletionChimePlayer.shared.play()
         }
     }
 
@@ -3024,7 +3525,7 @@ final class AppModel {
         completeIfNeeded(timerID: timerID)
         guard let timer = timerForCompletionDeadline(),
               timer.id == timerID, timer.status == .running,
-              let date = effectivePhysicalNow(), timer.remaining(at: date) > 0 else { return }
+              let date = effectivePhysicalNow(), timer.autoCompletionRemaining(at: date) > 0 else { return }
         cancelTimerCompletion()
         scheduleTimerCompletion()
     }
@@ -3033,7 +3534,7 @@ final class AppModel {
         cancelTimerCompletion()
         scheduleTimerCompletion()
         guard let timer = scheduledCompletionTimer,
-              let date = effectivePhysicalNow(), timer.remaining(at: date) <= 0 else { return }
+              let date = effectivePhysicalNow(), timer.autoCompletionRemaining(at: date) <= 0 else { return }
         timerCompletionTask?.cancel()
         timerCompletionDeadlineFired(timerID: timer.id)
     }
@@ -3081,7 +3582,9 @@ final class AppModel {
     func confirmHistoryResolution() async {
         guard let (strategy, snapshot) = accountSessionCoordinator.confirmedHistoryResolution()
         else { return }
-        await submitBootstrapResolution(strategy: strategy, snapshot: snapshot)
+        await submitBootstrapResolution(
+            strategy: strategy, snapshot: snapshot, stagesUncoveredContent: true
+        )
     }
 
     func retryHistoryResolution() async {
@@ -3130,11 +3633,18 @@ final class AppModel {
             }
             centralizedSyncTaskID = taskID
             centralizedSyncTask = task
+            syncStartSceneChangeCount = sceneChangeCount
+            let gateWasPending = foregroundSyncPending
             return await withTaskCancellationHandler {
                 let installed = await task.value
                 if centralizedSyncTaskID == taskID {
                     centralizedSyncTask = nil
                     centralizedSyncTaskID = nil
+                }
+                // The deadline may have fired while the gate was set, and
+                // an unchanged timer is not scheduled again.
+                if gateWasPending, !foregroundSyncPending, sceneIsActive {
+                    reconcileTimerCompletion()
                 }
                 return installed
             } onCancel: {
@@ -3204,6 +3714,9 @@ final class AppModel {
     private func performSyncRound(
         _ lease: CentralizedAccountSessionCoordinator.SyncLease
     ) async throws -> Bool {
+        if timerState.eventLogState != nil {
+            return try await performEventLogSyncRound(lease)
+        }
         // R50-L03: preparation failures never reach the delivery-stage
         // report below. Record malformed plans at pre-send with counts
         // and Core provenance; expected limit/dependency outcomes stay
@@ -3233,6 +3746,8 @@ final class AppModel {
         let attempt = SyncDeliveryAttempt()
         do {
             return try await sendReconcileAndCommit(plan, lease: lease, attempt: attempt)
+        } catch AppError.conflict(let message) where message == "sync v2 required" {
+            return try await adoptEventLogSync(preparedRetired: prepared.retired, lease: lease)
         } catch {
             let rollback = restorePreSendClaim(
                 error, previous: preSendPrevious, retired: prepared.retired, stage: attempt.stage
@@ -3240,6 +3755,252 @@ final class AppModel {
             reportSyncBoundaryFailure(error, stage: attempt.stage, rollback: rollback)
             throw error
         }
+    }
+
+    private func adoptEventLogSync(
+        preparedRetired: PersistedTimerState,
+        lease: CentralizedAccountSessionCoordinator.SyncLease
+    ) async throws -> Bool {
+        guard accountSessionCoordinator.ownsCentralizedReplication(
+            lease.operation,
+            modeGeneration: lease.modeGeneration,
+            workspace: centralizedWorkspace
+        ) else { return false }
+        guard timerState == preparedRetired else {
+            throw AppError.conflict("Drain pending changes before cutover.")
+        }
+        var adopted = timerState
+        let hasPendingBoardEdits = !taskBoardPlan.pending.isEmpty || !dayPlanState.pendingEdits.isEmpty
+        try EventLogRuntime.beginAdoption(
+            state: &adopted,
+            cutoverRevision: timerState.revision,
+            hasPendingBoardEdits: hasPendingBoardEdits
+        )
+        let previous = timerState
+        timerState = adopted
+        guard persistAtomically(previous: previous, rebuildsOnRollback: true) else {
+            throw AppError.invalidResponse
+        }
+        return try await performEventLogSyncRound(lease)
+    }
+
+    private func performEventLogSyncRound(
+        _ lease: CentralizedAccountSessionCoordinator.SyncLease
+    ) async throws -> Bool {
+        var installed = false
+        while true {
+            guard let outcome = try await executeEventLogSyncPage(lease) else {
+                return installed
+            }
+            installed = true
+            if outcome.activated {
+                roomReplicationController.cancelCentralizedStreams()
+                roomReplicationController.startCentralizedStreams()
+            }
+            guard outcome.more,
+                  accountSessionCoordinator.ownsCentralizedReplication(
+                      lease.operation,
+                      modeGeneration: lease.modeGeneration,
+                      workspace: centralizedWorkspace
+                  ) else { return true }
+        }
+    }
+
+    private func executeEventLogSyncPage(
+        _ lease: CentralizedAccountSessionCoordinator.SyncLease
+    ) async throws -> EventLogSyncOutcome? {
+        if !installIdentityResolved {
+            _ = reconcileInstallIdentityIfNeeded()
+            guard installIdentityResolved else { return nil }
+        }
+        let core = try SharedCore.bundled()
+        let coreCall = sealedHistory.completing(EventLogRuntime.makeCoreCall(core))
+        let built = try EventLogRuntime.buildSyncRequestData(state: timerState, coreCall: coreCall)
+        let currentSnapshotJSON = EventLogRuntime.snapshotJSONForSyncRequest(timerState)
+        let sampledResponse = try await api.syncV2(body: built.body)
+        let segmentRefs = try SealedHistory.refs(
+            afterPage: sampledResponse.value, currentSnapshotJSON: currentSnapshotJSON
+        )
+        let segments = try await downloadHistorySegments(sealedHistory.missing(from: segmentRefs))
+        guard accountSessionCoordinator.ownsCentralizedReplication(
+            lease.operation,
+            modeGeneration: lease.modeGeneration,
+            workspace: centralizedWorkspace
+        ) else { return nil }
+        try sealedHistory.insert(segments, refs: segmentRefs, coreCall: coreCall)
+        var nextState = timerState
+        let outcome = try EventLogRuntime.applySyncResponse(
+            sampledResponse.value,
+            request: built.request,
+            state: &nextState,
+            coreCall: coreCall
+        )
+        guard let serverTime = WireBounds.date(milliseconds: outcome.serverTimeMs) else { throw AppError.invalidResponse }
+        try nextState.mergeClock(
+            serverWallMs: outcome.serverTimeMs,
+            serverCounter: 0,
+            serverTime: serverTime,
+            requestWall: sampledResponse.requestWall,
+            requestUptime: sampledResponse.requestUptime,
+            responseUptime: sampledResponse.responseUptime
+        )
+        try commitEventLogSyncState(nextState, outcome: outcome, clockSample: sampledResponse)
+        if let mismatch = outcome.divergence {
+            let deviceID = timerState.deviceId
+            Task { [api] in await api.reportSyncV2Divergence(deviceID: deviceID, mismatch: mismatch) }
+        }
+        return outcome
+    }
+
+    private func downloadHistorySegments(_ ids: [String]) async throws -> [String: Data] {
+        var segments: [String: Data] = [:]
+        for id in ids { segments[id] = try await api.historySegment(id) }
+        return segments
+    }
+
+    /// Runs after the log that no longer refers to a month is stored.
+    private func removeUnusedHistorySegments() {
+        do {
+            try sealedHistory.keepOnly(EventLogRuntime.sealedSegmentIDs(timerState))
+        } catch {
+            Self.logger.error("removeUnusedHistorySegments failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
+            SentryCapture.capture(error, operation: .persistence)
+        }
+    }
+
+    private func commitEventLogSyncState(
+        _ state: PersistedTimerState,
+        outcome: EventLogSyncOutcome,
+        clockSample: TimedHTTPResponse<Data>
+    ) throws {
+        let previousTimer = activeTimer
+        let previousState = timerState
+        let projection = try project(state)
+        let publication = prepareWorkspacePublication(state: state, output: projection)
+        timerState = publication?.state ?? state
+        pruneLocalTimerOwners()
+        guard persistAtomically(previous: previousState, rebuildsOnRollback: false) else {
+            throw AppError.invalidResponse
+        }
+        removeUnusedHistorySegments()
+        reanchorPhysicalClock(from: clockSample)
+        installPreparedPublication(publication)
+        installEventLogBoardProjection(completions: outcome.taskCompletions, plans: outcome.taskPlans)
+        watchSync.push()
+        reconcileAlarm(from: previousTimer, to: activeTimer, at: effectivePhysicalNow() ?? now())
+        applyCoordinatorPublication(accountSessionCoordinator.markSyncSucceeded())
+        if !outcome.rejectedIDs.isEmpty {
+            conflictMessage = String(localized: "Server rejected \(outcome.rejectedIDs.count) queued changes.")
+        }
+        errorMessage = nil
+        if !outcome.more {
+            // An earlier page may stop short of a remote pause.
+            releaseForegroundGateAfterSync()
+            lastAccountSync = now()
+        }
+    }
+
+    private func restoreEventLogBoardProjection() {
+        do {
+            let core = try SharedCore.bundled()
+            let nowMs = WireBounds.physicalMilliseconds(for: effectivePhysicalNow() ?? now()) ?? 1
+            guard let projection = try EventLogRuntime.reduceBoardProjection(
+                state: timerState,
+                coreCall: EventLogRuntime.makeCoreCall(core),
+                nowMs: nowMs
+            ) else { return }
+            installEventLogBoardProjection(
+                completions: projection.taskCompletions ?? [],
+                plans: projection.taskPlans ?? []
+            )
+            // The Watch leaves out done tasks.
+            watchSync.push()
+        } catch {
+            Self.logger.error("restoreEventLogBoardProjection failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
+        }
+    }
+
+    var hasEventLogState: Bool {
+        replicationMode == .iroh ? isRoomOnEventLog : timerState.eventLogState != nil
+    }
+
+    private var isRoomOnEventLog: Bool {
+        replicationMode == .iroh && timerState.eventLogState?.belongsToRoom == true
+    }
+
+    @discardableResult
+    func recordEventLogBoardActions(
+        _ actions: [(String?, [String: Any])],
+        nowMs: Int64
+    ) -> Bool {
+        if isRoomOnEventLog { return recordRoomBoardActions(actions) }
+        guard replicationMode != .iroh, timerState.eventLogState?.active == true else {
+            return false
+        }
+        do {
+            let core = try SharedCore.bundled()
+            var proposed = timerState
+            let projection = try EventLogRuntime.recordActions(
+                actions,
+                state: &proposed,
+                coreCall: sealedHistory.completing(EventLogRuntime.makeCoreCall(core)),
+                nowMs: nowMs
+            )
+            let previous = timerState
+            timerState = proposed
+            guard persistAtomically(previous: previous, rebuildsOnRollback: true) else { return false }
+            installEventLogBoardProjection(
+                completions: projection.taskCompletions ?? [],
+                plans: projection.taskPlans ?? []
+            )
+            if replicationMode == .centralized, isSignedIn {
+                Task { await sync(force: true) }
+            }
+            return true
+        } catch {
+            Self.logger.error("event log board action failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
+            return false
+        }
+    }
+
+    /// The store records into the log that it holds, because a peer can have
+    /// changed that log since the shown state was read.
+    private func recordRoomBoardActions(_ actions: [(String?, [String: Any])]) -> Bool {
+        do {
+            showRoomLog(try roomStore.recordInOpenRoom(actions))
+            Task { [roomReplicationController, roomReplicationEnvironment] in
+                await roomReplicationController.syncIroh(environment: roomReplicationEnvironment)
+            }
+            return true
+        } catch {
+            Self.logger.error("room board action failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
+            SentryCapture.capture(error, operation: .room)
+            errorMessage = UserFacingFailure.sentence(for: error, during: .changeWorkspace)
+            return false
+        }
+    }
+
+    private func showRoomLog(_ state: PersistedTimerState) {
+        let previous = activeTimer
+        timerState = state
+        rebuildOptimisticState()
+        restoreEventLogBoardProjection()
+        reconcileAlarm(from: previous, to: activeTimer, at: effectivePhysicalNow() ?? now())
+    }
+
+    private func installEventLogBoardProjection(
+        completions: [EventLogProjectedTaskCompletion],
+        plans: [TaskPlan]
+    ) {
+        let liveIDs = Set(tasks.map(\.id))
+        EventLogRuntime.applyTaskCompletions(completions, liveTaskIDs: liveIDs, to: &taskBoardPlan)
+        // The saved marks are the only copy until the room has the tasks.
+        if isRoomOnEventLog { taskBoardPlan.done.formUnion(roomStore.legacyDoneTasks) }
+        saveTaskBoardPreferences()
+        let edits = isRoomOnEventLog ? dayPlanState.pendingEdits : [:]
+        EventLogRuntime.applyTaskPlans(plans, to: &dayPlanState)
+        dayPlanState.keepUncaptured(edits, liveTaskIDs: liveIDs)
+        saveDayPlanState()
     }
 
     private func selectedTaskProjectionAfterRetirement() throws -> CoreProjectionOutput? {
@@ -3254,12 +4015,17 @@ final class AppModel {
     ) async throws -> Bool {
         let previousTimer = activeTimer
         let retiredProjection = try selectedTaskProjectionAfterRetirement()
-        let sampledResponse = try await accountSessionCoordinator.sendSync(plan, state: timerState) {
+        let sampledResponse = try await accountSessionCoordinator.sendSync(
+            plan,
+            state: timerState,
+            omitOpenEnded: supportsOpenEndedSync == false
+        ) {
             attempt.stage = .possibleDelivery
             if let retiredProjection {
                 projectedSelectedTaskID = retiredProjection.selectedTaskId.flatMap(UUID.init(uuidString:))
             }
         }
+        supportsOpenEndedSync = sampledResponse.supportsOpenEnded
         let receivedAt = effectivePhysicalNow() ?? now()
         guard accountSessionCoordinator.ownsCentralizedReplication(
             lease.operation,
@@ -3274,8 +4040,10 @@ final class AppModel {
         )
         if let message = transition.conflictMessage { conflictMessage = message }
         attempt.stage = .commit
+        var reconciled = transition.state
+        reconciled.deferredTimerControl = retainedTap(after: sampledResponse.value.acknowledgements)
         try commitSyncedState(
-            transition.state,
+            reconciled,
             previousTimer: previousTimer,
             receivedAt: receivedAt,
             clockSample: sampledResponse
@@ -3284,8 +4052,71 @@ final class AppModel {
         if !centralizedWorkspace.hasPendingOperations {
             lastAccountSync = now()
             await syncTaskCompletions(sampledResponse, lease: lease)
+            await syncTaskPlans(sampledResponse, lease: lease)
         }
         return true
+    }
+
+    private func syncTaskPlans(
+        _ response: TimedHTTPResponse<SyncResponse>, lease: CentralizedAccountSessionCoordinator.SyncLease
+    ) async {
+        guard let account = response.value.accountIncarnation,
+              account.utf8.count == 64, account.allSatisfy(\.isHexDigit) else {
+            supportsTaskPlanSync = false
+            planSyncFailed = false
+            return
+        }
+        let serverTaskIDs = Set(response.value.tasks.map { $0.id.uuidString.lowercased() })
+        let localTaskIDs = Set(tasks.map { $0.id.uuidString.lowercased() })
+        if dayPlanState.incarnation != account {
+            dayPlanState.bind(to: account)
+            saveDayPlanState()
+        }
+        dayPlanState.pruneUnreferencedPendingEdits(localTaskIDs: localTaskIDs, serverTaskIDs: serverTaskIDs)
+        supportsTaskPlanSync = response.supportsTaskPlans
+        guard response.supportsTaskPlans else {
+            planSyncFailed = false
+            return
+        }
+        await uploadTaskPlanBatches(serverTaskIDs: serverTaskIDs, account: account, response: response, lease: lease)
+    }
+
+    private func uploadTaskPlanBatches(
+        serverTaskIDs: Set<String>,
+        account: String,
+        response: TimedHTTPResponse<SyncResponse>,
+        lease: CentralizedAccountSessionCoordinator.SyncLease
+    ) async {
+        do {
+            let core = try SharedCore.bundled()
+            let nowMs = WireBounds.physicalMilliseconds(for: response.value.serverTime) ?? 0
+            repeat {
+                let sent = dayPlanState.batch(for: serverTaskIDs)
+                let snapshot = try await api.syncTaskPlans(sent, incarnation: account)
+                guard ownsPlanSync(lease, account: account) else { return }
+                guard let snapshot else {
+                    supportsTaskPlanSync = false
+                    planSyncFailed = false
+                    return
+                }
+                let localTaskIDs = Set(tasks.map { $0.id.uuidString.lowercased() })
+                let live = serverTaskIDs.union(localTaskIDs)
+                try dayPlanState.applyServerSnapshot(snapshot.plans, sent: sent, liveTaskIDs: live, nowMs: nowMs, core: core)
+                saveDayPlanState()
+                planSyncFailed = false
+            } while !dayPlanState.batch(for: serverTaskIDs).isEmpty && !centralizedWorkspace.hasPendingOperations
+        } catch {
+            guard ownsPlanSync(lease, account: account) else { return }
+            planSyncFailed = true
+            Self.logger.error("Task plan sync failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
+        }
+    }
+
+    private func ownsPlanSync(_ lease: CentralizedAccountSessionCoordinator.SyncLease, account: String) -> Bool {
+        dayPlanState.incarnation == account && accountSessionCoordinator.ownsSyncLease(lease)
+            && accountSessionCoordinator.ownsCentralizedReplication(
+                lease.operation, modeGeneration: lease.modeGeneration, workspace: centralizedWorkspace
+            )
     }
 
     private func syncTaskCompletions(
@@ -3427,7 +4258,7 @@ final class AppModel {
         reconcileAlarm(from: previousTimer, to: activeTimer, at: effectivePhysicalNow() ?? receivedAt)
         applyCoordinatorPublication(accountSessionCoordinator.markSyncSucceeded())
         errorMessage = nil
-        foregroundSyncPending = false
+        releaseForegroundGateAfterSync()
     }
 
     private func handleSyncFailure(
@@ -3448,13 +4279,27 @@ final class AppModel {
             await invalidateUnauthorizedSession(operation: operation)
             return true
         case .blocksFollowUp:
-            deferredTimerControl = nil
+            discardDeferredTimerControl()
             return false
         }
     }
 
     private var isExplicitForegroundGateReleaseAllowed: Bool {
         replicationMode == .offline
+    }
+
+    /// A sync that started before the scene left or returned may have read the
+    /// server before a remote change, so its commit must not release the gate.
+    private func releaseForegroundGateAfterSync() {
+        guard syncStartSceneChangeCount == sceneChangeCount, !wakeHoldsForegroundGate else { return }
+        foregroundSyncPending = false
+    }
+
+    private func syncForForegroundGate() async -> Bool {
+        guard centralizedSyncTask != nil, syncStartSceneChangeCount != sceneChangeCount else {
+            return await sync(force: true)
+        }
+        return await syncStartingAfterRunningSync()
     }
 
     private func clearForegroundSyncGate() {
@@ -3465,6 +4310,9 @@ final class AppModel {
     func refreshAfterForeground() async {
         guard snapshotLoadFailure == nil else { return }
         guard accountDeletionPurgeState == nil else { return }
+        Task { [weak self] in
+            _ = await self?.registerStoredPushTokenIfSignedIn()
+        }
         guard needsForegroundSync else {
             clearForegroundSyncGate()
             reconcileTimerCompletion()
@@ -3474,13 +4322,17 @@ final class AppModel {
             if action == .synchronize { _ = await sync(force: true) }
             return
         }
+        let changeCount = sceneChangeCount
         let action = await roomReplicationController.refreshAfterForeground(
             environment: roomReplicationEnvironment
         )
         switch action {
         case .synchronize:
-            let installed = await sync(force: true)
+            let installed = await syncForForegroundGate()
             guard installed || isExplicitForegroundGateReleaseAllowed else { return }
+            // The scene left meanwhile, or a wake holds the gate: the next
+            // return syncs again.
+            guard changeCount == sceneChangeCount, !wakeHoldsForegroundGate else { return }
             clearForegroundSyncGate()
             reconcileTimerCompletion()
         case .irohRefreshed(let roomID, let modeGeneration):
@@ -3500,7 +4352,8 @@ final class AppModel {
     // R50-AP03: room-fenced Iroh release. Backend-owner check only;
     // never clears the centralized stale-completion gate.
     private func releaseIrohForegroundGate(roomID: String, modeGeneration: Int) -> Bool {
-        guard ownsIrohForegroundGate(roomID: roomID, modeGeneration: modeGeneration) else { return false }
+        guard !wakeHoldsForegroundGate,
+              ownsIrohForegroundGate(roomID: roomID, modeGeneration: modeGeneration) else { return false }
         clearForegroundSyncGate()
         reconcileTimerCompletion()
         return true
@@ -3510,7 +4363,6 @@ final class AppModel {
         replicationMode == .iroh
             && roomReplicationController.modeGeneration == modeGeneration
             && roomStore.activeSnapshot?.roomID == roomID
-            && roomStore.activeSnapshot?.conflict == nil
     }
 
     // R55-AP01: a foreground attempt that kept the gate (failed or
@@ -3548,6 +4400,7 @@ final class AppModel {
 
     func setSceneActive(_ active: Bool) {
         sceneIsActive = active
+        if active { wakeHoldsForegroundGate = false }
         // The undo window outlasts `.inactive` (Control Center, a system
         // sheet, the app switcher); it ends at `.background` or quit. A
         // process killed from the switcher replays the marker here.
@@ -3556,12 +4409,20 @@ final class AppModel {
         }
         guard snapshotLoadFailure == nil else { return }
         guard accountDeletionPurgeState == nil else { return }
-        if !active {
+        // A sync that succeeds while the scene is inactive clears the gate,
+        // but the remote timer may change after it. A returning scene sets
+        // the gate again, so `refreshAfterForeground()` syncs before an
+        // expired timer finishes.
+        let isReturning = active && hasLeftForeground
+        if active == hasLeftForeground { sceneChangeCount += 1 }
+        hasLeftForeground = !active
+        if !active || isReturning {
             foregroundSyncPending = true
-        } else if foregroundSyncPending, needsForegroundSync {
+        }
+        if active, foregroundSyncPending, needsForegroundSync {
             cancelTimerCompletion()
             scheduleTimerCompletion()
-        } else {
+        } else if active {
             reconcileTimerCompletion()
         }
         roomReplicationController.setSceneActive(active, environment: roomReplicationEnvironment)
@@ -3621,55 +4482,124 @@ final class AppModel {
             presentFailedRoomTransition(transition)
             return false
         }
+        let preRoomPlans = liveDayPlansForRoomSeed()
         replicationMode = .iroh
         defaults.set(ReplicationMode.iroh.rawValue, forKey: Self.replicationModeKey)
-        adoptRoomWorkspace(state)
+        var uncapturedPreRoomPlans: [TaskPlan] = []
+        if !preRoomPlans.isEmpty {
+            do {
+                try roomStore.captureTaskPlanEdits(preRoomPlans)
+            } catch {
+                uncapturedPreRoomPlans = preRoomPlans
+            }
+        }
+        adoptRoomWorkspace(roomStore.activeRoomState ?? state)
+        if !uncapturedPreRoomPlans.isEmpty {
+            for edit in uncapturedPreRoomPlans {
+                dayPlanState.pendingEdits[edit.taskId.lowercased()] = edit
+            }
+            mergeIrohRoomTaskPlans()
+        }
         roomInvite = invite
         irohStatus = status
         errorMessage = nil
         return true
     }
 
-    private func irohGenesis() -> IrohGenesis {
-        IrohGenesis(
-            canonicalTimer: irohGenesisTimer(),
+    private func liveDayPlansForRoomSeed() -> [TaskPlan] {
+        let liveIDs = Set(tasks.map { $0.id.uuidString.lowercased() })
+        return dayPlanState.plans.filter { liveIDs.contains($0.taskId.lowercased()) }
+    }
+
+    func captureIrohDayPlanEdits(_ edits: [TaskPlan]) {
+        guard replicationMode == .iroh, !edits.isEmpty else { return }
+        // First, because the log drops the pending edits that a newer plan
+        // has replaced. They must not be recorded over it.
+        startMissingRoomLog()
+        let toCapture = pendingIrohEditsToCapture(including: edits)
+        do {
+            try roomStore.captureTaskPlanEdits(toCapture)
+            dayPlanState.markIrohEditsCaptured(toCapture)
+            saveDayPlanState()
+            if let state = roomStore.activeRoomState { showRoomLog(state) }
+            Task { [roomReplicationController, roomReplicationEnvironment] in
+                await roomReplicationController.syncIroh(environment: roomReplicationEnvironment)
+            }
+        } catch {
+            Self.logger.error("captureIrohDayPlanEdits failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
+            SentryCapture.capture(error, operation: .room)
+            errorMessage = UserFacingFailure.sentence(for: error, during: .changeWorkspace)
+        }
+    }
+
+    private func pendingIrohEditsToCapture(including edits: [TaskPlan]) -> [TaskPlan] {
+        var byKey: [String: TaskPlan] = dayPlanState.pendingEdits
+        for edit in edits {
+            byKey[edit.taskId.lowercased()] = edit
+        }
+        return byKey.keys.sorted().compactMap { byKey[$0] }
+    }
+
+    func mergeIrohRoomTaskPlans() {
+        guard replicationMode == .iroh else { return }
+        guard isRoomOnEventLog else {
+            retryPendingIrohDayPlanCapture()
+            return
+        }
+        // Drops the edits that a newer plan in the log has replaced, so
+        // that the retry does not record them over it.
+        restoreEventLogBoardProjection()
+        if retryPendingIrohDayPlanCapture(), let state = roomStore.activeRoomState { showRoomLog(state) }
+    }
+
+    /// Whether edits were captured, which changes the state of a log room.
+    @discardableResult
+    private func retryPendingIrohDayPlanCapture() -> Bool {
+        do {
+            return try capturePendingIrohDayPlans()
+        } catch {
+            Self.logger.error("retry of day plan edits failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
+            return false
+        }
+    }
+
+    /// Whether there were edits to capture.
+    @discardableResult
+    private func capturePendingIrohDayPlans() throws -> Bool {
+        let pending = pendingIrohEditsToCapture(including: [])
+        guard !pending.isEmpty else { return false }
+        try roomStore.captureTaskPlanEdits(pending)
+        dayPlanState.markIrohEditsCaptured(pending)
+        saveDayPlanState()
+        return true
+    }
+
+    private func roomSeed() -> RoomLogSeed {
+        RoomLogSeed(
+            canonicalTimer: roomSeedTimer(),
             history: history,
             tasks: tasks,
+            taskCompletions: taskBoardPlan.completionEdits,
             durationsMs: timerState.canonicalDurations(),
             autoStartBreaks: autoStartBreaks,
-            selectedTaskId: selectedTaskID?.uuidString.lowercased(),
-            hlcWallMs: timerState.hlcWallMs,
-            hlcCounter: timerState.hlcCounter
+            selectedTaskId: selectedTaskID?.uuidString.lowercased()
         )
     }
 
-    /// The genesis timer in the clock of the genesis history. A terminal
+    /// The seed timer in the clock of the seed history. A terminal
     /// timer restored from the stored state is published in the physical
     /// clock, while its history row keeps trusted (server) time. Core 0.56
     /// pairs the two only when anchorAt equals the row's end exactly
-    /// (`workspace::validate_pair`), so the genesis takes the stored timer.
+    /// (`workspace::validate_pair`), so the seed takes the stored timer.
     /// A terminal timer built from a pending command already carries the
     /// command's trusted time and is kept as published.
-    private func irohGenesisTimer() -> CanonicalTimer? {
+    private func roomSeedTimer() -> CanonicalTimer? {
         guard let published = canonicalTimer,
               history.contains(where: { $0.timerId == published.id }),
               let stored = timerState.canonicalTimer,
               stored.id == published.id,
               stored.status == published.status else { return canonicalTimer }
         return stored
-    }
-
-    private static func emptyIrohGenesis(from state: PersistedTimerState) -> IrohGenesis {
-        IrohGenesis(
-            canonicalTimer: state.canonicalTimer,
-            history: state.history,
-            tasks: state.tasks,
-            durationsMs: state.canonicalDurations(),
-            autoStartBreaks: state.autoStartBreaks,
-            selectedTaskId: state.canonicalSelectedTaskID?.uuidString.lowercased(),
-            hlcWallMs: state.hlcWallMs,
-            hlcCounter: state.hlcCounter
-        )
     }
 
     func refreshIrohInvite() async {
@@ -3865,8 +4795,9 @@ final class AppModel {
             projectedSelectedTaskID: projectedSelectedTaskID,
             replicationMode: replicationMode,
             localDate: tap?.localDate ?? effectivePhysicalNow() ?? now(),
-            trustedClockUptime: tap?.uptime ?? uptime(),
-            isWorkspaceMutationBlocked: isWorkspaceMutationBlocked
+            trustedClockUptime: replayUptime(tap),
+            isWorkspaceMutationBlocked: isWorkspaceMutationBlocked,
+            history: history
         )
     }
 
@@ -3895,7 +4826,7 @@ final class AppModel {
             return assignment.id == hidden
         case .selectTask(let id):
             return id == hidden
-        case .startTimer:
+        case .startTimer, .startTimerWithOptions:
             return projectedSelectedTaskID == hidden
         case .resumeTimer:
             return timerTask == hidden
@@ -3904,7 +4835,7 @@ final class AppModel {
         case .command(let command):
             let commandTask = command.taskID.flatMap(UUID.init(uuidString:))
             return commandTask == hidden || (command.type == .resume && timerTask == hidden)
-        case .selectPhase, .setAutoStartBreaks, .setDurationMinutes,
+        case .selectPhase, .skipToPhase, .setAutoStartBreaks, .setDurationMinutes,
              .pauseTimer, .cancelTimer, .clearTimer, .commit:
             return false
         }
@@ -3925,7 +4856,12 @@ final class AppModel {
                 refuseWorkspaceMutationDuringSignOut()
                 return false
             }
-            let applied = applyWorkspaceMutation(transition)
+            let applied = applyWorkspaceMutation(intent.isTimerControl ? .init(
+                state: transition.state.withoutDeferredTimerControl,
+                projection: transition.projection,
+                requirements: transition.requirements,
+                effects: transition.effects
+            ) : transition)
             if applied && transition.projection == nil { watchSync.push() }
             return applied
         } catch AppError.invalidLocalClock {
@@ -3972,13 +4908,25 @@ final class AppModel {
     }
 
     private func commitMutationDurableWrite(previous: PersistedTimerState) -> Bool {
-        persistAtomically(previous: previous, rebuildsOnRollback: false)
+        let committed = persistAtomically(previous: previous, rebuildsOnRollback: false)
+        if !committed, let tap = deferredTimerControl, snapshotLoadFailure == nil {
+            Task { [weak self, retryDelay] in
+                do { try await Task.sleep(for: retryDelay) } catch { return }
+                // A pull may outlast the storage retry and fail without draining the tap.
+                _ = await self?.centralizedSyncTask?.value
+                guard let self, self.isSignedIn, self.replicationMode == .centralized,
+                      self.deferredTimerControl == tap,
+                      !self.isWorkspaceMutationBlocked else { return }
+                self.drainDeferredTimerControl(after: [])
+            }
+        }
+        return committed
     }
 
     private func installPreparedPublication(_ publication: AppStatePublisher.Publication?) {
         guard let publication else { return }
         if canonicalTimer != publication.canonicalTimer { canonicalTimer = publication.canonicalTimer }
-        if history != publication.history { history = publication.history }
+        showHistory(publication.history, of: publication.state)
         if tasks != publication.tasks {
             tasks = publication.tasks
             pruneTaskBoardPreferences()
@@ -4036,11 +4984,44 @@ final class AppModel {
                 deferred.append(effect)
             }
         }
-        installPreparedPublication(publication)
+        installMutationPublication(publication, from: transition)
         for effect in deferred {
             guard applyWorkspaceMutationEffect(effect) else { return false }
         }
         return true
+    }
+
+    private func installMutationPublication(
+        _ publication: AppStatePublisher.Publication?,
+        from transition: SynchronizedWorkspaceMutationController.Transition
+    ) {
+        let shownTasks = tasks
+        installPreparedPublication(publicationFromRoomLog() ?? publication)
+        installEventLogBoardProjectionIfPresent(from: transition)
+        // The log of a room can hold a mark or a plan of a task that came back.
+        if isRoomOnEventLog, tasks != shownTasks { restoreEventLogBoardProjection() }
+    }
+
+    /// What the log of the room shows after a write. The log knows when the
+    /// focus of an automatic break ended, and the plan of the write does not.
+    private func publicationFromRoomLog() -> AppStatePublisher.Publication? {
+        guard isRoomOnEventLog else { return nil }
+        do {
+            return prepareWorkspacePublication(state: timerState, output: try project(timerState))
+        } catch {
+            Self.logger.error("publicationFromRoomLog failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
+            SentryCapture.capture(error, operation: .projection)
+            return nil
+        }
+    }
+
+    private func installEventLogBoardProjectionIfPresent(
+        from transition: SynchronizedWorkspaceMutationController.Transition
+    ) {
+        guard let completions = transition.eventLogTaskCompletions,
+              let plans = transition.eventLogTaskPlans else { return }
+        installEventLogBoardProjection(completions: completions, plans: plans)
+        watchSync.push()
     }
 
     private func applyLocalWorkspaceMutation(
@@ -4162,6 +5143,11 @@ final class AppModel {
         // R52-AP03: room ownership changed, so deferred Watch settings from
         // the previous workspace are rejected as stale from here on.
         rotateWatchWorkspaceGeneration()
+        if replicationMode == .iroh {
+            mergeIrohRoomTaskPlans()
+        } else if hasEventLogState {
+            restoreEventLogBoardProjection()
+        }
         reconcileAlarm(
             from: previousTimer,
             to: canonicalTimer,
@@ -4202,10 +5188,16 @@ final class AppModel {
     /// Stopping the pending system alarm stays with stopCompletionAlertIfTimerStarted:
     /// every call site pairs the two, and both cancels would traverse the
     /// same serialized alarm queue, so cancelling here only duplicates it.
-    private func noteCompletionAlert(timerID: String) {
+    private func noteCompletionAlert(timerID: String, isFresh: Bool = true) {
+        guard isFresh else {
+            cancelAlarm(timerID: timerID)
+            return
+        }
         completionAlertTimerID = timerID
         guard CompletionChimePlayer.isForeground else { return }
-        CompletionChimePlayer.shared.play()
+        CompletionChimePlayer.shared.play { [weak self] in
+            self?.clearCompletionAlert(for: timerID, cancelsAlarm: true)
+        }
     }
 
     private func stopCompletionAlertIfTimerStarted() {
@@ -4232,39 +5224,41 @@ final class AppModel {
         for effect in effects {
             switch effect {
             case .schedule(let timerID, let phase, _):
-                enqueueAlarmOperation { [weak self] in
-                    guard let self else { return }
-                    let now = self.effectivePhysicalNow() ?? self.now()
-                    guard let timer = self.canonicalTimer,
-                          timer.id == timerID,
-                          timer.status == .running else { return }
-                    try await self.alarmScheduler.schedule(
-                        timerID: timerID,
-                        phase: phase,
-                        duration: max(1, timer.remaining(at: now))
-                    )
-                }
+                enqueueActiveAlarmEffect(timerID: timerID, phase: phase, isResume: false)
             case .pause(let timerID):
                 enqueueAlarmOperation { [alarmScheduler] in
                     try await alarmScheduler.pause(timerID: timerID)
                 }
             case .resume(let timerID, let phase, _):
-                enqueueAlarmOperation { [weak self] in
-                    guard let self else { return }
-                    let now = self.effectivePhysicalNow() ?? self.now()
-                    guard let timer = self.canonicalTimer,
-                          timer.id == timerID,
-                          timer.status == .running else { return }
-                    try await self.alarmScheduler.resume(
-                        timerID: timerID,
-                        phase: phase,
-                        duration: max(1, timer.remaining(at: now))
-                    )
-                }
+                enqueueActiveAlarmEffect(timerID: timerID, phase: phase, isResume: true)
             case .cancel(let timerID):
                 enqueueAlarmOperation { [alarmScheduler] in
                     try await alarmScheduler.cancel(timerID: timerID)
                 }
+            }
+        }
+    }
+
+    private func enqueueActiveAlarmEffect(timerID: String, phase: TimerPhase, isResume: Bool) {
+        enqueueAlarmOperation { [weak self] in
+            guard let self else { return }
+            let now = self.effectivePhysicalNow() ?? self.now()
+            guard let timer = self.canonicalTimer,
+                  timer.id == timerID,
+                  timer.status == .running else { return }
+            let remaining = timer.remaining(at: now)
+            if timer.isOpenEnded && remaining <= 0 {
+                try await self.alarmScheduler.cancel(timerID: timerID)
+                return
+            }
+            if isResume {
+                try await self.alarmScheduler.resume(
+                    timerID: timerID, phase: phase, duration: max(1, remaining), openEnded: timer.isOpenEnded
+                )
+            } else {
+                try await self.alarmScheduler.schedule(
+                    timerID: timerID, phase: phase, duration: max(1, remaining), openEnded: timer.isOpenEnded
+                )
             }
         }
     }
@@ -4324,7 +5318,7 @@ final class AppModel {
             completionQueuedFor: completionQueuedFor
         )
         if canonicalTimer != publication.canonicalTimer { canonicalTimer = publication.canonicalTimer }
-        if history != publication.history { history = publication.history }
+        showHistory(publication.history, of: publication.state)
         if tasks != publication.tasks {
             tasks = publication.tasks
             pruneTaskBoardPreferences()
@@ -4343,11 +5337,18 @@ final class AppModel {
         watchSync.push()
     }
 
+    /// The state keeps only the recent rows, so an action never writes the sealed ones again.
+    private func showHistory(_ recent: [HistoryItem], of state: PersistedTimerState) {
+        // Sealing archives only sessions that ended before every retained session started.
+        let shown = recent + sealedHistory.rows(leftOutOf: state)
+        if history != shown { history = shown }
+    }
+
     private func installUnreducedBaseSnapshot() {
         cancelTimerCompletion()
         let publication = statePublisher.fallbackPublication(from: timerState)
         if canonicalTimer != publication.canonicalTimer { canonicalTimer = publication.canonicalTimer }
-        if history != publication.history { history = publication.history }
+        showHistory(publication.history, of: publication.state)
         if tasks != publication.tasks {
             tasks = publication.tasks
             pruneTaskBoardPreferences()
@@ -4449,6 +5450,9 @@ final class AppModel {
                 await preflightBootstrapResolution(generation: operation.generation)
             }
         }
+        // Not awaited: a wake waits for the restore that runs this, and a slow
+        // registration must not use up the wake's time before its sync starts.
+        Task { [weak self] in _ = await self?.registerStoredPushTokenIfSignedIn() }
     }
 
     private func preflightBootstrapResolution(generation: Int, autoSubmits: Bool = true) async {
@@ -4469,6 +5473,11 @@ final class AppModel {
                 modeGeneration: modeGeneration
             ) else { return }
             try await applyBootstrapPreflight(result, autoSubmits: autoSubmits)
+        } catch AppError.conflict(let message) where message == "sync v2 required" {
+            await adoptEventLogFromBootstrap(
+                operation: operation,
+                modeGeneration: modeGeneration
+            )
         } catch {
             await handleBootstrapFailure(
                 error,
@@ -4479,6 +5488,49 @@ final class AppModel {
         }
     }
 
+    private func adoptEventLogFromBootstrap(
+        operation: CentralizedAccountSessionCoordinator.Operation,
+        modeGeneration: Int
+    ) async {
+        guard accountSessionCoordinator.ownsCentralizedReplication(
+            operation,
+            modeGeneration: modeGeneration,
+            workspace: centralizedWorkspace
+        ), timerState.cachedUser == nil,
+              let bootstrapUser = timerState.bootstrapUser else { return }
+        var adopted = timerState
+        adopted.cachedUser = bootstrapUser
+        adopted.bootstrapUser = nil
+        adopted.pendingBootstrapResolution = nil
+        let hasUnsyncedLocal = hasLocalBootstrapState
+            || !taskBoardPlan.pending.isEmpty
+            || !dayPlanState.pendingEdits.isEmpty
+        do {
+            try EventLogRuntime.beginAdoption(
+                state: &adopted,
+                cutoverRevision: 0,
+                hasPendingBoardEdits: hasUnsyncedLocal
+            )
+        } catch {
+            await handleBootstrapFailure(
+                error, stage: .preflight, operation: operation, modeGeneration: modeGeneration
+            )
+            return
+        }
+        let previousState = timerState
+        timerState = adopted
+        guard persistAtomically(previous: previousState, rebuildsOnRollback: true) else {
+            await handleBootstrapFailure(
+                AppError.invalidResponse, stage: .preflight,
+                operation: operation, modeGeneration: modeGeneration
+            )
+            return
+        }
+        applyCoordinatorPublication(accountSessionCoordinator.finishBootstrapResolution())
+        errorMessage = nil
+        await sync(force: true)
+    }
+
     private func loadBootstrapPreflight(
         operation: CentralizedAccountSessionCoordinator.Operation,
         modeGeneration: Int
@@ -4486,6 +5538,7 @@ final class AppModel {
         let sampledResponse = try await accountSessionCoordinator.sendBootstrapPreflight(
             state: timerState
         )
+        supportsOpenEndedSync = sampledResponse.supportsOpenEnded
         guard accountSessionCoordinator.ownsCentralizedReplication(
             operation,
             modeGeneration: modeGeneration,
@@ -4535,6 +5588,7 @@ final class AppModel {
             || !timerState.pendingSelectedTaskOperations.isEmpty
             || timerState.canonicalTimer != nil
             || !timerState.history.isEmpty
+            || timerState.sealedMonthIDs?.isEmpty == false
             || !timerState.tasks.isEmpty
             || timerState.settings.durationsMs != .defaults
             || autoStartBreaks
@@ -4542,7 +5596,8 @@ final class AppModel {
 
     private func submitBootstrapResolution(
         strategy: BootstrapResolutionStrategy,
-        snapshot: BootstrapResponse
+        snapshot: BootstrapResponse,
+        stagesUncoveredContent: Bool = false
     ) async {
         guard replicationMode == .centralized,
               timerState.pendingBootstrapResolution == nil else { return }
@@ -4551,21 +5606,30 @@ final class AppModel {
             reportInvalidPendingOperations()
             return
         }
+        var staged = timerState
         let request: BootstrapResolveRequest
         do {
+            if stagesUncoveredContent {
+                let occurredAt = try trustedOccurrenceDate(localDate: effectivePhysicalNow() ?? now())
+                try staged.stageUncoveredContent(
+                    for: strategy, accountTasks: snapshot.tasks, at: occurredAt
+                )
+            }
             request = try accountSessionCoordinator.makeBootstrapResolutionRequest(
                 strategy: strategy,
                 snapshot: snapshot,
-                state: timerState
+                state: staged
             )
-            try accountSessionCoordinator.validateBootstrapRequest(request, state: timerState)
+            try accountSessionCoordinator.validateBootstrapRequest(request, state: staged)
         } catch {
             await handleBootstrapFailure(error, stage: .submission(strategy),
                 operation: accountSessionCoordinator.operation(generation: sessionGeneration),
                 modeGeneration: roomReplicationController.modeGeneration)
             return
         }
-        var retired = accountSessionCoordinator.retiredStateForBootstrapRequest(request, state: timerState)
+        var retired = accountSessionCoordinator.retiredStateForBootstrapRequest(
+            request, state: timerState.adoptingClock(of: staged)
+        )
         retired.pendingBootstrapResolution = request
         let previous = timerState
         timerState = retired
@@ -4614,7 +5678,12 @@ final class AppModel {
         operation: CentralizedAccountSessionCoordinator.Operation,
         modeGeneration: Int
     ) async throws {
-        let sampledResponse = try await accountSessionCoordinator.sendBootstrapResolution(request, state: timerState)
+        let sampledResponse = try await accountSessionCoordinator.sendBootstrapResolution(
+            request,
+            state: timerState,
+            omitOpenEnded: supportsOpenEndedSync == false
+        )
+        supportsOpenEndedSync = sampledResponse.supportsOpenEnded
         let receivedAt = effectivePhysicalNow() ?? now()
         guard accountSessionCoordinator.ownsCentralizedReplication(
             operation,
@@ -4631,21 +5700,40 @@ final class AppModel {
         )
         let localPlan = taskBoardPlan
         let localOrder = taskBoardOrder
+        let localDayPlan = dayPlanState
         try installBootstrapResolution(transition.state, clockSample: sampledResponse)
         if request.strategy != .keepRemote {
-            taskBoardPlan = localPlan
-            taskBoardPlan.incarnation = nil
-            taskBoardPlan.acceptedAtMs = [:]
-            taskBoardOrder = localOrder
-            for id in localPlan.done where localPlan.pending[id] == nil {
-                taskBoardPlan.setDone(true, id: id, at: 0)
-            }
-            pruneTaskBoardPreferences()
-            saveTaskBoardPreferences()
+            restoreLocalPlansAfterBootstrap(
+                taskBoardPlan: localPlan,
+                taskBoardOrder: localOrder,
+                dayPlanState: localDayPlan
+            )
         }
         reconcileAlarm(from: previousTimer, to: activeTimer, at: effectivePhysicalNow() ?? receivedAt)
         watchSync.push()
         await sync(force: true)
+    }
+
+    private func restoreLocalPlansAfterBootstrap(
+        taskBoardPlan localPlan: TaskBoardPlan,
+        taskBoardOrder localOrder: [UUID],
+        dayPlanState localDayPlan: DayPlanState
+    ) {
+        taskBoardPlan = localPlan
+        taskBoardPlan.incarnation = nil
+        taskBoardPlan.acceptedAtMs = [:]
+        taskBoardOrder = localOrder
+        for id in localPlan.done where localPlan.pending[id] == nil {
+            taskBoardPlan.setDone(true, id: id, at: 0)
+        }
+        pruneTaskBoardPreferences()
+        saveTaskBoardPreferences()
+        var restoredDayPlan = localDayPlan
+        restoredDayPlan.restoreAfterBootstrap(
+            liveTaskIDs: Set(tasks.map { $0.id.uuidString.lowercased() })
+        )
+        dayPlanState = restoredDayPlan
+        saveDayPlanState()
     }
 
     private func handleBootstrapFailure(
@@ -4761,10 +5849,19 @@ final class AppModel {
             preservesBootstrapResolution: preservesBootstrapResolution,
             pendingStrategy: timerState.pendingBootstrapResolution?.strategy
         ) else { return }
+        // The server deletes a revoked session's registration, so the next
+        // sign-in has to register again even for the same account.
+        backgroundSyncCoordinator.clearRegistrationState()
         applyAccountReset(transition)
-        errorMessage = [AppError.unauthorized.localizedDescription, deletionRefusal]
-            .compactMap { $0 }
-            .joined(separator: " ")
+        signInExpired = true
+        clearForegroundSyncGate()
+        let showsExpiredBanner = syncAttention == .signInExpired
+        let messages = [
+            showsExpiredBanner ? nil : AppError.unauthorized.localizedDescription,
+            deletionRefusal
+        ].compactMap { $0 }
+        errorMessage = messages.isEmpty ? nil : messages.joined(separator: " ")
+        if sceneIsActive { reconcileTimerCompletion() }
         _ = await accountSessionCoordinator.clearTokens()
     }
 
@@ -4831,6 +5928,7 @@ final class AppModel {
         _ publication: CentralizedAccountSessionCoordinator.PublicationSnapshot
     ) {
         if sessionState != publication.sessionState { sessionState = publication.sessionState }
+        if signInExpired, case .signedIn = publication.sessionState { signInExpired = false }
         if isSyncing != publication.isSyncing { isSyncing = publication.isSyncing }
         if isOffline != publication.isOffline { isOffline = publication.isOffline }
         if historyResolutionState != publication.historyResolutionState {
@@ -4857,7 +5955,7 @@ final class AppModel {
         for effect in effects {
             switch effect {
             case .resetCentralizedLifecycle:
-                deferredTimerControl = nil
+                discardDeferredTimerControl()
                 roomReplicationController.resetCentralizedLifecycle()
             case .signOutIdentity:
                 accountSessionCoordinator.signOutIdentity()
@@ -4879,9 +5977,8 @@ final class AppModel {
                 reportInvalidPendingOperations()
             case .presentError(let message):
                 errorMessage = message
-            case .presentPersistenceFailure(let message, let quarantined):
+            case .presentPersistenceFailure(let message):
                 conflictMessage = message
-                if quarantined { irohStatus = .conflict }
             }
         }
     }
@@ -4893,6 +5990,7 @@ final class AppModel {
         timerState = state
         if let message { errorMessage = message }
         rebuildOptimisticState()
+        mergeIrohRoomTaskPlans()
         reconcileAlarm(from: previous, to: activeTimer, at: effectivePhysicalNow() ?? now())
     }
 
@@ -4913,22 +6011,12 @@ final class AppModel {
         }
     }
 
-    func reportCentralizedBreakFailure(_ error: Error) {
+    func reportAutomaticBreakFailure(_ error: Error) {
         if error as? AppError == .invalidLocalClock {
             reportInvalidLocalClock()
         } else {
-            Self.logger.error("centralized break failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
-            SentryCapture.captureOnce(key: "timer-finish-centralized-break", error: error, operation: .timer)
-            errorMessage = UserFacingFailure.sentence(for: error, during: .changeTimer)
-        }
-    }
-
-    func reportIrohBreakFailure(_ error: Error) {
-        if error as? AppError == .invalidLocalClock {
-            reportInvalidLocalClock()
-        } else {
-            Self.logger.error("iroh break failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
-            SentryCapture.captureOnce(key: "timer-finish-iroh-break", error: error, operation: .timer)
+            Self.logger.error("automatic break failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
+            SentryCapture.captureOnce(key: "timer-finish-automatic-break", error: error, operation: .timer)
             errorMessage = UserFacingFailure.sentence(for: error, during: .changeTimer)
         }
     }

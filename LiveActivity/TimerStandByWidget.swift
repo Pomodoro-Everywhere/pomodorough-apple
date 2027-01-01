@@ -22,13 +22,21 @@ struct TimerWidgetProvider: TimelineProvider {
         var entries = [TimerWidgetEntry(date: now, snapshot: current.snapshot)]
         // Precompute one entry per minute so the dial ring stays fresh without
         // burning timeline-reload budget; digits tick live via Text(timerInterval:).
-        if let timer = current.snapshot.timer, !timer.isPaused, timer.endsAt > now {
-            var tick = now.addingTimeInterval(60)
-            while tick < timer.endsAt, entries.count < 90 {
-                entries.append(TimerWidgetEntry(date: tick, snapshot: current.snapshot))
-                tick = tick.addingTimeInterval(60)
+        if let timer = current.snapshot.timer, !timer.isPaused {
+            let isOpenEnded = timer.openEnded == true && timer.phase == "focus"
+            let finalEnd = isOpenEnded ? timer.startedAt.addingTimeInterval(14_400) : timer.endsAt
+            if finalEnd > now {
+                var tick = now.addingTimeInterval(60)
+                while tick < finalEnd, entries.count < 88 {
+                    entries.append(TimerWidgetEntry(date: tick, snapshot: current.snapshot))
+                    tick = tick.addingTimeInterval(60)
+                }
+                if isOpenEnded, timer.endsAt > now, timer.endsAt < finalEnd {
+                    entries.append(TimerWidgetEntry(date: timer.endsAt, snapshot: current.snapshot))
+                }
+                entries.append(TimerWidgetEntry(date: finalEnd, snapshot: current.snapshot))
+                entries.sort { $0.date < $1.date }
             }
-            entries.append(TimerWidgetEntry(date: timer.endsAt, snapshot: current.snapshot))
         }
         completion(Timeline(entries: entries, policy: .atEnd))
     }
@@ -59,48 +67,113 @@ private struct WidgetTimerDisplay {
     let taskTitle: String?
     /// Live countdown range while running; nil when paused/complete/idle.
     let countdownInterval: ClosedRange<Date>?
+    let overtimeInterval: ClosedRange<Date>?
     /// Seconds left in the phase. The dial fills with elapsed time,
     /// starting empty, while the digits count down to zero.
     let remaining: TimeInterval
+    let overtime: TimeInterval
     let duration: TimeInterval
     /// Elapsed fraction (0 = just started, 1 = done).
     let progress: Double
     let paused: Bool
     let complete: Bool
     let hasTimer: Bool
+    let isFlowOvertime: Bool
 
     init(timer: TimerActivityAttributes.ContentState?, at date: Date) {
         hasTimer = timer != nil
         phase = timer?.phase
         taskTitle = timer?.taskTitle
         paused = timer?.isPaused ?? false
-        complete = timer.map { !$0.isPaused && $0.endsAt <= date } ?? false
-        if let timer {
-            duration = max(0, timer.endsAt.timeIntervalSince(timer.startedAt))
-            if timer.isPaused {
-                remaining = max(0, min(duration, timer.remaining))
-            } else if timer.endsAt <= date {
-                remaining = 0
-            } else {
-                remaining = max(0, min(duration, timer.endsAt.timeIntervalSince(date)))
-            }
-            progress = duration > 0 ? 1 - remaining / duration : 0
-            countdownInterval = TimerWidgetAccessibility.countdownInterval(
+        let isOpenEnded = timer?.openEnded == true && timer?.phase == "focus"
+        complete = timer.map { item in
+            guard !item.isPaused else { return false }
+            return isOpenEnded ? item.startedAt.addingTimeInterval(14_400) <= date : item.endsAt <= date
+        } ?? false
+        guard let timer else {
+            duration = 0
+            remaining = 0
+            overtime = 0
+            progress = 0
+            isFlowOvertime = false
+            countdownInterval = nil
+            overtimeInterval = nil
+            return
+        }
+        duration = max(0, timer.endsAt.timeIntervalSince(timer.startedAt))
+        let metrics = Self.timingMetrics(
+            for: timer,
+            at: date,
+            duration: duration,
+            isOpenEnded: isOpenEnded,
+            complete: complete
+        )
+        remaining = metrics.remaining
+        overtime = metrics.overtime
+        progress = metrics.progress
+        isFlowOvertime = metrics.isFlowOvertime
+        countdownInterval = metrics.countdownInterval
+        overtimeInterval = metrics.overtimeInterval
+    }
+
+    private struct TimingMetrics {
+        let remaining: TimeInterval
+        let overtime: TimeInterval
+        let progress: Double
+        let isFlowOvertime: Bool
+        let countdownInterval: ClosedRange<Date>?
+        let overtimeInterval: ClosedRange<Date>?
+    }
+
+    private static func timingMetrics(
+        for timer: TimerActivityAttributes.ContentState,
+        at date: Date,
+        duration: TimeInterval,
+        isOpenEnded: Bool,
+        complete: Bool
+    ) -> TimingMetrics {
+        let inOvertime = isOpenEnded && !complete && (timer.isPaused ? timer.isPausedInFlowOvertime : date >= timer.endsAt)
+        if inOvertime {
+            let flowLimit = timer.flowLimit
+            let elapsed = timer.isPaused
+                ? (timer.pausedElapsed ?? duration)
+                : min(TimerActivityAttributes.ContentState.maxOpenEndedDuration, max(duration, date.timeIntervalSince(timer.startedAt)))
+            let extra = max(0, elapsed - duration)
+            let lap = duration > 0 ? (extra / duration).truncatingRemainder(dividingBy: 1) : 0
+            return TimingMetrics(
+                remaining: 0,
+                overtime: extra,
+                progress: extra > 0 && lap == 0 ? 1 : lap,
+                isFlowOvertime: true,
+                countdownInterval: nil,
+                overtimeInterval: timer.isPaused ? nil : timer.endsAt...flowLimit
+            )
+        }
+        let remaining: TimeInterval = if timer.isPaused {
+            max(0, min(duration, timer.remaining))
+        } else if timer.endsAt <= date {
+            0
+        } else {
+            max(0, min(duration, timer.endsAt.timeIntervalSince(date)))
+        }
+        return TimingMetrics(
+            remaining: remaining,
+            overtime: 0,
+            progress: duration > 0 ? 1 - remaining / duration : 0,
+            isFlowOvertime: false,
+            countdownInterval: TimerWidgetAccessibility.countdownInterval(
                 startedAt: timer.startedAt,
                 endsAt: timer.endsAt,
                 isPaused: timer.isPaused,
                 isComplete: complete
-            )
-        } else {
-            duration = 0
-            remaining = 0
-            progress = 0
-            countdownInterval = nil
-        }
+            ),
+            overtimeInterval: nil
+        )
     }
 
     var title: LocalizedStringKey {
-        switch phase {
+        if isFlowOvertime { return "Flow" }
+        return switch phase {
         case "short_break": "Short break"
         case "long_break": "Long break"
         case "focus": "Focus"
@@ -109,13 +182,8 @@ private struct WidgetTimerDisplay {
         }
     }
 
-    var tint: Color {
-        switch phase {
-        case "short_break": Color(red: 168 / 255, green: 217 / 255, blue: 203 / 255)
-        case "long_break": Color(red: 245 / 255, green: 208 / 255, blue: 91 / 255)
-        default: Color(red: 255 / 255, green: 96 / 255, blue: 79 / 255)
-        }
-    }
+    var theme: DialTheme { isFlowOvertime ? DialSpec.dusk : DialTheme.widget(phase: phase) }
+    var tint: Color { theme.ring.color }
 
     var buttonTitle: LocalizedStringKey {
         if !hasTimer || complete { "Start" }
@@ -154,7 +222,8 @@ struct TimerStandByWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: TimerWidgetSnapshot.kind, provider: TimerWidgetProvider()) { entry in
             TimerWidgetView(entry: entry)
-                .containerBackground(for: .widget) { Color(red: 0.06, green: 0.08, blue: 0.11) }
+                .fontDesign(.rounded)
+                .containerBackground(for: .widget) { DialSpec.brandTrack.color }
                 .widgetURL(WidgetURLs.open)
         }
         .configurationDisplayName("Pomodorough Timer")
@@ -217,9 +286,9 @@ private struct TimerWidgetView: View {
                 Button(intent: primary) {
                     Image(systemName: display.buttonSymbol)
                         .font(.system(size: diameter * 0.11, weight: .bold))
-                        .foregroundStyle(Color.black)
+                        .foregroundStyle(PrimaryActionStyle.label)
                         .frame(width: diameter * 0.26, height: diameter * 0.26)
-                        .background(display.tint, in: Circle())
+                        .background(PrimaryActionStyle.fill, in: Circle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(display.accessibility.actionLabel)
@@ -241,9 +310,9 @@ private struct TimerWidgetView: View {
                 Button(intent: primary) {
                     Image(systemName: display.buttonSymbol)
                         .font(.system(size: height * 0.13, weight: .bold))
-                        .foregroundStyle(Color.black)
+                        .foregroundStyle(PrimaryActionStyle.label)
                         .frame(width: height * 0.3, height: height * 0.3)
-                        .background(display.tint, in: Circle())
+                        .background(PrimaryActionStyle.fill, in: Circle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(display.accessibility.actionLabel)
@@ -329,9 +398,11 @@ private struct TimerDialView: View {
             let diameter = min(geometry.size.width, geometry.size.height)
             ZStack {
                 Circle()
-                    .stroke(.white.opacity(0.12), lineWidth: max(4, diameter * 0.07))
-                WidgetTickMarks(count: max(1, Int((display.duration / 60).rounded())))
-                    .stroke(.white.opacity(0.3), lineWidth: max(1, diameter * 0.008))
+                    .stroke(display.theme.ringTrack.color, lineWidth: max(4, diameter * 0.07))
+                // The widget has no sky, so every tick sits on dark ground.
+                TickMarks(count: max(1, Int((display.duration / 60).rounded())))
+                    .stroke(display.theme.tickOnLand.color, lineWidth: max(1, diameter * DialSpec.ticksWidth / 100))
+                    .opacity(DialSpec.ticksOpacity)
                 Circle()
                     .trim(from: 0, to: display.progress)
                     .stroke(display.tint, style: StrokeStyle(lineWidth: max(4, diameter * 0.07), lineCap: .round))
@@ -342,7 +413,7 @@ private struct TimerDialView: View {
                         .monospacedDigit()
                         .lineLimit(1)
                         .minimumScaleFactor(0.5)
-                        .foregroundStyle(Color(red: 0.97, green: 0.82, blue: 0.34))
+                        .foregroundStyle(DialSpec.brandTicket.color)
                     Text(display.title)
                         .font(.system(size: max(8, diameter * 0.085), weight: .semibold))
                         .foregroundStyle(display.tint)
@@ -362,28 +433,6 @@ private struct TimerDialView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .widgetDialAccessibility(display)
-    }
-}
-
-/// Minute notches inside the widget ring, mirroring the app dial's
-/// TickMarks. All lengths derive from the rect; every fifth notch runs
-/// longer. The widget extension cannot see app-target views, hence the copy.
-private struct WidgetTickMarks: Shape {
-    var count: Int
-
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        let diameter = min(rect.width, rect.height)
-        let center = CGPoint(x: rect.midX, y: rect.midY)
-        let outer = diameter * 0.44
-        let total = max(1, count)
-        for index in 0..<total {
-            let angle = Double(index) * .pi * 2 / Double(total) - .pi / 2
-            let inner = outer - (index.isMultiple(of: 5) ? diameter * 0.07 : diameter * 0.035)
-            path.move(to: CGPoint(x: center.x + cos(angle) * inner, y: center.y + sin(angle) * inner))
-            path.addLine(to: CGPoint(x: center.x + cos(angle) * outer, y: center.y + sin(angle) * outer))
-        }
-        return path
     }
 }
 
@@ -446,7 +495,7 @@ private struct WidgetTopStartProgress: Shape {
 }
 
 /// Minute notches around a rounded-rectangle perimeter, mirroring the
-/// circular WidgetTickMarks. Every fifth notch runs longer.
+/// circular TickMarks. Every fifth notch runs longer.
 private struct WidgetRoundedRectTicks: Shape {
     var cornerRadius: CGFloat
     var count: Int
@@ -479,12 +528,13 @@ private struct WidgetCompactDial: View {
             let radius = min(height * 0.3, geometry.size.width / 2, height / 2)
             ZStack {
                 RoundedRectangle(cornerRadius: radius)
-                    .stroke(.white.opacity(0.12), lineWidth: line)
+                    .stroke(display.theme.ringTrack.color, lineWidth: line)
                 WidgetRoundedRectTicks(
                     cornerRadius: radius,
                     count: max(1, Int((display.duration / 60).rounded()))
                 )
-                .stroke(.white.opacity(0.3), lineWidth: max(1, line * 0.18))
+                .stroke(display.theme.tickOnLand.color, lineWidth: max(1, line * 0.18))
+                .opacity(DialSpec.ticksOpacity)
                 WidgetTopStartProgress(cornerRadius: radius, fraction: display.progress)
                     .stroke(display.tint, style: StrokeStyle(lineWidth: line, lineCap: .round))
                 VStack(spacing: max(1, height * 0.03)) {
@@ -493,7 +543,7 @@ private struct WidgetCompactDial: View {
                         .monospacedDigit()
                         .lineLimit(1)
                         .minimumScaleFactor(0.5)
-                        .foregroundStyle(Color(red: 0.97, green: 0.82, blue: 0.34))
+                        .foregroundStyle(DialSpec.brandTicket.color)
                     Text(display.title)
                         .font(.system(size: max(8, height * 0.13), weight: .semibold))
                         .foregroundStyle(display.tint)
@@ -520,7 +570,16 @@ private struct WidgetCountdown: View {
 
     var body: some View {
         Group {
-            if let interval = display.countdownInterval {
+            if let overtimeInterval = display.overtimeInterval {
+                HStack(spacing: 0) {
+                    Text(verbatim: "+")
+                    Text(timerInterval: overtimeInterval, countsDown: false)
+                }
+            } else if display.isFlowOvertime {
+                let seconds = max(0, Int(floor(display.overtime)))
+                let formatted = "+" + Duration.seconds(seconds).formatted(.time(pattern: seconds >= 3600 ? .hourMinuteSecond : .minuteSecond))
+                Text(verbatim: formatted)
+            } else if let interval = display.countdownInterval {
                 Text(timerInterval: interval)
             } else if !display.hasTimer {
                 Text("Ready")
@@ -561,9 +620,9 @@ private struct WidgetToggleButton: View {
         Button(intent: primary) {
             Label(display.buttonTitle, systemImage: display.buttonSymbol)
                 .font(.headline)
-                .foregroundStyle(Color.black)
+                .foregroundStyle(PrimaryActionStyle.label)
                 .frame(maxWidth: .infinity, minHeight: 44)
-                .background(display.tint, in: Capsule())
+                .background(PrimaryActionStyle.fill, in: Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(display.accessibility.actionLabel)
@@ -633,4 +692,15 @@ private func widgetPreviewEntry(
     TimerStandByWidget()
 } timeline: {
     widgetPreviewEntry()
+}
+
+extension DialTheme {
+    /// The dial theme of a widget or Live Activity phase name.
+    static func widget(phase: String?) -> DialTheme {
+        switch phase {
+        case "short_break": DialSpec.shortBreak
+        case "long_break": DialSpec.longBreak
+        default: DialSpec.focus
+        }
+    }
 }

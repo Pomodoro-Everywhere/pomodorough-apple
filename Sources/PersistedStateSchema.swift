@@ -37,6 +37,8 @@ struct PersistedTimerState: Codable, Equatable, Sendable {
     var hasExplicitPhaseSelection: Bool
     var canonicalTimer: CanonicalTimer?
     var history: [HistoryItem]
+    /// The sealed months whose rows `history` leaves out. Files of older versions hold every row.
+    var sealedMonthIDs: [String]? = nil
     var tasks: [FocusTask]
     var knownTasks: [FocusTask]
     var selectedTaskID: UUID?
@@ -56,6 +58,15 @@ struct PersistedTimerState: Codable, Equatable, Sendable {
     var canonicalDurationsMs: DurationValues?
     var syncBatchCursor: String
     var outgoingSyncClaim: SyncRequest?
+    var eventLogState: PersistedEventLogState? = nil
+    var installIdentitySeeded: Bool? = nil
+    var deferredTimerControl: AppModel.TimerTap?
+
+    var withoutDeferredTimerControl: Self {
+        var copy = self
+        copy.deferredTimerControl = nil
+        return copy
+    }
     var settings: TimerSettings
     var cachedUser: User?
     var pendingAccountSwitchUser: User?
@@ -95,12 +106,12 @@ struct PersistedTimerState: Codable, Equatable, Sendable {
         case selectedPhaseGeneration, hasExplicitPhaseSelection, canonicalTimer, history
         case tasks, knownTasks, selectedTaskID, legacyTaskAssignments, hasCorruptPendingOperations
         case canonicalSelectedTask
-        case projectionCheckpoint
+        case projectionCheckpoint, sealedMonthIDs
         case neverSentCommandIDs, neverSentTaskOperationIDs, neverSentDurationOperationIDs
         case neverSentAutoStartOperationIDs, neverSentSelectedTaskOperationIDs
         case canonicalHeadWallMs, canonicalHeadCounter
         case canonicalDurationsMs
-        case syncBatchCursor, outgoingSyncClaim
+        case syncBatchCursor, outgoingSyncClaim, eventLogState, installIdentitySeeded, deferredTimerControl
         case irohLegacyTaskMigration
         case settings, cachedUser, pendingAccountSwitchUser
         case bootstrapUser, pendingBootstrapResolution
@@ -221,6 +232,9 @@ struct PersistedTimerState: Codable, Equatable, Sendable {
         // R55-AP14: a corrupt or incompatible checkpoint never breaks state
         // load; drop it lossily so the full queue replays safely.
         projectionCheckpoint = try? values.decodeIfPresent(PersistedProjectionCheckpoint.self, forKey: .projectionCheckpoint)
+        eventLogState = try values.decodeIfPresent(PersistedEventLogState.self, forKey: .eventLogState)
+        installIdentitySeeded = try values.decodeIfPresent(Bool.self, forKey: .installIdentitySeeded)
+        sealedMonthIDs = try values.decodeIfPresent([String].self, forKey: .sealedMonthIDs)
         pruneLegacyUnresolvedCommandsToPending()
     }
 }
@@ -298,7 +312,9 @@ enum PersistedStateSchema {
         let room = try decodeRoom(from: values)
         let account = try decodeAccount(from: values)
         let delivery = try decodeDelivery(from: values, pending: pending)
-        return assemble(generator: generator, pending: pending, room: room, account: account, delivery: delivery)
+        var state = assemble(generator: generator, pending: pending, room: room, account: account, delivery: delivery)
+        state.deferredTimerControl = try values.decodeIfPresent(AppModel.TimerTap.self, forKey: .deferredTimerControl)
+        return state
     }
 
     // size-exception: decode assembly is atomic inventory of every durable field.
@@ -460,7 +476,7 @@ enum PersistedStateSchema {
         case neverSentAutoStartOperationIDs, neverSentSelectedTaskOperationIDs
         case canonicalHeadWallMs, canonicalHeadCounter
         case canonicalDurationsMs
-        case syncBatchCursor, outgoingSyncClaim
+        case syncBatchCursor, outgoingSyncClaim, eventLogState, installIdentitySeeded, deferredTimerControl
         case settings, cachedUser, pendingAccountSwitchUser
         case bootstrapUser, pendingBootstrapResolution
     }

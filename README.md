@@ -137,6 +137,18 @@ xcodebuild -project Pomodorough.xcodeproj \
   test
 ```
 
+Routine CI runs on the fleet Mac via `fleet-run` instead of automatic GitHub Actions runs (keep `.github/workflows/ci.yml` on `workflow_dispatch` as a manual fallback):
+
+```sh
+python3 scripts/fleet_ci.py --mode fast
+python3 scripts/fleet_ci.py --mode full
+```
+
+`fast` also runs the iOS UI tests when the branch changes the interface (views,
+other SwiftUI sources of the app, interface text, images or the UI tests
+themselves), and when it cannot read `main` to find out. `full` always runs
+them.
+
 ## Configuration
 
 Production API and Google OAuth values are defined in `project.yml`:

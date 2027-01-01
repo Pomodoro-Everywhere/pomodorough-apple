@@ -95,8 +95,8 @@ settings:
   base:
     SWIFT_VERSION: 6.0
     SWIFT_STRICT_CONCURRENCY: complete
-    MARKETING_VERSION: 0.63.2
-    CURRENT_PROJECT_VERSION: 81
+    MARKETING_VERSION: 0.65.0
+    CURRENT_PROJECT_VERSION: 83
     GOOGLE_CLIENT_ID: "614768274539-7pql3pdu31c8fctsp5ekdc3v2ej8isnr.apps.googleusercontent.com"
     GOOGLE_REVERSED_CLIENT_ID: "com.googleusercontent.apps.614768274539-7pql3pdu31c8fctsp5ekdc3v2ej8isnr"
 targetTemplates:
@@ -158,6 +158,11 @@ targets:
         NSAlarmKitUsageDescription: Pomodorough schedules alarms so completed focus sessions and breaks alert you even when the app is not open.
         NSSupportsLiveActivities: true
         NSLocalNetworkUsageDescription: Pomodorough uses your local network to connect directly to trusted Iroh room peers.
+        UIBackgroundModes:
+          - fetch
+          - remote-notification
+        BGTaskSchedulerPermittedIdentifiers:
+          - me.egigoka.pomodorough.sync-refresh
         CFBundleURLTypes:
           - CFBundleURLSchemes:
               - pomodorough
@@ -192,7 +197,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: me.egigoka.pomodorough
-        CODE_SIGN_ENTITLEMENTS: Supporting/TimerWidget.entitlements
+        CODE_SIGN_ENTITLEMENTS: Supporting/Pomodorough-iOS.entitlements
         PRODUCT_NAME: Pomodorough
         TARGETED_DEVICE_FAMILY: "1,2"
         DEVELOPMENT_TEAM: PTT6GCQ699
@@ -205,6 +210,9 @@ targets:
       - path: Shared
       - path: LiveActivity
       - path: Sources/TimerWidgetAccessibility.swift
+      - path: Sources/TickMarks.swift
+      - path: Sources/Views/DialSpec.swift
+      - path: Sources/Views/PrimaryActionStyle.swift
       - path: Resources/Localizable.xcstrings
         buildPhase: resources
     info:
@@ -288,8 +296,12 @@ targets:
         buildPhase: resources
       - path: Sources/WatchSyncPayload.swift
       - path: Sources/WatchCommandRefusal.swift
+      - path: Sources/WatchTaskSelection.swift
       - path: Sources/TimerPhase.swift
       - path: Sources/Views/DialSkyTransition.swift
+      - path: Sources/Views/DialSkyPalette.swift
+      - path: Sources/Views/DialSpec.swift
+      - path: Sources/Views/PrimaryActionStyle.swift
       - path: Resources/Localizable.xcstrings
         buildPhase: resources
     dependencies:

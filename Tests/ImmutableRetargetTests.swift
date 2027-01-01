@@ -45,14 +45,6 @@ struct ImmutableRetargetTests {
         #expect(throws: (any Error).self) {
             try JSONDecoder.api.decode(CoreTimerCommand.self, from: coreData)
         }
-        let recordJSON: [String: Any] = [
-            "domain": "timer", "deviceId": "device-a",
-            "operation": omitted
-        ]
-        let recordData = try JSONSerialization.data(withJSONObject: recordJSON)
-        #expect(throws: (any Error).self) {
-            try JSONDecoder.api.decode(IrohOperationRecord.self, from: recordData)
-        }
     }
 
     @Test func retargetPreservesLifecycleAndElapsed() throws {
@@ -188,20 +180,13 @@ struct ImmutableRetargetTests {
         #expect(proven.safeProjectionCommands().count == 2)
     }
 
-    @Test func irohRetargetRecordRoundTripsExactly() throws {
-        let date = Date(timeIntervalSince1970: 1_774_166_400)
+    @Test func retargetToNoTaskWritesNull() throws {
         let command = TimerCommand(
             id: "command-iroh-retarget", deviceSequence: 2, timerId: "timer-iroh",
             taskId: nil, type: .retarget, phase: .focus, plannedDurationMs: 60_000,
-            occurredAt: date, hlcWallMs: 1_774_166_400_000, hlcCounter: 1, observedElapsedMs: 5_000
+            occurredAt: Date(timeIntervalSince1970: 1_774_166_400), hlcWallMs: 1_774_166_400_000,
+            hlcCounter: 1, observedElapsedMs: 5_000
         )
-        let record = IrohOperationRecord(domain: .timer, deviceId: "device-iroh", payload: .timer(command))
-        #expect(record.isValid)
-        let digest = try record.digest()
-        let bytes = try record.canonicalBytes()
-        let decoded = try JSONDecoder.api.decode(IrohOperationRecord.self, from: bytes)
-        #expect(decoded == record)
-        #expect(try decoded.digest() == digest)
         let json = try JSONSerialization.jsonObject(with: JSONEncoder.api.encode(command)) as? [String: Any]
         #expect((json?["taskId"] as? NSNull) != nil)
     }

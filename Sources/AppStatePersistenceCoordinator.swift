@@ -270,7 +270,7 @@ final class AppStatePersistenceCoordinator {
     enum PersistenceTransition: Equatable, Sendable {
         case stored(PersistedTimerState, bytes: Data?)
         case recoveryRequired(PersistedTimerState, message: String)
-        case captureFailed(durable: PersistedTimerState?, message: String, quarantined: Bool)
+        case captureFailed(durable: PersistedTimerState?, message: String)
         case failed
 
         var succeeded: Bool {
@@ -291,13 +291,77 @@ final class AppStatePersistenceCoordinator {
         let succeeded: Bool
         let rebuildsProjection: Bool
         let conflictMessage: String?
-        let marksIrohConflict: Bool
     }
 
     private let defaults: UserDefaults
     private let durableLocalStore: AtomicDurableFileStore?
     private(set) var snapshotLoadFailure: SnapshotLoadFailure?
     private var snapshotRecoveryState: PersistedTimerState?
+
+    private var discardedTapStore: AtomicDurableFileStore? {
+        durableLocalStore.map {
+            AtomicDurableFileStore(fileURL: $0.fileURL.appendingPathExtension("discarded-tap"))
+        }
+    }
+
+    private var replayPermit: AtomicDurableFileStore? {
+        durableLocalStore.map {
+            AtomicDurableFileStore(fileURL: $0.fileURL.appendingPathExtension("tap-permit"))
+        }
+    }
+
+    func permitReplay(_ id: UUID, replacing previous: UUID?) -> Bool {
+        do {
+            // Until the workspace rename succeeds, the previous tap still owns the snapshot.
+            try replayPermit?.write(JSONEncoder().encode([id, previous].compactMap { $0 }))
+            return true
+        } catch {
+            Self.logger.error("Replay permit failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
+            SentryCapture.capture(error)
+            return false
+        }
+    }
+
+    func recordDiscardedTap(_ id: UUID) {
+        defaults.set(id.uuidString, forKey: "discardedDeferredTimerTap")
+        do {
+            // Unlink requires no replacement file when storage is exhausted.
+            try replayPermit?.remove()
+        } catch {
+            Self.logger.error("Permit removal failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
+            SentryCapture.capture(error)
+        }
+        do {
+            try discardedTapStore?.write(Data(id.uuidString.utf8))
+        } catch {
+            Self.logger.error("Discard marker write failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
+            SentryCapture.capture(error)
+        }
+    }
+
+    private func isDiscardedTap(_ tap: AppModel.TimerTap) -> Bool {
+        guard let id = tap.id else { return true }
+        do {
+            return try isDiscardedTap(id, requiresPermit: tap.requiresPermit == true)
+        } catch {
+            Self.logger.error("Replay metadata unreadable: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
+            SentryCapture.capture(error)
+            return true
+        }
+    }
+
+    private func isDiscardedTap(_ id: UUID, requiresPermit: Bool) throws -> Bool {
+        if requiresPermit, let replayPermit {
+            guard let bytes = try replayPermit.read(),
+                  try JSONDecoder().decode([UUID].self, from: bytes).contains(id) else { return true }
+        }
+        if defaults.string(forKey: "discardedDeferredTimerTap") == id.uuidString { return true }
+        guard let bytes = try discardedTapStore?.read() else { return false }
+        guard let marker = UUID(uuidString: String(decoding: bytes, as: UTF8.self)) else {
+            throw SnapshotLoadFailure.corrupt
+        }
+        return marker == id
+    }
 
     init(defaults: UserDefaults, durableLocalStore: AtomicDurableFileStore? = nil) {
         self.defaults = defaults
@@ -312,8 +376,10 @@ final class AppStatePersistenceCoordinator {
     ) -> LoadTransition {
         let loader = PersistedStateLoader(defaults: defaults)
         let loaded: PersistedStateLoad
+        let discarded: Bool
         do {
             loaded = try loadSnapshot(using: loader)
+            discarded = loaded.localState.deferredTimerControl.map(isDiscardedTap) ?? false
             snapshotLoadFailure = nil
             snapshotRecoveryState = nil
         } catch {
@@ -330,16 +396,14 @@ final class AppStatePersistenceCoordinator {
             )
         }
         let roomBootstrap = RoomReplicationController.bootstrapRoomState(
-            mode: replicationMode,
-            localState: loaded.localState,
+            mode: replicationMode, localState: discarded ? loaded.localState.withoutDeferredTimerControl : loaded.localState,
             roomStore: roomStore
         )
         let migrated = loader.migrating(
             roomBootstrap.state,
             from: loaded,
             replicationMode: roomBootstrap.mode,
-            wallDate: wallDate,
-            uptime: uptime,
+            wallDate: wallDate, uptime: uptime,
             roomStore: roomStore
         )
         return LoadTransition(
@@ -428,11 +492,10 @@ final class AppStatePersistenceCoordinator {
             switch capture {
             case .captured(let captured):
                 return .stored(captured, bytes: nil)
-            case .captureFailed(let durable, let message, let quarantined):
+            case .captureFailed(let durable, let message):
                 return .captureFailed(
                     durable: durable,
-                    message: message,
-                    quarantined: quarantined
+                    message: message
                 )
             default:
                 return .failed
@@ -466,6 +529,7 @@ final class AppStatePersistenceCoordinator {
         _ failure: AtomicDurableFileStore.ReplacementFailure,
         proposed: PersistedTimerState
     ) -> PersistenceTransition {
+        if let id = proposed.deferredTimerControl?.id { recordDiscardedTap(id) }
         snapshotRecoveryState = proposed
         Self.logger.error("persistLocal replacement failed: \(DiagnosticPrivacy.publicSummary(failure), privacy: .public)")
         SentryCapture.capture(failure)
@@ -526,24 +590,23 @@ extension AppStatePersistenceCoordinator {
         case .stored(let stored, _):
             return ApplicationTransition(
                 state: stored, succeeded: true, rebuildsProjection: false,
-                conflictMessage: nil, marksIrohConflict: false
+                conflictMessage: nil
             )
-        case .captureFailed(let durable, let message, let quarantined):
+        case .captureFailed(let durable, let message):
             return ApplicationTransition(
                 state: durable ?? current, succeeded: false,
                 rebuildsProjection: rebuildsOnFailure && durable != nil,
-                conflictMessage: message, marksIrohConflict: quarantined
+                conflictMessage: message
             )
         case .recoveryRequired(let observed, let message):
             return ApplicationTransition(
                 state: observed, succeeded: false, rebuildsProjection: false,
-                conflictMessage: message, marksIrohConflict: false
+                conflictMessage: message
             )
         case .failed:
             return ApplicationTransition(
                 state: current, succeeded: false, rebuildsProjection: rebuildsOnFailure,
-                conflictMessage: String(localized: "Local change could not be saved. The previous state was restored."),
-                marksIrohConflict: false
+                conflictMessage: String(localized: "Local change could not be saved. The previous state was restored.")
             )
         }
     }

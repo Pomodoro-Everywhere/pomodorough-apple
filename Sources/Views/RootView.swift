@@ -19,7 +19,7 @@ struct RootView: View {
             }
         }
 #if os(macOS)
-        .frame(minWidth: 516, minHeight: 420)
+        .frame(minWidth: 516, minHeight: NSFont.systemFontSize * 20)
 #else
         // No minimum height: small phones in landscape (e.g. SE, 375pt)
         // must fit the tab/navigation hierarchy in actual available space.
@@ -39,6 +39,7 @@ struct RootView: View {
         }
 #endif
         .modifier(ErrorMessageAlert(model: model, host: .root))
+        .modifier(AccountSwitchPrompt(model: model))
         .sheet(isPresented: historyResolutionPresented) {
             HistoryResolutionView(model: model)
                 .interactiveDismissDisabled()

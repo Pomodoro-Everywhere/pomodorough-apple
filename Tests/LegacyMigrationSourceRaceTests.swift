@@ -99,7 +99,7 @@ struct LegacyMigrationSourceRaceTests {
         coordinator.removeLegacyTasks()
         #expect(fixture.source == fixture.replacement)
         #expect(store.activeRoomState?.irohLegacyTaskMigration?.source == fixture.original)
-        #expect(store.activeSnapshot?.operationCount == 4)
+        #expect(try store.openRoomEventCount() == 3)
     }
 }
 
@@ -199,8 +199,8 @@ private struct SourceRaceFixture {
             let secret = Data(0...31)
             _ = try store.createRoom(
                 roomID: IrohProtocolV1.roomID(for: secret), roomSecret: secret, name: nil, returnState: .fresh(),
-                genesis: IrohGenesis(canonicalTimer: nil, history: [], tasks: [], durationsMs: .defaults,
-                    autoStartBreaks: false, hlcWallMs: 0, hlcCounter: 0), now: TestFixtures.anchor
+                seed: RoomLogSeed(canonicalTimer: nil, history: [], tasks: [], durationsMs: .defaults,
+                    autoStartBreaks: false), now: TestFixtures.anchor
             )
         }
         return store
@@ -249,7 +249,7 @@ private struct SourceRaceFixture {
             #expect(saved.irohLegacyTaskMigration?.source == source)
             #expect(saved.pendingTaskOperations.isEmpty)
             #expect(saved.pendingSelectedTaskOperations.isEmpty)
-            #expect(store.activeSnapshot?.operationCount == 1 + (legacy.map { $0.tasks.count + 1 } ?? 0))
+            #expect(try store.openRoomEventCount() == legacy.map { $0.tasks.count + 1 } ?? 0)
         } else {
             saved = try JSONDecoder.api.decode(PersistedTimerState.self, from: Data(contentsOf: workspaceURL))
             #expect(saved.pendingTaskOperations == prepared.pendingTaskOperations)

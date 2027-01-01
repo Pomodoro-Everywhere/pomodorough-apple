@@ -9,29 +9,38 @@ import UIKit
 /// when the calendar day, the time zone or the system clock changes.
 struct TaskBoardDayRefresh: ViewModifier {
     @Binding var today: Date
+    var now: () -> Date = { Date.now }
 
     func body(content: Content) -> some View {
         content
             .task(id: today) {
-                let midnight = TasksScreen.nextMidnight(after: today)
-                let delay = midnight.timeIntervalSinceNow
+                let midnight = Self.nextMidnight(after: today)
+                let delay = midnight.timeIntervalSince(now())
                 guard delay > 0 else {
-                    today = Date.now
+                    today = now()
                     return
                 }
                 try? await Task.sleep(for: .seconds(delay))
                 guard !Task.isCancelled else { return }
-                today = Date.now
+                today = now()
             }
             .onReceive(Self.mainThreadPublisher(for: .NSCalendarDayChanged)) { _ in
-                today = Date.now
+                today = now()
             }
             .onReceive(Self.mainThreadPublisher(for: .NSSystemTimeZoneDidChange)) { _ in
-                today = Date.now
+                today = now()
             }
             .onReceive(Self.mainThreadPublisher(for: Self.clockChange)) { _ in
-                today = Date.now
+                today = now()
             }
+    }
+
+    static func nextMidnight(after date: Date, calendar: Calendar = .current) -> Date {
+        calendar.nextDate(
+            after: date,
+            matching: DateComponents(hour: 0, minute: 0),
+            matchingPolicy: .nextTime
+        ) ?? date.addingTimeInterval(24 * 60 * 60)
     }
 
     static func mainThreadPublisher(

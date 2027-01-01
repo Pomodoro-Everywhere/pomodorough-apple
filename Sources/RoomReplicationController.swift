@@ -38,6 +38,17 @@ final class RoomReplicationController {
     struct ServiceHandlers: Sendable {
         let status: IrohReplicationService.StatusHandler
         let projection: IrohReplicationService.ProjectionHandler
+        let ticketUpdated: IrohReplicationService.TicketHandler
+
+        init(
+            status: @escaping IrohReplicationService.StatusHandler,
+            projection: @escaping IrohReplicationService.ProjectionHandler,
+            ticketUpdated: @escaping IrohReplicationService.TicketHandler = { _, _ in }
+        ) {
+            self.status = status
+            self.projection = projection
+            self.ticketUpdated = ticketUpdated
+        }
     }
 
     struct Dependencies {
@@ -50,6 +61,13 @@ final class RoomReplicationController {
         let secureRandomBytes: @Sendable (Int) -> Data
         let encodeInvite: @Sendable (String, String?, String, Data) throws -> String
         let makeService: @MainActor @Sendable (ServiceHandlers) -> any RoomReplicationServing
+        var eventLogHeadEvents: (@Sendable () async throws -> AsyncThrowingStream<EventLogHeadHint, Error>)? = nil
+        var now: @Sendable () -> ContinuousClock.Instant = { .now }
+    }
+
+    private struct StreamCooldown {
+        let sessionGeneration: Int
+        let end: ContinuousClock.Instant
     }
 
     private let dependencies: Dependencies
@@ -63,8 +81,12 @@ final class RoomReplicationController {
     private var transitionLease = 0
     private var revisionLifecycle = RevisionStreamLifecycle()
     private var revisionHints = RevisionHintCoalescer()
+    private var eventLogFollowUpNeeded = false
     private var revisionStreamTask: Task<Void, Never>?
     private var revisionStreamTaskID: UUID?
+    // The server named a Retry-After for this session. It outlives the stream
+    // task, because a scene change cancels that task and starts a new one.
+    private var streamCooldown: StreamCooldown?
     private var isRevisionStreamConnected = false
     private var remotePollingTask: Task<Void, Never>?
     private var retryTask: Task<Void, Never>?
@@ -73,12 +95,32 @@ final class RoomReplicationController {
     private var sceneIsActive = false
     // R55-AP08: the room service keeps one sync observer for its lifetime.
     private var observesRoomSyncs = false
+    /// Relay tickets discovered while `createPreparedRoom` is still awaiting
+    /// commit, so the initial invite uses the relay-bearing ticket instead of
+    /// dropping the callback.
+    private var pendingDiscoveredTickets: [String: String] = [:]
     private lazy var service = dependencies.makeService(.init(
         status: { [weak self] status in self?.eventHandler(.statusChanged(status)) },
         projection: { [weak self] roomID, state in
             self?.eventHandler(.projectionReceived(.init(roomID: roomID, state: state)))
+        },
+        ticketUpdated: { [weak self] roomID, ticket in
+            self?.handleDiscoveredTicket(roomID: roomID, ticket: ticket)
         }
     ))
+
+    private func handleDiscoveredTicket(roomID: String, ticket: String) {
+        pendingDiscoveredTickets[roomID] = ticket
+        guard mode == .iroh,
+              let room = dependencies.roomStore.activeSnapshot,
+              room.roomID == roomID,
+              let secret = dependencies.roomStore.activeRoomSecret,
+              let invite = try? dependencies.encodeInvite(room.roomID, room.roomName, ticket, secret) else {
+            return
+        }
+        pendingDiscoveredTickets.removeValue(forKey: roomID)
+        eventHandler(.inviteRefreshed(roomID: roomID, invite: invite))
+    }
 
     init(
         mode: ReplicationMode,
@@ -144,8 +186,7 @@ final class RoomReplicationController {
     }
 
     // R50-AP03: backend-owner room-fenced Iroh success. Releases only
-    // on current-room start + sync with unchanged mode/room and no
-    // conflict. Failed or stale refreshes stay fail-closed (.none).
+    // on current-room start + sync with unchanged mode/room. Failed or stale refreshes stay fail-closed (.none).
     private func refreshIrohAfterForeground(
         environment: RoomReplicationEnvironment
     ) async -> RoomReplicationForegroundAction {
@@ -170,10 +211,7 @@ final class RoomReplicationController {
     private func fencedIrohRoomSync(
         _ syncOutcome: () async -> RoomSyncOutcome
     ) async -> RoomReplicationForegroundAction {
-        guard let snapshot = dependencies.roomStore.activeSnapshot,
-            snapshot.conflict == nil
-        else { return .none }
-        let roomID = snapshot.roomID
+        guard let roomID = dependencies.roomStore.activeSnapshot?.roomID else { return .none }
         let generation = modeGeneration
         let outcome = await syncOutcome()
         guard outcome.releasesForegroundGate else {
@@ -182,8 +220,7 @@ final class RoomReplicationController {
             return .none
         }
         guard mode == .iroh, modeGeneration == generation,
-            dependencies.roomStore.activeSnapshot?.roomID == roomID,
-            dependencies.roomStore.activeSnapshot?.conflict == nil
+            dependencies.roomStore.activeSnapshot?.roomID == roomID
         else { return .none }
         return .irohRefreshed(roomID: roomID, modeGeneration: generation)
     }
@@ -229,18 +266,17 @@ final class RoomReplicationController {
         return try await service.start(context)
     }
 
-    // Room-fenced like the foreground attempt: current mode, current room,
-    // no conflict. The gate owner decides whether a gate is still kept.
+    // Room-fenced like the foreground attempt: current mode, current room.
+    // The gate owner decides whether a gate is still kept.
     private func roomSyncFinished(roomID: String, outcome: RoomSyncOutcome) {
         guard outcome.releasesForegroundGate, mode == .iroh,
-            let snapshot = dependencies.roomStore.activeSnapshot,
-            snapshot.roomID == roomID, snapshot.conflict == nil
+            dependencies.roomStore.activeSnapshot?.roomID == roomID
         else { return }
         eventHandler(.roomSynchronized(roomID: roomID, modeGeneration: modeGeneration))
     }
 
     // R50-AP04: count-only diagnostics for the dark sync-false edge: the
-    // sync kept the gate (conflict, or no answer from the room service).
+    // sync kept the gate (no answer from the room service).
     // Fail-closed .none behavior unchanged; bounded by captureRecurring.
     private static func reportForegroundSyncFailure() {
         let diagnostic = IrohForegroundSyncDiagnostics()
@@ -309,6 +345,7 @@ final class RoomReplicationController {
             return .failed(String(localized: "Create or join an Iroh room before selecting Iroh mode."))
         }
         do {
+            try dependencies.roomStore.replaceActiveReturnState(with: state)
             return .captured(try dependencies.roomStore.activateExistingRoom(
                 roomID: roomID,
                 returnState: state
@@ -366,26 +403,27 @@ final class RoomReplicationController {
         let lease = transitionLease
         let secret = dependencies.secureRandomBytes(32)
         let roomID = try IrohProtocolV1.roomID(for: secret)
-        let ticket = try await startObservedService(context(
+        pendingDiscoveredTickets.removeValue(forKey: roomID)
+        defer { pendingDiscoveredTickets.removeValue(forKey: roomID) }
+        let initialTicket = try await startObservedService(context(
             roomID: roomID,
             secret: secret,
             environment: environment
         ))
         try requireTransitionLease(lease)
+        let ticket = pendingDiscoveredTickets.removeValue(forKey: roomID) ?? initialTicket
         // R54-AP07: the invite is validated before anything is committed. A
         // ticket the codec rejects must leave no stored room and keep the
         // controller centralized, so the caller's catch can resume sync.
         let invite = try dependencies.encodeInvite(roomID, name.isEmpty ? nil : name, ticket, secret)
         let workspace = dependencies.workspaceSnapshot()
-        let returnState = dependencies.roomStore.activeSnapshot?.conflict != nil
-            ? dependencies.roomStore.activeReturnState ?? workspace.state
-            : workspace.state
         let roomState = try dependencies.roomStore.createRoom(
             roomID: roomID,
             roomSecret: secret,
             name: name.isEmpty ? nil : name,
-            returnState: returnState,
-            genesis: workspace.genesis
+            returnState: workspaceToReturnTo(from: workspace.state),
+            continuing: workspace.state,
+            seed: workspace.seed
         )
         mode = .iroh
         cancelCentralizedStreams()
@@ -394,6 +432,15 @@ final class RoomReplicationController {
             invite: invite,
             status: .listening(endpointMark: String(ticket.suffix(6)))
         )
+    }
+
+    /// The workspace of an open room is not one to return to: that room holds
+    /// the one it was opened from. The stored room can be open while the app is
+    /// offline, after a launch that could not read it. Then `current` is this
+    /// device's own workspace.
+    private func workspaceToReturnTo(from current: PersistedTimerState) -> PersistedTimerState {
+        guard mode == .iroh else { return current }
+        return dependencies.roomStore.activeReturnState ?? current
     }
 
     func refreshInvite(environment: RoomReplicationEnvironment) async -> RoomReplicationTransition {
@@ -517,7 +564,7 @@ final class RoomReplicationController {
         switch error {
         case is CancellationError, is RoomTransitionRevokedError, IrohProtocolError.invalidInvite:
             return
-        case IrohProtocolError.roomAlreadyActive:
+        case IrohProtocolError.outdatedInvite, IrohProtocolError.roomAlreadyActive:
             return
         default:
             Self.logger.error("joinRoom failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
@@ -580,22 +627,11 @@ final class RoomReplicationController {
         } catch {
             Self.logger.error("captureLocalState captureLocalOperations failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
             SentryCapture.capture(error)
-            let quarantined = Self.isImmutableConflict(error)
-            if quarantined {
-                let roomID = dependencies.roomStore.activeRoomID
-                Task { [service] in await service.markConflict(roomID: roomID) }
-            }
             return .captureFailed(
                 durableState,
-                message: UserFacingFailure.sentence(for: error, during: .changeWorkspace),
-                quarantined: quarantined
+                message: UserFacingFailure.sentence(for: error, during: .changeWorkspace)
             )
         }
-    }
-
-    private static func isImmutableConflict(_ error: Error) -> Bool {
-        if case IrohProtocolError.immutableConflict = error { return true }
-        return false
     }
 
     nonisolated static func secureRandomBytes(count: Int) -> Data {
@@ -635,7 +671,8 @@ final class RoomReplicationController {
     ) -> (mode: ReplicationMode, state: PersistedTimerState, errorMessage: String?) {
         guard mode == .iroh else { return (mode, localState, nil) }
         guard var roomState = roomStore.activeRoomState else { return (.offline, localState, nil) }
-        if advanceDefaultPhaseAfterCompletion(in: &roomState) {
+        // A capture starts the log of an older room, and the marks of the board are not read yet.
+        if advanceDefaultPhaseAfterCompletion(in: &roomState), roomState.eventLogState != nil {
             do {
                 _ = try roomStore.captureLocalOperations(from: roomState)
             } catch {
@@ -653,10 +690,15 @@ final class RoomReplicationController {
         guard !state.hasExplicitPhaseSelection,
               let timer = state.canonicalTimer,
               timer.status == .completed else { return false }
-        guard let nextPhase = TimerSessionController.derivedNextPhase(
-            from: state.history,
-            on: timer.anchorAt
-        ), state.settings.selectedPhase != nextPhase else { return false }
+        let nextPhase: TimerPhase? = if timer.phase.isBreak {
+            .focus
+        } else {
+            TimerSessionController.derivedNextPhase(
+                from: state.history,
+                on: timer.anchorAt
+            )
+        }
+        guard let nextPhase, state.settings.selectedPhase != nextPhase else { return false }
         state.settings.selectedPhase = nextPhase
         return true
     }
@@ -722,7 +764,6 @@ final class RoomReplicationController {
         guard !accountDeletionQuarantined,
               mode == .iroh,
               let room = dependencies.roomStore.activeSnapshot,
-              room.conflict == nil,
               let secret = dependencies.roomStore.activeRoomSecret else { return nil }
         return context(roomID: room.roomID, secret: secret, environment: environment)
     }
@@ -735,9 +776,7 @@ final class RoomReplicationController {
         IrohServiceContext(
             roomID: roomID,
             roomSecret: secret,
-            deviceID: environment.deviceID,
-            displayName: environment.displayName,
-            platform: environment.platform
+            displayName: environment.displayName
         )
     }
 
@@ -785,6 +824,7 @@ final class RoomReplicationController {
 
     func resetCentralizedLifecycle() {
         revisionHints = RevisionHintCoalescer()
+        eventLogFollowUpNeeded = false
         retryTask?.cancel()
         retryTask = nil
         cancelCentralizedStreams()
@@ -793,6 +833,7 @@ final class RoomReplicationController {
     func quiesceForAccountDeletion() async {
         accountDeletionQuarantined = true
         revisionHints = RevisionHintCoalescer()
+        eventLogFollowUpNeeded = false
         retryTask?.cancel()
         retryTask = nil
         let revisionTask = cancelCentralizedStreamsRetainingRevisionTask()
@@ -890,10 +931,11 @@ final class RoomReplicationController {
 
     private func revisionLoop(owner: RoomReplicationOwnership, streamID: UUID) async {
         var delay = 1.0
-        while !Task.isCancelled, ownsCurrent(owner, streamID: streamID) {
+        // A replaced stream can still report a rate limit while this one waits to reconnect.
+        while await waitForStreamCooldown(owner), !Task.isCancelled, ownsCurrent(owner, streamID: streamID) {
             let result = await consumeRevisionEvents(owner: owner, streamID: streamID, delay: delay)
             guard case .reconnect(let nextDelay) = result,
-                  await waitForRevisionReconnect(nextDelay) else { return }
+                  await waitForRevisionReconnect(.seconds(nextDelay)) else { return }
             delay = min(nextDelay * 2, 30)
         }
     }
@@ -903,8 +945,18 @@ final class RoomReplicationController {
         streamID: UUID,
         delay: Double
     ) async -> RevisionConnectionResult {
+        // A cancelled stream may end after its replacement connected.
+        defer { if revisionLifecycle.owns(streamID) { isRevisionStreamConnected = false } }
+        if dependencies.centralizedState().eventLogActive,
+           let eventLogHeadEvents = dependencies.eventLogHeadEvents {
+            return await consumeEventLogHeadEvents(
+                owner: owner,
+                streamID: streamID,
+                delay: delay,
+                openStream: eventLogHeadEvents
+            )
+        }
         var nextDelay = delay
-        defer { isRevisionStreamConnected = false }
         do {
             let events = try await dependencies.revisionEvents()
             for try await revision in events {
@@ -919,10 +971,7 @@ final class RoomReplicationController {
         } catch AppError.unauthorized {
             return await handleUnauthorizedRevisionStream(owner: owner, streamID: streamID)
         } catch let rateLimited as RevisionStreamRateLimitError {
-            guard ownsCurrent(owner, streamID: streamID), !Task.isCancelled else { return .stop }
-            let backoff = max(nextDelay, rateLimited.retryAfterSeconds ?? 30)
-            Self.logger.warning("revision stream rate limited, backing off \(backoff, privacy: .public)s")
-            return .reconnect(after: backoff)
+            return backOffAfterRateLimit(rateLimited, owner: owner, streamID: streamID, delay: nextDelay)
         } catch {
             guard ownsCurrent(owner, streamID: streamID), !Task.isCancelled else { return .stop }
             Self.logger.error("revision stream failed, reconnecting: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
@@ -931,6 +980,65 @@ final class RoomReplicationController {
             SentryCapture.captureRecurring(key: "revision-stream", error: error)
             return .reconnect(after: nextDelay)
         }
+    }
+
+    private func consumeEventLogHeadEvents(
+        owner: RoomReplicationOwnership,
+        streamID: UUID,
+        delay: Double,
+        openStream: @Sendable () async throws -> AsyncThrowingStream<EventLogHeadHint, Error>
+    ) async -> RevisionConnectionResult {
+        var nextDelay = delay
+        do {
+            let events = try await openStream()
+            for try await hint in events {
+                guard !Task.isCancelled, ownsCurrent(owner, streamID: streamID) else { return .stop }
+                isRevisionStreamConnected = true
+                nextDelay = 1
+                await receiveEventLogHeadHint(hint)
+            }
+            return .reconnect(after: nextDelay)
+        } catch is CancellationError {
+            return .stop
+        } catch AppError.unauthorized {
+            return await handleUnauthorizedRevisionStream(owner: owner, streamID: streamID)
+        } catch let rateLimited as RevisionStreamRateLimitError {
+            return backOffAfterRateLimit(rateLimited, owner: owner, streamID: streamID, delay: nextDelay)
+        } catch {
+            guard ownsCurrent(owner, streamID: streamID), !Task.isCancelled else { return .stop }
+            Self.logger.error("event log stream failed, reconnecting: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
+            SentryCapture.captureRecurring(key: "event-log-stream", error: error)
+            return .reconnect(after: nextDelay)
+        }
+    }
+
+    func receiveEventLogHeadHint(_ hint: EventLogHeadHint) async {
+        let state = dependencies.centralizedState()
+        guard hint.logEpoch != state.eventLogEpoch || hint.headSeq > state.eventLogLastSeq else { return }
+        if state.isSyncing {
+            eventLogFollowUpNeeded = true
+            return
+        }
+        eventLogFollowUpNeeded = false
+        await operationHandler(.synchronize(force: true, showsActivity: true))
+    }
+
+    private func backOffAfterRateLimit(
+        _ error: RevisionStreamRateLimitError,
+        owner: RoomReplicationOwnership,
+        streamID: UUID,
+        delay: Double
+    ) -> RevisionConnectionResult {
+        // A late answer to a signed-out session must not replace the current session's cooldown.
+        guard owner.sessionGeneration == dependencies.centralizedState().sessionGeneration else { return .stop }
+        let backoff = max(delay, error.retryAfterSeconds ?? 30)
+        extendStreamCooldown(
+            sessionGeneration: owner.sessionGeneration,
+            to: dependencies.now().advanced(by: .seconds(backoff))
+        )
+        guard ownsCurrent(owner, streamID: streamID), !Task.isCancelled else { return .stop }
+        Self.logger.warning("revision stream rate limited, backing off \(backoff, privacy: .public)s")
+        return .reconnect(after: backoff)
     }
 
     private func handleUnauthorizedRevisionStream(
@@ -942,9 +1050,25 @@ final class RoomReplicationController {
         return .stop
     }
 
-    private func waitForRevisionReconnect(_ delay: Double) async -> Bool {
+    /// The server has several limits. A late answer with a shorter wait must not shorten the active one.
+    private func extendStreamCooldown(sessionGeneration: Int, to end: ContinuousClock.Instant) {
+        if let active = streamCooldown, active.sessionGeneration == sessionGeneration, active.end >= end { return }
+        streamCooldown = StreamCooldown(sessionGeneration: sessionGeneration, end: end)
+    }
+
+    private func waitForStreamCooldown(_ owner: RoomReplicationOwnership) async -> Bool {
+        // A late answer can extend the cooldown during the wait, so read it again after each one.
+        while let cooldown = streamCooldown, cooldown.sessionGeneration == owner.sessionGeneration {
+            let remaining = dependencies.now().duration(to: cooldown.end)
+            guard remaining > .zero else { return true }
+            guard await waitForRevisionReconnect(remaining) else { return false }
+        }
+        return true
+    }
+
+    private func waitForRevisionReconnect(_ delay: Duration) async -> Bool {
         do {
-            try await dependencies.sleep(.seconds(delay))
+            try await dependencies.sleep(delay)
             return true
         } catch {
             return false
@@ -963,7 +1087,12 @@ final class RoomReplicationController {
     }
 
     func consumeRevisionFollowUp() -> Bool {
-        revisionHints.consumeFollowUp(localRevision: dependencies.centralizedState().localRevision)
+        let v1FollowUp = revisionHints.consumeFollowUp(
+            localRevision: dependencies.centralizedState().localRevision
+        )
+        let v2FollowUp = eventLogFollowUpNeeded
+        eventLogFollowUpNeeded = false
+        return v1FollowUp || v2FollowUp
     }
 
     func scheduleRetry() {

@@ -5,9 +5,7 @@ import OSLog
 struct IrohServiceContext: Sendable {
     let roomID: String
     let roomSecret: Data
-    let deviceID: String
     let displayName: String?
-    let platform: String
 }
 
 /// R55-AP04: thrown to a start call that does not own the outcome of the
@@ -52,25 +50,34 @@ actor IrohReplicationService {
 
     typealias StatusHandler = @MainActor @Sendable (IrohConnectionStatus) -> Void
     typealias ProjectionHandler = @MainActor @Sendable (String, PersistedTimerState) -> Void
+    typealias TicketHandler = @MainActor @Sendable (String, String) -> Void
+
+    private enum PeerSyncOutcome: Sendable {
+        case synchronized
+        case failed
+    }
 
     // AP33 triage: endpoint close failures capture (resource leak affects the
     // user-visible listening state). Per-connection close / ignore / stop /
     // reset try? sites below stay silent by design: best-effort teardown of a
     // single peer stream where the peer is often already gone, retry covers
     // the sync, and no user surface changes.
-    private let store: IrohRoomStore
+    let store: IrohRoomStore
     private let keyStore: any IrohEndpointKeyStoring
     private let network: IrohEndpointNetwork
     private let statusHandler: StatusHandler
-    private let projectionHandler: ProjectionHandler
+    let projectionHandler: ProjectionHandler
+    private let ticketHandler: TicketHandler?
     private var endpoint: Endpoint?
-    private var context: IrohServiceContext?
+    private(set) var context: IrohServiceContext?
     private var endpointTicket: String?
+    private var publishedTicket: String?
     private var acceptTask: Task<Void, Never>?
     private var syncTask: Task<Void, Never>?
+    private var relayWatchTask: Task<Void, Never>?
     private var incomingTasks: [UUID: Task<Void, Never>] = [:]
-    private var pendingHandshakeIDs: Set<UUID> = []
-    private var authenticatedConnectionIDs: Set<UUID> = []
+    private(set) var pendingHandshakeIDs: Set<UUID> = []
+    private(set) var authenticatedConnectionIDs: Set<UUID> = []
     private var syncOwner: UUID?
     private var runningSyncs = RunningRoomSyncs()
     private var syncObserver: RoomSyncObserver?
@@ -79,8 +86,10 @@ actor IrohReplicationService {
 
     private static let maxPendingHandshakes = 8
     private static let maxAuthenticatedConnections = 16
+    private static let maxConcurrentPeerSyncs = 4
     private static let handshakeTimeout: Duration = .seconds(10)
     private static let requestTimeout: Duration = .seconds(30)
+    private static let onlineWaitTimeout: Duration = .seconds(6)
 
     private enum IncomingHandshakeResult: Sendable {
         case connected(Connection)
@@ -93,18 +102,21 @@ actor IrohReplicationService {
         keyStore: any IrohEndpointKeyStoring = IrohEndpointKeychainStore(),
         network: IrohEndpointNetwork = IrohEndpointNetworkDefault.resolve(),
         statusHandler: @escaping StatusHandler,
-        projectionHandler: @escaping ProjectionHandler
+        projectionHandler: @escaping ProjectionHandler,
+        ticketHandler: TicketHandler? = nil
     ) {
         self.store = store
         self.keyStore = keyStore
         self.network = network
         self.statusHandler = statusHandler
         self.projectionHandler = projectionHandler
+        self.ticketHandler = ticketHandler
     }
 
     deinit {
         acceptTask?.cancel()
         syncTask?.cancel()
+        relayWatchTask?.cancel()
         incomingTasks.values.forEach { $0.cancel() }
     }
 
@@ -147,8 +159,34 @@ actor IrohReplicationService {
         let secret = try endpointSecret()
         let endpoint = try await Endpoint.bind(options: network.endpointOptions(
             secretKey: secret,
-            alpns: [IrohProtocolV1.alpn]
+            alpns: [Self.logALPN]
         ))
+        try await waitForInitialRelay(endpoint: endpoint, owner: owner)
+        let ticket = try EndpointTicket.fromAddr(addr: endpoint.addr()).description
+        self.endpoint = endpoint
+        self.context = context
+        endpointTicket = ticket
+        publishedTicket = ticket
+        acceptTask = Task { [weak self, endpoint] in
+            await self?.acceptLoop(endpoint: endpoint, generation: owner)
+        }
+        syncTask = Task { [weak self] in
+            await self?.periodicSyncLoop(generation: owner)
+        }
+        watchRelayDiscoveryIfNeeded(endpoint: endpoint, context: context, owner: owner)
+        await statusHandler(.listening(endpointMark: endpoint.id().fmtShort()))
+        guard owner == generation else { throw IrohEndpointStartNotOwned.superseded }
+        return ticket
+    }
+
+    private func waitForInitialRelay(endpoint: Endpoint, owner: Int) async throws {
+        if network == .n0, endpoint.addr().relayUrl() == nil {
+            _ = await Self.awaitOnline(
+                hasRelayURL: { endpoint.addr().relayUrl() != nil },
+                online: { await endpoint.online() },
+                timeout: Self.onlineWaitTimeout
+            )
+        }
         guard owner == generation else {
             do {
                 try await endpoint.close()
@@ -157,19 +195,68 @@ actor IrohReplicationService {
             }
             throw IrohEndpointStartNotOwned.superseded
         }
-        let ticket = try EndpointTicket.fromAddr(addr: endpoint.addr()).description
-        self.endpoint = endpoint
-        self.context = context
+    }
+
+    private func watchRelayDiscoveryIfNeeded(
+        endpoint: Endpoint,
+        context: IrohServiceContext,
+        owner: Int
+    ) {
+        guard network == .n0 else { return }
+        let needsWait = endpoint.addr().relayUrl() == nil
+        relayWatchTask = Task { [weak self, endpoint] in
+            if needsWait { await endpoint.online() }
+            await self?.publishDiscoveredRelayTicket(
+                endpoint: endpoint,
+                roomID: context.roomID,
+                owner: owner
+            )
+        }
+    }
+
+    private func publishDiscoveredRelayTicket(
+        endpoint: Endpoint,
+        roomID: String,
+        owner: Int
+    ) async {
+        guard owns(owner, roomID: roomID), !endpoint.isClosed(),
+              endpoint.addr().relayUrl() != nil,
+              let ticket = try? EndpointTicket.fromAddr(addr: endpoint.addr()).description,
+              Self.shouldPublishRelayTicket(ticket, lastPublished: publishedTicket) else { return }
         endpointTicket = ticket
-        acceptTask = Task { [weak self, endpoint] in
-            await self?.acceptLoop(endpoint: endpoint, generation: owner)
+        publishedTicket = ticket
+        await ticketHandler?(roomID, ticket)
+    }
+
+    nonisolated static func shouldPublishRelayTicket(
+        _ discoveredTicket: String,
+        lastPublished: String?
+    ) -> Bool {
+        discoveredTicket != lastPublished
+    }
+
+    /// Waits up to `timeout` for a home relay URL without blocking on an
+    /// un-cancellable FFI future if the relay takes longer than the bound.
+    nonisolated static func awaitOnline(
+        hasRelayURL: @escaping @Sendable () -> Bool,
+        online: @escaping @Sendable () async -> Void,
+        timeout: Duration
+    ) async -> Bool {
+        if hasRelayURL() { return true }
+        let stream = AsyncStream<Bool> { continuation in
+            Task {
+                await online()
+                continuation.yield(true)
+                continuation.finish()
+            }
+            Task {
+                try? await Task.sleep(for: timeout)
+                continuation.yield(false)
+                continuation.finish()
+            }
         }
-        syncTask = Task { [weak self] in
-            await self?.periodicSyncLoop(generation: owner)
-        }
-        await statusHandler(.listening(endpointMark: endpoint.id().fmtShort()))
-        guard owner == generation else { throw IrohEndpointStartNotOwned.superseded }
-        return ticket
+        var iterator = stream.makeAsyncIterator()
+        return await iterator.next() ?? hasRelayURL()
     }
 
     private func endpointSecret() throws -> Data {
@@ -194,9 +281,11 @@ actor IrohReplicationService {
     private func closeEndpoint() async {
         acceptTask?.cancel()
         syncTask?.cancel()
+        relayWatchTask?.cancel()
         incomingTasks.values.forEach { $0.cancel() }
         acceptTask = nil
         syncTask = nil
+        relayWatchTask = nil
         incomingTasks.removeAll()
         pendingHandshakeIDs.removeAll()
         authenticatedConnectionIDs.removeAll()
@@ -204,6 +293,7 @@ actor IrohReplicationService {
         let closing = endpoint
         endpoint = nil
         endpointTicket = nil
+        publishedTicket = nil
         context = nil
         if let closing, !closing.isClosed() {
             do {
@@ -243,11 +333,6 @@ actor IrohReplicationService {
         syncObserver = observer
     }
 
-    func markConflict(roomID: String?) async {
-        guard let roomID, context?.roomID == roomID else { return }
-        await stopForConflict(generation: generation)
-    }
-
     func join(invite: IrohRoomInvite) async throws {
         guard let endpoint, let context, context.roomID == invite.roomID else {
             throw IrohProtocolError.unavailable("Iroh endpoint is not ready for this room.")
@@ -259,23 +344,9 @@ actor IrohReplicationService {
         }
         let ticket = try validatedInviteTicket(invite)
         try saveInvitedPeer(invite)
-        let connection = try await connect(
-            endpoint: endpoint,
-            ticket: ticket,
-            generation: owner,
-            roomID: context.roomID
-        )
-        guard owns(owner, roomID: context.roomID),
-              connection.remoteId().description == invite.endpointID else {
-            try? connection.close(errorCode: 1, reason: Data("ticket identity mismatch".utf8))
-            throw IrohProtocolError.invalidInvite("connected endpoint does not match ticket")
-        }
-        try await synchronizeJoinedConnection(
-            connection,
-            invite: invite,
-            context: context,
-            generation: owner
-        )
+        let log = try JoiningRoomLog(store.joiningRoom(invite.roomID), core: SharedCore.bundled())
+        try await synchronizeLog(log, endpoint: endpoint, ticket: ticket, context: context, generation: owner)
+        try store.finishJoin(log.joined)
     }
 
     private func acquireSyncOwnership(roomID: String, generation owner: Int) async throws -> UUID {
@@ -309,29 +380,6 @@ actor IrohReplicationService {
         )
     }
 
-    private func synchronizeJoinedConnection(
-        _ connection: Connection,
-        invite: IrohRoomInvite,
-        context: IrohServiceContext,
-        generation owner: Int
-    ) async throws {
-        try await performHello(connection: connection, context: context, generation: owner)
-        let serving = serveAuthenticatedDial(
-            connection,
-            context: context,
-            generation: owner
-        )
-        defer {
-            serving.cancel()
-            try? connection.close(errorCode: 0, reason: Data("sync complete".utf8))
-        }
-        try await pullUntilConverged(connection: connection, context: context, generation: owner)
-        guard owns(owner, roomID: context.roomID),
-              store.roomSnapshot(roomID: invite.roomID)?.operationCount ?? 0 > 0 else {
-            throw IrohProtocolError.invalidMessage("room returned no genesis")
-        }
-    }
-
     private func acceptLoop(endpoint: Endpoint, generation owner: Int) async {
         while !Task.isCancelled, owner == generation, !endpoint.isClosed() {
             guard let incoming = await endpoint.acceptNext() else { return }
@@ -354,30 +402,13 @@ actor IrohReplicationService {
     ) async {
         var connection: Connection?
         do {
-            guard try await incoming.remoteAddrValidated() else {
-                try await incoming.retry()
-                pendingHandshakeIDs.remove(id)
-                incomingTasks[id] = nil
-                return
-            }
+            // Do not answer with a QUIC Retry. A dialing peer sends its first
+            // packets to every address in our ticket, and a Retry is valid for
+            // one address only, so a copy on another path aborts the dial.
             let accepting = try await incoming.accept()
             let accepted = try await connectIncoming(accepting)
             connection = accepted
-            let context = try await withTimeout(after: Self.handshakeTimeout) { [self] in
-                try await authenticateIncoming(connection: accepted, generation: owner)
-            } onTimeout: {
-                try? accepted.close(errorCode: 1, reason: Data("hello timed out".utf8))
-            }
-            pendingHandshakeIDs.remove(id)
-            guard authenticatedConnectionIDs.count < Self.maxAuthenticatedConnections else {
-                throw IrohProtocolError.limit("too many authenticated connections")
-            }
-            authenticatedConnectionIDs.insert(id)
-            try await handleAuthenticatedConnection(
-                accepted,
-                context: context,
-                generation: owner
-            )
+            try await serveIncomingLogExchange(accepted, id: id, generation: owner)
         } catch {
             if connection == nil { try? await incoming.ignore() }
         }
@@ -387,6 +418,25 @@ actor IrohReplicationService {
             try? connection.close(errorCode: 0, reason: Data("connection ended".utf8))
         }
         incomingTasks[id] = nil
+    }
+
+    private func serveIncomingLogExchange(_ connection: Connection, id: UUID, generation owner: Int) async throws {
+        let (exchange, hello) = try await withTimeout(after: Self.handshakeTimeout) { [self] in
+            try await acceptLogHello(on: connection, generation: owner)
+        } onTimeout: {
+            try? connection.close(errorCode: 1, reason: Data("hello timed out".utf8))
+        }
+        try admitConnection(id)
+        try await serveLogExchange(exchange, answering: hello, on: connection)
+    }
+
+    /// Moves a connection from the handshake limit to the connection limit.
+    private func admitConnection(_ id: UUID) throws {
+        pendingHandshakeIDs.remove(id)
+        guard authenticatedConnectionIDs.count < Self.maxAuthenticatedConnections else {
+            throw IrohProtocolError.limit("too many authenticated connections")
+        }
+        authenticatedConnectionIDs.insert(id)
     }
 
     private func connectIncoming(_ accepting: Accepting) async throws -> Connection {
@@ -428,62 +478,7 @@ actor IrohReplicationService {
         }
     }
 
-    private func authenticateIncoming(
-        connection: Connection,
-        generation owner: Int
-    ) async throws -> IrohServiceContext {
-        guard owner == generation, let context, connection.alpn() == IrohProtocolV1.alpn else {
-            try? connection.close(errorCode: 1, reason: Data("wrong protocol".utf8))
-            throw IrohProtocolError.authenticationFailed
-        }
-        let helloStream = try await connection.acceptBi()
-        let helloMessage = try await readMessage(from: helloStream.recv(), secret: context.roomSecret)
-        guard owns(owner, roomID: context.roomID) else { throw CancellationError() }
-        guard case .hello(let hello) = helloMessage else {
-            try? connection.close(errorCode: 1, reason: Data("hello required".utf8))
-            throw IrohProtocolError.authenticationFailed
-        }
-        try validateHello(hello, context: context, remoteID: connection.remoteId().description)
-        try store.upsertPeer(
-            IrohPeer(
-                endpointID: connection.remoteId().description,
-                endpointTicket: hello.endpointTicket,
-                deviceID: hello.deviceId,
-                displayName: hello.displayName,
-                lastSeenAt: .now
-            ),
-            roomID: context.roomID
-        )
-        try await writeMessage(
-            .hello(try localHello(context: context, requestID: hello.requestId)),
-            to: helloStream.send(),
-            secret: context.roomSecret
-        )
-        guard owns(owner, roomID: context.roomID) else { throw CancellationError() }
-        return context
-    }
-
-    private func handleAuthenticatedConnection(
-        _ connection: Connection,
-        context: IrohServiceContext,
-        generation owner: Int
-    ) async throws {
-        while !Task.isCancelled, owner == generation, connection.closeReason() == nil {
-            do {
-                try await withTimeout(after: Self.requestTimeout) { [self] in
-                    let stream = try await connection.acceptBi()
-                    try await handleAuthenticatedRequest(stream, context: context)
-                } onTimeout: {
-                    try? connection.close(errorCode: 1, reason: Data("request timed out".utf8))
-                }
-            } catch {
-                try? connection.close(errorCode: 0, reason: Data("connection ended".utf8))
-                return
-            }
-        }
-    }
-
-    private func withTimeout<Value: Sendable>(
+    func withTimeout<Value: Sendable>(
         after timeout: Duration,
         operation: @escaping @Sendable () async throws -> Value,
         onTimeout: @escaping @Sendable () async -> Void
@@ -500,51 +495,6 @@ actor IrohReplicationService {
                 throw IrohProtocolError.unavailable("Iroh hello did not complete.")
             }
             return result
-        }
-    }
-
-    private func handleAuthenticatedRequest(_ stream: BiStream, context: IrohServiceContext) async throws {
-        let message: IrohRPCMessage
-        do {
-            message = try await readMessage(from: stream.recv(), secret: context.roomSecret)
-        } catch IrohProtocolError.authenticationFailed, IrohProtocolError.invalidFrame {
-            try? await stream.recv().stop(errorCode: 1)
-            try? await stream.send().reset(errorCode: 1)
-            return
-        }
-        let reply: IrohRPCMessage
-        do {
-            reply = try response(to: message, context: context)
-        } catch let error as IrohProtocolError {
-            reply = .error(errorResponse(for: error, requestID: message.requestID, roomID: context.roomID))
-        }
-        try await writeMessage(reply, to: stream.send(), secret: context.roomSecret)
-    }
-
-    private func response(to message: IrohRPCMessage, context: IrohServiceContext) throws -> IrohRPCMessage {
-        switch message {
-        case .inventory(let request):
-            guard request.roomId == context.roomID else { throw IrohProtocolError.wrongRoom }
-            let result = try store.inventory(roomID: context.roomID, after: request.after, limit: request.limit)
-            return .inventoryResult(IrohInventoryResult(
-                protocolVersion: IrohProtocolV1.version,
-                roomId: context.roomID,
-                requestId: request.requestId,
-                kind: "inventoryResult",
-                entries: result.entries,
-                next: result.next
-            ))
-        case .operations(let request):
-            guard request.roomId == context.roomID else { throw IrohProtocolError.wrongRoom }
-            return .operationsResult(IrohOperationsResult(
-                protocolVersion: IrohProtocolV1.version,
-                roomId: context.roomID,
-                requestId: request.requestId,
-                kind: "operationsResult",
-                records: try store.operations(roomID: context.roomID, references: request.refs)
-            ))
-        default:
-            throw IrohProtocolError.invalidMessage("request kind is not accepted after hello")
         }
     }
 
@@ -586,19 +536,6 @@ actor IrohReplicationService {
         SentryCapture.captureOnce(key: "iroh-peer-sync", error: error)
     }
 
-    // AP87: duplicate inventory references would trap in
-    // Dictionary(uniqueKeysWithValues:). Reject with invalidMessage instead.
-    // Internal so tests drive duplicate vs distinct entries directly.
-    nonisolated static func advertisedDigests(
-        for entries: [IrohInventoryEntry]
-    ) throws -> [IrohInventoryReference: String] {
-        let references = entries.map(\.reference)
-        guard Set(references).count == references.count else {
-            throw IrohProtocolError.invalidMessage("peer returned duplicate inventory entries")
-        }
-        return Dictionary(uniqueKeysWithValues: entries.map { ($0.reference, $0.digest) })
-    }
-
     private func syncKnownPeers(
         context: IrohServiceContext,
         generation owner: Int
@@ -636,36 +573,74 @@ actor IrohReplicationService {
             await statusHandler(.waitingForPeers)
             return .noSavedPeer
         }
-        var synchronized = false
-        for peer in peers where !Task.isCancelled && owner == generation {
-            do {
-                try await synchronize(
-                    peer: peer,
-                    endpoint: endpoint,
-                    context: context,
-                    generation: owner
-                )
-                synchronized = true
-            } catch IrohProtocolError.immutableConflict {
-                await stopForConflict(generation: owner)
-                return .conflict
-            } catch is CancellationError {
-                // Expected silent: generation superseded or task cancelled.
-                continue
-            } catch {
-                Self.peerSyncFailed(error)
-                continue
-            }
-        }
+        let synchronized = await synchronizeAllPeers(
+            peers,
+            endpoint: endpoint,
+            context: context,
+            generation: owner
+        )
         // A stopped or superseded sync is no answer, even after an exchange:
         // what it read predates the stop.
         let answered = owns(owner, roomID: context.roomID) && !Task.isCancelled
-        if synchronized {
+        if synchronized || !authenticatedConnectionIDs.isEmpty {
             await statusHandler(.listening(endpointMark: endpoint.id().fmtShort()))
-            return answered ? .synchronizedWithPeer : .roomUnavailable
+            return answered ? (synchronized ? .synchronizedWithPeer : .noPeerReachable) : .roomUnavailable
         }
         await statusHandler(.waitingForPeers)
         return answered ? .noPeerReachable : .roomUnavailable
+    }
+
+    private func synchronizeAllPeers(
+        _ peers: [IrohPeer],
+        endpoint: Endpoint,
+        context: IrohServiceContext,
+        generation owner: Int
+    ) async -> Bool {
+        await withTaskGroup(of: PeerSyncOutcome.self) { group in
+            var iterator = peers.makeIterator()
+            var synchronized = false
+            for _ in 0..<Self.maxConcurrentPeerSyncs {
+                guard !Task.isCancelled, owner == generation, let peer = iterator.next() else { break }
+                group.addTask { [self] in
+                    await self.synchronizeSinglePeer(
+                        peer, endpoint: endpoint, context: context, generation: owner
+                    )
+                }
+            }
+            while let outcome = await group.next() {
+                if outcome == .synchronized { synchronized = true }
+                if !Task.isCancelled, owner == generation, let peer = iterator.next() {
+                    group.addTask { [self] in
+                        await self.synchronizeSinglePeer(
+                            peer, endpoint: endpoint, context: context, generation: owner
+                        )
+                    }
+                }
+            }
+            return synchronized
+        }
+    }
+
+    private func synchronizeSinglePeer(
+        _ peer: IrohPeer,
+        endpoint: Endpoint,
+        context: IrohServiceContext,
+        generation owner: Int
+    ) async -> PeerSyncOutcome {
+        do {
+            try await synchronize(
+                peer: peer,
+                endpoint: endpoint,
+                context: context,
+                generation: owner
+            )
+            return .synchronized
+        } catch is CancellationError {
+            return .failed
+        } catch {
+            Self.peerSyncFailed(error)
+            return .failed
+        }
     }
 
     private func synchronize(
@@ -679,214 +654,28 @@ actor IrohReplicationService {
             throw IrohProtocolError.invalidMessage("saved peer ticket identity changed")
         }
         await statusHandler(.syncing(peerMark: ticket.endpointAddr().id().fmtShort()))
+        try await synchronizeLog(endpoint: endpoint, ticket: ticket, context: context, generation: owner)
+    }
+
+    func verifiedConnection(
+        endpoint: Endpoint,
+        ticket: EndpointTicket,
+        expectedEndpointID: String,
+        context: IrohServiceContext,
+        generation owner: Int
+    ) async throws -> Connection {
         let connection = try await connect(
             endpoint: endpoint,
             ticket: ticket,
             generation: owner,
             roomID: context.roomID
         )
-        guard connection.remoteId().description == peer.endpointID else {
+        guard owns(owner, roomID: context.roomID),
+              connection.remoteId().description == expectedEndpointID else {
+            try? connection.close(errorCode: 1, reason: Data("ticket identity mismatch".utf8))
             throw IrohProtocolError.authenticationFailed
         }
-        try await performHello(connection: connection, context: context, generation: owner)
-        let serving = serveAuthenticatedDial(connection, context: context, generation: owner)
-        defer {
-            serving.cancel()
-            try? connection.close(errorCode: 0, reason: Data("sync complete".utf8))
-        }
-        try await pullUntilConverged(connection: connection, context: context, generation: owner)
-        guard owns(owner, roomID: context.roomID) else { throw CancellationError() }
-    }
-
-    private func performHello(
-        connection: Connection,
-        context: IrohServiceContext,
-        generation owner: Int
-    ) async throws {
-        let requestID = try IrohProtocolV1.makeRequestID()
-        let response = try await request(
-            .hello(try localHello(context: context, requestID: requestID)),
-            on: connection,
-            secret: context.roomSecret
-        )
-        guard case .hello(let hello) = response, hello.requestId == requestID else {
-            throw IrohProtocolError.invalidMessage("peer did not return hello")
-        }
-        guard owns(owner, roomID: context.roomID) else { throw CancellationError() }
-        try validateHello(hello, context: context, remoteID: connection.remoteId().description)
-        try store.upsertPeer(
-            IrohPeer(
-                endpointID: connection.remoteId().description,
-                endpointTicket: hello.endpointTicket,
-                deviceID: hello.deviceId,
-                displayName: hello.displayName,
-                lastSeenAt: .now
-            ),
-            roomID: context.roomID
-        )
-    }
-
-    private func serveAuthenticatedDial(
-        _ connection: Connection,
-        context: IrohServiceContext,
-        generation owner: Int
-    ) -> Task<Void, Never> {
-        Task { [weak self] in
-            try? await self?.handleAuthenticatedConnection(
-                connection,
-                context: context,
-                generation: owner
-            )
-        }
-    }
-
-    private func pullUntilConverged(
-        connection: Connection,
-        context: IrohServiceContext,
-        generation owner: Int
-    ) async throws {
-        var foundChanges: Bool
-        repeat {
-            foundChanges = false
-            var cursor: String?
-            repeat {
-                let inventory = try await requestInventoryPage(
-                    after: cursor,
-                    connection: connection,
-                    context: context,
-                    generation: owner
-                )
-                foundChanges = try await pullMissingOperations(
-                    advertisedBy: inventory,
-                    connection: connection,
-                    context: context,
-                    generation: owner
-                ) || foundChanges
-                cursor = inventory.next
-            } while cursor != nil
-        } while foundChanges
-    }
-
-    private func requestInventoryPage(
-        after cursor: String?,
-        connection: Connection,
-        context: IrohServiceContext,
-        generation owner: Int
-    ) async throws -> IrohInventoryResult {
-        let requestID = try IrohProtocolV1.makeRequestID()
-        let response = try await request(
-            .inventory(IrohInventoryRequest(
-                protocolVersion: IrohProtocolV1.version,
-                roomId: context.roomID,
-                requestId: requestID,
-                kind: "inventory",
-                after: cursor,
-                limit: IrohProtocolV1.maxInventoryEntries
-            )),
-            on: connection,
-            secret: context.roomSecret
-        )
-        guard case .inventoryResult(let inventory) = response,
-              inventory.requestId == requestID,
-              inventory.roomId == context.roomID else {
-            throw IrohProtocolError.invalidMessage("peer returned the wrong inventory result")
-        }
-        guard owns(owner, roomID: context.roomID), validInventoryPage(inventory, after: cursor) else {
-            throw IrohProtocolError.invalidMessage("peer returned an invalid inventory cursor")
-        }
-        return inventory
-    }
-
-    private func pullMissingOperations(
-        advertisedBy inventory: IrohInventoryResult,
-        connection: Connection,
-        context: IrohServiceContext,
-        generation owner: Int
-    ) async throws -> Bool {
-        let missing = try store.missingReferences(
-            roomID: context.roomID,
-            remoteEntries: inventory.entries
-        )
-        let digests = try Self.advertisedDigests(for: inventory.entries)
-        for start in stride(from: 0, to: missing.count, by: IrohProtocolV1.maxOperationReferences) {
-            let end = min(missing.count, start + IrohProtocolV1.maxOperationReferences)
-            let references = Array(missing[start..<end])
-            let result = try await requestOperations(
-                references,
-                advertisedDigests: digests,
-                connection: connection,
-                context: context
-            )
-            try await applyRemoteRecords(result.records, context: context, generation: owner)
-        }
-        return !missing.isEmpty
-    }
-
-    private func requestOperations(
-        _ references: [IrohInventoryReference],
-        advertisedDigests: [IrohInventoryReference: String],
-        connection: Connection,
-        context: IrohServiceContext
-    ) async throws -> IrohOperationsResult {
-        let requestID = try IrohProtocolV1.makeRequestID()
-        let response = try await request(
-            .operations(IrohOperationsRequest(
-                protocolVersion: IrohProtocolV1.version,
-                roomId: context.roomID,
-                requestId: requestID,
-                kind: "operations",
-                refs: references
-            )),
-            on: connection,
-            secret: context.roomSecret
-        )
-        guard case .operationsResult(let result) = response,
-              result.requestId == requestID,
-              result.roomId == context.roomID,
-              result.records.count == references.count,
-              Set(result.records.map { IrohInventoryReference(domain: $0.domain, id: $0.id) })
-                == Set(references),
-              result.records.allSatisfy({ record in
-                  advertisedDigests[IrohInventoryReference(domain: record.domain, id: record.id)]
-                    == (try? record.digest())
-              }) else {
-            throw IrohProtocolError.invalidMessage("peer returned a partial operation set")
-        }
-        return result
-    }
-
-    private func applyRemoteRecords(
-        _ records: [IrohOperationRecord],
-        context: IrohServiceContext,
-        generation owner: Int
-    ) async throws {
-        guard owns(owner, roomID: context.roomID) else { throw CancellationError() }
-        let projected = try store.insertRemoteRecords(records, roomID: context.roomID)
-        guard owns(owner, roomID: context.roomID) else { throw CancellationError() }
-        await projectionHandler(context.roomID, projected)
-    }
-
-    private func request(
-        _ message: IrohRPCMessage,
-        on connection: Connection,
-        secret: Data
-    ) async throws -> IrohRPCMessage {
-        let response = try await withTimeout(after: Self.requestTimeout) { [self] in
-            let stream = try await connection.openBi()
-            try await writeMessage(message, to: stream.send(), secret: secret)
-            return try await readMessage(from: stream.recv(), secret: secret)
-        } onTimeout: {
-            try? connection.close(errorCode: 1, reason: Data("request timed out".utf8))
-        }
-        guard response.requestID == message.requestID else {
-            throw IrohProtocolError.invalidMessage("response request ID does not match")
-        }
-        if case .error(let error) = response {
-            if error.code == .immutableConflict { throw IrohProtocolError.immutableConflict }
-            if error.code == .notFound { throw IrohProtocolError.notFound }
-            throw IrohProtocolError.invalidMessage(error.message)
-        }
-        return response
+        return connection
     }
 
     private func connect(
@@ -896,7 +685,7 @@ actor IrohReplicationService {
         roomID: String
     ) async throws -> Connection {
         let connection = try await withTimeout(after: Self.requestTimeout) {
-            try await endpoint.connect(addr: ticket.endpointAddr(), alpn: IrohProtocolV1.alpn)
+            try await endpoint.connect(addr: ticket.endpointAddr(), alpn: Self.logALPN)
         } onTimeout: {}
         guard owns(owner, roomID: roomID) else {
             try? connection.close(errorCode: 1, reason: Data("connection superseded".utf8))
@@ -905,133 +694,7 @@ actor IrohReplicationService {
         return connection
     }
 
-    private func owns(_ owner: Int, roomID: String) -> Bool {
+    func owns(_ owner: Int, roomID: String) -> Bool {
         owner == generation && context?.roomID == roomID
-    }
-
-    private func stopForConflict(generation owner: Int) async {
-        guard owner == generation else { return }
-        generation += 1
-        let stoppedGeneration = generation
-        acceptTask?.cancel()
-        syncTask?.cancel()
-        incomingTasks.values.forEach { $0.cancel() }
-        acceptTask = nil
-        syncTask = nil
-        incomingTasks.removeAll()
-        pendingHandshakeIDs.removeAll()
-        authenticatedConnectionIDs.removeAll()
-        syncOwner = nil
-        let closing = endpoint
-        endpoint = nil
-        endpointTicket = nil
-        context = nil
-        if let closing, !closing.isClosed() {
-            do {
-                try await closing.close()
-            } catch {
-                Self.endpointCloseFailed(error)
-            }
-        }
-        guard stoppedGeneration == generation else { return }
-        await statusHandler(.conflict)
-    }
-
-    private func validInventoryPage(_ inventory: IrohInventoryResult, after: String?) -> Bool {
-        guard !inventory.entries.isEmpty else { return inventory.next == nil }
-        if let next = inventory.next {
-            guard let last = inventory.entries.last,
-                  next == Self.cursor(last),
-                  next != after else { return false }
-        }
-        guard let after else { return true }
-        let parts = after.split(separator: "\0", omittingEmptySubsequences: false)
-        guard parts.count == 2,
-              let domain = IrohDomain(rawValue: String(parts[0])),
-              let first = inventory.entries.first else { return false }
-        return IrohRoomStore.referencePrecedesForProtocol(
-            IrohInventoryReference(domain: domain, id: String(parts[1])),
-            first.reference
-        )
-    }
-
-    private static func cursor(_ entry: IrohInventoryEntry) -> String {
-        entry.domain.rawValue + "\0" + entry.id
-    }
-
-    private func readMessage(from stream: RecvStream, secret: Data) async throws -> IrohRPCMessage {
-        let header = try await stream.readExact(size: 36)
-        let length = header.prefix(4).reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
-        guard length <= IrohProtocolV1.maxFrameBodyBytes else {
-            throw IrohProtocolError.invalidFrame
-        }
-        let body = try await stream.readExact(size: length)
-        let trailing = try await stream.read(sizeLimit: 1)
-        guard trailing.isEmpty else { throw IrohProtocolError.invalidFrame }
-        var frame = header
-        frame.append(body)
-        return try IrohMessageCodec.decode(IrohFrameCodec.decode(frame, roomSecret: secret))
-    }
-
-    private func writeMessage(_ message: IrohRPCMessage, to stream: SendStream, secret: Data) async throws {
-        try await stream.writeAll(buf: IrohFrameCodec.encode(body: try message.encoded(), roomSecret: secret))
-        try await stream.finish()
-    }
-
-    private func localHello(context: IrohServiceContext, requestID: String) throws -> IrohHello {
-        let endpointTicket = try currentEndpointTicket()
-        return IrohHello(
-            protocolVersion: IrohProtocolV1.version,
-            roomId: context.roomID,
-            requestId: requestID,
-            kind: "hello",
-            deviceId: context.deviceID,
-            endpointTicket: endpointTicket,
-            platform: context.platform,
-            displayName: context.displayName
-        )
-    }
-
-    private func validateHello(_ hello: IrohHello, context: IrohServiceContext, remoteID: String) throws {
-        guard hello.protocolVersion == IrohProtocolV1.version,
-              hello.kind == "hello",
-              hello.roomId == context.roomID,
-              IrohProtocolV1.isValidRequestID(hello.requestId),
-              IrohProtocolV1.isValidIdentifier(hello.deviceId),
-              IrohProtocolV1.isValidDisplayName(hello.displayName),
-              hello.endpointTicket.utf8.count <= IrohProtocolV1.maxEndpointTicketBytes else {
-            throw IrohProtocolError.invalidMessage("hello fields are invalid")
-        }
-        let ticket = try EndpointTicket.fromString(str: hello.endpointTicket)
-        guard ticket.endpointAddr().id().description == remoteID else {
-            throw IrohProtocolError.authenticationFailed
-        }
-    }
-
-    private func errorResponse(
-        for error: IrohProtocolError,
-        requestID: String,
-        roomID: String
-    ) -> IrohErrorResponse {
-        let code: IrohErrorCode
-        switch error {
-        case .immutableConflict: code = .immutableConflict
-        case .notFound: code = .notFound
-        case .limit: code = .limit
-        case .authenticationFailed: code = .unauthorized
-        case .wrongRoom: code = .wrongRoom
-        case .invalidFrame: code = .badFrame
-        case .invalidInvite, .invalidMessage, .roomAlreadyActive: code = .invalidRequest
-        case .unavailable: code = .internal
-        }
-        return IrohErrorResponse(
-            protocolVersion: IrohProtocolV1.version,
-            roomId: roomID,
-            requestId: requestID,
-            kind: "error",
-            code: code,
-            message: error.diagnosticDetail,
-            retryable: code == .internal
-        )
     }
 }

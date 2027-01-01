@@ -122,7 +122,7 @@ struct NetworkSectionView: View {
             modeButton(
                 .centralized,
                 symbol: "cloud",
-                detail: cloudDetail
+                detail: Self.cloudDetail(isSignedIn: model.isSignedIn, mode: model.replicationMode)
             )
         }
         .onPreferenceChange(ReplicationModeIconWidthKey.self) { modeIconColumnWidth = $0 }
@@ -132,9 +132,13 @@ struct NetworkSectionView: View {
 
     /// IOS27-12: a selected but signed-out Cloud line says that it waits for
     /// sign-in, so it never reads as syncing next to a "Signed out" status.
-    private var cloudDetail: String {
-        if model.isSignedIn { return "" }
-        if model.replicationMode == .centralized {
+    static func cloudDetail(isSignedIn: Bool, mode: ReplicationMode) -> String {
+        if isSignedIn {
+            return mode == .centralized
+                ? ""
+                : String(localized: "You are signed in, but cloud sync is off. Choose this line to sync.")
+        }
+        if mode == .centralized {
             return String(localized: "Selected, waiting for sign-in. Sign in with Google to start cloud sync.")
         }
         return String(localized: "Sign in with Google to use cloud synchronization.")
@@ -199,29 +203,28 @@ struct NetworkSectionView: View {
         VStack(alignment: .leading, spacing: 12) {
             roomSummaryHeader(room)
             roomMetrics(room)
-            if room.conflict != nil {
-                Label("Immutable-ID conflict. Iroh sync is stopped; rotate to a new room to repair.", systemImage: "exclamationmark.octagon.fill")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(PomodoroughTheme.signalText)
-                roomCreationForm(replacingConflict: true)
-            } else if model.replicationMode == .iroh {
+            if model.replicationMode == .iroh {
                 createInviteButton
             }
             if let invite = model.roomInvite {
                 invitePanel(invite)
             }
-            if room.conflict == nil {
-                DisclosureGroup(String(localized: "Create another room")) {
-                    roomCreationForm()
-                }
-                .tint(PomodoroughTheme.ticket)
+            DisclosureGroup(String(localized: "Create another room")) {
+                roomCreationForm()
             }
+            .tint(PomodoroughTheme.ticket)
             RoomMembershipActions(
                 canLeave: model.replicationMode == .iroh,
                 isLeaving: model.isLeavingIrohRoom,
                 join: { join() },
                 leave: { model.requestIrohRoomLeave() }
             )
+            if model.replicationMode == .iroh {
+                Text(RoomMembershipActions.leaveBeforeJoiningGuidance)
+                    .font(.footnote)
+                    .foregroundStyle(PomodoroughTheme.panelDetail)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 
@@ -244,13 +247,13 @@ struct NetworkSectionView: View {
             if dynamicTypeSize.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: 6) {
                     roomIdentity(room)
-                    roomStatusLabel(room)
+                    roomStatusLabel
                 }
             } else {
                 HStack(alignment: .firstTextBaseline) {
                     roomIdentity(room)
                     Spacer()
-                    roomStatusLabel(room)
+                    roomStatusLabel
                 }
             }
         }
@@ -261,33 +264,21 @@ struct NetworkSectionView: View {
             Text(room.roomName ?? String(localized: "Unnamed room"))
                 .font(.headline)
             Text(String(localized: "Room \(room.roomID.prefix(8))"))
-                .font(.caption2.monospaced().bold())
+                .font(.caption2.monospacedDigit().bold())
                 .foregroundStyle(PomodoroughTheme.panelMuted)
         }
     }
 
-    private func roomStatusLabel(_ room: IrohRoomSnapshot) -> some View {
+    private var roomStatusLabel: some View {
         Text(model.replicationMode == .iroh ? model.irohStatusLabel : String(localized: "Saved"))
-            .font(.caption.monospaced().bold())
-            .foregroundStyle(room.conflict == nil ? PomodoroughTheme.panelHealthy : PomodoroughTheme.signalText)
+            .font(.caption.monospacedDigit().bold())
+            .foregroundStyle(PomodoroughTheme.panelHealthy)
     }
 
     private func roomMetrics(_ room: IrohRoomSnapshot) -> some View {
-        Group {
-            if dynamicTypeSize.isAccessibilitySize {
-                VStack(alignment: .leading, spacing: 6) { roomMetricLabels(room) }
-            } else {
-                HStack(spacing: 18) { roomMetricLabels(room) }
-            }
-        }
-        .font(.caption)
-        .foregroundStyle(PomodoroughTheme.panelDetail)
-    }
-
-    @ViewBuilder
-    private func roomMetricLabels(_ room: IrohRoomSnapshot) -> some View {
         Label("\(room.peerCount) peers", systemImage: "person.2")
-        Label("\(room.operationCount) records", systemImage: "tray.full")
+            .font(.caption)
+            .foregroundStyle(PomodoroughTheme.panelDetail)
     }
 
     private var createInviteButton: some View {
@@ -305,12 +296,12 @@ struct NetworkSectionView: View {
         .foregroundStyle(PomodoroughTheme.platformDeep)
     }
 
-    private func roomCreationForm(replacingConflict: Bool = false) -> some View {
+    private func roomCreationForm() -> some View {
         VStack(alignment: .leading, spacing: 12) {
             TextField(
-                replacingConflict ? "Replacement room name (optional)" : "Room name (optional)",
+                "Room name (optional)",
                 text: roomName,
-                prompt: roomNamePrompt(replacingConflict: replacingConflict)
+                prompt: roomNamePrompt
             )
             .textFieldStyle(.plain)
             .padding(.horizontal)
@@ -332,13 +323,9 @@ struct NetworkSectionView: View {
                 }
             } label: {
                 Label {
-                    if replacingConflict {
-                        Text(isCreating.wrappedValue ? String(localized: "Rotating room") : String(localized: "Create replacement room"))
-                    } else {
-                        Text(isCreating.wrappedValue ? String(localized: "Creating room") : String(localized: "Create Iroh room"))
-                    }
+                    Text(isCreating.wrappedValue ? String(localized: "Creating room") : String(localized: "Create Iroh room"))
                 } icon: {
-                    Image(systemName: replacingConflict ? "arrow.triangle.2.circlepath" : "plus.circle.fill")
+                    Image(systemName: "plus.circle.fill")
                 }
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .contentShape(.rect)
@@ -353,15 +340,14 @@ struct NetworkSectionView: View {
     /// IOS27-08: the field is porcelain in both appearances, so the
     /// placeholder uses the light-surface grey (about 8.5:1) instead of the
     /// system placeholder (about 1.7:1).
-    private func roomNamePrompt(replacingConflict: Bool) -> Text {
-        let title: LocalizedStringKey = replacingConflict ? "Replacement room name (optional)" : "Room name (optional)"
-        return Text(title).foregroundStyle(PomodoroughTheme.secondaryTextOnLightSurface)
+    private var roomNamePrompt: Text {
+        Text("Room name (optional)").foregroundStyle(PomodoroughTheme.secondaryTextOnLightSurface)
     }
 
     private func invitePanel(_ invite: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Room invite")
-                .font(.caption2.monospaced().bold())
+                .font(.caption2.monospacedDigit().bold())
                 .foregroundStyle(PomodoroughTheme.panelAccent)
             Text(invite)
                 .font(.caption.monospaced())
@@ -384,7 +370,7 @@ struct NetworkSectionView: View {
 
     private var privacyNote: some View {
         Label {
-            Text("Peers may see each other's IP addresses. Relays keep content encrypted but can observe endpoint IDs, addresses, timing, and traffic volume. Anyone with an invite has full room access; v1 has no member revocation.")
+            Text("Peers may see each other's IP addresses. Relays keep content encrypted but can observe endpoint IDs, addresses, timing, and traffic volume. Anyone with an invite has full room access; rooms have no member revocation.")
                 .font(.caption)
                 .fixedSize(horizontal: false, vertical: true)
         } icon: {

@@ -29,6 +29,10 @@ final class PomodoroughRoomJoinSafetyUITests: XCTestCase {
         assertFailedJoinKeepsSheet(prefilled)
 
         // Workspace untouched: back on the idle local timer.
+        XCTAssertTrue(prefilled.navigationBars["Sync"].waitQuickly(timeout: 5))
+        prefilled.navigationBars["Sync"].buttons.firstMatch.tap()
+        XCTAssertTrue(prefilled.navigationBars["Settings"].waitQuickly(timeout: 5))
+        prefilled.buttons["Done"].tap()
         XCTAssertTrue(prefilled.buttons["Start focus"].waitQuickly(timeout: 5))
     }
 
@@ -42,7 +46,7 @@ final class PomodoroughRoomJoinSafetyUITests: XCTestCase {
         field.tap()
         let keyboard = app.keyboards.firstMatch
         XCTAssertTrue(keyboard.waitQuickly(timeout: 10))
-        field.typeText("pomodorough1." + String(repeating: "abcdefghij", count: 40))
+        field.typeText("pomodorough3." + String(repeating: "abcdefghij", count: 40))
         let join = app.buttons["Validate and join"]
         XCTAssertTrue(join.waitQuickly(timeout: 5))
         XCTAssertTrue(join.isEnabled)
@@ -66,11 +70,9 @@ final class PomodoroughRoomJoinSafetyUITests: XCTestCase {
         guard join.waitQuickly(timeout: 5), join.isEnabled, revealWholly(join, in: app) else {
             return XCTFail("join sheet with a prefilled invite did not show its join button: \(join.frame)")
         }
-        waitUntilFrameSettles(join)
+        join.waitUntilFrameSettles()
         let button = join.frame
-        guard let bar = try? RenderedPixels.bar(
-            throughY: button.midY, of: app.screenshot(), app: app, matching: isTicketGold
-        ) else {
+        guard let bar = settledGoldBar(throughY: button.midY, in: app) else {
             return XCTFail("no yellow bar drawn through \(button)")
         }
         XCTAssertGreaterThanOrEqual(button.height, 44, "touch target \(button)")
@@ -86,6 +88,22 @@ final class PomodoroughRoomJoinSafetyUITests: XCTestCase {
                 "tap at \(target) on bar \(bar) did nothing"
             )
         }
+    }
+
+    /// The gold bar drawn through `y`, once two screenshots in a row show it in
+    /// the same place. The sheet can still slide after the button already
+    /// reports its final frame.
+    private func settledGoldBar(throughY y: CGFloat, in app: XCUIApplication) -> CGRect? {
+        var last: CGRect?
+        var settled: CGRect?
+        _ = waitUntil(timeout: 10) {
+            let bar = try? RenderedPixels.bar(throughY: y, of: app.screenshot(), app: app, matching: isTicketGold)
+            defer { last = bar }
+            guard let bar, bar == last else { return false }
+            settled = bar
+            return true
+        }
+        return settled
     }
 
     // R55-AU05: on short phones (iPhone SE) the docked "Validate and join"
@@ -146,7 +164,7 @@ final class PomodoroughRoomJoinSafetyUITests: XCTestCase {
         XCTAssertTrue(heading.waitQuickly(timeout: 5))
         let dock = app.otherElements["join-room-actions"]
         XCTAssertTrue(dock.waitQuickly(timeout: 5), "Missing the docked join actions")
-        waitUntilFrameSettles(field)
+        field.waitUntilFrameSettles()
         guard let snap = UITestSnapshot.capture(app) else { return XCTFail("Missing snapshot") }
         let headingFrame = snap.staticText(matching: "Join an Iroh room")?.frame ?? .zero
         let hasKeyboard = app.keyboards.firstMatch.exists
@@ -193,6 +211,7 @@ final class PomodoroughRoomJoinSafetyUITests: XCTestCase {
         defer { XCUIDevice.shared.orientation = .portrait }
         openJoinSheet(app)
         let field = roomInviteField(in: app)
+        XCTAssertTrue(revealInviteFieldForTap(field, in: app))
         field.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitQuickly(timeout: 10))
         field.typeText(Self.malformedInvite)
@@ -217,6 +236,36 @@ final class PomodoroughRoomJoinSafetyUITests: XCTestCase {
     private func rotate(to orientation: UIDeviceOrientation) {
         guard XCUIDevice.shared.orientation != orientation else { return }
         XCUIDevice.shared.orientation = orientation
+    }
+
+    /// Scrolls the sheet content inside the region between the navigation bar
+    /// and the docked actions so drags never start on the dock at AX5.
+    private func revealInviteFieldForTap(_ field: XCUIElement, in app: XCUIApplication) -> Bool {
+        for _ in 0..<8 {
+            guard let snap = UITestSnapshot.capture(app) else { continue }
+            let region = unobscuredRegion(in: snap, app: app, hasKeyboard: false)
+            let frame = roomInviteSnapshot(in: snap)?.frame ?? field.frame
+            if !frame.isEmpty, region.height > 0,
+               region.contains(CGPoint(x: frame.midX, y: frame.midY)),
+               field.isHittable {
+                return true
+            }
+            guard region.height > 24 else { continue }
+            let dragUp = frame.isEmpty || frame.midY > region.midY
+            let inset = min(16, region.height * 0.15)
+            let startY = dragUp ? region.maxY - inset : region.minY + inset
+            let travel = min(region.height * 0.65, max(24, abs(frame.midY - region.midY)))
+            let endY = startY + (dragUp ? -travel : travel)
+            let origin = app.coordinate(withNormalizedOffset: .zero)
+            origin.withOffset(CGVector(dx: region.midX, dy: startY)).press(
+                forDuration: 0.05,
+                thenDragTo: origin.withOffset(CGVector(dx: region.midX, dy: endY)),
+                withVelocity: .slow,
+                thenHoldForDuration: 0.08
+            )
+            field.waitUntilFrameSettles()
+        }
+        return field.isHittable
     }
 
     /// Waits for the sheet to finish scrolling, then asserts that the field
@@ -244,7 +293,7 @@ final class PomodoroughRoomJoinSafetyUITests: XCTestCase {
                 snapshot = measureInviteField(field, in: app, allowTopClip: allowTopClip, checkHittable: true)
             }
             if waited {
-                waitUntilFrameSettles(field)
+                field.waitUntilFrameSettles()
                 snapshot = measureInviteField(field, in: app, allowTopClip: allowTopClip, checkHittable: true)
             }
         }
@@ -353,7 +402,7 @@ final class PomodoroughRoomJoinSafetyUITests: XCTestCase {
             let start = origin.withOffset(CGVector(dx: marginX, dy: startY))
             let end = start.withOffset(CGVector(dx: 0, dy: dragDown ? step : -step))
             start.press(forDuration: 0.08, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
-            waitUntilFrameSettles(field)
+            field.waitUntilFrameSettles()
         }
         return nil
     }
@@ -428,10 +477,11 @@ final class PomodoroughRoomJoinSafetyUITests: XCTestCase {
     }
 
     private func openJoinSheet(_ app: XCUIApplication) {
-        app.buttons["Account"].tap()
-        XCTAssertTrue(app.buttons["Sync"].waitQuickly(timeout: 5))
-        app.buttons["Sync"].tap()
-        app.buttons["Join with invite"].tap()
+        app.openTodayNetwork()
+        let join = app.buttons["Join with invite"]
+        XCTAssertTrue(join.waitQuickly(timeout: 5))
+        XCTAssertTrue(revealWholly(join, in: app))
+        join.tap()
         XCTAssertTrue(app.navigationBars["Join room"].waitQuickly(timeout: 5))
     }
 
@@ -465,7 +515,7 @@ final class PomodoroughRoomJoinSafetyUITests: XCTestCase {
     private func assertTypedLineVisible(
         _ field: XCUIElement, in app: XCUIApplication, context: String, screenshot name: String
     ) {
-        waitUntilFrameSettles(field)
+        field.waitUntilFrameSettles()
         guard let snap = UITestSnapshot.capture(app) else { return XCTFail("Missing snapshot") }
         XCTAssertNotNil(snap.other(matching: "join-room-actions"), "Missing the docked join actions")
         let fieldFrame = roomInviteSnapshot(in: snap)?.frame ?? .zero
@@ -487,18 +537,6 @@ final class PomodoroughRoomJoinSafetyUITests: XCTestCase {
         shot.name = name
         shot.lifetime = .keepAlways
         add(shot)
-    }
-
-    /// Returns once two consecutive samples match, or after ten seconds.
-    private func waitUntilFrameSettles(_ element: XCUIElement) {
-        let deadline = Date().addingTimeInterval(10)
-        var last = element.frame
-        while Date() < deadline {
-            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
-            let frame = element.frame
-            if frame == last { return }
-            last = frame
-        }
     }
 
     /// Frames on 3x screens carry floating-point error.

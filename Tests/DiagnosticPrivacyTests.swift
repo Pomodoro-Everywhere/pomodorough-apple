@@ -580,42 +580,6 @@ struct DiagnosticPrivacyTests {
     }
 
     @Test
-    func irohRoomProjectionPreservesSharedCoreErrorIdentity() throws {
-        let secret = Data(repeating: 7, count: 32)
-        let roomID = try IrohProtocolV1.roomID(for: secret)
-        let genesis = IrohGenesis(
-            canonicalTimer: nil, history: [], tasks: [], durationsMs: .defaults,
-            autoStartBreaks: false, hlcWallMs: 0, hlcCounter: 0
-        )
-        let genesisRecord = IrohOperationRecord(domain: .genesis, deviceId: "device-1", payload: .genesis(genesis))
-        let storedGenesis = try IrohStoredRecord(
-            record: genesisRecord,
-            digest: try genesisRecord.digest(),
-            canonicalData: try genesisRecord.canonicalBytes()
-        )
-        let workspace = IrohRoomWorkspace(
-            roomID: roomID, roomSecret: secret, roomName: "Test Room",
-            returnState: .fresh(), roomState: .fresh(), peers: [],
-            records: [storedGenesis], conflict: nil, createdAt: .now
-        )
-        let canary = Self.canaries.joined(separator: " ")
-        do {
-            _ = try IrohRoomProjection.project(workspace, sharedCoreProvider: {
-                throw SharedCoreError.core(canary)
-            })
-            Issue.record("Expected SharedCoreError to propagate out of IrohRoomProjection.project")
-        } catch let error as SharedCoreError {
-            let diagnostic = DiagnosticPrivacy.diagnostic(error, operation: .room)
-            let clean = try #require(DiagnosticPrivacy.scrub(Event(error: diagnostic)))
-            try assertNoCanaries(clean)
-            #expect(clean.tags?["operation"] == "room.failure")
-            #expect(clean.tags?["error_identity"] == "SharedCoreError.core")
-            #expect(clean.exceptions?.first?.type == "SharedCoreError.core")
-            #expect(clean.exceptions?.first?.value == "SharedCoreError.core (9)")
-        }
-    }
-
-    @Test
     func unknownDomainsAndOversizedCodesAreBounded() throws {
         let error = NSError(domain: Self.canaries[0], code: Int.max,
             userInfo: [NSLocalizedDescriptionKey: Self.canaries[1]])

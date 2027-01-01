@@ -18,9 +18,21 @@ import AppKit
 protocol TimerAlarmScheduling: AnyObject {
     func requestAuthorization() async throws
     func schedule(timerID: String, phase: TimerPhase, duration: TimeInterval) async throws
+    func schedule(timerID: String, phase: TimerPhase, duration: TimeInterval, openEnded: Bool) async throws
     func pause(timerID: String) async throws
     func resume(timerID: String, phase: TimerPhase, duration: TimeInterval) async throws
+    func resume(timerID: String, phase: TimerPhase, duration: TimeInterval, openEnded: Bool) async throws
     func cancel(timerID: String) async throws
+}
+
+extension TimerAlarmScheduling {
+    func schedule(timerID: String, phase: TimerPhase, duration: TimeInterval, openEnded: Bool) async throws {
+        try await schedule(timerID: timerID, phase: phase, duration: duration)
+    }
+
+    func resume(timerID: String, phase: TimerPhase, duration: TimeInterval, openEnded: Bool) async throws {
+        try await resume(timerID: timerID, phase: phase, duration: duration)
+    }
 }
 
 enum TimerAlarmError: LocalizedError {
@@ -47,7 +59,14 @@ protocol TimerNotificationBackend: Sendable {
     func requestAuthorization() async throws -> Bool
     func canSchedule() async -> Bool
     func schedule(identifier: String, phase: TimerPhase, duration: TimeInterval) async throws
+    func schedule(identifier: String, phase: TimerPhase, duration: TimeInterval, openEnded: Bool) async throws
     func remove(identifier: String)
+}
+
+extension TimerNotificationBackend {
+    func schedule(identifier: String, phase: TimerPhase, duration: TimeInterval, openEnded: Bool) async throws {
+        try await schedule(identifier: identifier, phase: phase, duration: duration)
+    }
 }
 
 @MainActor
@@ -99,11 +118,17 @@ struct SystemTimerNotificationBackend: TimerNotificationBackend {
     }
 
     func schedule(identifier: String, phase: TimerPhase, duration: TimeInterval) async throws {
+        try await schedule(identifier: identifier, phase: phase, duration: duration, openEnded: false)
+    }
+
+    func schedule(identifier: String, phase: TimerPhase, duration: TimeInterval, openEnded: Bool) async throws {
         guard !TestAudioSuppression.isEnabled else { return }
 #if os(iOS) || os(macOS)
         let content = UNMutableNotificationContent()
-        content.title = TimerAlarmScheduler.title(for: phase)
-        content.body = String(localized: "Your next Pomodorough interval is ready.")
+        content.title = openEnded ? FlowModePreference.flowLabel : TimerAlarmScheduler.title(for: phase)
+        content.body = openEnded
+            ? FlowModePreference.softZeroAlertMessage
+            : String(localized: "Your next Pomodorough interval is ready.")
         content.sound = Self.notificationSound()
 #if os(macOS)
         content.categoryIdentifier = MacTimerNotificationCoordinator.categoryIdentifier
@@ -118,7 +143,7 @@ struct SystemTimerNotificationBackend: TimerNotificationBackend {
         do {
             try await UNUserNotificationCenter.current().add(request)
 #if os(macOS)
-            coordinator.arm(identifier: identifier, duration: duration)
+            coordinator.arm(identifier: identifier, duration: duration, loops: !openEnded)
 #endif
         } catch {
 #if os(macOS)
@@ -194,7 +219,7 @@ private final class MacTimerNotificationCoordinator: NSObject, UNUserNotificatio
         stop(identifier: identifier)
     }
 
-    func arm(identifier: String, duration: TimeInterval) {
+    func arm(identifier: String, duration: TimeInterval, loops: Bool = true) {
         guard !TestAudioSuppression.isEnabled else { return }
         alarmTasks[identifier]?.cancel()
         alarmTasks[identifier] = Task { @MainActor [weak self] in
@@ -204,7 +229,7 @@ private final class MacTimerNotificationCoordinator: NSObject, UNUserNotificatio
                 return
             }
             guard let self, self.alarmTasks.removeValue(forKey: identifier) != nil else { return }
-            self.playSound(identifier: identifier)
+            self.playSound(identifier: identifier, loops: loops)
         }
     }
 
@@ -233,7 +258,7 @@ private final class MacTimerNotificationCoordinator: NSObject, UNUserNotificatio
         center.removeDeliveredNotifications(withIdentifiers: [identifier])
     }
 
-    private func playSound(identifier: String) {
+    private func playSound(identifier: String, loops: Bool = true) {
         guard !TestAudioSuppression.isEnabled else { return }
         stopSound()
         let bundledChime = Bundle.main.url(forResource: "CompletionChime", withExtension: "wav")
@@ -246,7 +271,7 @@ private final class MacTimerNotificationCoordinator: NSObject, UNUserNotificatio
             NSSound.beep()
             return
         }
-        sound.loops = true
+        sound.loops = loops
         activeSoundIdentifier = identifier
         self.sound = sound
         sound.play()
@@ -448,11 +473,15 @@ final class TimerAlarmScheduler: TimerAlarmScheduling {
     }
 
     func schedule(timerID: String, phase: TimerPhase, duration: TimeInterval) async throws {
+        try await schedule(timerID: timerID, phase: phase, duration: duration, openEnded: false)
+    }
+
+    func schedule(timerID: String, phase: TimerPhase, duration: TimeInterval, openEnded: Bool) async throws {
         let deadline = Date().addingTimeInterval(duration)
         try await TimerAlarmOperationCoordinator.shared.perform(timerID: timerID) { [notifications, alarms] in
             let duration = deadline.timeIntervalSince(Date()).rounded()
             guard notifications.isSupported || alarms.authorizationState != .unsupported else { return }
-            if alarms.authorizationState == .authorized,
+            if !openEnded, alarms.authorizationState == .authorized,
                let alarmID = Self.alarmID(for: timerID) {
                 do {
                     try await alarms.schedule(id: alarmID, timerID: timerID, phase: phase, duration: duration)
@@ -468,7 +497,7 @@ final class TimerAlarmScheduler: TimerAlarmScheduling {
             }
             guard await notifications.canSchedule() else { throw TimerAlarmError.authorizationDenied }
             let notificationID = Self.notificationID(for: timerID)
-            try await notifications.schedule(identifier: notificationID, phase: phase, duration: duration)
+            try await notifications.schedule(identifier: notificationID, phase: phase, duration: duration, openEnded: openEnded)
             if let alarmID = Self.alarmID(for: timerID) {
                 do {
                     try alarms.cancel(id: alarmID)
@@ -494,11 +523,15 @@ final class TimerAlarmScheduler: TimerAlarmScheduling {
     }
 
     func resume(timerID: String, phase: TimerPhase, duration: TimeInterval) async throws {
+        try await resume(timerID: timerID, phase: phase, duration: duration, openEnded: false)
+    }
+
+    func resume(timerID: String, phase: TimerPhase, duration: TimeInterval, openEnded: Bool) async throws {
         let deadline = Date().addingTimeInterval(duration)
         try await TimerAlarmOperationCoordinator.shared.perform(timerID: timerID) { [notifications, alarms] in
             let duration = deadline.timeIntervalSince(Date()).rounded()
             guard notifications.isSupported || alarms.authorizationState != .unsupported else { return }
-            if alarms.authorizationState == .authorized,
+            if !openEnded, alarms.authorizationState == .authorized,
                let alarmID = Self.alarmID(for: timerID) {
                 // Reconcile canonical remaining: resuming would restore AlarmKit's stored
                 // remaining time, so replace the alarm with the canonical deadline instead.
@@ -516,7 +549,7 @@ final class TimerAlarmScheduler: TimerAlarmScheduling {
             }
             guard await notifications.canSchedule() else { throw TimerAlarmError.authorizationDenied }
             let notificationID = Self.notificationID(for: timerID)
-            try await notifications.schedule(identifier: notificationID, phase: phase, duration: duration)
+            try await notifications.schedule(identifier: notificationID, phase: phase, duration: duration, openEnded: openEnded)
             if let alarmID = Self.alarmID(for: timerID) {
                 do {
                     try alarms.cancel(id: alarmID)
