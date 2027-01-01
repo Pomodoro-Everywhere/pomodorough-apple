@@ -272,10 +272,15 @@ enum EventLogRuntime {
         coreCall: @escaping EventLogSyncEngine.CoreCall
     ) throws -> EventLogSyncOutcome {
         guard let persisted = state.eventLogState,
-              let page = try JSONSerialization.jsonObject(with: responseData) as? [String: Any] else {
+              var page = try JSONSerialization.jsonObject(with: responseData) as? [String: Any] else {
             throw AppError.invalidResponse
         }
         try validatePage(page, request: request)
+        // A fold over later events stores a session as completed. This device could then no longer
+        // finish its own. A later page folds the same events.
+        if let timer = state.canonicalTimer, timer.status == .running, isOwn(timer, in: state) {
+            page["compactedSeq"] = nil
+        }
         if let staging = HealingStaging.decoded(from: persisted.healingStagingJSON) {
             return try applyHealingSyncResponse(
                 page, persisted: persisted, staging: staging, state: &state, coreCall: coreCall
@@ -487,13 +492,17 @@ enum EventLogRuntime {
         try keepingOwnSessionOpen(decodeProjection(engine.reduce(nowMs: nowMs)), of: engine, owners: state)
     }
 
+    private static func isOwn(_ timer: CanonicalTimer, in state: PersistedTimerState) -> Bool {
+        (state.localTimerOwners[timer.id] ?? timer.startedByDeviceId) == state.deviceId
+    }
+
     private static func keepingOwnSessionOpen(
         _ projection: EventLogReduceProjection,
         of engine: @autoclosure () throws -> EventLogSyncEngine,
         owners state: PersistedTimerState
     ) throws -> EventLogReduceProjection {
         guard let timer = projection.canonicalTimer, timer.status == .completed,
-              (state.localTimerOwners[timer.id] ?? timer.startedByDeviceId) == state.deviceId,
+              isOwn(timer, in: state),
               !(state.canonicalTimer?.id == timer.id && state.canonicalTimer?.status == .completed),
               let intent = timer.lastIntent, intent.type == .start || intent.type == .resume,
               let intentMs = WireBounds.physicalMilliseconds(for: intent.occurredAt) else { return projection }

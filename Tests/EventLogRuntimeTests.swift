@@ -744,6 +744,31 @@ final class EventLogRuntimeTests: XCTestCase {
     }
 
     @MainActor
+    func testALogTheServerCompactedAfterTheEndLeavesTheOwnFocusToThisDevice() async throws {
+        let fixture = try OwnFocusFixture()
+        defer { fixture.cleanUp() }
+        let model = fixture.model
+        let focusEnd = try await fixture.startFocusThatEndsUnattended()
+        for _ in 0..<1_000 where model.pendingChangeCount > 0 {
+            _ = await model.sync(force: true)
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(model.pendingChangeCount, 0)
+
+        fixture.elapsed.value += 60 + 120
+        try fixture.server.appendEditFromAnotherDevice()
+        fixture.server.compacts.value = true
+        _ = await model.sync(force: true)
+        XCTAssertEqual(model.canonicalTimer?.status, .running)
+        model.completeIfNeeded(timerID: try XCTUnwrap(model.canonicalTimer?.id))
+
+        XCTAssertEqual(model.canonicalTimer?.phase, .shortBreak)
+        XCTAssertEqual(model.canonicalTimer?.status, .running)
+        XCTAssertEqual(model.history.map(\.date), [focusEnd])
+        await model.stopCentralizedReplicationForTesting()
+    }
+
+    @MainActor
     func testIrohRoomClearsEventLogStateAndIgnoresV2Routing() throws {
         var centralized = PersistedTimerState.fresh()
         try EventLogRuntime.beginAdoption(state: &centralized, cutoverRevision: 1, hasPendingBoardEdits: false)
@@ -1024,6 +1049,15 @@ private struct AcceptingServer {
     /// Whether the server has folded its whole log into the snapshot.
     let compacts = LockedTestValue(false)
 
+    private var nowMs: Int64 { Int64((PagedTimerServer.start.timeIntervalSince1970 + elapsed.value) * 1_000) }
+
+    func appendEditFromAnotherDevice() throws {
+        log.value.append(try JSONSerialization.data(withJSONObject: [
+            "id": "edit", "deviceId": "another-device", "originSeq": 1, "seq": log.value.count + 1, "atMs": nowMs,
+            "action": ["type": "pref.selectedTask", "taskId": NSNull()],
+        ]))
+    }
+
     func respond(to request: URLRequest) throws -> (Int, Data) {
         guard request.url?.path == "/api/v2/sync" else {
             return try PagedTimerServer(elapsed: elapsed, lastPageAvailable: LockedTestValue(false))
@@ -1039,10 +1073,9 @@ private struct AcceptingServer {
             log.value.append(try JSONSerialization.data(withJSONObject: event))
             acks.append(["id": event["id"] as? String ?? "", "status": "accepted", "seq": seq])
         }
-        let startMs = Int64(PagedTimerServer.start.timeIntervalSince1970 * 1_000)
         return (200, try JSONSerialization.data(withJSONObject: [
             "logEpoch": 1, "baseSeq": afterSeq, "headSeq": log.value.count,
-            "serverTimeMs": startMs + Int64(elapsed.value * 1_000), "hasMore": false, "reset": false,
+            "serverTimeMs": nowMs, "hasMore": false, "reset": false,
             "acks": acks, "compactedSeq": compacts.value ? log.value.count : 0,
             "events": try log.value.dropFirst(afterSeq).map { try JSONSerialization.jsonObject(with: $0) },
         ]))
