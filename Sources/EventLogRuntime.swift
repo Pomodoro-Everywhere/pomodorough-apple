@@ -100,8 +100,14 @@ struct EventLogProjectedTaskCompletion: Decodable, Equatable, Sendable {
 }
 
 struct EventLogReduceProjection: Decodable, Sendable {
+    struct SealedMonth: Decodable, Sendable {
+        let segmentId: String
+    }
+
     let canonicalTimer: CanonicalTimer?
     let history: [HistoryItem]
+    /// The sealed months whose rows `history` leaves out.
+    let historySegments: [SealedMonth]?
     let tasks: [FocusTask]
     let durationsMs: DurationValues
     let autoStartBreaks: Bool
@@ -651,6 +657,7 @@ enum EventLogRuntime {
         state.revision = 0
         state.canonicalTimer = projection.canonicalTimer
         state.history = projection.history
+        state.sealedMonthIDs = projection.historySegments.map { $0.map(\.segmentId) }
         state.tasks = projection.tasks
         state.knownTasks = projection.tasks
         state.canonicalDurationsMs = projection.durationsMs

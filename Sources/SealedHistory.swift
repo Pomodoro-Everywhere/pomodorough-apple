@@ -1,7 +1,7 @@
 import Foundation
 import OSLog
 
-/// Stores verified segments and puts their rows in front of the recent history.
+/// Stores verified segments and projects their rows.
 final class SealedHistory {
     private static let reduce = "eventLog.reduce.v1"
     private static let projectSegments = "eventLog.projectSegments.v1"
@@ -11,7 +11,7 @@ final class SealedHistory {
     /// Read from the folder once. Only this instance changes the folder.
     private var storedIDs: Set<String>?
     /// The last projected rows, kept in memory because sealed months rarely change.
-    private var cached: (key: NSArray, rows: [Any])?
+    private var cached: (key: NSArray, rows: [HistoryItem])?
 
     init(store: HistorySegmentStore) {
         self.store = store
@@ -40,7 +40,7 @@ final class SealedHistory {
         return try refs(in: JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
     }
 
-    /// Calls Core and completes the history of every reduced sealed snapshot.
+    /// Calls Core, and gives it the segments when a late action needs the events in them.
     func completing(_ coreCall: @escaping EventLogSyncEngine.CoreCall) -> EventLogSyncEngine.CoreCall {
         { operation, input in
             let output = try coreCall(operation, input)
@@ -97,51 +97,66 @@ final class SealedHistory {
         output: String,
         coreCall: EventLogSyncEngine.CoreCall
     ) throws -> String? {
+        guard try object(output)["historyRequiredEventIds"] != nil else { return nil }
         var request = try object(input)
-        var projection = try object(output)
-        guard let snapshot = request["snapshot"] as? [String: Any] else { return nil }
-        let refs = try Self.refs(in: snapshot)
-        if projection["historyRequiredEventIds"] != nil {
-            guard let bodies = try bodies(refs) else { return nil }
-            request["segments"] = bodies
-            return try coreCall(Self.reduce, text(request))
-        }
-        // Sealing archives only sessions that ended before every retained session started.
-        let events = request["events"] as? [[String: Any]] ?? []
-        guard let sealed = try project(snapshot, events: events, refs: refs, coreCall: coreCall) else { return nil }
-        projection["history"] = sealed + (projection["history"] as? [Any] ?? [])
-        return try text(projection)
+        guard let bodies = try bodies(Self.refs(in: request["snapshot"] as? [String: Any]).keys) else { return nil }
+        request["segments"] = bodies
+        return try coreCall(Self.reduce, text(request))
     }
 
-    private func project(
-        _ snapshot: [String: Any],
-        events: [[String: Any]],
-        refs: [String: Any],
+    /// The rows that the history of `state` leaves out, newest first. They stay away while
+    /// a segment is missing, and the next page downloads it again.
+    func rows(leftOutOf state: PersistedTimerState) -> [HistoryItem] {
+        guard let ids = state.sealedMonthIDs, !ids.isEmpty, let log = state.eventLogState else { return [] }
+        do {
+            return try rows(ids, log: log, coreCall: EventLogRuntime.makeCoreCall(SharedCore.bundled())) ?? []
+        } catch {
+            Self.logger.error("project sealed months failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
+            SentryCapture.capture(error, operation: .persistence)
+            return []
+        }
+    }
+
+    func rows(
+        _ ids: [String],
+        log: PersistedEventLogState,
         coreCall: EventLogSyncEngine.CoreCall
-    ) throws -> [Any]? {
+    ) throws -> [HistoryItem]? {
+        let snapshot = try object(log.snapshotJSON ?? "{}")
+        let refs = try Self.refs(in: snapshot).filter { ids.contains($0.key) }
         // Only a rename changes sealed rows. A pending one depends on the events around it.
-        let isRenaming = events.contains { ($0["action"] as? [String: Any])?["type"] as? String == "task.rename" }
+        let events = [log.syncedEventsJSON, log.pendingEventsJSON]
+        let isRenaming = events.contains { $0.contains("\"task.rename\"") }
         var key: [Any] = [refs, snapshot["renames"] ?? NSNull()]
         if isRenaming { key += [snapshot["vectorClock"] ?? NSNull(), events] }
         if let cached, cached.key.isEqual(to: key) { return cached.rows }
-        guard let bodies = try bodies(refs) else { return nil }
+        guard let bodies = try bodies(refs.keys) else { return nil }
         let output = try call(Self.projectSegments, [
             "segments": bodies,
             "expectedRefs": Array(refs.values),
             "snapshot": snapshot,
-            "events": events
+            "events": Array(try object(log.syncedEventsJSON).merging(object(log.pendingEventsJSON)) { $1 }.values)
         ], coreCall)
-        guard let rows = output["history"] as? [Any] else { throw AppError.invalidResponse }
+        guard let history = output["history"] as? [Any] else { throw AppError.invalidResponse }
+        let rows = try JSONDecoder.apiResponse(
+            [HistoryItem].self, from: JSONSerialization.data(withJSONObject: history)
+        ).sorted { Self.isNewer($0, $1) }
         cached = (key as NSArray, rows)
         return rows
     }
 
+    /// The order that Core gives the recent rows.
+    private static func isNewer(_ left: HistoryItem, _ right: HistoryItem) -> Bool {
+        let ends = (left.date ?? .distantPast, right.date ?? .distantPast)
+        return ends.0 == ends.1 ? left.timerId < right.timerId : ends.0 > ends.1
+    }
+
     /// A file that is gone or unreadable counts as missing, so the next page downloads it again.
-    private func bodies(_ refs: [String: Any]) throws -> [[String: Any]]? {
+    private func bodies(_ ids: some Sequence<String>) throws -> [[String: Any]]? {
         var bodies: [[String: Any]] = []
-        for id in refs.keys {
+        for id in ids {
             guard let body = body(id) else {
-                storedIDs = try ids().subtracting([id])
+                storedIDs = try self.ids().subtracting([id])
                 return nil
             }
             bodies.append(body)
