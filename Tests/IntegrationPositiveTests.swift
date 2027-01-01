@@ -541,7 +541,9 @@ struct IntegrationPositiveTests {
             let restoredState = try persistedState(defaults)
             #expect(restoredState.serverTimeOffsetMs == persisted.serverTimeOffsetMs)
             #expect(restoredState.serverTimeUncertaintyMs == persisted.serverTimeUncertaintyMs)
-            #expect(restoredState.pendingTaskOperations.last?.occurredAt == serverTime.addingTimeInterval(2))
+            // The task before the restart has the same trusted time, so this one is 1 ms later.
+            #expect(restoredState.pendingTaskOperations.last?.occurredAt
+                == WireBounds.date(milliseconds: 1_784_620_802_001))
             #expect(restored.canonicalTimer?.anchorAt == persisted.localCommandDates[command.id])
         }
     }

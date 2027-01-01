@@ -623,7 +623,7 @@ func sharedCoreTimestamp(for date: Date) throws -> String {
 /// that `APIDateCodec.parse` reads back would reach Core 1 ms early.
 /// Flooring against representable millisecond boundaries matches
 /// `APIDateCodec.string`, so a stored value round-trips exactly.
-private func truncatedUnixMilliseconds(for date: Date) -> Int64 {
+func truncatedUnixMilliseconds(for date: Date) -> Int64 {
     let interval = date.timeIntervalSinceReferenceDate
     let nearest = (interval * 1_000).rounded()
     let isBelowNearest = interval < nearest / 1_000
