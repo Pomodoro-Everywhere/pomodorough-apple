@@ -195,7 +195,7 @@ final class EventLogRuntimeTests: XCTestCase {
             physicalNow: finishDate
         )
         let autoBreak = session.makeAutomaticBreak(phase: .shortBreak, state: finish.state, history: finish.state.history)
-        let breakTransition = try session.prepareCentralizedAutomaticBreak(autoBreak, after: runningTimer, finish: finish)
+        let breakTransition = try session.prepareAutomaticBreak(autoBreak, after: runningTimer, finish: finish)
         let prepared = SynchronizedWorkspaceMutationController.PreparedMutation(
             state: breakTransition.state,
             requirements: .init(timerCommandIDs: [finish.command.id, breakTransition.command.id])

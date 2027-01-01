@@ -329,7 +329,7 @@ final class TimerSessionController {
         )
     }
 
-    func prepareCentralizedAutomaticBreak(
+    func prepareAutomaticBreak(
         _ automaticBreak: AutomaticBreak,
         after focusTimer: CanonicalTimer,
         finish: FinishTransition
@@ -356,40 +356,6 @@ final class TimerSessionController {
         ))
         return AutomaticBreakTransition(
             state: updated,
-            automaticBreak: automaticBreak,
-            command: start.command
-        )
-    }
-
-    func prepareIrohAutomaticBreak(
-        completedAt: Date,
-        nextPhase: TimerPhase,
-        occurredAt: Date,
-        localDate: Date,
-        state: PersistedTimerState,
-        history: [HistoryItem]? = nil
-    ) throws -> AutomaticBreakTransition? {
-        guard occurredAt >= completedAt else { return nil }
-        let automaticBreak = makeAutomaticBreak(
-            phase: nextPhase,
-            state: state,
-            history: history ?? state.history
-        )
-        let start = try makeCommand(
-            CommandRequest(
-                type: .start,
-                timerID: automaticBreak.timerID,
-                taskID: nil,
-                phase: automaticBreak.phase,
-                duration: automaticBreak.duration,
-                elapsed: 0,
-                occurredAt: occurredAt,
-                localDate: localDate
-            ),
-            state: state
-        )
-        return AutomaticBreakTransition(
-            state: start.state,
             automaticBreak: automaticBreak,
             command: start.command
         )

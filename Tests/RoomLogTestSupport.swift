@@ -123,7 +123,8 @@ extension IrohRoomStore {
         let events = try #require(
             JSONSerialization.jsonObject(with: Data(log.pendingEventsJSON.utf8)) as? [String: [String: Any]]
         )
-        return try events.values.map { try #require($0["action"] as? [String: Any]) }
+        let recorded = events.values.sorted { ($0["originSeq"] as? Int ?? 0) < ($1["originSeq"] as? Int ?? 0) }
+        return try recorded.map { try #require($0["action"] as? [String: Any]) }
     }
 
     func openRoomEventCount() throws -> Int { try eventIDs(roomID: #require(activeRoomID)).count }
