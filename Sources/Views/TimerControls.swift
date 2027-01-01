@@ -57,6 +57,9 @@ struct TimerControls: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    #if os(macOS)
+    @Environment(\.controlActiveState) private var controlActiveState
+    #endif
     @Environment(\.scenePhase) private var scenePhase
     @Namespace private var glassNamespace
 
@@ -556,6 +559,12 @@ struct TimerControls: View {
         )
     }
 
+    #if os(macOS)
+    static func usesInactiveStyle(for state: ControlActiveState) -> Bool {
+        state == .inactive
+    }
+    #endif
+
     @ViewBuilder
     private func styledButton<Content: View>(
         _ button: Content,
@@ -599,6 +608,23 @@ struct TimerControls: View {
 
     @ViewBuilder
     private func styledSecondaryButton<Content: View>(
+        _ button: Content,
+        glass: Bool,
+        glassID: GlassControlID
+    ) -> some View {
+        #if os(macOS)
+        if Self.usesInactiveStyle(for: controlActiveState) {
+            button.buttonStyle(MacOSInactiveSecondaryButtonStyle(labelColor: secondaryFallbackText))
+        } else {
+            activeSecondaryButton(button, glass: glass, glassID: glassID)
+        }
+        #else
+        activeSecondaryButton(button, glass: glass, glassID: glassID)
+        #endif
+    }
+
+    @ViewBuilder
+    private func activeSecondaryButton<Content: View>(
         _ button: Content,
         glass: Bool,
         glassID: GlassControlID
@@ -670,6 +696,25 @@ struct TimerControls: View {
             .accessibilityLabel(accessibilityTitle)
     }
 }
+
+#if os(macOS)
+/// macOS 26 glass and bordered styles dim both the capsule tint and the label
+/// ink when the window loses focus. This keeps Finish and Cancel readable. The
+/// fill belongs to the style's label, so the whole drawn capsule takes clicks.
+struct MacOSInactiveSecondaryButtonStyle: ButtonStyle {
+    let labelColor: Color
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .padding(.horizontal)
+            .foregroundStyle(labelColor)
+            .background(PomodoroughTheme.sky, in: .capsule)
+            .contentShape(.capsule)
+            .opacity(isEnabled ? (configuration.isPressed ? 0.85 : 1) : 0.55)
+    }
+}
+#endif
 
 #if DEBUG
 #Preview {
