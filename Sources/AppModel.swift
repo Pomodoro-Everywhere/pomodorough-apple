@@ -754,6 +754,19 @@ final class AppModel {
         }
     }
 
+    /// Tries again to start the log of a room of an older version, which the
+    /// launch could not start. The board edit that needs the log comes next.
+    private func startMissingRoomLog() {
+        guard replicationMode == .iroh, !isRoomOnEventLog, let roomID = roomStore.activeRoomID else { return }
+        do {
+            guard try roomStore.openRoom(roomID).hasSharedState else { return }
+            roomStore.keepOlderRoomBoard(completions: taskBoardPlan.completionEdits, plans: dayPlanState.plans)
+            showRoomLog(try roomStore.captureLocalOperations(from: timerState))
+        } catch {
+            Self.logger.error("startMissingRoomLog failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
+        }
+    }
+
     /// The Done marks of legacy tasks that this launch adds to the open room.
     private func doneTasksMissingInRoom(
         for transition: AppStatePersistenceCoordinator.LoadTransition
@@ -1299,6 +1312,7 @@ final class AppModel {
             reportInvalidLocalClock()
             return
         }
+        startMissingRoomLog()
         if hasEventLogState {
             _ = recordEventLogBoardActions(
                 [EventLogRuntime.taskCompletionAction(taskID: id, done: done)],
@@ -4502,10 +4516,12 @@ final class AppModel {
         guard replicationMode == .iroh else { return }
         let toCapture = pendingIrohEditsToCapture(including: edits)
         guard !toCapture.isEmpty else { return }
+        startMissingRoomLog()
         do {
             try roomStore.captureTaskPlanEdits(toCapture)
             dayPlanState.markIrohEditsCaptured(toCapture)
             saveDayPlanState()
+            if let state = roomStore.activeRoomState { showRoomLog(state) }
             Task { [roomReplicationController, roomReplicationEnvironment] in
                 await roomReplicationController.syncIroh(environment: roomReplicationEnvironment)
             }

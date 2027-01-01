@@ -541,6 +541,56 @@ struct RoomLogBoardTests {
         #expect(try app.boardOfPeer().taskCompletions?.filter(\.done).isEmpty ?? true)
     }
 
+    @Test(arguments: [true, false]) @MainActor
+    func boardEditStartsTheLogThatCouldNotStartAtLaunch(editsThePlan: Bool) throws {
+        let app = try BoardApp(hasLog: false)
+        defer { app.cleanUp() }
+        let task = try #require(FocusTask(title: "Write"))
+        try app.captureOldRecords(task: task, focusMs: 60_000)
+        app.clock.advance(100)
+        let model = try app.withBlockedRoomFile { app.launch() }
+        #expect(!app.room.store.hasOpenRoomLog(app.room.roomID))
+        app.clock.advance(1)
+
+        if editsThePlan {
+            #expect(model.setPlanEstimate(3, for: task.id))
+        } else {
+            model.setTaskBoardDone(true, id: task.id)
+        }
+
+        #expect(app.room.store.hasOpenRoomLog(app.room.roomID))
+        #expect(!model.hasPendingDayPlanEdits)
+        #expect(model.dayPlanState.plans.map(\.estimate) == (editsThePlan ? [3] : []))
+        #expect(model.taskBoardDone == (editsThePlan ? [] : [task.id]))
+        let shared = try app.boardOfPeer()
+        #expect((shared.taskPlans ?? []).map(\.estimate) == (editsThePlan ? [3] : []))
+        #expect((shared.taskCompletions ?? []).filter(\.done).map(\.taskId) == (editsThePlan ? [] : [task.id]))
+    }
+
+    @Test @MainActor
+    func planEditThatStillCannotStartTheLogIsKeptForTheNextOne() throws {
+        let app = try BoardApp(hasLog: false)
+        defer { app.cleanUp() }
+        let task = try #require(FocusTask(title: "Write"))
+        try app.captureOldRecords(task: task, focusMs: 60_000)
+        app.clock.advance(100)
+        let model = try app.withBlockedRoomFile {
+            let model = app.launch()
+            app.clock.advance(1)
+            #expect(model.setPlanEstimate(3, for: task.id))
+            return model
+        }
+        #expect(model.hasPendingDayPlanEdits)
+        #expect(model.dayPlanState.plans.map(\.estimate) == [3])
+        app.clock.advance(1)
+
+        model.setTaskBoardDone(true, id: task.id)
+
+        #expect(!model.hasPendingDayPlanEdits)
+        #expect(model.dayPlanState.plans.map(\.estimate) == [3])
+        #expect(try app.boardOfPeer().taskPlans?.map(\.estimate) == [3])
+    }
+
     @Test @MainActor
     func olderRoomWithAFinishedBreakKeepsTheMarksOfTheBoard() throws {
         let app = try BoardApp(hasLog: false)
