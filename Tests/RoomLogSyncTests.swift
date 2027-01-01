@@ -76,15 +76,13 @@ struct RoomLogSyncTests {
         await service.stop()
     }
 
-    @Test func roomOnTheLogRefusesTheRecordProtocol() async throws {
+    @Test func roomDoesNotAnswerTheRecordProtocol() async throws {
         let room = try LogRoom("device-room-a001")
         defer { room.remove() }
         let service = room.service(seed: 46)
-        try await withDialer(alpn: IrohProtocolV1.alpn, to: room, service) { connection in
-            let closed = LockedTestValue(false)
-            Task { _ = await connection.closed(); closed.value = true }
-            await waitUntil(timeout: .seconds(5)) { closed.value }
-        }
+        await #expect {
+            try await withDialer(alpn: Data("me.egigoka.pomodorough/sync/2".utf8), to: room, service) { _ in }
+        } throws: { "\($0)".contains("doesn't support any known protocol") }
         #expect {
             let task = try #require(FocusTask(title: "From an old version"))
             try room.store.insertRemoteRecords([IrohOperationRecord(

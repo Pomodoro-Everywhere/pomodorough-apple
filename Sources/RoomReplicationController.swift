@@ -776,9 +776,7 @@ final class RoomReplicationController {
         IrohServiceContext(
             roomID: roomID,
             roomSecret: secret,
-            deviceID: environment.deviceID,
-            displayName: environment.displayName,
-            platform: environment.platform
+            displayName: environment.displayName
         )
     }
 

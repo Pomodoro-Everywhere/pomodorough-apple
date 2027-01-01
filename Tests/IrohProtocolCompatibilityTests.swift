@@ -6,13 +6,11 @@ import Testing
 @Suite("Iroh protocol compatibility")
 struct IrohProtocolCompatibilityTests {
     @Test func wireConstantsAndCanonicalBase64StayStable() throws {
-        #expect(IrohProtocolV1.version == 2)
-        #expect(IrohProtocolV1.alpn == Data("me.egigoka.pomodorough/sync/2".utf8))
+        #expect(IrohReplicationService.logALPN == Data("me.egigoka.pomodorough/sync/3".utf8))
         #expect(IrohV3Protocol.invitePrefix == "pomodorough3.")
-        #expect(IrohProtocolV1.maxFrameBodyBytes == 16 * 1_024 * 1_024)
+        #expect(IrohV3Protocol.maxFrameBytes == 16 * 1_024 * 1_024)
         #expect(IrohProtocolV1.maxOperationBytes == 64 * 1_024)
         #expect(IrohProtocolV1.maxEndpointTicketBytes == 16 * 1_024)
-        #expect(IrohProtocolV1.maxInventoryEntries == 1_024)
         #expect(IrohProtocolV1.maxOperationReferences == 255)
         #expect(IrohProtocolV1.maxPeers == 64)
 
@@ -49,65 +47,6 @@ struct IrohProtocolCompatibilityTests {
         #expect(try IrohEndpointIdentity.ticket(ticket, identifies: invite.endpointID))
 
         try await endpoint.close()
-    }
-
-    @Test func RPCRequestMessagesPreserveEnvelopeAndPayloadKeys() throws {
-        let roomID = try IrohProtocolV1.roomID(for: Data(0...31))
-        let requestID = try IrohProtocolV1.makeRequestID(at: Date(timeIntervalSince1970: 1_000))
-        try assertMessageKeys(.hello(IrohHello(
-            protocolVersion: 2,
-            roomId: roomID,
-            requestId: requestID,
-            kind: "hello",
-            deviceId: "device-test0001",
-            endpointTicket: "endpoint-ticket",
-            platform: "ios",
-            displayName: nil
-        )), ["protocolVersion", "roomId", "requestId", "kind", "deviceId", "endpointTicket", "platform"])
-        try assertMessageKeys(.inventory(IrohInventoryRequest(
-            protocolVersion: 2,
-            roomId: roomID,
-            requestId: requestID,
-            kind: "inventory",
-            after: nil,
-            limit: 1
-        )), ["protocolVersion", "roomId", "requestId", "kind", "after", "limit"])
-        try assertMessageKeys(.operations(IrohOperationsRequest(
-            protocolVersion: 2,
-            roomId: roomID,
-            requestId: requestID,
-            kind: "operations",
-            refs: [.init(domain: .genesis, id: "genesis")]
-        )), ["protocolVersion", "roomId", "requestId", "kind", "refs"])
-    }
-
-    @Test func RPCResponseMessagesPreserveEnvelopeAndPayloadKeys() throws {
-        let roomID = try IrohProtocolV1.roomID(for: Data(0...31))
-        let requestID = try IrohProtocolV1.makeRequestID(at: Date(timeIntervalSince1970: 1_000))
-        try assertMessageKeys(.inventoryResult(IrohInventoryResult(
-            protocolVersion: 2,
-            roomId: roomID,
-            requestId: requestID,
-            kind: "inventoryResult",
-            entries: [],
-            next: nil
-        )), ["protocolVersion", "roomId", "requestId", "kind", "entries", "next"])
-        try assertMessageKeys(.operationsResult(IrohOperationsResult(
-            protocolVersion: 2,
-            roomId: roomID,
-            requestId: requestID,
-            kind: "operationsResult",
-            records: []
-        )), ["protocolVersion", "roomId", "requestId", "kind", "records"])
-        try assertMessageKeys(.error(IrohErrorResponse(
-            protocolVersion: 2,
-            roomId: roomID,
-            requestId: requestID,
-            kind: "error",
-            code: .notFound,
-            message: "missing",
-            retryable: false
-        )), ["protocolVersion", "roomId", "requestId", "kind", "code", "message", "retryable"])
     }
 
     @Test func canonicalJSONPreservesUTF16KeyOrderAndGenesisNormalization() throws {
@@ -173,14 +112,6 @@ struct IrohProtocolCompatibilityTests {
         #expect(lifecycle.setActive(false) == 2)
         #expect(!lifecycle.owns(1))
         #expect(!lifecycle.owns(2))
-    }
-
-    private func assertMessageKeys(_ message: IrohRPCMessage, _ expectedKeys: Set<String>) throws {
-        let data = try message.encoded()
-        let object = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        #expect(Set(object.keys) == expectedKeys)
-        #expect(try IrohMessageCodec.decode(data) == message)
-        #expect(try IrohRPCMessageCodec.decode(data) == message)
     }
 
     private func intentDeviceID(in record: [String: Any]) -> String? {

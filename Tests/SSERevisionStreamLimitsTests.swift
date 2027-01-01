@@ -151,9 +151,7 @@ struct SSERevisionStreamLimitsTests {
         let requests = LockedTestValue(0)
         let operations = LockedTestValue<[RoomReplicationOperation]>([])
         let controller = makeController(sleeps: sleeps, requests: requests, operations: operations)
-        controller.setSceneActive(true, environment: .init(
-            deviceID: "sse-limit-device", displayName: nil, platform: "macos"
-        ))
+        controller.setSceneActive(true, environment: .init(displayName: nil))
 
         controller.startRevisionStream()
         await waitUntil { !sleeps.value.isEmpty }

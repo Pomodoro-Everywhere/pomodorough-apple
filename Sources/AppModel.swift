@@ -884,9 +884,7 @@ final class AppModel {
 
     private var roomReplicationEnvironment: RoomReplicationEnvironment {
         RoomReplicationEnvironment(
-            deviceID: timerState.deviceId,
-            displayName: nil,
-            platform: Self.platform
+            displayName: nil
         )
     }
 

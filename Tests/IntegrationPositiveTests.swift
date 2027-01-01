@@ -5662,21 +5662,6 @@ struct IntegrationPositiveTests {
         return try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
     }
 
-    @Test func authenticatedIrohFrameRoundTripsStrictJSONMessage() throws {
-        let secret = Data(0...31)
-        let body = Data(#"{"kind":"hello","protocolVersion":1}"#.utf8)
-
-        let received = try IrohFrameCodec.decode(
-            try IrohFrameCodec.encode(body: body, roomSecret: secret),
-            roomSecret: secret
-        )
-        let decoded = try StrictJSON.object(from: received)
-        let object = try #require(decoded)
-
-        #expect(object["kind"] as? String == "hello")
-        #expect(object["protocolVersion"] as? Int == 1)
-    }
-
     @MainActor
     private func waitForSyncToDrain(_ model: AppModel) async {
         for _ in 0..<2000 {

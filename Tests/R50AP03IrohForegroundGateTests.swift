@@ -360,14 +360,12 @@ struct R50AP03IrohForegroundGateTests {
             ),
             eventHandler: { _ in }, operationHandler: { _ in }
         )
-        controller.setSceneActive(true, environment: RoomReplicationEnvironment(
-            deviceID: "device", displayName: nil, platform: "macos"
-        ))
+        controller.setSceneActive(true, environment: RoomReplicationEnvironment(displayName: nil))
         await waitUntil { await service.started != 0 }
         #expect(await service.started != 0)
         await service.setSuspendStart(true)
         let baseline = await service.started
-        let env = RoomReplicationEnvironment(deviceID: "device", displayName: nil, platform: "macos")
+        let env = RoomReplicationEnvironment(displayName: nil)
         let refresh = Task { await controller.refreshAfterForeground(environment: env) }
         await waitUntil { await service.started != baseline }
         #expect(await service.started != baseline)
@@ -442,7 +440,7 @@ struct R50AP04IrohForegroundSyncDiagnosticsTests {
             ),
             eventHandler: { _ in }, operationHandler: { _ in }
         )
-        let env = RoomReplicationEnvironment(deviceID: "device", displayName: nil, platform: "macos")
+        let env = RoomReplicationEnvironment(displayName: nil)
         // iOS activeContext requires an active scene; without this the
         // controller returns .none before foregroundSync, so no
         // sync-false diagnostic is captured. Same pattern as the

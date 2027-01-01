@@ -46,7 +46,7 @@ struct LogRoom {
 
     var context: IrohServiceContext {
         IrohServiceContext(
-            roomID: roomID, roomSecret: Self.secret, deviceID: deviceID, displayName: deviceID, platform: "macos"
+            roomID: roomID, roomSecret: Self.secret, displayName: deviceID
         )
     }
 

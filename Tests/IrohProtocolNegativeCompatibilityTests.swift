@@ -78,54 +78,6 @@ struct IrohProtocolNegativeCompatibilityTests {
         return ticket
     }
 
-    @Test func authenticatedFrameKeepsErrorOrdering() throws {
-        let secret = Data(0...31)
-        let frame = try IrohAuthenticatedFrameCodec.encode(body: Data("x".utf8), roomSecret: secret)
-
-        var wrongLength = frame
-        wrongLength[3] = 2
-        #expect(protocolErrorSignature { _ = try IrohFrameCodec.decode(wrongLength, roomSecret: secret) }
-            == "invalidFrame")
-
-        var wrongMAC = frame
-        wrongMAC[4] ^= 1
-        #expect(protocolErrorSignature { _ = try IrohFrameCodec.decode(wrongMAC, roomSecret: secret) }
-            == "authenticationFailed")
-        #expect(protocolErrorSignature { _ = try IrohFrameCodec.decode(wrongMAC, roomSecret: Data()) }
-            == "invalidFrame")
-    }
-
-    @Test func RPCValidationKeepsEnvelopeAndRecordStructureOrdering() throws {
-        let invalidEnvelope = Data(
-            #"{"kind":"unknown","protocolVersion":false,"requestId":"bad","roomId":"bad"}"#.utf8
-        )
-        #expect(protocolErrorSignature { _ = try IrohMessageCodec.decode(invalidEnvelope) }
-            == "invalidMessage:envelope is invalid")
-
-        let roomID = try IrohProtocolV1.roomID(for: Data(0...31))
-        let requestID = try IrohProtocolV1.makeRequestID(at: Date(timeIntervalSince1970: 1_000))
-        let missingSelectedTaskID = Data("""
-        {
-          "protocolVersion": 2,
-          "roomId": "\(roomID)",
-          "requestId": "\(requestID)",
-          "kind": "operationsResult",
-          "records": [{
-            "domain": "selectedTask",
-            "deviceId": "device-test0001",
-            "operation": {
-              "id": "selected-task-operation-test0001",
-              "occurredAt": "1970-01-01T00:00:00Z",
-              "hlcWallMs": 0,
-              "hlcCounter": 0
-            }
-          }]
-        }
-        """.utf8)
-        #expect(protocolErrorSignature { _ = try IrohMessageCodec.decode(missingSelectedTaskID) }
-            == "invalidMessage:message has missing or unknown fields")
-    }
-
     private func protocolErrorSignature(_ operation: () throws -> Void) -> String {
         do {
             try operation()

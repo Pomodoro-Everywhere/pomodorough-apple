@@ -155,6 +155,4 @@ extension IrohProtocolError: FixedTaxonomyDiagnostic {
     }
 }
 
-typealias IrohFrameCodec = IrohAuthenticatedFrameCodec
-typealias IrohMessageCodec = IrohRPCMessageCodec
 typealias JSONCanonicalizer = IrohCanonicalRecordCodec

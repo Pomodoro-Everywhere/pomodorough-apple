@@ -621,7 +621,7 @@ private final class RetainedRejoinControllerFixture {
     }
 
     var environment: RoomReplicationEnvironment {
-        .init(deviceID: state.deviceId, displayName: nil, platform: "macos")
+        .init(displayName: nil)
     }
 
     lazy var controller = RoomReplicationController(mode: mode, dependencies: .init(

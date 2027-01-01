@@ -19,7 +19,7 @@ extension IrohReplicationService {
     ) async throws {
         let connection = try await verifiedConnection(
             endpoint: endpoint, ticket: ticket, expectedEndpointID: ticket.endpointAddr().id().description,
-            alpn: Self.logALPN, context: context, generation: owner
+            context: context, generation: owner
         )
         defer { try? connection.close(errorCode: 0, reason: Data("done".utf8)) }
         try await withTimeout(after: Self.logExchangeTimeout) { [self] in

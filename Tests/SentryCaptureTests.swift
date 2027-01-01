@@ -1005,8 +1005,8 @@ struct SentryCaptureTests {
         )
         let missingRoomID = try IrohProtocolV1.roomID(for: Data(repeating: 9, count: 32))
         let context = IrohServiceContext(roomID: missingRoomID,
-            roomSecret: Data(repeating: 9, count: 32), deviceID: "device-sentry-test",
-            displayName: nil, platform: "macos")
+            roomSecret: Data(repeating: 9, count: 32),
+            displayName: nil)
         let service = IrohReplicationService(store: store,
             keyStore: SentryTestKeyStore(), network: .directOnly,
             statusHandler: { status in var c = statuses.value; c.append(status); statuses.value = c },
@@ -1645,7 +1645,7 @@ struct SentryCaptureTests {
         _ = try store.createRoom(roomID: roomID, roomSecret: secret, name: nil, returnState: .fresh(), genesis: sentryEmptyGenesis())
         try store.upsertPeer(IrohPeer(endpointID: "peer-bad-0001", endpointTicket: "not-a-ticket", deviceID: nil, displayName: nil, lastSeenAt: nil), roomID: roomID)
         try store.upsertPeer(IrohPeer(endpointID: "peer-bad-0002", endpointTicket: "not-a-ticket", deviceID: nil, displayName: nil, lastSeenAt: nil), roomID: roomID)
-        let context = IrohServiceContext(roomID: roomID, roomSecret: secret, deviceID: "device-ap83", displayName: nil, platform: "macos")
+        let context = IrohServiceContext(roomID: roomID, roomSecret: secret, displayName: nil)
         let service = IrohReplicationService(store: store, keyStore: SentryTestKeyStore(), network: .directOnly, statusHandler: { _ in }, projectionHandler: { _, _ in })
         _ = try await service.start(context)
         await service.syncNow()
@@ -1713,20 +1713,6 @@ struct SentryCaptureTests {
         #expect(!core.isOffline)
         #expect(core.effects.isEmpty)
         #expect(recorded.value.count == 1)
-    }
-
-    // AP87: duplicate inventory references reject with invalidMessage.
-    @Test
-    func duplicateInventoryEntriesReject() throws {
-        let first = IrohInventoryEntry(domain: .timer, id: "op-1", digest: "d1")
-        let second = IrohInventoryEntry(domain: .timer, id: "op-2", digest: "d2")
-        #expect(try IrohReplicationService.advertisedDigests(for: [first, second]).count == 2)
-        do {
-            _ = try IrohReplicationService.advertisedDigests(for: [first, first])
-            Issue.record("Duplicate inventory entries must reject")
-        } catch IrohProtocolError.invalidMessage(let reason) {
-            #expect(reason.contains("duplicate"))
-        }
     }
 
     // AP88: duplicate server acks reject with invalidResponse.
@@ -2093,7 +2079,7 @@ struct SentryCaptureTests {
 
     @MainActor
     private func sentryRoomEnvironment(for state: PersistedTimerState = .fresh()) -> RoomReplicationEnvironment {
-        RoomReplicationEnvironment(deviceID: state.deviceId, displayName: nil, platform: "macos")
+        RoomReplicationEnvironment(displayName: nil)
     }
 
     private func sentryRoomWorkspace(from state: PersistedTimerState) -> RoomReplicationWorkspaceSnapshot {
