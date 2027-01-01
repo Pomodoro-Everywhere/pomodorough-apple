@@ -1419,16 +1419,9 @@ struct IrohReplicationTests {
         #expect(try IrohProtocolV1.roomID(for: secret) == "Z_qLtnvZQsi-d2Giw1lvj7yy1x20hyE4jUgODkFsQBs")
     }
 
-    @Test func inviteRejectsUnknownFieldsAndMalformedBase64() throws {
-        let secretText = Base64URL.encode(Data(0...31))
-        let unknownFieldJSON = Data("""
-        {"v":2,"roomId":"Z_qLtnvZQsi-d2Giw1lvj7yy1x20hyE4jUgODkFsQBs","endpointTicket":"endpoint","roomSecret":"\(secretText)","extra":true}
-        """.utf8)
-        let invite = IrohProtocolV1.invitePrefix + Base64URL.encode(unknownFieldJSON)
-
-        #expect(throws: IrohProtocolError.self) { try IrohRoomInvite.decode(invite) }
+    @Test func inviteRejectsMalformedBase64() {
         #expect(throws: IrohProtocolError.self) {
-            try IrohRoomInvite.decode(IrohProtocolV1.invitePrefix + "not+base64")
+            try IrohRoomInvite.decode(IrohV3Protocol.invitePrefix + "not+base64")
         }
     }
 

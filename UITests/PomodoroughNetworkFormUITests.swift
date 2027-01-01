@@ -22,7 +22,7 @@ final class PomodoroughNetworkFormUITests: XCTestCase {
         openJoinSheet(in: app)
         let invite = inviteField(in: app)
         invite.tap()
-        let typed = "pomodorough1.notarealinvite tset "
+        let typed = "pomodorough3.notarealinvite tset "
         invite.typeText(typed)
         let value = invite.value as? String ?? ""
         XCTAssertEqual(value, typed, "invite field changed the typed text")

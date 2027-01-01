@@ -46,7 +46,7 @@ final class PomodoroughRoomJoinSafetyUITests: XCTestCase {
         field.tap()
         let keyboard = app.keyboards.firstMatch
         XCTAssertTrue(keyboard.waitQuickly(timeout: 10))
-        field.typeText("pomodorough1." + String(repeating: "abcdefghij", count: 40))
+        field.typeText("pomodorough3." + String(repeating: "abcdefghij", count: 40))
         let join = app.buttons["Validate and join"]
         XCTAssertTrue(join.waitQuickly(timeout: 5))
         XCTAssertTrue(join.isEnabled)

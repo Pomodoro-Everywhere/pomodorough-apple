@@ -201,7 +201,7 @@ struct JoinIrohRoomView: View {
     private static let contentPadding: CGFloat = 24
 
     private var inviteField: some View {
-        TextField("pomodorough1.…", text: $inviteText, prompt: invitePrompt, axis: .vertical)
+        TextField("pomodorough3.…", text: $inviteText, prompt: invitePrompt, axis: .vertical)
             .lineLimit(inviteFieldLineLimit)
             .font(Self.inviteFont)
             .textFieldStyle(.plain)
@@ -209,7 +209,7 @@ struct JoinIrohRoomView: View {
             .foregroundStyle(PomodoroughTheme.track)
             .background(PomodoroughTheme.porcelain, in: .rect(cornerRadius: 14))
             .accessibilityLabel("Room invite")
-            .accessibilityHint("Paste complete invite beginning with pomodorough1 dot")
+            .accessibilityHint("Paste complete invite beginning with pomodorough3 dot")
 #if os(iOS)
             // IOS27-10: an invite is an exact token; capitals or spelling
             // fixes would corrupt it.
@@ -224,7 +224,7 @@ struct JoinIrohRoomView: View {
     /// placeholder uses the light-surface grey (about 8.5:1) instead of the
     /// system placeholder (about 1.7:1).
     private var invitePrompt: Text {
-        Text("pomodorough1.…").foregroundStyle(PomodoroughTheme.secondaryTextOnLightSurface)
+        Text("pomodorough3.…").foregroundStyle(PomodoroughTheme.secondaryTextOnLightSurface)
     }
 
     private var joinButton: some View {
