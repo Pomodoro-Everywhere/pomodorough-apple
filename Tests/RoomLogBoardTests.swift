@@ -529,10 +529,13 @@ struct RoomLogBoardTests {
         try app.captureOldRecords(task: task, focusMs: 60_000)
         app.clock.advance(100)
         try app.saveDoneMark(of: task)
-        let model = try app.withBlockedRoomFile { app.launch() }
-        app.clock.advance(1)
-
-        model.setTaskBoardDone(false, id: task.id)
+        let model = try app.withBlockedRoomFile {
+            let model = app.launch()
+            app.clock.advance(1)
+            model.setTaskBoardDone(false, id: task.id)
+            return model
+        }
+        #expect(!app.room.store.hasOpenRoomLog(app.room.roomID))
         app.clock.advance(1)
         #expect(await model.addTask("Read"))
 
