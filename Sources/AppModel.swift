@@ -4971,7 +4971,7 @@ final class AppModel {
     private func installPreparedPublication(_ publication: AppStatePublisher.Publication?) {
         guard let publication else { return }
         if canonicalTimer != publication.canonicalTimer { canonicalTimer = publication.canonicalTimer }
-        if history != publication.history { history = publication.history }
+        showHistory(publication.history, of: publication.state)
         if tasks != publication.tasks {
             tasks = publication.tasks
             pruneTaskBoardPreferences()
@@ -5350,7 +5350,7 @@ final class AppModel {
             completionQueuedFor: completionQueuedFor
         )
         if canonicalTimer != publication.canonicalTimer { canonicalTimer = publication.canonicalTimer }
-        if history != publication.history { history = publication.history }
+        showHistory(publication.history, of: publication.state)
         if tasks != publication.tasks {
             tasks = publication.tasks
             pruneTaskBoardPreferences()
@@ -5369,11 +5369,18 @@ final class AppModel {
         watchSync.push()
     }
 
+    /// The state keeps only the recent rows, so an action never writes the sealed ones again.
+    private func showHistory(_ recent: [HistoryItem], of state: PersistedTimerState) {
+        // Sealing archives only sessions that ended before every retained session started.
+        let shown = recent + sealedHistory.rows(leftOutOf: state)
+        if history != shown { history = shown }
+    }
+
     private func installUnreducedBaseSnapshot() {
         cancelTimerCompletion()
         let publication = statePublisher.fallbackPublication(from: timerState)
         if canonicalTimer != publication.canonicalTimer { canonicalTimer = publication.canonicalTimer }
-        if history != publication.history { history = publication.history }
+        showHistory(publication.history, of: publication.state)
         if tasks != publication.tasks {
             tasks = publication.tasks
             pruneTaskBoardPreferences()
@@ -5613,6 +5620,7 @@ final class AppModel {
             || !timerState.pendingSelectedTaskOperations.isEmpty
             || timerState.canonicalTimer != nil
             || !timerState.history.isEmpty
+            || timerState.sealedMonthIDs?.isEmpty == false
             || !timerState.tasks.isEmpty
             || timerState.settings.durationsMs != .defaults
             || autoStartBreaks

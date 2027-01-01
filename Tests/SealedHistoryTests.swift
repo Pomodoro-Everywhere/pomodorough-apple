@@ -48,6 +48,39 @@ struct SealedHistoryTests {
         #expect(model.sealedTestTimerIDs == timerIDs)
     }
 
+    /// Every action writes the state, so the state must not grow with the sealed months.
+    @Test func theStateLeavesOutTheSealedRows() async throws {
+        let device = try SealedHistoryDevice()
+        defer { device.cleanUp() }
+        let model = await device.start(with: device.account.page())
+        #expect(try device.savedState().history.map(\.timerId) == Array(timerIDs.suffix(2)))
+
+        #expect(await model.addTask("Another task"))
+
+        let saved = try device.savedState()
+        #expect(saved.history.map(\.timerId) == Array(timerIDs.suffix(2)))
+        #expect(saved.sealedMonthIDs.map(Set.init) == Set(device.account.segments.keys))
+        #expect(model.sealedTestTimerIDs == timerIDs)
+    }
+
+    /// Older versions wrote the sealed rows into the state.
+    @Test func aStateOfAnOlderVersionShowsEveryRowOnce() async throws {
+        let device = try SealedHistoryDevice()
+        defer { device.cleanUp() }
+        let history = await device.start(with: device.account.page()).history
+        var old = try device.savedState()
+        old.history = history
+        old.sealedMonthIDs = nil
+        try device.save(old)
+
+        let model = device.makeModel()
+        #expect(model.history == history)
+        #expect(await model.addTask("Another task"))
+
+        #expect(model.history == history)
+        #expect(try device.savedState().history.map(\.timerId) == Array(timerIDs.suffix(2)))
+    }
+
     @Test func markingATaskDoneKeepsTheMonths() async throws {
         let device = try SealedHistoryDevice()
         defer { device.cleanUp() }
@@ -96,6 +129,7 @@ struct SealedHistoryTests {
 
         #expect(model.sealedTestTimerIDs == timerIDs)
         #expect(model.history.first { $0.timerId == timerIDs[0] }?.elapsedMs == 1_000)
+        #expect(device.makeModel().history == model.history)
     }
 
     @Test func aPageWithoutEveryMonthChangesNothing() async throws {
@@ -352,7 +386,7 @@ struct SealedHistoryTests {
         let refs = try SealedHistory.refs(in: account.snapshot)
         try sealedHistory.insert(account.segments, refs: refs, coreCall: account.coreCall)
         var projections = 0
-        let reduce = sealedHistory.completing { operation, input in
+        let coreCall: EventLogSyncEngine.CoreCall = { operation, input in
             projections += operation == "eventLog.projectSegments.v1" ? 1 : 0
             return try account.coreCall(operation, input)
         }
@@ -366,11 +400,35 @@ struct SealedHistoryTests {
         ])
 
         for events in [[], [added]] {
-            #expect(try account.historyTaskIDs(events, reduce) == [account.taskID])
+            #expect(try account.sealedTaskIDs(in: sealedHistory, events, coreCall) == [account.taskID])
         }
         #expect(projections == 1)
-        for _ in 1...2 { #expect(try account.historyTaskIDs([rename], reduce) == [newID]) }
+        for _ in 1...2 {
+            #expect(try account.sealedTaskIDs(in: sealedHistory, [rename], coreCall) == [newID])
+        }
         #expect(projections == 2)
+    }
+
+    /// Core gives the recent rows in this order, and the sealed rows follow them.
+    @Test func sealedRowsThatEndedTogetherAreOrderedByTimer() throws {
+        let account = try SealedAccount()
+        let sealedHistory = SealedHistory(store: HistorySegmentStore(besides: nil))
+        defer { try? sealedHistory.removeAll() }
+        let refs = try SealedHistory.refs(in: account.snapshot)
+        try sealedHistory.insert(account.segments, refs: refs, coreCall: account.coreCall)
+        var log = PersistedEventLogState.initial(ownerID: nil, deviceID: "device", cutoverRevision: 0)
+        log.snapshotJSON = try SealedAccount.text(account.snapshot)
+
+        let rows = try sealedHistory.rows(Array(account.segments.keys), log: log) { operation, input in
+            let output = try account.coreCall(operation, input)
+            guard operation == "eventLog.projectSegments.v1" else { return output }
+            var projection = try #require(JSONSerialization.jsonObject(with: Data(output.utf8)) as? [String: Any])
+            let row = try #require((projection["history"] as? [[String: Any]])?.first)
+            projection["history"] = ["c", "a", "b"].map { row.merging(["id": $0, "timerId": $0]) { $1 } }
+            return try SealedAccount.text(projection)
+        }
+
+        #expect(rows?.map(\.timerId) == ["a", "b", "c"])
     }
 
     /// An action between the request and the page can find that a stored month is gone.
@@ -384,7 +442,7 @@ struct SealedHistoryTests {
         let lost = try #require(account.segments.keys.min())
         #expect(try sealedHistory.missing(from: refs).isEmpty)
         try months.remove(lost)
-        _ = try account.historyTaskIDs([], sealedHistory.completing(account.coreCall))
+        #expect(try account.sealedTaskIDs(in: sealedHistory, [], account.coreCall) == nil)
 
         #expect(throws: AppError.server("Sealed history is incomplete.")) {
             try sealedHistory.insert([:], refs: refs, coreCall: account.coreCall)
@@ -502,6 +560,10 @@ private final class SealedHistoryDevice {
 
     func savedState() throws -> PersistedTimerState {
         try JSONDecoder.api.decode(PersistedTimerState.self, from: Data(contentsOf: stateURL))
+    }
+
+    func save(_ state: PersistedTimerState) throws {
+        try AtomicDurableFileStore(fileURL: stateURL).write(JSONEncoder.api.encode(state))
     }
 
     func cleanUp() {
@@ -628,15 +690,17 @@ private final class SealedAccount {
 
     func canonicalTaskID(_ title: String) throws -> String { try Self.canonicalTaskID(title, coreCall) }
 
-    /// The tasks of the history that `reduce` returns for the sealed snapshot and `events`.
-    func historyTaskIDs(
-        _ events: [[String: Any]], _ reduce: EventLogSyncEngine.CoreCall
-    ) throws -> Set<String> {
-        let projection = try Self.call("eventLog.reduce.v1", [
-            "snapshot": snapshot, "events": events, "nowMs": nowMs
-        ], reduce)
-        let history = try #require(projection["history"] as? [[String: Any]])
-        return Set(history.compactMap { $0["taskId"] as? String })
+    /// The tasks of the sealed rows while `events` wait on top of the snapshot.
+    func sealedTaskIDs(
+        in sealedHistory: SealedHistory, _ events: [[String: Any]], _ coreCall: EventLogSyncEngine.CoreCall
+    ) throws -> Set<String>? {
+        var log = PersistedEventLogState.initial(ownerID: nil, deviceID: "device", cutoverRevision: 0)
+        log.snapshotJSON = try Self.text(snapshot)
+        log.pendingEventsJSON = try Self.text(
+            Dictionary(uniqueKeysWithValues: events.map { ($0["id"] as? String ?? "", $0) })
+        )
+        let rows = try sealedHistory.rows(Array(segments.keys), log: log, coreCall: coreCall)
+        return rows.map { Set($0.compactMap(\.taskId)) }
     }
 
     func compact(
@@ -741,8 +805,11 @@ private final class SealedAccount {
     private static func call(
         _ operation: String, _ input: [String: Any], _ coreCall: EventLogSyncEngine.CoreCall
     ) throws -> [String: Any] {
-        let text = String(decoding: try JSONSerialization.data(withJSONObject: input), as: UTF8.self)
-        let output = try JSONSerialization.jsonObject(with: Data(try coreCall(operation, text).utf8))
+        let output = try JSONSerialization.jsonObject(with: Data(try coreCall(operation, text(input)).utf8))
         return try #require(output as? [String: Any])
+    }
+
+    static func text(_ object: [String: Any]) throws -> String {
+        String(decoding: try JSONSerialization.data(withJSONObject: object), as: UTF8.self)
     }
 }

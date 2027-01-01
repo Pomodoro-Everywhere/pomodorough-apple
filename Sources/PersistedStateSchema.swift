@@ -37,6 +37,8 @@ struct PersistedTimerState: Codable, Equatable, Sendable {
     var hasExplicitPhaseSelection: Bool
     var canonicalTimer: CanonicalTimer?
     var history: [HistoryItem]
+    /// The sealed months whose rows `history` leaves out. Files of older versions hold every row.
+    var sealedMonthIDs: [String]? = nil
     var tasks: [FocusTask]
     var knownTasks: [FocusTask]
     var selectedTaskID: UUID?
@@ -104,7 +106,7 @@ struct PersistedTimerState: Codable, Equatable, Sendable {
         case selectedPhaseGeneration, hasExplicitPhaseSelection, canonicalTimer, history
         case tasks, knownTasks, selectedTaskID, legacyTaskAssignments, hasCorruptPendingOperations
         case canonicalSelectedTask
-        case projectionCheckpoint
+        case projectionCheckpoint, sealedMonthIDs
         case neverSentCommandIDs, neverSentTaskOperationIDs, neverSentDurationOperationIDs
         case neverSentAutoStartOperationIDs, neverSentSelectedTaskOperationIDs
         case canonicalHeadWallMs, canonicalHeadCounter
@@ -232,6 +234,7 @@ struct PersistedTimerState: Codable, Equatable, Sendable {
         projectionCheckpoint = try? values.decodeIfPresent(PersistedProjectionCheckpoint.self, forKey: .projectionCheckpoint)
         eventLogState = try values.decodeIfPresent(PersistedEventLogState.self, forKey: .eventLogState)
         installIdentitySeeded = try values.decodeIfPresent(Bool.self, forKey: .installIdentitySeeded)
+        sealedMonthIDs = try values.decodeIfPresent([String].self, forKey: .sealedMonthIDs)
         pruneLegacyUnresolvedCommandsToPending()
     }
 }
