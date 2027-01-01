@@ -335,6 +335,7 @@ final class RoomReplicationController {
             return .failed(String(localized: "Create or join an Iroh room before selecting Iroh mode."))
         }
         do {
+            try dependencies.roomStore.replaceActiveReturnState(with: state)
             return .captured(try dependencies.roomStore.activateExistingRoom(
                 roomID: roomID,
                 returnState: state
