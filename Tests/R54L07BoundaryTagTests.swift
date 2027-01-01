@@ -711,9 +711,9 @@ private struct LegacyFixture {
     let roomID: String
 }
 
-private func emptyGenesis() -> IrohGenesis {
-    IrohGenesis(canonicalTimer: nil, history: [], tasks: [], durationsMs: .defaults,
-        autoStartBreaks: false, hlcWallMs: 0, hlcCounter: 0)
+private func emptyGenesis() -> RoomLogSeed {
+    RoomLogSeed(canonicalTimer: nil, history: [], tasks: [], durationsMs: .defaults,
+        autoStartBreaks: false)
 }
 
 // createRoom clears the receipt, so the receipt with undecodable source bytes
@@ -725,7 +725,7 @@ private func undecodableReceiptFixture(in directory: URL) throws -> LegacyFixtur
     let fileURL = directory.appendingPathComponent("rooms.json")
     _ = try IrohRoomStore(fileURL: fileURL, secretStore: secrets).createRoom(
         roomID: roomID, roomSecret: secret, name: "Secret Room",
-        returnState: .fresh(), genesis: emptyGenesis()
+        returnState: .fresh(), seed: emptyGenesis()
     )
     let undecodableSource = Data("receipt-source-not-json".utf8)
     var saved = try JSONDecoder.api.decode(IrohReplicationState.self, from: Data(contentsOf: fileURL))
@@ -763,8 +763,8 @@ private func missingRecordFixture(in directory: URL) throws -> LegacyFixture {
     base.irohLegacyTaskMigration = IrohLegacyTaskMigration(roomID: roomID, source: source, state: base)
     let store = IrohRoomStore(fileURL: directory.appendingPathComponent("rooms.json"),
         secretStore: MemoryIrohRoomSecretStore())
-    _ = try store.createRecordRoom(roomID: roomID, roomSecret: secret, name: "Secret Room",
-        returnState: base, genesis: emptyGenesis())
+    _ = try store.createRoom(roomID: roomID, roomSecret: secret, name: "Secret Room",
+        returnState: base, seed: emptyGenesis())
     _ = try store.captureLocalOperations(from: base)
     let stored = try #require(store.activeRoomState)
     try #require(stored.irohLegacyTaskMigration == base.irohLegacyTaskMigration)

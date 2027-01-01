@@ -199,8 +199,8 @@ private struct SourceRaceFixture {
             let secret = Data(0...31)
             _ = try store.createRoom(
                 roomID: IrohProtocolV1.roomID(for: secret), roomSecret: secret, name: nil, returnState: .fresh(),
-                genesis: IrohGenesis(canonicalTimer: nil, history: [], tasks: [], durationsMs: .defaults,
-                    autoStartBreaks: false, hlcWallMs: 0, hlcCounter: 0), now: TestFixtures.anchor
+                seed: RoomLogSeed(canonicalTimer: nil, history: [], tasks: [], durationsMs: .defaults,
+                    autoStartBreaks: false), now: TestFixtures.anchor
             )
         }
         return store

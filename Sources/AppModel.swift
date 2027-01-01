@@ -722,17 +722,22 @@ final class AppModel {
     }
 
     /// Moves a room that an older app version left open to the event log.
-    /// A legacy task migration was staged on the state without a log, so it is staged again on the log.
+    /// A legacy task migration and the phase after a completed timer were applied
+    /// to the state without a log, so they are applied again on the log.
     private func startOpenRoomLog(
         after transition: AppStatePersistenceCoordinator.LoadTransition
     ) -> AppStatePersistenceCoordinator.LoadTransition {
         guard replicationMode == .iroh, !isRoomOnEventLog else { return transition }
         do {
             guard let shown = try roomStore.startOpenRoomLog(
-                completions: taskBoardPlan.completionEdits, core: SharedCore.bundled(), now: now()
+                completions: taskBoardPlan.completionEdits, plans: dayPlanState.plans,
+                core: SharedCore.bundled(), now: now()
             ) else { return transition }
             timerState = shown
-            guard transition.legacyTaskSource != nil else { return transition }
+            let shownPhase = transition.state.settings.selectedPhase
+            guard transition.legacyTaskSource != nil || shown.settings.selectedPhase != shownPhase else {
+                return transition
+            }
             let restaged = persistence.load(
                 replicationMode: .iroh, roomStore: roomStore, wallDate: now(), uptime: uptime()
             )
@@ -741,11 +746,24 @@ final class AppModel {
             timerState = restaged.state
             return restaged
         } catch {
-            // The records stay, and the next launch tries again.
+            // The saved state stays, and the next launch tries again.
             Self.logger.error("startOpenRoomLog failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
             SentryCapture.capture(error)
             errorMessage = UserFacingFailure.sentence(for: error, during: .recoverSavedWorkspace)
             return transition
+        }
+    }
+
+    /// Tries again to start the log of a room of an older version, which the
+    /// launch could not start. The board edit that needs the log comes next.
+    private func startMissingRoomLog() {
+        guard replicationMode == .iroh, !isRoomOnEventLog, let roomID = roomStore.activeRoomID else { return }
+        do {
+            guard try roomStore.openRoom(roomID).hasSharedState else { return }
+            roomStore.keepOlderRoomBoard(completions: taskBoardPlan.completionEdits, plans: dayPlanState.plans)
+            showRoomLog(try roomStore.captureLocalOperations(from: timerState))
+        } catch {
+            Self.logger.error("startMissingRoomLog failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
         }
     }
 
@@ -819,12 +837,12 @@ final class AppModel {
                     let state = PersistedTimerState.fresh()
                     return RoomReplicationWorkspaceSnapshot(
                         state: state,
-                        genesis: Self.emptyIrohGenesis(from: state)
+                        seed: RoomLogSeed(state)
                     )
                 }
                 return RoomReplicationWorkspaceSnapshot(
                     state: self.timerState,
-                    genesis: self.irohGenesis()
+                    seed: self.roomSeed()
                 )
             },
             revisionEvents: { [api] in try await api.revisionEvents() },
@@ -1104,7 +1122,7 @@ final class AppModel {
             || (replicationMode == .iroh && hasIrohRoom)
         return SyncAttention.current(SyncAttention.Signals(
             signInExpired: replicationMode == .centralized && signInExpired,
-            needsAccountChoice: isHistoryResolutionBlocking || activeRoom?.conflict != nil,
+            needsAccountChoice: isHistoryResolutionBlocking,
             refusedChange: conflictMessage,
             storageFailed: snapshotLoadFailure != nil,
             oldestPendingChange: tracksQueueAge ? timerState.oldestPendingChange : nil,
@@ -1186,7 +1204,6 @@ final class AppModel {
 
     var syncLabel: String {
         if replicationMode == .iroh {
-            if activeRoom?.conflict != nil { return String(localized: "Room repair needed") }
             return irohStatus.label
         }
         if replicationMode == .offline { return String(localized: "Saved on this device") }
@@ -1295,6 +1312,7 @@ final class AppModel {
             reportInvalidLocalClock()
             return
         }
+        startMissingRoomLog()
         if hasEventLogState {
             _ = recordEventLogBoardActions(
                 [EventLogRuntime.taskCompletionAction(taskID: id, done: done)],
@@ -1304,6 +1322,9 @@ final class AppModel {
         }
         taskBoardPlan.setDone(done, id: id, at: timestamp)
         saveTaskBoardPreferences()
+        if replicationMode == .iroh {
+            roomStore.keepOlderRoomBoard(completions: taskBoardPlan.completionEdits, plans: dayPlanState.plans)
+        }
         if replicationMode == .centralized, isSignedIn {
             Task { await sync(force: true) }
         }
@@ -4343,7 +4364,6 @@ final class AppModel {
         replicationMode == .iroh
             && roomReplicationController.modeGeneration == modeGeneration
             && roomStore.activeSnapshot?.roomID == roomID
-            && roomStore.activeSnapshot?.conflict == nil
     }
 
     // R55-AP01: a foreground attempt that kept the gate (failed or
@@ -4469,12 +4489,12 @@ final class AppModel {
         var uncapturedPreRoomPlans: [TaskPlan] = []
         if !preRoomPlans.isEmpty {
             do {
-                try roomStore.captureTaskPlanEdits(preRoomPlans, deviceID: state.deviceId)
+                try roomStore.captureTaskPlanEdits(preRoomPlans)
             } catch {
                 uncapturedPreRoomPlans = preRoomPlans
             }
         }
-        adoptRoomWorkspace(state.eventLogState == nil ? state : roomStore.activeRoomState ?? state)
+        adoptRoomWorkspace(roomStore.activeRoomState ?? state)
         if !uncapturedPreRoomPlans.isEmpty {
             for edit in uncapturedPreRoomPlans {
                 dayPlanState.pendingEdits[edit.taskId.lowercased()] = edit
@@ -4493,13 +4513,16 @@ final class AppModel {
     }
 
     func captureIrohDayPlanEdits(_ edits: [TaskPlan]) {
-        guard replicationMode == .iroh else { return }
+        guard replicationMode == .iroh, !edits.isEmpty else { return }
+        // First, because the log drops the pending edits that a newer plan
+        // has replaced. They must not be recorded over it.
+        startMissingRoomLog()
         let toCapture = pendingIrohEditsToCapture(including: edits)
-        guard !toCapture.isEmpty else { return }
         do {
-            try roomStore.captureTaskPlanEdits(toCapture, deviceID: timerState.deviceId)
+            try roomStore.captureTaskPlanEdits(toCapture)
             dayPlanState.markIrohEditsCaptured(toCapture)
             saveDayPlanState()
+            if let state = roomStore.activeRoomState { showRoomLog(state) }
             Task { [roomReplicationController, roomReplicationEnvironment] in
                 await roomReplicationController.syncIroh(environment: roomReplicationEnvironment)
             }
@@ -4520,30 +4543,14 @@ final class AppModel {
 
     func mergeIrohRoomTaskPlans() {
         guard replicationMode == .iroh else { return }
-        if isRoomOnEventLog {
-            // Drops the edits that a newer plan in the log has replaced, so
-            // that the retry does not record them over it.
-            restoreEventLogBoardProjection()
-            if retryPendingIrohDayPlanCapture(), let state = roomStore.activeRoomState { showRoomLog(state) }
+        guard isRoomOnEventLog else {
+            retryPendingIrohDayPlanCapture()
             return
         }
-        retryPendingIrohDayPlanCapture()
-        let operations = roomStore.taskPlanOperations()
-        guard !operations.isEmpty || !dayPlanState.pendingEdits.isEmpty else { return }
-        do {
-            let core = try SharedCore.bundled()
-            let nowMs = WireBounds.physicalMilliseconds(for: currentLocalDate) ?? 0
-            let live = Set(tasks.map { $0.id.uuidString.lowercased() })
-            try dayPlanState.mergeIrohPlans(
-                operations.map(\.taskPlan),
-                liveTaskIDs: live,
-                nowMs: nowMs,
-                core: core
-            )
-            saveDayPlanState()
-        } catch {
-            Self.logger.error("mergeIrohRoomTaskPlans failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
-        }
+        // Drops the edits that a newer plan in the log has replaced, so
+        // that the retry does not record them over it.
+        restoreEventLogBoardProjection()
+        if retryPendingIrohDayPlanCapture(), let state = roomStore.activeRoomState { showRoomLog(state) }
     }
 
     /// Whether edits were captured, which changes the state of a log room.
@@ -4562,52 +4569,38 @@ final class AppModel {
     private func capturePendingIrohDayPlans() throws -> Bool {
         let pending = pendingIrohEditsToCapture(including: [])
         guard !pending.isEmpty else { return false }
-        try roomStore.captureTaskPlanEdits(pending, deviceID: timerState.deviceId)
+        try roomStore.captureTaskPlanEdits(pending)
         dayPlanState.markIrohEditsCaptured(pending)
         saveDayPlanState()
         return true
     }
 
-    private func irohGenesis() -> IrohGenesis {
-        IrohGenesis(
-            canonicalTimer: irohGenesisTimer(),
+    private func roomSeed() -> RoomLogSeed {
+        RoomLogSeed(
+            canonicalTimer: roomSeedTimer(),
             history: history,
             tasks: tasks,
+            taskCompletions: taskBoardPlan.completionEdits,
             durationsMs: timerState.canonicalDurations(),
             autoStartBreaks: autoStartBreaks,
-            selectedTaskId: selectedTaskID?.uuidString.lowercased(),
-            hlcWallMs: timerState.hlcWallMs,
-            hlcCounter: timerState.hlcCounter
+            selectedTaskId: selectedTaskID?.uuidString.lowercased()
         )
     }
 
-    /// The genesis timer in the clock of the genesis history. A terminal
+    /// The seed timer in the clock of the seed history. A terminal
     /// timer restored from the stored state is published in the physical
     /// clock, while its history row keeps trusted (server) time. Core 0.56
     /// pairs the two only when anchorAt equals the row's end exactly
-    /// (`workspace::validate_pair`), so the genesis takes the stored timer.
+    /// (`workspace::validate_pair`), so the seed takes the stored timer.
     /// A terminal timer built from a pending command already carries the
     /// command's trusted time and is kept as published.
-    private func irohGenesisTimer() -> CanonicalTimer? {
+    private func roomSeedTimer() -> CanonicalTimer? {
         guard let published = canonicalTimer,
               history.contains(where: { $0.timerId == published.id }),
               let stored = timerState.canonicalTimer,
               stored.id == published.id,
               stored.status == published.status else { return canonicalTimer }
         return stored
-    }
-
-    private static func emptyIrohGenesis(from state: PersistedTimerState) -> IrohGenesis {
-        IrohGenesis(
-            canonicalTimer: state.canonicalTimer,
-            history: state.history,
-            tasks: state.tasks,
-            durationsMs: state.canonicalDurations(),
-            autoStartBreaks: state.autoStartBreaks,
-            selectedTaskId: state.canonicalSelectedTaskID?.uuidString.lowercased(),
-            hlcWallMs: state.hlcWallMs,
-            hlcCounter: state.hlcCounter
-        )
     }
 
     func refreshIrohInvite() async {
@@ -5964,9 +5957,8 @@ final class AppModel {
                 reportInvalidPendingOperations()
             case .presentError(let message):
                 errorMessage = message
-            case .presentPersistenceFailure(let message, let quarantined):
+            case .presentPersistenceFailure(let message):
                 conflictMessage = message
-                if quarantined { irohStatus = .conflict }
             }
         }
     }

@@ -260,11 +260,10 @@ struct SSERevisionStreamLimitsTests {
 
     private static var workspace: RoomReplicationWorkspaceSnapshot {
         let state = PersistedTimerState.fresh()
-        return .init(state: state, genesis: .init(
+        return .init(state: state, seed: .init(
             canonicalTimer: state.canonicalTimer, history: state.history, tasks: state.tasks,
             durationsMs: state.settings.durationsMs, autoStartBreaks: state.autoStartBreaks,
-            selectedTaskId: state.selectedTaskID?.uuidString.lowercased(),
-            hlcWallMs: state.hlcWallMs, hlcCounter: state.hlcCounter
+            selectedTaskId: state.selectedTaskID?.uuidString.lowercased()
         ))
     }
 
@@ -280,6 +279,5 @@ private actor SSELimitRoomService: RoomReplicationServing {
     func stop() async {}
     func currentEndpointTicket() async throws -> String { "unused" }
     func syncNow() async {}
-    func markConflict(roomID: String?) async {}
     func join(invite: IrohRoomInvite) async throws {}
 }

@@ -20,7 +20,7 @@ struct RoomReplicationCentralizedState: Equatable, Sendable {
 
 struct RoomReplicationWorkspaceSnapshot: Equatable, Sendable {
     let state: PersistedTimerState
-    let genesis: IrohGenesis
+    let seed: RoomLogSeed
 }
 
 struct RoomReplicationOwnership: Equatable, Sendable {
@@ -63,7 +63,7 @@ enum RoomReplicationTransition: Equatable, Sendable {
     case inviteRefreshed(String)
     case projectionApplied(PersistedTimerState, errorMessage: String?)
     case captured(PersistedTimerState)
-    case captureFailed(PersistedTimerState?, message: String, quarantined: Bool)
+    case captureFailed(PersistedTimerState?, message: String)
     case failed(String)
     // R54-AP01: sign-out revoked the transition lease while the transition
     // was suspended; the transition rolled back without durable activation.
@@ -86,7 +86,6 @@ protocol RoomReplicationServing: Sendable {
     func foregroundSync() async -> RoomSyncOutcome
     /// The observer hears the outcome of every later sync of this service.
     func observeSyncOutcomes(_ observer: @escaping RoomSyncObserver) async
-    func markConflict(roomID: String?) async
     func join(invite: IrohRoomInvite) async throws
 }
 

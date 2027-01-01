@@ -370,9 +370,9 @@ private final class IrohTaskDeletionFixture {
         roomID = try IrohProtocolV1.roomID(for: secret)
         _ = try roomStore.createRoom(
             roomID: roomID, roomSecret: secret, name: nil, returnState: account,
-            genesis: IrohGenesis(
+            seed: RoomLogSeed(
                 canonicalTimer: nil, history: [], tasks: [task], durationsMs: .defaults,
-                autoStartBreaks: false, selectedTaskId: nil, hlcWallMs: 0, hlcCounter: 0
+                autoStartBreaks: false, selectedTaskId: nil
             ),
             now: TestFixtures.anchor
         )
@@ -399,6 +399,5 @@ private actor NoPeerRoomService: RoomReplicationServing {
     func stop() async {}
     func currentEndpointTicket() async throws -> String { "endpoint-ticket" }
     func syncNow() async {}
-    func markConflict(roomID: String?) async {}
     func join(invite: IrohRoomInvite) async throws {}
 }

@@ -112,7 +112,7 @@ extension CentralizedAccountSessionCoordinator {
         case removeLegacyTasks
         case reportInvalidPendingOperations
         case presentError(String)
-        case presentPersistenceFailure(String, quarantined: Bool)
+        case presentPersistenceFailure(String)
     }
 }
 
@@ -809,8 +809,7 @@ extension CentralizedAccountSessionCoordinator {
         case .persist: return [.persist]
         case .reportInvalidLocalClock:
             return [.presentPersistenceFailure(
-                String(localized: "Saved sequence or trusted-time state is invalid. No local change was saved."),
-                quarantined: false
+                String(localized: "Saved sequence or trusted-time state is invalid. No local change was saved.")
             ), .presentError(AppError.invalidLocalClock.localizedDescription)]
         }
     }
@@ -935,46 +934,19 @@ extension CentralizedAccountSessionCoordinator {
               let roomID = pendingLegacyMigrationRoomID,
               roomStore.activeRoomID == roomID,
               roomStore.activeRoomState == stored,
-              roomStore.activeSnapshot?.conflict == nil else { return false }
-        if let receipt = migrated.irohLegacyTaskMigration {
-            guard receipt.roomID == roomID,
-                  receipt.source == pendingLegacyMigration?.legacyTaskSource,
-                  stored.irohLegacyTaskMigration == receipt else {
-                return false
-            }
-            do {
-                guard try roomStore.committedLegacyTaskMigration(source: receipt.source) == receipt else {
-                    return false
-                }
-            } catch {
-                Self.logger.error("containsCommittedLegacyRecords failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
-                SentryCapture.capture(error, operation: .persistence)
-                return false
-            }
-        } else {
-            return false
-        }
-        let records = migrated.pendingTaskOperations.map {
-            IrohOperationRecord(domain: .task, deviceId: migrated.deviceId, payload: .task($0))
-        } + migrated.pendingSelectedTaskOperations.map {
-            IrohOperationRecord(
-                domain: .selectedTask, deviceId: migrated.deviceId,
-                payload: .selectedTask(IrohSelectedTaskOperation($0))
-            )
-        }
-        // The log took all operations of the receipt in one commit, and
-        // compaction can have removed their events since.
-        if stored.eventLogState?.belongsToRoom == true {
-            return records.allSatisfy { stored.irohLegacyTaskMigration?.records.contains($0) == true }
-        }
+              stored.eventLogState?.belongsToRoom == true else { return false }
+        guard let receipt = migrated.irohLegacyTaskMigration,
+              receipt.roomID == roomID,
+              receipt.source == pendingLegacyMigration?.legacyTaskSource,
+              stored.irohLegacyTaskMigration == receipt else { return false }
         do {
-            return try records.allSatisfy { record in
-                let committed = try roomStore.operations(
-                    roomID: roomID,
-                    references: [IrohInventoryReference(domain: record.domain, id: record.id)]
-                )
-                return committed == [record]
+            guard try roomStore.committedLegacyTaskMigration(source: receipt.source) == receipt else {
+                return false
             }
+            // The log took all operations of the receipt in one commit, and
+            // compaction can have removed their events since.
+            guard receipt.holdsPendingOperations(of: migrated) else { throw IrohProtocolError.notFound }
+            return true
         } catch {
             Self.logger.error("containsCommittedLegacyRecords failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
             SentryCapture.capture(error, operation: .persistence)
@@ -1136,10 +1108,7 @@ private extension CentralizedAccountSessionCoordinator {
         to effects: inout [Effect]
     ) {
         guard let message = application.conflictMessage else { return }
-        effects.append(.presentPersistenceFailure(
-            message,
-            quarantined: application.marksIrohConflict
-        ))
+        effects.append(.presentPersistenceFailure(message))
     }
 
     func clearBootstrapPresentation() {

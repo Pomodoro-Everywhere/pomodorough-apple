@@ -203,32 +203,24 @@ struct NetworkSectionView: View {
         VStack(alignment: .leading, spacing: 12) {
             roomSummaryHeader(room)
             roomMetrics(room)
-            if room.conflict != nil {
-                Label("Immutable-ID conflict. Iroh sync is stopped; rotate to a new room to repair.", systemImage: "exclamationmark.octagon.fill")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(PomodoroughTheme.signalText)
-                roomCreationForm(replacingConflict: true)
-            } else if model.replicationMode == .iroh {
+            if model.replicationMode == .iroh {
                 createInviteButton
             }
             if let invite = model.roomInvite {
                 invitePanel(invite)
             }
-            if room.conflict == nil {
-                DisclosureGroup(String(localized: "Create another room")) {
-                    roomCreationForm()
-                }
-                .tint(PomodoroughTheme.ticket)
+            DisclosureGroup(String(localized: "Create another room")) {
+                roomCreationForm()
             }
+            .tint(PomodoroughTheme.ticket)
             RoomMembershipActions(
                 canLeave: model.replicationMode == .iroh,
                 isLeaving: model.isLeavingIrohRoom,
-                hasConflict: room.conflict != nil,
                 join: { join() },
                 leave: { model.requestIrohRoomLeave() }
             )
             if model.replicationMode == .iroh {
-                Text(RoomMembershipActions.joinDisabledGuidance(hasConflict: room.conflict != nil))
+                Text(RoomMembershipActions.leaveBeforeJoiningGuidance)
                     .font(.footnote)
                     .foregroundStyle(PomodoroughTheme.panelDetail)
                     .fixedSize(horizontal: false, vertical: true)
@@ -255,13 +247,13 @@ struct NetworkSectionView: View {
             if dynamicTypeSize.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: 6) {
                     roomIdentity(room)
-                    roomStatusLabel(room)
+                    roomStatusLabel
                 }
             } else {
                 HStack(alignment: .firstTextBaseline) {
                     roomIdentity(room)
                     Spacer()
-                    roomStatusLabel(room)
+                    roomStatusLabel
                 }
             }
         }
@@ -277,28 +269,16 @@ struct NetworkSectionView: View {
         }
     }
 
-    private func roomStatusLabel(_ room: IrohRoomSnapshot) -> some View {
+    private var roomStatusLabel: some View {
         Text(model.replicationMode == .iroh ? model.irohStatusLabel : String(localized: "Saved"))
             .font(.caption.monospacedDigit().bold())
-            .foregroundStyle(room.conflict == nil ? PomodoroughTheme.panelHealthy : PomodoroughTheme.signalText)
+            .foregroundStyle(PomodoroughTheme.panelHealthy)
     }
 
     private func roomMetrics(_ room: IrohRoomSnapshot) -> some View {
-        Group {
-            if dynamicTypeSize.isAccessibilitySize {
-                VStack(alignment: .leading, spacing: 6) { roomMetricLabels(room) }
-            } else {
-                HStack(spacing: 18) { roomMetricLabels(room) }
-            }
-        }
-        .font(.caption)
-        .foregroundStyle(PomodoroughTheme.panelDetail)
-    }
-
-    @ViewBuilder
-    private func roomMetricLabels(_ room: IrohRoomSnapshot) -> some View {
         Label("\(room.peerCount) peers", systemImage: "person.2")
-        Label("\(room.operationCount) records", systemImage: "tray.full")
+            .font(.caption)
+            .foregroundStyle(PomodoroughTheme.panelDetail)
     }
 
     private var createInviteButton: some View {
@@ -316,12 +296,12 @@ struct NetworkSectionView: View {
         .foregroundStyle(PomodoroughTheme.platformDeep)
     }
 
-    private func roomCreationForm(replacingConflict: Bool = false) -> some View {
+    private func roomCreationForm() -> some View {
         VStack(alignment: .leading, spacing: 12) {
             TextField(
-                replacingConflict ? "Replacement room name (optional)" : "Room name (optional)",
+                "Room name (optional)",
                 text: roomName,
-                prompt: roomNamePrompt(replacingConflict: replacingConflict)
+                prompt: roomNamePrompt
             )
             .textFieldStyle(.plain)
             .padding(.horizontal)
@@ -343,13 +323,9 @@ struct NetworkSectionView: View {
                 }
             } label: {
                 Label {
-                    if replacingConflict {
-                        Text(isCreating.wrappedValue ? String(localized: "Rotating room") : String(localized: "Create replacement room"))
-                    } else {
-                        Text(isCreating.wrappedValue ? String(localized: "Creating room") : String(localized: "Create Iroh room"))
-                    }
+                    Text(isCreating.wrappedValue ? String(localized: "Creating room") : String(localized: "Create Iroh room"))
                 } icon: {
-                    Image(systemName: replacingConflict ? "arrow.triangle.2.circlepath" : "plus.circle.fill")
+                    Image(systemName: "plus.circle.fill")
                 }
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .contentShape(.rect)
@@ -364,9 +340,8 @@ struct NetworkSectionView: View {
     /// IOS27-08: the field is porcelain in both appearances, so the
     /// placeholder uses the light-surface grey (about 8.5:1) instead of the
     /// system placeholder (about 1.7:1).
-    private func roomNamePrompt(replacingConflict: Bool) -> Text {
-        let title: LocalizedStringKey = replacingConflict ? "Replacement room name (optional)" : "Room name (optional)"
-        return Text(title).foregroundStyle(PomodoroughTheme.secondaryTextOnLightSurface)
+    private var roomNamePrompt: Text {
+        Text("Room name (optional)").foregroundStyle(PomodoroughTheme.secondaryTextOnLightSurface)
     }
 
     private func invitePanel(_ invite: String) -> some View {

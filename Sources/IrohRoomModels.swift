@@ -8,42 +8,6 @@ struct IrohPeer: Codable, Equatable, Sendable {
     var lastSeenAt: Date?
 }
 
-struct IrohConflictEvidence: Codable, Equatable, Sendable {
-    let domain: IrohDomain
-    let id: String
-    let localDigest: String
-    let receivedDigest: String
-    let detectedAt: Date
-}
-
-struct IrohStoredRecord: Codable, Equatable, Sendable {
-    let record: IrohOperationRecord
-    let digest: String
-    let canonicalData: Data
-
-    init(
-        record: IrohOperationRecord,
-        digest: String,
-        canonicalData: Data,
-        decoder: JSONDecoder = .api
-    ) throws {
-        self.record = try decoder.decode(IrohOperationRecord.self, from: canonicalData)
-            .preservingCanonicalBytes(canonicalData)
-        self.digest = digest
-        self.canonicalData = canonicalData
-    }
-
-    private enum CodingKeys: String, CodingKey { case record, digest, canonicalData }
-
-    init(from decoder: Decoder) throws {
-        let values = try decoder.container(keyedBy: CodingKeys.self)
-        canonicalData = try values.decode(Data.self, forKey: .canonicalData)
-        record = try values.decode(IrohOperationRecord.self, forKey: .record)
-            .preservingCanonicalBytes(canonicalData)
-        digest = try values.decode(String.self, forKey: .digest)
-    }
-}
-
 struct IrohRoomWorkspace: Codable, Equatable, Sendable {
     let roomID: String
     var roomSecret: Data?
@@ -51,12 +15,20 @@ struct IrohRoomWorkspace: Codable, Equatable, Sendable {
     var returnState: PersistedTimerState
     var roomState: PersistedTimerState
     var peers: [IrohPeer]
-    var records: [IrohStoredRecord]
-    var conflict: IrohConflictEvidence?
+    /// A version before the event log saved this room. Its log still has to
+    /// start from `roomState`, so other changes to the file keep this mark.
+    var startsFromSavedState: Bool
     let createdAt: Date
 
     private enum CodingKeys: String, CodingKey {
-        case roomID, roomSecret, roomName, returnState, roomState, peers, records, conflict, createdAt
+        case roomID, roomSecret, roomName, returnState, roomState, peers, records, startsFromSavedState, createdAt
+    }
+
+    /// What is left to know about a record of an older version: a room whose
+    /// join finished has a genesis record.
+    private struct SavedRecord: Decodable {
+        struct Header: Decodable { let domain: String }
+        let record: Header
     }
 
     init(
@@ -66,8 +38,7 @@ struct IrohRoomWorkspace: Codable, Equatable, Sendable {
         returnState: PersistedTimerState,
         roomState: PersistedTimerState,
         peers: [IrohPeer],
-        records: [IrohStoredRecord],
-        conflict: IrohConflictEvidence?,
+        startsFromSavedState: Bool = false,
         createdAt: Date
     ) {
         self.roomID = roomID
@@ -76,8 +47,7 @@ struct IrohRoomWorkspace: Codable, Equatable, Sendable {
         self.returnState = returnState
         self.roomState = roomState
         self.peers = peers
-        self.records = records
-        self.conflict = conflict
+        self.startsFromSavedState = startsFromSavedState
         self.createdAt = createdAt
     }
 
@@ -89,8 +59,10 @@ struct IrohRoomWorkspace: Codable, Equatable, Sendable {
         returnState = try values.decode(PersistedTimerState.self, forKey: .returnState)
         roomState = try values.decode(PersistedTimerState.self, forKey: .roomState)
         peers = try values.decode([IrohPeer].self, forKey: .peers)
-        records = try values.decode([IrohStoredRecord].self, forKey: .records)
-        conflict = try values.decodeIfPresent(IrohConflictEvidence.self, forKey: .conflict)
+        startsFromSavedState = try values.decodeIfPresent(Bool.self, forKey: .startsFromSavedState)
+            ?? values.decodeIfPresent([SavedRecord].self, forKey: .records)?
+            .contains { $0.record.domain == "genesis" }
+            ?? false
         createdAt = try values.decode(Date.self, forKey: .createdAt)
         if let roomSecret, try IrohProtocolV1.roomID(for: roomSecret) != roomID {
             throw IrohProtocolError.invalidMessage("saved room secret does not match its room")
@@ -104,7 +76,6 @@ struct IrohRoomWorkspace: Codable, Equatable, Sendable {
               }) else {
             throw IrohProtocolError.invalidMessage("saved room metadata is invalid")
         }
-        try IrohRoomStore.validateRecordSet(records)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -114,16 +85,8 @@ struct IrohRoomWorkspace: Codable, Equatable, Sendable {
         try values.encode(returnState, forKey: .returnState)
         try values.encode(roomState, forKey: .roomState)
         try values.encode(peers, forKey: .peers)
-        try values.encode(records, forKey: .records)
-        try values.encodeIfPresent(conflict, forKey: .conflict)
+        if startsFromSavedState { try values.encode(true, forKey: .startsFromSavedState) }
         try values.encode(createdAt, forKey: .createdAt)
-    }
-
-    var genesis: IrohGenesis? {
-        records.lazy.compactMap { stored in
-            guard case .genesis(let genesis) = stored.record.payload else { return nil }
-            return genesis
-        }.first
     }
 }
 
@@ -138,6 +101,4 @@ struct IrohRoomSnapshot: Equatable, Sendable {
     let roomID: String
     let roomName: String?
     let peerCount: Int
-    let operationCount: Int
-    let conflict: IrohConflictEvidence?
 }

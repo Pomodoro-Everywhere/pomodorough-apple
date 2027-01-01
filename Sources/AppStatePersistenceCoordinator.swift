@@ -270,7 +270,7 @@ final class AppStatePersistenceCoordinator {
     enum PersistenceTransition: Equatable, Sendable {
         case stored(PersistedTimerState, bytes: Data?)
         case recoveryRequired(PersistedTimerState, message: String)
-        case captureFailed(durable: PersistedTimerState?, message: String, quarantined: Bool)
+        case captureFailed(durable: PersistedTimerState?, message: String)
         case failed
 
         var succeeded: Bool {
@@ -291,7 +291,6 @@ final class AppStatePersistenceCoordinator {
         let succeeded: Bool
         let rebuildsProjection: Bool
         let conflictMessage: String?
-        let marksIrohConflict: Bool
     }
 
     private let defaults: UserDefaults
@@ -493,11 +492,10 @@ final class AppStatePersistenceCoordinator {
             switch capture {
             case .captured(let captured):
                 return .stored(captured, bytes: nil)
-            case .captureFailed(let durable, let message, let quarantined):
+            case .captureFailed(let durable, let message):
                 return .captureFailed(
                     durable: durable,
-                    message: message,
-                    quarantined: quarantined
+                    message: message
                 )
             default:
                 return .failed
@@ -592,24 +590,23 @@ extension AppStatePersistenceCoordinator {
         case .stored(let stored, _):
             return ApplicationTransition(
                 state: stored, succeeded: true, rebuildsProjection: false,
-                conflictMessage: nil, marksIrohConflict: false
+                conflictMessage: nil
             )
-        case .captureFailed(let durable, let message, let quarantined):
+        case .captureFailed(let durable, let message):
             return ApplicationTransition(
                 state: durable ?? current, succeeded: false,
                 rebuildsProjection: rebuildsOnFailure && durable != nil,
-                conflictMessage: message, marksIrohConflict: quarantined
+                conflictMessage: message
             )
         case .recoveryRequired(let observed, let message):
             return ApplicationTransition(
                 state: observed, succeeded: false, rebuildsProjection: false,
-                conflictMessage: message, marksIrohConflict: false
+                conflictMessage: message
             )
         case .failed:
             return ApplicationTransition(
                 state: current, succeeded: false, rebuildsProjection: rebuildsOnFailure,
-                conflictMessage: String(localized: "Local change could not be saved. The previous state was restored."),
-                marksIrohConflict: false
+                conflictMessage: String(localized: "Local change could not be saved. The previous state was restored.")
             )
         }
     }

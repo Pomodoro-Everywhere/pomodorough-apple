@@ -589,9 +589,9 @@ private struct CompletionModelFixture {
         _ = try roomStore.createRoom(
             roomID: IrohProtocolV1.roomID(for: secret), roomSecret: secret, name: nil,
             returnState: state,
-            genesis: IrohGenesis(
+            seed: RoomLogSeed(
                 canonicalTimer: timer, history: [], tasks: [], durationsMs: .defaults,
-                autoStartBreaks: true, hlcWallMs: 0, hlcCounter: 0
+                autoStartBreaks: true
             ), now: clock.anchor
         )
         defaults.set(ReplicationMode.iroh.rawValue, forKey: "replication-mode-v1")

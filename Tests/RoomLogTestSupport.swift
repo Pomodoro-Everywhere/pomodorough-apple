@@ -25,17 +25,17 @@ struct LogRoom {
         store = IrohRoomStore(fileURL: fileURL, secretStore: MemoryIrohRoomSecretStore(), now: now)
         var returnState = PersistedTimerState.fresh()
         returnState.deviceId = deviceID
-        let genesis = IrohGenesis(
+        let seed = RoomLogSeed(
             canonicalTimer: nil, history: [], tasks: [], durationsMs: .defaults,
-            autoStartBreaks: false, hlcWallMs: 0, hlcCounter: 0
+            autoStartBreaks: false
         )
         if hasLog {
             _ = try store.createRoom(
-                roomID: roomID, roomSecret: Self.secret, name: "Room", returnState: returnState, genesis: genesis
+                roomID: roomID, roomSecret: Self.secret, name: "Room", returnState: returnState, seed: seed
             )
         } else {
             _ = try store.createRecordRoom(
-                roomID: roomID, roomSecret: Self.secret, name: "Room", returnState: returnState, genesis: genesis
+                roomID: roomID, roomSecret: Self.secret, name: "Room", returnState: returnState, seed: seed
             )
         }
     }
@@ -64,11 +64,7 @@ struct LogRoom {
     /// Takes over what `peer` has and this device does not.
     @discardableResult
     func pull(from peer: LogRoom, at date: Date) throws -> PersistedTimerState? {
-        let epoch = RoomLogExchange.roomKeyEpoch
-        let hello = try store.roomLogEngine(roomID, core: core).roomHello(roomID: roomID, keyEpoch: epoch)
-        let delta = try peer.store.roomLogEngine(roomID, core: core)
-            .roomDelta(roomID: roomID, remoteHello: hello, keyEpoch: epoch)
-        return try store.applyRoomLogDelta(delta, roomID: roomID, core: core, now: date)
+        try store.pullRoomLog(from: peer, at: date)
     }
 
     func service(
@@ -136,23 +132,46 @@ extension IrohRoomStore {
     @discardableResult
     func createRecordRoom(
         roomID: String, roomSecret: Data, name: String?, returnState: PersistedTimerState,
-        genesis: IrohGenesis, now: Date = .now
+        seed: RoomLogSeed, now: Date = .now
     ) throws -> PersistedTimerState {
         _ = try createRoom(
-            roomID: roomID, roomSecret: roomSecret, name: name, returnState: returnState, genesis: genesis, now: now
+            roomID: roomID, roomSecret: roomSecret, name: name, returnState: returnState, seed: seed, now: now
         )
-        let record = IrohOperationRecord(
-            domain: .genesis, deviceId: returnState.deviceId, payload: .genesis(genesis)
-        )
-        try changeOpenRoom(roomID) { room in
-            room.records = [try IrohStoredRecord(
-                record: record, digest: try record.digest(), canonicalData: try record.canonicalBytes()
-            )]
+        try dropRoomLog(roomID)
+        return try openRoom(roomID).roomState
+    }
+
+    /// Leaves only what app versions before the event log showed of the room.
+    func dropRoomLog(_ roomID: String) throws {
+        try changeRoom(roomID) { room in
+            room.startsFromSavedState = true
             room.roomState.eventLogState = nil
-            room.roomState = try IrohRoomProjection.project(room, at: now)
             return .durable
         }
-        return try openRoom(roomID).roomState
+    }
+
+    /// Takes over what `peer` has in the same open room and this device does not.
+    @discardableResult
+    func pullRoomLog(from peer: LogRoom, at date: Date) throws -> PersistedTimerState? {
+        try pullRoomLog(from: peer.store, roomID: peer.roomID, core: peer.core, at: date)
+    }
+
+    @discardableResult
+    func pullRoomLog(
+        from peer: IrohRoomStore, roomID: String, core: SharedCore, at date: Date
+    ) throws -> PersistedTimerState? {
+        let epoch = RoomLogExchange.roomKeyEpoch
+        let hello = try roomLogEngine(roomID, core: core).roomHello(roomID: roomID, keyEpoch: epoch)
+        let delta = try peer.roomLogEngine(roomID, core: core)
+            .roomDelta(roomID: roomID, remoteHello: hello, keyEpoch: epoch)
+        return try applyRoomLogDelta(delta, roomID: roomID, core: core, now: date)
+    }
+
+    /// Gives a room that this device is joining the state its peers share.
+    func receiveSharedState(_ seed: RoomLogSeed, roomID: String, now: Date = .now) throws {
+        var joined = try joiningRoom(roomID)
+        try joined.startLog(from: seed, core: SharedCore.bundled(), now: now)
+        try finishJoin(joined)
     }
 }
 

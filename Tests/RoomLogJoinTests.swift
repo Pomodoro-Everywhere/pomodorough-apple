@@ -18,7 +18,6 @@ struct RoomLogJoinTests {
             #expect(opened.tasks.map(\.title) == ["From the host"])
             #expect(opened.eventLogState?.ownerID == IrohRoomWorkspace.logOwner(roomID: host.roomID))
             let room = try guest.store.openRoom(host.roomID)
-            #expect(room.records.isEmpty)
             #expect(room.returnState.tasks.map(\.title) == ["Own work"])
             #expect(room.peers.map(\.deviceID) == [host.deviceID])
         }
@@ -43,7 +42,7 @@ struct RoomLogJoinTests {
     }
 
     @Test func joinThatFailsLeavesNothingBehind() async throws {
-        // A host that still has old records refuses the protocol of the log.
+        // A host whose room is not on the log yet refuses the protocol of the log.
         let host = try LogRoom("device-room-a001", hasLog: false), guest = try JoiningDevice()
         defer { host.remove(); guest.remove() }
         try await withHost(host) { invite, peer in
@@ -53,34 +52,18 @@ struct RoomLogJoinTests {
         #expect(guest.store.roomSnapshot(roomID: host.roomID) == nil)
     }
 
-    @Test(arguments: [false, true])
-    func roomWithOldRecordsOpensOnTheLog(hasConflict: Bool) throws {
-        let room = try LogRoom("device-room-a001", hasLog: false)
+    @Test func roomOfAnOlderVersionOpensOnTheLog() throws {
+        let room = try LogRoom("device-room-a001")
         defer { room.remove() }
-        var state = try room.state
-        let task = try #require(FocusTask(title: "Before the log"))
-        state.pendingTaskOperations = [TaskOperation(
-            id: UUID().uuidString.lowercased(), taskId: task.id.uuidString.lowercased(), type: .upsert,
-            title: task.title, occurredAt: Self.now, hlcWallMs: 1_780_000_000_000, hlcCounter: 1
-        )]
-        state = try room.store.captureLocalOperations(from: state)
-        let returnState = try room.store.captureAndSuspendActiveRoom(from: state)
-        if hasConflict {
-            try room.store.changeRoom(room.roomID) {
-                $0.conflict = IrohConflictEvidence(
-                    domain: .task, id: "task-op-conflict", localDigest: "a", receivedDigest: "b", detectedAt: Self.now
-                )
-                return .durable
-            }
-        }
-
+        try room.record(upsertTask("Before the log"), at: Self.now)
+        let returnState = try room.store.captureAndSuspendActiveRoom(from: room.state)
+        try room.store.dropRoomLog(room.roomID)
         let opened = try room.store.activateExistingRoom(roomID: room.roomID, returnState: returnState)
 
         #expect(opened.tasks.map(\.title) == ["Before the log"])
         let stored = try room.store.openRoom(room.roomID)
         #expect(stored.roomLog != nil)
-        #expect(stored.records.isEmpty)
-        #expect(stored.conflict == nil)
+        #expect(!stored.startsFromSavedState)
     }
 
     private func withHost(

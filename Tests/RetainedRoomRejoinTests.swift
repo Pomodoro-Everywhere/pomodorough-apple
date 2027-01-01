@@ -20,7 +20,6 @@ struct RetainedRoomRejoinTests {
         let preparation = try fixture.prepare(returnState: local)
         #expect(!preparation.alreadyActive)
         let prepared = try fixture.workspace(fixture.roomA)
-        #expect(prepared.records == original.records)
         #expect(prepared.roomState == original.roomState)
         #expect(prepared.returnState == original.returnState)
         #expect(prepared.createdAt == original.createdAt)
@@ -36,7 +35,7 @@ struct RetainedRoomRejoinTests {
         #expect(joined.pendingCommands.isEmpty)
         fixture.restart()
         #expect(fixture.store.activeRoomID == fixture.roomA)
-        #expect(try fixture.workspace(fixture.roomA).records == original.records)
+        #expect(try fixture.workspace(fixture.roomA).roomState == original.roomState)
         #expect(try fixture.workspace(fixture.roomB) == other)
         #expect(fixture.store.activeReturnState == local)
         #expect(try fixture.store.captureAndSuspendActiveRoom(from: joined) == local)
@@ -80,15 +79,6 @@ struct RetainedRoomRejoinTests {
         #expect(fixture.store.roomIDs.count == 2)
     }
 
-    @Test func legacyCleanupCannotDeleteRetainedGenesis() throws {
-        let fixture = try RetainedRejoinFixture()
-        try fixture.retainRooms()
-        let before = try Data(contentsOf: fixture.fileURL)
-        try fixture.store.discardUnconflictedInactiveRoom(roomID: fixture.roomA)
-        #expect(try Data(contentsOf: fixture.fileURL) == before)
-        #expect(fixture.vault.deletes == 0)
-    }
-
     @Test func wrongSecretAndConflictingVaultFailWithoutMutation() throws {
         let fixture = try RetainedRejoinFixture()
         try fixture.retainRooms()
@@ -100,37 +90,6 @@ struct RetainedRoomRejoinTests {
         #expect(fixture.store.activeRoomID == nil)
         #expect(fixture.vault.secrets[fixture.roomA] == fixture.secretB)
         #expect(fixture.vault.deletes == 0)
-    }
-
-    @Test func conflictDuringResumeSurvivesRollbackUntilAJoinReplacesTheRecords() throws {
-        let fixture = try RetainedRejoinFixture()
-        try fixture.retainRooms(onRecords: true)
-        let before = try fixture.workspace(fixture.roomA)
-        let preparation = try fixture.prepare()
-        #expect(throws: IrohProtocolError.self) {
-            try fixture.store.insertRemoteRecords(
-                [fixture.record(id: "command-retained01", sequence: 1, elapsed: 1)], roomID: fixture.roomA)
-        }
-        try fixture.store.rollbackJoinedRoom(preparation)
-        let conflicted = try fixture.workspace(fixture.roomA)
-        #expect(conflicted.records == before.records)
-        #expect(conflicted.peers == before.peers)
-        #expect(conflicted.returnState == before.returnState)
-        #expect(conflicted.conflict?.id == "command-retained01")
-        fixture.restart()
-        let bytes = try Data(contentsOf: fixture.fileURL)
-        let retry = try fixture.prepare()
-        #expect(throws: IrohProtocolError.self) {
-            try fixture.store.activateJoinedRoom(roomID: fixture.roomA, returnState: fixture.local)
-        }
-        try fixture.store.rollbackJoinedRoom(retry)
-        #expect(try Data(contentsOf: fixture.fileURL) == bytes)
-        try fixture.prepare()
-        try fixture.finishJoin()
-        let joined = try fixture.store.activateJoinedRoom(roomID: fixture.roomA, returnState: fixture.local)
-        #expect(joined.tasks == before.roomState.tasks)
-        #expect(try fixture.workspace(fixture.roomA).conflict == nil)
-        #expect(try fixture.workspace(fixture.roomA).records.isEmpty)
     }
 
     @Test(arguments: [false, true])
@@ -227,14 +186,12 @@ struct RetainedRoomRejoinTests {
         #expect(fixture.vault.secrets[fixture.roomA] == fixture.secretA)
     }
 
-    @Test func incompleteJoinPreservesRecordsAndRequiresGenesis() throws {
+    @Test func incompleteJoinStaysClosedAcrossRestart() throws {
         let fixture = try RetainedRejoinFixture()
         let preparation = try fixture.prepare()
-        try fixture.store.insertRemoteRecords([fixture.record(id: "command-partial01", sequence: 1)], roomID: fixture.roomA)
         fixture.restart()
         let original = try fixture.workspace(fixture.roomA)
         let retry = try fixture.prepare()
-        #expect(try fixture.workspace(fixture.roomA).records == original.records)
         #expect(throws: IrohProtocolError.self) {
             try fixture.store.activateJoinedRoom(roomID: fixture.roomA, returnState: fixture.local)
         }
@@ -275,21 +232,23 @@ struct RetainedRoomRejoinTests {
         #expect(fixture.store.activeReturnState == fixture.local)
     }
 
-    @Test func corruptedGenesisFailsClosedAcrossRestart() throws {
+    @Test func savedStateThatCoreRefusesStaysAsItIs() throws {
         let fixture = try RetainedRejoinFixture()
-        try fixture.retainRooms(onRecords: true)
+        try fixture.retainRooms()
+        try fixture.store.dropRoomLog(fixture.roomA)
         var persisted = try fixture.persisted()
         let index = try #require(persisted.rooms.firstIndex(where: { $0.roomID == fixture.roomA }))
-        let invalid = IrohGenesis(canonicalTimer: nil, history: [], tasks: [], durationsMs: .defaults,
-            autoStartBreaks: false, hlcWallMs: -1, hlcCounter: 0)
-        let record = IrohOperationRecord(domain: .genesis, deviceId: fixture.local.deviceId, payload: .genesis(invalid))
-        #expect(!record.isValid)
-        persisted.rooms[index].records[0] = try IrohStoredRecord(
-            record: record, digest: record.digest(), canonicalData: record.canonicalBytes())
+        persisted.rooms[index].roomState.history = [HistoryItem(
+            id: "history-retained01", timerId: "timer-finished001", commandId: nil, taskId: nil, phase: .focus,
+            status: "completed", plannedDurationMs: -1, completedAt: RetainedRejoinFixture.date,
+            endedAt: RetainedRejoinFixture.date
+        )]
         let corrupt = try JSONEncoder.api.encode(persisted)
         try corrupt.write(to: fixture.fileURL)
         fixture.restart()
-        #expect(throws: IrohProtocolError.self) { try fixture.prepare() }
+        #expect(throws: (any Error).self) {
+            try fixture.store.activateExistingRoom(roomID: fixture.roomA, returnState: fixture.local)
+        }
         #expect(try Data(contentsOf: fixture.fileURL) == corrupt)
         #expect(fixture.store.activeRoomID == nil)
     }
@@ -484,13 +443,12 @@ private final class RetainedRejoinFixture {
         store = IrohRoomStore(fileURL: fileURL, secretStore: vault, now: { Self.date })
     }
 
-    func retainRooms(onRecords: Bool = false) throws {
+    func retainRooms() throws {
         for (offset, secret) in [secretA, secretB].enumerated() {
             let roomID = try IrohProtocolV1.roomID(for: secret)
-            let create = onRecords ? store.createRecordRoom : store.createRoom
-            var room = try create(
-                roomID, secret, "Original \(offset)", local, genesis(offset),
-                Self.date.addingTimeInterval(Double(offset))
+            var room = try store.createRoom(
+                roomID: roomID, roomSecret: secret, name: "Original \(offset)", returnState: local,
+                seed: genesis(offset), now: Self.date.addingTimeInterval(Double(offset))
             )
             room.pendingCommands = [command(id: "command-retained01", sequence: 1)]
             room.nextSequence = 2
@@ -501,24 +459,19 @@ private final class RetainedRejoinFixture {
         }
     }
 
-    func genesis(_ offset: Int) throws -> IrohGenesis {
+    func genesis(_ offset: Int) throws -> RoomLogSeed {
         let task = try #require(FocusTask(title: "Room task \(offset)"))
         let history = HistoryItem(id: "history-retained01", timerId: "timer-finished001", commandId: nil,
             taskId: task.id.uuidString.lowercased(), phase: .focus, status: "completed", plannedDurationMs: 60_000,
             completedAt: Self.date.addingTimeInterval(-120), endedAt: Self.date.addingTimeInterval(-120))
-        return IrohGenesis(canonicalTimer: nil, history: [history], tasks: [task], durationsMs: .defaults,
-            autoStartBreaks: false, selectedTaskId: task.id.uuidString.lowercased(), hlcWallMs: 0, hlcCounter: 0)
+        return RoomLogSeed(canonicalTimer: nil, history: [history], tasks: [task], durationsMs: .defaults,
+            autoStartBreaks: false, selectedTaskId: task.id.uuidString.lowercased())
     }
 
     func command(id: String, sequence: Int64, elapsed: Int64 = 0) -> TimerCommand {
         TimerCommand(id: id, deviceSequence: sequence, timerId: "timer-retained001", taskId: nil,
             type: .start, phase: .focus, plannedDurationMs: 60_000, occurredAt: Self.date,
             hlcWallMs: 1_700_000_000_000, hlcCounter: 0, observedElapsedMs: elapsed)
-    }
-
-    func record(id: String, sequence: Int64, elapsed: Int64 = 0) -> IrohOperationRecord {
-        IrohOperationRecord(domain: .timer, deviceId: local.deviceId,
-            payload: .timer(command(id: id, sequence: sequence, elapsed: elapsed)))
     }
 
     @discardableResult
@@ -601,14 +554,13 @@ private final class RetainedRejoinService: RoomReplicationServing {
     func stop() async { stops += 1 }
     func currentEndpointTicket() async throws -> String { "fake-transport-ticket" }
     func syncNow() async {}
-    func markConflict(roomID: String?) async {}
 }
 
 @MainActor
 private final class RetainedRejoinControllerFixture {
     let fixture: RetainedRejoinFixture
     let service = RetainedRejoinService()
-    let genesis: IrohGenesis
+    let seed: RoomLogSeed
     let mode: ReplicationMode
     var state: PersistedTimerState
     var snapshots = 0
@@ -617,7 +569,7 @@ private final class RetainedRejoinControllerFixture {
         self.fixture = fixture
         self.mode = mode
         state = fixture.local
-        genesis = try fixture.genesis(0)
+        seed = try fixture.genesis(0)
     }
 
     var environment: RoomReplicationEnvironment {
@@ -633,7 +585,7 @@ private final class RetainedRejoinControllerFixture {
         },
         workspaceSnapshot: { [unowned self] in
             snapshots += 1
-            return .init(state: state, genesis: genesis)
+            return .init(state: state, seed: seed)
         },
         revisionEvents: { throw RejoinVaultFailure.load },
         sleep: { _ in throw CancellationError() },

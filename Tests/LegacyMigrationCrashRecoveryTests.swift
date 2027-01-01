@@ -29,8 +29,8 @@ struct LegacyMigrationCrashRecoveryTests {
             #expect(loaded.state.selectedTaskID == fixture.legacy.selectedTaskID)
             let retry = try reopened.captureLocalOperations(from: loaded.state)
             #expect(retry.irohLegacyTaskMigration == receipt)
-            #expect(try reopened.eventIDs(roomID: receipt.roomID) == Set(receipt.records.map(\.id)))
-            #expect(receipt.records.contains { $0.id == selectedID.uuidString.lowercased() })
+            #expect(try reopened.eventIDs(roomID: receipt.roomID) == Set(receipt.operationIDs))
+            #expect(receipt.operationIDs.contains(selectedID.uuidString.lowercased()))
             #expect(fixture.source == fixture.legacyBytes)
         }
         try fixture.finishMigration(in: fixture.roomStore())
@@ -46,23 +46,20 @@ struct LegacyMigrationCrashRecoveryTests {
         let fixture = try CrashMigrationFixture(activeTasks: activeTasks, archivedAssignment: true)
         defer { fixture.cleanup() }
         let store = fixture.roomStore()
-        try fixture.createRoom(in: store, onRecords: true)
+        try fixture.createRoom(in: store)
         let loaded = fixture.load(store)
         let archived = try #require(fixture.legacy.assignments["legacy-timer"])
         #expect(!loaded.state.pendingTaskOperations.contains { UUID(uuidString: $0.taskId) == archived.id })
         let captured = try store.captureLocalOperations(from: loaded.state)
         fixture.expectArchivedMetadata(in: captured, archived: archived)
-        let roomID = try #require(store.activeRoomID)
         let remoteTask = try #require(FocusTask(title: "Remote task"))
-        let remote = IrohOperationRecord(
-            domain: .task, deviceId: "remote-device",
-            payload: .task(TaskOperation(
-                id: "remote-task", taskId: remoteTask.id.uuidString.lowercased(), type: .upsert,
-                title: remoteTask.title, occurredAt: TestFixtures.anchor,
-                hlcWallMs: Int64(TestFixtures.anchor.timeIntervalSince1970 * 1_000), hlcCounter: 20
-            ))
-        )
-        let projected = try store.insertRemoteRecords([remote], roomID: roomID)
+        let peer = try LogRoom("device-remote-0001", now: { TestFixtures.anchor })
+        defer { peer.remove() }
+        try peer.record([
+            "type": "task.upsert", "taskId": remoteTask.id.uuidString.lowercased(), "title": remoteTask.title
+        ], at: TestFixtures.anchor)
+        let projected = try #require(try store.pullRoomLog(from: peer, at: TestFixtures.anchor))
+        #expect(projected.tasks.contains(remoteTask))
         fixture.expectArchivedMetadata(in: projected, archived: archived)
         for _ in 0..<3 {
             let reopened = fixture.roomStore()
@@ -70,7 +67,7 @@ struct LegacyMigrationCrashRecoveryTests {
             #expect(reloaded.state.pendingTaskOperations.isEmpty)
             let recaptured = try reopened.captureLocalOperations(from: reloaded.state)
             fixture.expectArchivedMetadata(in: recaptured, archived: archived)
-            #expect(reopened.activeSnapshot?.operationCount == store.activeSnapshot?.operationCount)
+            #expect(try reopened.openRoomEventCount() == store.openRoomEventCount())
         }
         try fixture.finishMigration(in: fixture.roomStore())
         fixture.expectArchivedMetadata(in: fixture.load(fixture.roomStore()).state, archived: archived)
@@ -141,28 +138,6 @@ struct LegacyMigrationCrashRecoveryTests {
         try fixture.finishMigration(in: fixture.roomStore())
     }
 
-    @Test @MainActor
-    func conflictedRoomNeverRequeuesCommittedMigration() throws {
-        let fixture = try CrashMigrationFixture()
-        defer { fixture.cleanup() }
-        let store = fixture.roomStore()
-        try fixture.createRoom(in: store, onRecords: true)
-        let loaded = fixture.load(store)
-        _ = try store.captureLocalOperations(from: loaded.state)
-        let operation = try #require(loaded.state.pendingTaskOperations.first)
-        let conflict = IrohOperationRecord(domain: .task, deviceId: "other-device", payload: .task(operation))
-        let roomID = try #require(store.activeRoomID)
-        #expect(throws: (any Error).self) { try store.insertRemoteRecords([conflict], roomID: roomID) }
-        let reopened = fixture.roomStore()
-        let restarted = fixture.load(reopened)
-        #expect(reopened.activeSnapshot?.conflict != nil)
-        #expect(restarted.shouldReportInvalidLocalClock)
-        #expect(!restarted.removesLegacyTasksAfterProjection)
-        #expect(restarted.state.pendingTaskOperations.isEmpty)
-        #expect(restarted.state.pendingSelectedTaskOperations.isEmpty)
-        #expect(fixture.source == fixture.legacyBytes)
-        #expect(throws: (any Error).self) { try reopened.captureLocalOperations(from: restarted.state) }
-    }
 
     @Test @MainActor
     func repeatedFailedRoomWritesNeverPublishReceiptAndRetryRecovers() throws {
@@ -254,7 +229,7 @@ private struct CrashMigrationFixture {
         IrohRoomStore(fileURL: roomURL, secretStore: secrets, now: { TestFixtures.anchor })
     }
 
-    func createRoom(in store: IrohRoomStore, secret: Data = Data(0...31), onRecords: Bool = false) throws {
+    func createRoom(in store: IrohRoomStore, secret: Data = Data(0...31)) throws {
         let history = legacy.assignments.keys.map { timerID in
             HistoryItem(
                 id: "history-" + timerID, timerId: timerID, commandId: "finish-" + timerID,
@@ -262,13 +237,12 @@ private struct CrashMigrationFixture {
                 completedAt: TestFixtures.anchor, endedAt: TestFixtures.anchor
             )
         }
-        let create = onRecords ? store.createRecordRoom : store.createRoom
-        _ = try create(
-            IrohProtocolV1.roomID(for: secret), secret, nil, .fresh(),
-            IrohGenesis(
+        _ = try store.createRoom(
+            roomID: IrohProtocolV1.roomID(for: secret), roomSecret: secret, name: nil, returnState: .fresh(),
+            seed: RoomLogSeed(
                 canonicalTimer: nil, history: history, tasks: [], durationsMs: .defaults,
-                autoStartBreaks: false, hlcWallMs: 0, hlcCounter: 0
-            ), TestFixtures.anchor
+                autoStartBreaks: false
+            ), now: TestFixtures.anchor
         )
     }
 

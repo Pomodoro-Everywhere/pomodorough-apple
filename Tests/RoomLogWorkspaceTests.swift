@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import Pomodorough
 
-/// How a room moves from its old records to the event log, and how the edits
+/// How a room of an older version moves to the event log, and how the edits
 /// of this device get into that log.
 struct RoomLogWorkspaceTests {
     private static let device = "device-room-a001"
@@ -34,13 +34,22 @@ struct RoomLogWorkspaceTests {
         )
     }
 
-    /// An open room that still has the old records, with `edit` published in it.
-    private func recordRoom(_ edit: (inout PersistedTimerState) throws -> Void) throws -> LogRoom {
+    /// An open room as an older version saved it, with `edit` made in it.
+    private func olderRoom(_ edit: (inout PersistedTimerState) throws -> Void) throws -> LogRoom {
         let room = try LogRoom(Self.device, hasLog: false)
-        var state = try room.state
-        try edit(&state)
-        _ = try room.store.captureLocalOperations(from: state)
+        try room.store.changeOpenRoom(room.roomID) { try edit(&$0.roomState); return .durable }
         return room
+    }
+
+    private static func runningTimer(startedBy deviceID: String) -> CanonicalTimer {
+        CanonicalTimer(
+            id: timerID, taskId: nil, phase: .focus, status: .running, plannedDurationMs: 60_000,
+            elapsedAtAnchorMs: 0, anchorAt: start, startedByDeviceId: deviceID,
+            lastIntent: TimerIntent(
+                type: .start, commandId: "command-older001", occurredAt: start, deviceId: deviceID
+            ),
+            startedAt: start
+        )
     }
 
     private func startLog(in room: LogRoom, at date: Date) throws -> IrohRoomWorkspace {
@@ -51,12 +60,12 @@ struct RoomLogWorkspaceTests {
         return try room.store.openRoom(room.roomID)
     }
 
-    // MARK: - From records to the log
+    // MARK: - From the saved state of an older version to the log
 
-    @Test func logShowsWhatTheRecordsShowedAndReplacesThem() throws {
-        let room = try recordRoom {
-            $0.pendingTaskOperations = [try Self.upsert("Write"), try Self.upsert("Read", sequence: 2)]
-            $0.pendingCommands = [Self.startCommand()]
+    @Test func logShowsWhatTheRoomShowedLast() throws {
+        let room = try olderRoom {
+            $0.tasks = [try #require(FocusTask(title: "Write")), try #require(FocusTask(title: "Read"))]
+            $0.canonicalTimer = Self.runningTimer(startedBy: Self.device)
             $0.localTimerOwners[Self.timerID] = Self.device
         }
         defer { room.remove() }
@@ -64,10 +73,9 @@ struct RoomLogWorkspaceTests {
 
         let workspace = try startLog(in: room, at: Self.start.addingTimeInterval(10))
 
-        #expect(workspace.records.isEmpty)
+        #expect(!workspace.startsFromSavedState)
         #expect(workspace.roomLog?.deviceID == Self.device)
-        #expect(Set(workspace.roomState.tasks.map(\.title)) == ["Write", "Read"])
-        #expect(workspace.roomState.tasks.map(\.id) == before.tasks.map(\.id))
+        #expect(Set(workspace.roomState.tasks) == Set(before.tasks))
         #expect(workspace.roomState.canonicalTimer?.id == Self.timerID)
         #expect(workspace.roomState.canonicalTimer?.status == .running)
         let peer = try LogRoom("device-room-b001")
@@ -76,8 +84,8 @@ struct RoomLogWorkspaceTests {
     }
 
     @Test func ownSessionThatRanOutWhileTheAppWasClosedStaysOpen() throws {
-        let room = try recordRoom {
-            $0.pendingCommands = [Self.startCommand()]
+        let room = try olderRoom {
+            $0.canonicalTimer = Self.runningTimer(startedBy: Self.device)
             $0.localTimerOwners[Self.timerID] = Self.device
         }
         defer { room.remove() }
@@ -90,11 +98,8 @@ struct RoomLogWorkspaceTests {
     }
 
     @Test func sessionOfAnotherDeviceThatRanOutIsFinished() throws {
-        let room = try recordRoom { _ in }
+        let room = try olderRoom { $0.canonicalTimer = Self.runningTimer(startedBy: "device-room-b001") }
         defer { room.remove() }
-        _ = try room.store.insertRemoteRecords([
-            IrohOperationRecord(domain: .timer, deviceId: "device-room-b001", payload: .timer(Self.startCommand()))
-        ], roomID: room.roomID, now: Self.start)
 
         let shown = try startLog(in: room, at: Self.start.addingTimeInterval(300)).roomState
 
@@ -102,69 +107,45 @@ struct RoomLogWorkspaceTests {
         #expect(shown.history.map(\.timerId) == [Self.timerID])
     }
 
-    @Test func conflictedRoomKeepsWhatItShowedLast() throws {
-        let room = try recordRoom { $0.pendingTaskOperations = [try Self.upsert("Kept")] }
-        defer { room.remove() }
-        var workspace = try room.store.openRoom(room.roomID)
-        workspace.conflict = IrohConflictEvidence(
-            domain: .task, id: "operation", localDigest: "a", receivedDigest: "b", detectedAt: Self.start
-        )
-
-        try workspace.startLog(core: room.core, now: Self.start.addingTimeInterval(10))
-
-        #expect(workspace.conflict == nil)
-        #expect(workspace.roomLog != nil)
-        #expect(workspace.roomState.tasks.map(\.title) == ["Kept"])
-    }
-
     /// The state of a room whose join never finished is still a copy of the
     /// workspace of this device. Peers must never get it.
-    @Test func conflictedJoinWithoutGenesisStartsEmpty() throws {
-        let room = try recordRoom { $0.pendingTaskOperations = [try Self.upsert("Private")] }
+    @Test func unfinishedJoinStartsEmpty() throws {
+        let room = try olderRoom { $0.tasks = [try #require(FocusTask(title: "Private"))] }
         defer { room.remove() }
         var workspace = try room.store.openRoom(room.roomID)
-        workspace.records = []
-        workspace.conflict = IrohConflictEvidence(
-            domain: .task, id: "operation", localDigest: "a", receivedDigest: "b", detectedAt: Self.start
-        )
-        #expect(workspace.roomState.tasks.map(\.title) == ["Private"])
-
-        try workspace.startLog(core: room.core, now: Self.start.addingTimeInterval(10))
-
-        #expect(workspace.conflict == nil)
-        #expect(workspace.roomLog?.snapshotJSON == nil)
-        #expect(workspace.roomState.tasks.isEmpty)
-    }
-
-    @Test func roomWithoutRecordsStartsEmpty() throws {
-        let room = try recordRoom { _ in }
-        defer { room.remove() }
-        var workspace = try room.store.openRoom(room.roomID)
-        workspace.records = []
+        workspace.startsFromSavedState = false
         #expect(!workspace.hasSharedState)
 
-        try workspace.startLog(core: room.core, now: Self.start)
+        try workspace.startLog(core: room.core, now: Self.start.addingTimeInterval(10))
 
         #expect(workspace.hasSharedState)
         #expect(workspace.roomLog?.snapshotJSON == nil)
         #expect(workspace.roomState.tasks.isEmpty)
     }
 
-    @Test func logKeepsTheLatestPlanOfEachTask() throws {
-        let operation = try Self.upsert("Planned")
-        let room = try recordRoom { $0.pendingTaskOperations = [operation] }
+    @Test func logStartsWithTheMarksAndPlansOfItsTasks() throws {
+        let task = try #require(FocusTask(title: "Planned"))
+        let taskID = task.id.uuidString.lowercased(), other = UUID().uuidString.lowercased()
+        let room = try olderRoom { $0.tasks = [task] }
         defer { room.remove() }
-        let first = "10000000-0000-4000-8000-000000000001", second = "20000000-0000-4000-8000-000000000002"
-        try room.store.captureTaskPlanEdits([
-            Self.plan(operation.taskId, estimate: 5, editID: second, atMs: Self.startMs),
-            Self.plan(operation.taskId, estimate: 2, editID: first, atMs: Self.startMs),
-            Self.plan(operation.taskId, estimate: 3, editID: first.replacingOccurrences(of: "1", with: "9"),
-                      atMs: Self.startMs - 1)
-        ], deviceID: Self.device)
+        let editID = "10000000-0000-4000-8000-000000000001"
+        var workspace = try room.store.openRoom(room.roomID)
 
-        let state = try startLog(in: room, at: Self.start.addingTimeInterval(10)).roomState
+        try workspace.startLog(
+            completions: [
+                TaskCompletionEdit(taskId: task.id, done: true, editId: UUID(), updatedAtMs: Self.startMs),
+                TaskCompletionEdit(taskId: UUID(), done: true, editId: UUID(), updatedAtMs: Self.startMs)
+            ],
+            plans: [
+                Self.plan(taskID, estimate: 5, editID: editID, atMs: Self.startMs),
+                Self.plan(other, estimate: 2, editID: editID, atMs: Self.startMs)
+            ],
+            core: room.core, now: Self.start.addingTimeInterval(10)
+        )
 
-        #expect(try plans(in: state, room: room).map(\.estimate) == [5])
+        let board = try self.board(in: workspace.roomState, room: room)
+        #expect(board.taskPlans?.map(\.estimate) == [5])
+        #expect(board.taskCompletions?.map(\.taskId) == [task.id])
     }
 
     // MARK: - Edits of this device
@@ -184,7 +165,6 @@ struct RoomLogWorkspaceTests {
         #expect(shown.pendingTaskOperations.isEmpty)
         #expect(try again.eventLogState?.eventIDs() == shown.eventLogState?.eventIDs())
         #expect(again.eventLogState?.nextOriginSeq == shown.eventLogState?.nextOriginSeq)
-        #expect(try room.store.openRoom(room.roomID).records.isEmpty)
         #expect(try peer.pull(from: room, at: Self.start)?.tasks.count == 2)
     }
 
@@ -209,13 +189,12 @@ struct RoomLogWorkspaceTests {
         let editID = "10000000-0000-4000-8000-000000000001"
 
         try room.store.captureTaskPlanEdits(
-            [Self.plan(operation.taskId, estimate: 4, editID: editID, atMs: Self.startMs)], deviceID: Self.device
+            [Self.plan(operation.taskId, estimate: 4, editID: editID, atMs: Self.startMs)]
         )
 
         let state = try room.state
-        #expect(try plans(in: state, room: room).map(\.estimate) == [4])
+        #expect(try board(in: state, room: room).taskPlans?.map(\.estimate) == [4])
         #expect(try state.eventLogState?.eventIDs() == [operation.id, editID])
-        #expect(room.store.taskPlanOperations(roomID: room.roomID).isEmpty)
     }
 
     @Test func legacyTasksAreRecordedBeforeTheirReceiptCounts() throws {
@@ -301,11 +280,9 @@ struct RoomLogWorkspaceTests {
         let room = try LogRoom(Self.device)
         defer { room.remove() }
         _ = try room.store.recordInOpenRoom([(nil, upsertTask("Kept"))])
-        try room.store.changeOpenRoom(room.roomID) { $0.records = []; return .durable }
         var account = PersistedTimerState.fresh()
         account.deviceId = "device-account-1"
         _ = try room.store.captureAndSuspendActiveRoom(from: room.state)
-        try room.store.discardUnconflictedInactiveRoom(roomID: room.roomID)
 
         let opened = try room.store.activateExistingRoom(roomID: room.roomID, returnState: account)
 
@@ -315,9 +292,9 @@ struct RoomLogWorkspaceTests {
         #expect(try room.store.activateJoinedRoom(roomID: room.roomID, returnState: account).tasks == opened.tasks)
     }
 
-    private func plans(in state: PersistedTimerState, room: LogRoom) throws -> [TaskPlan] {
-        try EventLogRuntime.reduceBoardProjection(
+    private func board(in state: PersistedTimerState, room: LogRoom) throws -> EventLogReduceProjection {
+        try #require(try EventLogRuntime.reduceBoardProjection(
             state: state, coreCall: EventLogRuntime.makeCoreCall(room.core), nowMs: Self.startMs
-        )?.taskPlans ?? []
+        ))
     }
 }

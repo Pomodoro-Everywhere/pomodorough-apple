@@ -54,7 +54,6 @@ actor IrohReplicationService {
 
     private enum PeerSyncOutcome: Sendable {
         case synchronized
-        case conflict
         case failed
     }
 
@@ -334,11 +333,6 @@ actor IrohReplicationService {
         syncObserver = observer
     }
 
-    func markConflict(roomID: String?) async {
-        guard let roomID, context?.roomID == roomID else { return }
-        await stopForConflict(generation: generation)
-    }
-
     func join(invite: IrohRoomInvite) async throws {
         guard let endpoint, let context, context.roomID == invite.roomID else {
             throw IrohProtocolError.unavailable("Iroh endpoint is not ready for this room.")
@@ -579,13 +573,12 @@ actor IrohReplicationService {
             await statusHandler(.waitingForPeers)
             return .noSavedPeer
         }
-        let (synchronized, hadConflict) = await synchronizeAllPeers(
+        let synchronized = await synchronizeAllPeers(
             peers,
             endpoint: endpoint,
             context: context,
             generation: owner
         )
-        if hadConflict { return .conflict }
         // A stopped or superseded sync is no answer, even after an exchange:
         // what it read predates the stop.
         let answered = owns(owner, roomID: context.roomID) && !Task.isCancelled
@@ -602,7 +595,7 @@ actor IrohReplicationService {
         endpoint: Endpoint,
         context: IrohServiceContext,
         generation owner: Int
-    ) async -> (synchronized: Bool, conflict: Bool) {
+    ) async -> Bool {
         await withTaskGroup(of: PeerSyncOutcome.self) { group in
             var iterator = peers.makeIterator()
             var synchronized = false
@@ -615,11 +608,6 @@ actor IrohReplicationService {
                 }
             }
             while let outcome = await group.next() {
-                if outcome == .conflict {
-                    group.cancelAll()
-                    await stopForConflict(generation: owner)
-                    return (false, true)
-                }
                 if outcome == .synchronized { synchronized = true }
                 if !Task.isCancelled, owner == generation, let peer = iterator.next() {
                     group.addTask { [self] in
@@ -629,7 +617,7 @@ actor IrohReplicationService {
                     }
                 }
             }
-            return (synchronized, false)
+            return synchronized
         }
     }
 
@@ -647,8 +635,6 @@ actor IrohReplicationService {
                 generation: owner
             )
             return .synchronized
-        } catch IrohProtocolError.immutableConflict {
-            return .conflict
         } catch is CancellationError {
             return .failed
         } catch {
@@ -710,36 +696,5 @@ actor IrohReplicationService {
 
     func owns(_ owner: Int, roomID: String) -> Bool {
         owner == generation && context?.roomID == roomID
-    }
-
-    private func stopForConflict(generation owner: Int) async {
-        guard owner == generation else { return }
-        generation += 1
-        let stoppedGeneration = generation
-        acceptTask?.cancel()
-        syncTask?.cancel()
-        relayWatchTask?.cancel()
-        incomingTasks.values.forEach { $0.cancel() }
-        acceptTask = nil
-        syncTask = nil
-        relayWatchTask = nil
-        incomingTasks.removeAll()
-        pendingHandshakeIDs.removeAll()
-        authenticatedConnectionIDs.removeAll()
-        syncOwner = nil
-        let closing = endpoint
-        endpoint = nil
-        endpointTicket = nil
-        publishedTicket = nil
-        context = nil
-        if let closing, !closing.isClosed() {
-            do {
-                try await closing.close()
-            } catch {
-                Self.endpointCloseFailed(error)
-            }
-        }
-        guard stoppedGeneration == generation else { return }
-        await statusHandler(.conflict)
     }
 }

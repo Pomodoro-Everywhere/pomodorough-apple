@@ -15,6 +15,8 @@ enum RoomLogProjection {
         let knownTasks = state.knownTasks
         state.eventLogState = log
         EventLogRuntime.installProjection(projection, into: &state)
+        state.legacyTimerDependencyUpgrade = false
+        state.legacyUnresolvedCommandIDs = []
         // The history still names tasks that are deleted by now.
         state.knownTasks = knownTasks
         state.mergeKnownTasks(projection.tasks)

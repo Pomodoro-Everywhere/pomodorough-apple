@@ -104,7 +104,6 @@ final class RoomReplicationController {
         guard mode == .iroh,
               let room = dependencies.roomStore.activeSnapshot,
               room.roomID == roomID,
-              room.conflict == nil,
               let secret = dependencies.roomStore.activeRoomSecret,
               let invite = try? dependencies.encodeInvite(room.roomID, room.roomName, ticket, secret) else {
             return
@@ -177,8 +176,7 @@ final class RoomReplicationController {
     }
 
     // R50-AP03: backend-owner room-fenced Iroh success. Releases only
-    // on current-room start + sync with unchanged mode/room and no
-    // conflict. Failed or stale refreshes stay fail-closed (.none).
+    // on current-room start + sync with unchanged mode/room. Failed or stale refreshes stay fail-closed (.none).
     private func refreshIrohAfterForeground(
         environment: RoomReplicationEnvironment
     ) async -> RoomReplicationForegroundAction {
@@ -203,10 +201,7 @@ final class RoomReplicationController {
     private func fencedIrohRoomSync(
         _ syncOutcome: () async -> RoomSyncOutcome
     ) async -> RoomReplicationForegroundAction {
-        guard let snapshot = dependencies.roomStore.activeSnapshot,
-            snapshot.conflict == nil
-        else { return .none }
-        let roomID = snapshot.roomID
+        guard let roomID = dependencies.roomStore.activeSnapshot?.roomID else { return .none }
         let generation = modeGeneration
         let outcome = await syncOutcome()
         guard outcome.releasesForegroundGate else {
@@ -215,8 +210,7 @@ final class RoomReplicationController {
             return .none
         }
         guard mode == .iroh, modeGeneration == generation,
-            dependencies.roomStore.activeSnapshot?.roomID == roomID,
-            dependencies.roomStore.activeSnapshot?.conflict == nil
+            dependencies.roomStore.activeSnapshot?.roomID == roomID
         else { return .none }
         return .irohRefreshed(roomID: roomID, modeGeneration: generation)
     }
@@ -262,18 +256,17 @@ final class RoomReplicationController {
         return try await service.start(context)
     }
 
-    // Room-fenced like the foreground attempt: current mode, current room,
-    // no conflict. The gate owner decides whether a gate is still kept.
+    // Room-fenced like the foreground attempt: current mode, current room.
+    // The gate owner decides whether a gate is still kept.
     private func roomSyncFinished(roomID: String, outcome: RoomSyncOutcome) {
         guard outcome.releasesForegroundGate, mode == .iroh,
-            let snapshot = dependencies.roomStore.activeSnapshot,
-            snapshot.roomID == roomID, snapshot.conflict == nil
+            dependencies.roomStore.activeSnapshot?.roomID == roomID
         else { return }
         eventHandler(.roomSynchronized(roomID: roomID, modeGeneration: modeGeneration))
     }
 
     // R50-AP04: count-only diagnostics for the dark sync-false edge: the
-    // sync kept the gate (conflict, or no answer from the room service).
+    // sync kept the gate (no answer from the room service).
     // Fail-closed .none behavior unchanged; bounded by captureRecurring.
     private static func reportForegroundSyncFailure() {
         let diagnostic = IrohForegroundSyncDiagnostics()
@@ -413,15 +406,12 @@ final class RoomReplicationController {
         // controller centralized, so the caller's catch can resume sync.
         let invite = try dependencies.encodeInvite(roomID, name.isEmpty ? nil : name, ticket, secret)
         let workspace = dependencies.workspaceSnapshot()
-        let returnState = dependencies.roomStore.activeSnapshot?.conflict != nil
-            ? dependencies.roomStore.activeReturnState ?? workspace.state
-            : workspace.state
         let roomState = try dependencies.roomStore.createRoom(
             roomID: roomID,
             roomSecret: secret,
             name: name.isEmpty ? nil : name,
-            returnState: returnState,
-            genesis: workspace.genesis
+            returnState: workspace.state,
+            seed: workspace.seed
         )
         mode = .iroh
         cancelCentralizedStreams()
@@ -616,22 +606,11 @@ final class RoomReplicationController {
         } catch {
             Self.logger.error("captureLocalState captureLocalOperations failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
             SentryCapture.capture(error)
-            let quarantined = Self.isImmutableConflict(error)
-            if quarantined {
-                let roomID = dependencies.roomStore.activeRoomID
-                Task { [service] in await service.markConflict(roomID: roomID) }
-            }
             return .captureFailed(
                 durableState,
-                message: UserFacingFailure.sentence(for: error, during: .changeWorkspace),
-                quarantined: quarantined
+                message: UserFacingFailure.sentence(for: error, during: .changeWorkspace)
             )
         }
-    }
-
-    private static func isImmutableConflict(_ error: Error) -> Bool {
-        if case IrohProtocolError.immutableConflict = error { return true }
-        return false
     }
 
     nonisolated static func secureRandomBytes(count: Int) -> Data {
@@ -671,7 +650,8 @@ final class RoomReplicationController {
     ) -> (mode: ReplicationMode, state: PersistedTimerState, errorMessage: String?) {
         guard mode == .iroh else { return (mode, localState, nil) }
         guard var roomState = roomStore.activeRoomState else { return (.offline, localState, nil) }
-        if advanceDefaultPhaseAfterCompletion(in: &roomState) {
+        // A capture starts the log of an older room, and the marks of the board are not read yet.
+        if advanceDefaultPhaseAfterCompletion(in: &roomState), roomState.eventLogState != nil {
             do {
                 _ = try roomStore.captureLocalOperations(from: roomState)
             } catch {
@@ -763,7 +743,6 @@ final class RoomReplicationController {
         guard !accountDeletionQuarantined,
               mode == .iroh,
               let room = dependencies.roomStore.activeSnapshot,
-              room.conflict == nil,
               let secret = dependencies.roomStore.activeRoomSecret else { return nil }
         return context(roomID: room.roomID, secret: secret, environment: environment)
     }

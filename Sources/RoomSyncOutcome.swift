@@ -9,11 +9,8 @@ enum RoomSyncOutcome: Equatable, Sendable {
     case synchronizedWithPeer
     /// The room has no saved peer yet.
     case noSavedPeer
-    /// No saved peer completed an exchange, and no conflict was seen.
+    /// No saved peer completed an exchange.
     case noPeerReachable
-    /// A peer holds a different operation under the same immutable ID. The
-    /// room stopped.
-    case conflict
     /// The room service is not running for the room: its start failed or was
     /// superseded by a newer start.
     case startFailed
@@ -26,7 +23,7 @@ enum RoomSyncOutcome: Equatable, Sendable {
     var releasesForegroundGate: Bool {
         switch self {
         case .synchronizedWithPeer, .noSavedPeer, .noPeerReachable: true
-        case .conflict, .startFailed, .roomUnavailable: false
+        case .startFailed, .roomUnavailable: false
         }
     }
 
