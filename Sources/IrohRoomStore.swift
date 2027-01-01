@@ -494,6 +494,17 @@ final class IrohRoomStore: @unchecked Sendable {
         }
     }
 
+    /// The stored room can be open while the app shows this device's own
+    /// workspace, after a launch that could not read it. That workspace may
+    /// have changed since the room was opened.
+    func replaceActiveReturnState(with own: PersistedTimerState) throws {
+        try lock.withLock {
+            try ensureAvailableLocked()
+            guard let roomID = state.activeRoomID, let index = roomIndexLocked(roomID) else { return }
+            try committingLocked { state.rooms[index].returnState = own }
+        }
+    }
+
     /// Done marks of legacy tasks that the open room does not have yet.
     /// The capture that adds the tasks to the room records the marks in the same write.
     var legacyDoneTasks: Set<UUID> {

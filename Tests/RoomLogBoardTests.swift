@@ -549,6 +549,25 @@ struct RoomLogBoardTests {
         #expect(model.tasks.map(\.title) == ["Mine"])
     }
 
+    @Test @MainActor
+    func openingTheRoomThatCouldNotBeReadReturnsToTheLatestWorkspaceOfThisDevice() async throws {
+        let app = try BoardApp()
+        defer { app.cleanUp() }
+        let unreadable = IrohRoomStore(fileURL: app.room.fileURL, secretStore: MemoryIrohRoomSecretStore())
+        #expect(app.launch(store: unreadable).replicationMode == .offline)
+        let model = app.launch()
+        #expect(await model.addTask("Mine"))
+
+        await model.setReplicationMode(.iroh)
+
+        #expect(model.replicationMode == .iroh)
+        #expect(!model.tasks.map(\.title).contains("Mine"))
+        model.requestIrohRoomLeave()
+        await model.confirmIrohRoomLeave()?.value
+        #expect(model.replicationMode == .offline)
+        #expect(model.tasks.map(\.title) == ["Mine"])
+    }
+
     @Test
     func markOfAMigratedTaskIsRecordedOnceWhenTheRoomCloses() throws {
         let room = try LogRoom("device-room-a001")
