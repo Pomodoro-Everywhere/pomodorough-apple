@@ -245,65 +245,128 @@ struct MacOSTests {
         #expect(!TimerControls.usesInactiveStyle(for: .key))
     }
 
-    @Test func inactiveTimerControlsAndConflictPreviewRenderWithContrast() throws {
-        let timerView = TimerControls(model: AppModel.preview(.running), layout: .landscape)
-            .padding(24)
-            .background(PomodoroughTheme.panel)
-            .environment(\.colorScheme, .light)
-            .environment(\.controlActiveState, .inactive)
-        let timerBitmap = try renderLightBitmap(timerView, size: CGSize(width: 520, height: 140))
-        #expect(hasDarkInkPixel(timerBitmap))
-        #expect(hasSaturatedAccentPixel(timerBitmap))
+    @Test func inactiveFinishAndCancelLabelsRenderWithContrast() throws {
+        let size = CGSize(width: 400, height: 80)
+        let view = TimerControls(
+            model: AppModel.preview(.running),
+            layout: .landscape,
+            group: .secondaryOnly,
+            finishCancelArrangement: .oneRow
+        )
+        .frame(width: size.width, height: size.height)
+        .background(.white)
+        .environment(\.colorScheme, .light)
+        .environment(\.controlActiveState, .inactive)
+        let rendering = try lightRendering(of: view, size: size)
 
-        let conflictView = HistoryResolutionView(model: AppModel.preview(.resolving))
-            .environment(\.colorScheme, .light)
-        let conflictBitmap = try renderLightBitmap(conflictView, size: CGSize(width: 560, height: 520))
-        #expect(hasDarkInkPixel(conflictBitmap))
+        for half in [0 ..< rendering.pixelsWide / 2, rendering.pixelsWide / 2 ..< rendering.pixelsWide] {
+            let lines = contrastByTextLine(in: rendering, columns: half, fill: PomodoroughTheme.skySRGB)
+            #expect(lines.count == 1)
+            #expect(lines.allSatisfy { $0 >= 4.5 })
+        }
     }
 
-    private func renderLightBitmap<V: View>(_ view: V, size: CGSize) throws -> NSBitmapImageRep {
-        let host = NSHostingView(rootView: view)
-        host.appearance = NSAppearance(named: .aqua)
-        host.frame = CGRect(origin: .zero, size: size)
-        let window = NSWindow(
-            contentRect: CGRect(origin: .zero, size: size),
-            styleMask: [.titled],
-            backing: .buffered,
-            defer: false
+    @Test func conflictPreviewLinesRenderWithContrast() throws {
+        let size = CGSize(width: 700, height: 260)
+        let model = AppModel.preview(.resolving)
+        let view = HistoryConflictPreview(model: model)
+            .frame(width: size.width, height: size.height)
+            .background(PomodoroughTheme.panel)
+            .environment(\.colorScheme, .light)
+        let rendering = try lightRendering(of: view, size: size)
+
+        let lines = contrastByTextLine(
+            in: rendering, columns: 0 ..< rendering.pixelsWide, fill: PomodoroughTheme.skySRGB
         )
+        let previews = [model.localPreview, model.accountPreview].compactMap { $0 }
+        #expect(lines.count == previews.reduce(0) { $0 + ($1.taskTitles.isEmpty ? 4 : 5) })
+        #expect(lines.allSatisfy { $0 >= 4.5 })
+    }
+
+    @Test(arguments: [6.0, 100.0])
+    func inactiveSecondaryCapsuleTakesClicksAcrossItsWidth(x: Double) throws {
+        var clicks = 0
+        let size = CGSize(width: 200, height: 44)
+        let button = Button { clicks += 1 } label: {
+            Text("Finish").frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .buttonStyle(MacOSInactiveSecondaryButtonStyle(labelColor: .black))
+        .frame(width: size.width, height: size.height)
+        let window = offscreenWindow(showing: button, size: size)
+        // SwiftUI delivers clicks only in an ordered window; keep it off the displays.
+        window.setFrameOrigin(CGPoint(x: -5000, y: -5000))
+        window.orderBack(nil)
+        defer { window.orderOut(nil) }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+
+        try sendMouseEvent(.leftMouseDown, at: CGPoint(x: x, y: size.height / 2), to: window)
+        try sendMouseEvent(.leftMouseUp, at: CGPoint(x: x, y: size.height / 2), to: window)
+        #expect(clicks == 1)
+    }
+
+    private func sendMouseEvent(_ type: NSEvent.EventType, at location: CGPoint, to window: NSWindow) throws {
+        window.sendEvent(try #require(NSEvent.mouseEvent(
+            with: type,
+            location: location,
+            modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber,
+            context: nil,
+            eventNumber: 1,
+            clickCount: 1,
+            pressure: type == .leftMouseDown ? 1 : 0
+        )))
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+    }
+
+    private func offscreenWindow<V: View>(showing view: V, size: CGSize) -> NSWindow {
+        let host = NSHostingView(rootView: view)
+        host.frame = CGRect(origin: .zero, size: size)
+        let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
         window.appearance = NSAppearance(named: .aqua)
         window.contentView = host
         host.layoutSubtreeIfNeeded()
+        return window
+    }
+
+    private func lightRendering<V: View>(of view: V, size: CGSize) throws -> NSBitmapImageRep {
+        let host = try #require(offscreenWindow(showing: view, size: size).contentView)
         let rep = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
         host.cacheDisplay(in: host.bounds, to: rep)
         return rep
     }
 
-    private func hasDarkInkPixel(_ rep: NSBitmapImageRep) -> Bool {
-        for y in stride(from: 0, to: rep.pixelsHigh, by: 2) {
-            for x in stride(from: 0, to: rep.pixelsWide, by: 2) {
-                guard let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
-                let lum = PomodoroughTheme.relativeLuminance(
-                    red: Double(c.redComponent),
-                    green: Double(c.greenComponent),
-                    blue: Double(c.blueComponent)
-                )
-                if lum < 0.12 { return true }
+    /// The best ink contrast of each text line: a run of pixel rows that hold
+    /// anything darker than `fill`. Invisible text yields no line at all.
+    private func contrastByTextLine(
+        in rep: NSBitmapImageRep,
+        columns: Range<Int>,
+        fill: (red: Double, green: Double, blue: Double)
+    ) -> [Double] {
+        let fillLuminance = PomodoroughTheme.relativeLuminance(red: fill.red, green: fill.green, blue: fill.blue)
+        var lines: [Double] = []
+        var line: Double?
+        for y in 0 ..< rep.pixelsHigh {
+            let darkest = columns.compactMap { luminance(in: rep, x: $0, y: y) }.min() ?? fillLuminance
+            let contrast = PomodoroughTheme.contrastRatio(lighter: max(fillLuminance, darkest), darker: darkest)
+            if contrast > 1.1 {
+                line = max(line ?? 0, contrast)
+            } else if let finished = line {
+                lines.append(finished)
+                line = nil
             }
         }
-        return false
+        return lines + [line].compactMap { $0 }
     }
 
-    private func hasSaturatedAccentPixel(_ rep: NSBitmapImageRep) -> Bool {
-        for y in stride(from: 0, to: rep.pixelsHigh, by: 2) {
-            for x in stride(from: 0, to: rep.pixelsWide, by: 2) {
-                guard let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
-                let hi = max(c.redComponent, max(c.greenComponent, c.blueComponent))
-                let lo = min(c.redComponent, min(c.greenComponent, c.blueComponent))
-                if hi - lo > 0.35 { return true }
-            }
-        }
-        return false
+    private func luminance(in rep: NSBitmapImageRep, x: Int, y: Int) -> Double? {
+        guard let color = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { return nil }
+        return PomodoroughTheme.relativeLuminance(
+            red: Double(color.redComponent),
+            green: Double(color.greenComponent),
+            blue: Double(color.blueComponent)
+        )
     }
 }
 

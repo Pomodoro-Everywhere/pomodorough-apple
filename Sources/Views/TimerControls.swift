@@ -565,14 +565,6 @@ struct TimerControls: View {
     }
     #endif
 
-    private var usesInactiveMacStyle: Bool {
-        #if os(macOS)
-        return Self.usesInactiveStyle(for: controlActiveState)
-        #else
-        return false
-        #endif
-    }
-
     @ViewBuilder
     private func styledButton<Content: View>(
         _ button: Content,
@@ -620,9 +612,24 @@ struct TimerControls: View {
         glass: Bool,
         glassID: GlassControlID
     ) -> some View {
-        if usesInactiveMacStyle {
-            inactiveMacSecondaryButton(button)
-        } else if #available(iOS 26, macOS 26, *), glass {
+        #if os(macOS)
+        if Self.usesInactiveStyle(for: controlActiveState) {
+            button.buttonStyle(MacOSInactiveSecondaryButtonStyle(labelColor: secondaryFallbackText))
+        } else {
+            activeSecondaryButton(button, glass: glass, glassID: glassID)
+        }
+        #else
+        activeSecondaryButton(button, glass: glass, glassID: glassID)
+        #endif
+    }
+
+    @ViewBuilder
+    private func activeSecondaryButton<Content: View>(
+        _ button: Content,
+        glass: Bool,
+        glassID: GlassControlID
+    ) -> some View {
+        if #available(iOS 26, macOS 26, *), glass {
             let morphID = Self.morphID(for: glassID)
             button
                 .buttonStyle(.glass)
@@ -638,18 +645,6 @@ struct TimerControls: View {
                 .foregroundStyle(secondaryFallbackText)
                 .controlSize(compact ? .regular : .large)
         }
-    }
-
-    /// macOS 26 glass and bordered styles dim both the capsule tint and the
-    /// label ink when the window loses focus. The primary button already has
-    /// its own style; this keeps the secondary pair readable too.
-    private func inactiveMacSecondaryButton<Content: View>(_ button: Content) -> some View {
-        button
-            .buttonStyle(.plain)
-            .padding(.horizontal)
-            .foregroundStyle(secondaryFallbackText)
-            .background(PomodoroughTheme.sky, in: .capsule)
-            .contentShape(.capsule)
     }
 
     /// Skip and the Back to it? choices morph from the Finish and Cancel slots.
@@ -701,6 +696,25 @@ struct TimerControls: View {
             .accessibilityLabel(accessibilityTitle)
     }
 }
+
+#if os(macOS)
+/// macOS 26 glass and bordered styles dim both the capsule tint and the label
+/// ink when the window loses focus. This keeps Finish and Cancel readable. The
+/// fill belongs to the style's label, so the whole drawn capsule takes clicks.
+struct MacOSInactiveSecondaryButtonStyle: ButtonStyle {
+    let labelColor: Color
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .padding(.horizontal)
+            .foregroundStyle(labelColor)
+            .background(PomodoroughTheme.sky, in: .capsule)
+            .contentShape(.capsule)
+            .opacity(isEnabled ? (configuration.isPressed ? 0.85 : 1) : 0.55)
+    }
+}
+#endif
 
 #if DEBUG
 #Preview {
