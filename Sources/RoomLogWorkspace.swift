@@ -193,7 +193,7 @@ private extension IrohRoomWorkspace {
     /// Whether `other` can be a workspace that this room showed before it had
     /// a log. Only a board that stayed the same can tell.
     func hasBoard(of other: PersistedTimerState) -> Bool {
-        other.eventLogState?.active != true
+        other.eventLogState == nil
             && startsFromSavedState && other.cachedUser == returnState.cachedUser
             && other.revision == 0 && !other.hasPendingOperations
             && !(other.tasks.isEmpty && other.history.isEmpty)

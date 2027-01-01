@@ -75,22 +75,23 @@ struct OlderRoomFileTests {
     }
 
     /// The workspace of this device can have the board of a room it was in.
-    @Test(arguments: [false, true])
-    func laterWorkspaceOfThisDeviceWithTheBoardOfARoomStays(onTheLogOfTheAccount: Bool) throws {
+    /// Until the whole log of the account has arrived, it is not active.
+    @Test(arguments: [nil, false, true])
+    func laterWorkspaceOfThisDeviceWithTheBoardOfARoomStays(accountLogIsActive: Bool?) throws {
         let rooms = try NestedRooms(onTheLog: false)
         defer { rooms.remove() }
-        if onTheLogOfTheAccount {
+        if let accountLogIsActive {
             try rooms.store.changeRoom(rooms.roomIDs[2]) { room in
                 var log = PersistedEventLogState.initial(
                     ownerID: "account", deviceID: "device", cutoverRevision: 0
                 )
-                log.active = true
+                log.active = accountLogIsActive
                 room.returnState.eventLogState = log
                 return .durable
             }
         }
         let later = try #require(rooms.store.activeReturnState)
-        var earlier = onTheLogOfTheAccount ? rooms.own : later
+        var earlier = accountLogIsActive == nil ? later : rooms.own
         earlier.settings.selectedPhase = .longBreak
         for roomID in rooms.roomIDs.prefix(2) {
             try rooms.store.changeRoom(roomID) { room in
