@@ -560,7 +560,7 @@ final class EventLogRuntimeTests: XCTestCase {
     }
 
     @MainActor
-    fileprivate static func seedActiveEventLog(in defaults: UserDefaults) throws {
+    static func seedActiveEventLog(in defaults: UserDefaults) throws {
         var seed = PersistedTimerState.fresh()
         seed.cachedUser = TestFixtures.user
         seed.eventLogState = PersistedEventLogState(
@@ -998,7 +998,7 @@ private struct PagedTimerServer {
     }
 }
 
-private final class EventLogV2URLProtocol: URLProtocol, @unchecked Sendable {
+final class EventLogV2URLProtocol: URLProtocol, @unchecked Sendable {
     typealias Handler = (URLRequest) throws -> (Int, Data)
     private static let header = "X-EventLogV2-Test"
     private static let lock = NSLock()

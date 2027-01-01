@@ -78,6 +78,7 @@ final class SynchronizedWorkspaceMutationController {
     let timerSessionController: TimerSessionController
     let timerIDProvider: @MainActor () -> String
     let sharedCoreProvider: @MainActor () throws -> SharedCore
+    private let sealedHistory: SealedHistory
     let admission: WorkspaceIntentAdmission
 
     init(
@@ -85,9 +86,11 @@ final class SynchronizedWorkspaceMutationController {
         timerIDProvider: @escaping @MainActor () -> String = {
             "timer-\(UUID().uuidString.lowercased())"
         },
-        sharedCoreProvider: (@MainActor () throws -> SharedCore)? = nil
+        sharedCoreProvider: (@MainActor () throws -> SharedCore)? = nil,
+        sealedHistory: SealedHistory = SealedHistory(store: HistorySegmentStore(besides: nil))
     ) {
         self.timerSessionController = timerSessionController
+        self.sealedHistory = sealedHistory
         self.timerIDProvider = timerIDProvider
         if let sharedCoreProvider {
             self.sharedCoreProvider = sharedCoreProvider
@@ -157,7 +160,7 @@ final class SynchronizedWorkspaceMutationController {
         let eventLogProjection = try EventLogRuntime.captureTransitionMutations(
             previous: snapshot.state,
             state: &state,
-            coreCall: EventLogRuntime.makeCoreCall(core),
+            coreCall: sealedHistory.completing(EventLogRuntime.makeCoreCall(core)),
             nowMs: nowMs
         )
         guard let eventLogProjection else { return transition }

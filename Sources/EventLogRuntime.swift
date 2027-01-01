@@ -201,6 +201,19 @@ enum EventLogRuntime {
         return (request, body)
     }
 
+    /// The snapshot that the next page builds on.
+    static func snapshotJSONForSyncRequest(_ state: PersistedTimerState) -> String? {
+        state.eventLogState.flatMap { persistedForSyncRequest($0).snapshotJSON }
+    }
+
+    /// The segments of the shown log and of the log that heals it.
+    static func sealedSegmentIDs(_ state: PersistedTimerState) throws -> Set<String> {
+        let snapshots = [state.eventLogState?.snapshotJSON, snapshotJSONForSyncRequest(state)]
+        return try snapshots.reduce(into: []) { ids, snapshot in
+            ids.formUnion(try SealedHistory.refs(inSnapshotJSON: snapshot).keys)
+        }
+    }
+
     private static func persistedForSyncRequest(_ persisted: PersistedEventLogState) -> PersistedEventLogState {
         guard let staging = HealingStaging.decoded(from: persisted.healingStagingJSON) else {
             return persisted

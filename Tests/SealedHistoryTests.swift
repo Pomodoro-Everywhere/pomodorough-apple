@@ -1,0 +1,703 @@
+import Foundation
+import Testing
+@testable import Pomodorough
+
+private let focusMs: Int64 = 1_500_000
+private let dayMs: Int64 = 86_400_000
+private let startMs: Int64 = 1_736_499_600_000
+private let slowDownloadMs: Int64 = 60_000
+private let timerIDs = (1...5).map { "sealed-timer-\($0)" }
+
+/// The whole history stays visible when the server seals old months into segments.
+@MainActor
+struct SealedHistoryTests {
+    @Test func aSealedPageShowsTheSameHistoryAsAnUnsealedOne() async throws {
+        let unsealedDevice = try SealedHistoryDevice()
+        defer { unsealedDevice.cleanUp() }
+        let device = try SealedHistoryDevice()
+        defer { device.cleanUp() }
+        let account = device.account
+
+        let unsealed = await unsealedDevice.start(with: account.page(snapshot: account.unsealed))
+        let sealed = await device.start(with: account.page())
+
+        #expect(account.segments.count == 2)
+        #expect(unsealed.sealedTestTimerIDs == timerIDs)
+        #expect(sealed.history == unsealed.history)
+        #expect(device.server.downloads == account.segments.keys.sorted())
+        #expect(try device.storedMonths() == Set(account.segments.keys))
+
+        let restarted = device.makeModel()
+        #expect(restarted.sealedTestTimerIDs == timerIDs)
+        await restarted.restore()
+        #expect(restarted.history == unsealed.history)
+        #expect(device.server.downloads.count == 2)
+    }
+
+    @Test func anEditKeepsTheMonthsAndARenameReachesThem() async throws {
+        let device = try SealedHistoryDevice()
+        defer { device.cleanUp() }
+        let model = await device.start(with: device.account.page())
+
+        #expect(await model.addTask("Another task"))
+        #expect(model.sealedTestTimerIDs == timerIDs)
+
+        let id = try #require(UUID(uuidString: device.account.taskID))
+        #expect(await model.renameTask(id: id, title: "New name"))
+        #expect(model.sealedTestTaskIDs == [try device.account.canonicalTaskID("New name")])
+        #expect(model.sealedTestTimerIDs == timerIDs)
+    }
+
+    @Test func markingATaskDoneKeepsTheMonths() async throws {
+        let device = try SealedHistoryDevice()
+        defer { device.cleanUp() }
+        let model = await device.start(with: device.account.page())
+        let id = try #require(UUID(uuidString: device.account.taskID))
+
+        model.toggleTaskBoardDone(id)
+
+        #expect(model.taskBoardDone.contains(id))
+        #expect(device.makeModel().sealedTestTimerIDs == timerIDs)
+    }
+
+    @Test func aRenameCompactedIntoTheSnapshotReachesTheSealedMonths() async throws {
+        let device = try SealedHistoryDevice()
+        defer { device.cleanUp() }
+        let account = device.account
+        let model = await device.start(with: account.page())
+        let newID = try account.canonicalTaskID("New name")
+        let seq = account.headSeq + 1
+        let rename = account.event(seq, atMs: account.nowMs, [
+            "type": "task.rename", "taskId": account.taskID, "newTaskId": newID, "title": "New name"
+        ])
+        let compacted = try account.compact([rename], upToSeq: seq, snapshot: account.snapshot)
+        let renamed = try #require(compacted["snapshot"] as? [String: Any])
+        #expect(renamed["historySegments"] as? NSDictionary == account.snapshot["historySegments"] as? NSDictionary)
+
+        await device.sync(model, account.page(snapshot: renamed).merging(["baseSeq": seq, "headSeq": seq]) { $1 })
+
+        #expect(model.sealedTestTaskIDs == [newID])
+        #expect(device.server.downloads.count == 2)
+    }
+
+    @Test func aLateActionOnASealedSessionUsesTheStoredMonths() async throws {
+        let device = try SealedHistoryDevice()
+        defer { device.cleanUp() }
+        let account = device.account
+        let model = await device.start(with: account.page())
+        let seq = account.headSeq + 1
+        var late = account.event(seq, atMs: startMs + 2_000, [
+            "type": "timer.cancel", "timerId": timerIDs[0], "observedElapsedMs": 1_000
+        ])
+        late["deviceId"] = "late-peer"
+        late["originSeq"] = 1
+
+        await device.sync(model, account.emptyPage().merging(["headSeq": seq, "events": [late]]) { $1 })
+
+        #expect(model.sealedTestTimerIDs == timerIDs)
+        #expect(model.history.first { $0.timerId == timerIDs[0] }?.elapsedMs == 1_000)
+    }
+
+    @Test func aPageWithoutEveryMonthChangesNothing() async throws {
+        let device = try SealedHistoryDevice()
+        defer { device.cleanUp() }
+        let lost = try #require(device.account.segments.keys.max())
+        device.server.segments[lost] = nil
+
+        let model = await device.start(with: device.account.page())
+
+        #expect(model.errorMessage == nil)
+        #expect(model.isOffline)
+        #expect(model.history.isEmpty)
+        try await device.syncFromTheStart(model)
+    }
+
+    /// An account reset between the page and the download removes the months.
+    @Test func aMonthRemovedByAnAccountResetIsNotATerminalFailure() async throws {
+        let device = try SealedHistoryDevice()
+        defer { device.cleanUp() }
+        device.server.segments = [:]
+        let model = await device.start(with: device.account.page())
+        #expect(model.errorMessage == nil)
+        #expect(model.isOffline)
+
+        await device.sync(model, device.account.resetPage())
+        await device.sync(model, device.account.resetPage().merging(["reset": false]) { $1 })
+
+        #expect(!model.isOffline)
+        #expect(device.server.requests.last?["expectedLogEpoch"] as? Int64 == 2)
+    }
+
+    @Test func aTamperedMonthIsRefused() async throws {
+        let account = try SealedAccount()
+        let changed = try #require(account.segments.keys.min())
+        var segments = account.segments
+        segments[changed] = try account.tampered(changed)
+        try await refusesMonths(segments, refused: changed)
+    }
+
+    @Test func swappedMonthsAreRefused() async throws {
+        let account = try SealedAccount()
+        let ids = account.segments.keys.sorted()
+        try await refusesMonths(
+            [ids[0]: account.segments[ids[1]]!, ids[1]: account.segments[ids[0]]!], refused: ids[0]
+        )
+    }
+
+    private func refusesMonths(_ segments: [String: Data], refused: String) async throws {
+        let device = try SealedHistoryDevice()
+        defer { device.cleanUp() }
+        device.server.segments = segments
+
+        let model = await device.start(with: device.account.page())
+
+        #expect(model.errorMessage != nil)
+        #expect(model.history.isEmpty)
+        #expect(try !device.storedMonths().contains(refused))
+        try await device.syncFromTheStart(model)
+    }
+
+    @Test func aLostMonthShowsRecentHistoryAndComesBackWithTheNextSync() async throws {
+        let device = try SealedHistoryDevice()
+        defer { device.cleanUp() }
+        _ = await device.start(with: device.account.page())
+        let lost = try #require(device.account.segments.keys.min())
+        try device.months.remove(lost)
+        device.server.downloads = []
+
+        let model = device.makeModel()
+        #expect(await model.addTask("Another task"))
+        #expect(model.sealedTestTimerIDs == Array(timerIDs.suffix(2)))
+
+        await model.restore()
+        await device.sync(model, device.account.emptyPage())
+        #expect(device.server.downloads == [lost])
+        #expect(model.sealedTestTimerIDs == timerIDs)
+    }
+
+    @Test func aMonthLostAfterTheStartComesBack() async throws {
+        let device = try SealedHistoryDevice()
+        defer { device.cleanUp() }
+        let account = device.account
+        let model = await device.start(with: account.page())
+        let lost = try #require(account.segments.keys.min())
+        try device.months.remove(lost)
+        device.server.downloads = []
+        let seq = account.headSeq + 1
+        let rename = account.event(seq, atMs: account.nowMs, [
+            "type": "task.rename", "taskId": account.taskID,
+            "newTaskId": try account.canonicalTaskID("New name"), "title": "New name"
+        ])
+
+        await device.sync(model, account.emptyPage().merging(["headSeq": seq, "events": [rename]]) { $1 })
+        #expect(model.sealedTestTimerIDs == Array(timerIDs.suffix(2)))
+        await device.sync(model, account.emptyPage().merging(["headSeq": seq, "baseSeq": seq]) { $1 })
+
+        #expect(device.server.downloads == [lost])
+        #expect(model.sealedTestTimerIDs == timerIDs)
+    }
+
+    @Test func aResetLogDropsTheMonthsOfTheOldOne() async throws {
+        let device = try SealedHistoryDevice()
+        defer { device.cleanUp() }
+        let model = await device.start(with: device.account.page())
+        device.server.downloads = []
+
+        await device.sync(model, device.account.resetPage())
+
+        #expect(device.server.downloads.isEmpty)
+        #expect(try device.storedMonths().isEmpty)
+        #expect(model.history.isEmpty)
+    }
+
+    @Test func aResetLogNeedsNoMonthOfTheOldOne() async throws {
+        let device = try SealedHistoryDevice()
+        defer { device.cleanUp() }
+        _ = await device.start(with: device.account.page())
+        try device.months.remove(try #require(device.account.segments.keys.min()))
+        device.server.segments = [:]
+        device.server.downloads = []
+        let model = device.makeModel()
+        await model.restore()
+
+        await device.sync(model, device.account.resetPage())
+
+        #expect(device.server.downloads.isEmpty)
+        #expect(!model.isOffline)
+        #expect(model.history.isEmpty)
+    }
+
+    @Test func healingKeepsTheMonthsOfTheConfirmedSnapshot() async throws {
+        let device = try SealedHistoryDevice()
+        defer { device.cleanUp() }
+        let account = device.account
+        let model = await device.start(with: account.page())
+        device.server.downloads = []
+        device.server.refusesMorePages = true
+
+        await device.sync(model, try account.divergentPage(account.snapshot))
+        await device.syncWithoutPage(model)
+
+        #expect(device.server.requests.last?["afterSeq"] as? Int64 == 0)
+        #expect(try device.storedMonths() == Set(account.segments.keys))
+        #expect(model.sealedTestTimerIDs == timerIDs)
+
+        await device.sync(model, account.firstHealingPage())
+        #expect(device.server.downloads.isEmpty)
+    }
+
+    @Test func healingKeepsTheMonthsOfTheStagedSnapshot() async throws {
+        let device = try SealedHistoryDevice()
+        defer { device.cleanUp() }
+        let account = device.account
+        let model = await device.start(with: account.page(snapshot: account.unsealed))
+        #expect(try device.storedMonths().isEmpty)
+        device.server.refusesMorePages = true
+
+        await device.sync(model, try account.divergentPage(account.unsealed))
+        await device.sync(model, account.firstHealingPage())
+        await device.syncWithoutPage(model)
+
+        #expect(device.server.requests.last?["afterSeq"] as? Int64 == account.headSeq + 1)
+        #expect(try device.storedMonths() == Set(account.segments.keys))
+        #expect(model.sealedTestTimerIDs == timerIDs)
+
+        try device.months.remove(try #require(account.segments.keys.min()))
+        let restarted = device.makeModel()
+        device.server.pages.append(account.secondHealingPage())
+        await restarted.restore()
+        await device.waitForPages(restarted)
+        #expect(try device.storedMonths() == Set(account.segments.keys))
+        #expect(restarted.sealedTestTimerIDs == timerIDs)
+    }
+
+    @Test func aSlowMonthDownloadDoesNotMoveTheTrustedClock() async throws {
+        let device = try SealedHistoryDevice()
+        defer { device.cleanUp() }
+        device.server.downloadMs = slowDownloadMs
+
+        let model = await device.start(with: device.account.page())
+
+        #expect(model.sealedTestTimerIDs == timerIDs)
+        #expect(device.server.nowMs == device.account.nowMs + 2 * slowDownloadMs)
+        #expect(try device.savedState().trustedClockState.offsetMs == 0)
+    }
+
+    @Test func signingOutRemovesTheMonths() async throws {
+        let device = try SealedHistoryDevice()
+        defer { device.cleanUp() }
+        let model = await device.start(with: device.account.page())
+        #expect(try !device.storedMonths().isEmpty)
+
+        model.signOut()
+        await waitUntil { !model.isWorking }
+
+        #expect(model.user == nil)
+        #expect(try device.storedMonths().isEmpty)
+    }
+
+    @Test func deletingTheAccountRemovesTheMonths() async throws {
+        let device = try SealedHistoryDevice()
+        defer { device.cleanUp() }
+        let model = await device.start(with: device.account.page())
+
+        await model.deleteAccount(confirmation: "DELETE")
+
+        #expect(model.user == nil)
+        #expect(try device.storedMonths().isEmpty)
+    }
+
+    @Test func sealedRowsAreProjectedAgainOnlyForARename() throws {
+        let account = try SealedAccount()
+        let sealedHistory = SealedHistory(store: HistorySegmentStore(besides: nil))
+        defer { try? sealedHistory.removeAll() }
+        let refs = try SealedHistory.refs(in: account.snapshot)
+        try sealedHistory.insert(account.segments, refs: refs, coreCall: account.coreCall)
+        var projections = 0
+        let reduce = sealedHistory.completing { operation, input in
+            projections += operation == "eventLog.projectSegments.v1" ? 1 : 0
+            return try account.coreCall(operation, input)
+        }
+        let seq = account.headSeq + 1
+        let newID = try account.canonicalTaskID("New name")
+        let added = account.event(seq, atMs: account.nowMs, [
+            "type": "task.upsert", "taskId": newID, "title": "New name"
+        ])
+        let rename = account.event(seq, atMs: account.nowMs, [
+            "type": "task.rename", "taskId": account.taskID, "newTaskId": newID, "title": "New name"
+        ])
+
+        for events in [[], [added]] {
+            #expect(try account.historyTaskIDs(events, reduce) == [account.taskID])
+        }
+        #expect(projections == 1)
+        for _ in 1...2 { #expect(try account.historyTaskIDs([rename], reduce) == [newID]) }
+        #expect(projections == 2)
+    }
+
+    /// An action between the request and the page can find that a stored month is gone.
+    @Test func aMonthLostDuringTheRequestAsksForTheNextPage() throws {
+        let account = try SealedAccount()
+        let months = HistorySegmentStore(besides: nil)
+        let sealedHistory = SealedHistory(store: months)
+        defer { try? sealedHistory.removeAll() }
+        let refs = try SealedHistory.refs(in: account.snapshot)
+        try sealedHistory.insert(account.segments, refs: refs, coreCall: account.coreCall)
+        let lost = try #require(account.segments.keys.min())
+        #expect(try sealedHistory.missing(from: refs).isEmpty)
+        try months.remove(lost)
+        _ = try account.historyTaskIDs([], sealedHistory.completing(account.coreCall))
+
+        #expect(throws: AppError.server("Sealed history is incomplete.")) {
+            try sealedHistory.insert([:], refs: refs, coreCall: account.coreCall)
+        }
+        #expect(try sealedHistory.missing(from: refs) == [lost])
+    }
+
+    @Test(arguments: ["../2025-01:0123456789abcdef", "2025-01:0123456789ABCDEF", "2025-01_0123456789abcdef", ""])
+    nonisolated func theStoreRefusesAnotherFileName(_ id: String) throws {
+        let store = HistorySegmentStore(besides: nil)
+        #expect(throws: AppError.invalidResponse) { try store.insert(id, body: Data("{}".utf8)) }
+        #expect(throws: AppError.invalidResponse) { try store.body(id) }
+        #expect(throws: AppError.invalidResponse) { try store.remove(id) }
+        #expect(throws: AppError.invalidResponse) {
+            try SealedHistory.refs(in: ["historySegments": [id: ["segmentId": id]]])
+        }
+    }
+}
+
+private extension AppModel {
+    var sealedTestTimerIDs: [String] { history.map(\.timerId).sorted() }
+    var sealedTestTaskIDs: Set<String> { Set(history.compactMap { $0.taskId?.lowercased() }) }
+}
+
+/// A signed-in device whose state lives on disk, and the server it syncs with.
+@MainActor
+private final class SealedHistoryDevice {
+    let account: SealedAccount
+    let server: SealedHistoryServer
+    private let id = "SealedHistory-\(UUID().uuidString)"
+    private let directory: URL
+    private let defaults: UserDefaults
+    private let tokens = RecordingTokenStore(tokens: TokenPair(
+        accessToken: "sealed-access", accessTokenExpiresAt: .distantFuture,
+        refreshToken: "sealed-refresh", refreshTokenExpiresAt: .distantFuture
+    ))
+
+    private var stateURL: URL { directory.appendingPathComponent("workspace.json") }
+    var months: HistorySegmentStore { HistorySegmentStore(besides: stateURL) }
+
+    init() throws {
+        account = try SealedAccount()
+        server = SealedHistoryServer(segments: account.segments, nowMs: account.nowMs)
+        directory = FileManager.default.temporaryDirectory.appendingPathComponent(id, isDirectory: true)
+        defaults = try #require(UserDefaults(suiteName: id))
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try EventLogRuntimeTests.seedActiveEventLog(in: defaults)
+        let seed = try #require(defaults.data(forKey: PersistedStateLoader.storageKey))
+        try AtomicDurableFileStore(fileURL: stateURL).write(seed)
+    }
+
+    func makeModel() -> AppModel {
+        let server = server
+        return AppModel(
+            api: APIClient(
+                session: EventLogV2URLProtocol.session(for: id, handler: server.respond),
+                keychain: tokens, wallNow: { server.now }, uptime: { server.uptime }
+            ),
+            defaults: defaults,
+            accountDeletionJournal: AccountDeletionJournal(
+                fileURL: directory.appendingPathComponent("account-deletion.json")
+            ),
+            durableLocalStore: AtomicDurableFileStore(fileURL: stateURL),
+            roomStore: TestFixtures.emptyIrohRoomStore(in: directory),
+            endpointKeyStore: PreviewEndpointKeyStore(),
+            alarmScheduler: RecordingAlarmScheduler(),
+            googleIdentityProvider: RecordingGoogleIdentityProvider(),
+            retryDelay: .seconds(3_600),
+            now: { server.now }, uptime: { server.uptime }
+        )
+    }
+
+    func start(with page: [String: Any]) async -> AppModel {
+        let model = makeModel()
+        server.pages.append(page)
+        await model.restore()
+        await waitForPages(model)
+        return model
+    }
+
+    func sync(_ model: AppModel, _ page: [String: Any]) async {
+        await waitUntil { !model.isSyncing }
+        server.pages.append(page)
+        await model.sync(force: true)
+        await waitForPages(model)
+    }
+
+    func syncWithoutPage(_ model: AppModel) async {
+        await waitUntil { !model.isSyncing }
+        await model.sync(force: true)
+        await waitUntil { !model.isSyncing }
+    }
+
+    func waitForPages(_ model: AppModel) async {
+        let server = server
+        await waitUntil { server.pages.isEmpty && !model.isSyncing }
+    }
+
+    func syncFromTheStart(_ model: AppModel) async throws {
+        server.segments = account.segments
+        server.requests = []
+        await sync(model, account.page())
+        #expect(server.requests.first?["afterSeq"] as? Int64 == 0)
+        #expect(model.sealedTestTimerIDs == timerIDs)
+    }
+
+    func storedMonths() throws -> Set<String> { try months.segmentIDs() }
+
+    func savedState() throws -> PersistedTimerState {
+        try JSONDecoder.api.decode(PersistedTimerState.self, from: Data(contentsOf: stateURL))
+    }
+
+    func cleanUp() {
+        defaults.removePersistentDomain(forName: id)
+        try? FileManager.default.removeItem(at: directory)
+    }
+}
+
+/// Sends the scripted pages once. After them it accepts every push, as an idle account does.
+private final class SealedHistoryServer: @unchecked Sendable {
+    private let lock = NSRecursiveLock()
+    private let startedMs: Int64
+    private var state: State
+
+    private struct State {
+        var segments: [String: Data]
+        var nowMs: Int64
+        var pages: [[String: Any]] = []
+        var requests: [[String: Any]] = []
+        var downloads: [String] = []
+        var refusesMorePages = false
+        var downloadMs: Int64 = 0
+    }
+
+    init(segments: [String: Data], nowMs: Int64) {
+        startedMs = nowMs
+        state = State(segments: segments, nowMs: nowMs)
+    }
+
+    var segments: [String: Data] { get { read(\.segments) } set { write(\.segments, newValue) } }
+    var pages: [[String: Any]] { get { read(\.pages) } set { write(\.pages, newValue) } }
+    var requests: [[String: Any]] { get { read(\.requests) } set { write(\.requests, newValue) } }
+    var downloads: [String] { get { read(\.downloads) } set { write(\.downloads, newValue) } }
+    var refusesMorePages: Bool { get { read(\.refusesMorePages) } set { write(\.refusesMorePages, newValue) } }
+    var downloadMs: Int64 { get { read(\.downloadMs) } set { write(\.downloadMs, newValue) } }
+    var nowMs: Int64 { read(\.nowMs) }
+    var now: Date { Date(timeIntervalSince1970: TimeInterval(nowMs) / 1_000) }
+    var uptime: TimeInterval { 100 + TimeInterval(nowMs - startedMs) / 1_000 }
+
+    private func read<Value>(_ path: KeyPath<State, Value>) -> Value { lock.withLock { state[keyPath: path] } }
+    private func write<Value>(_ path: WritableKeyPath<State, Value>, _ value: Value) {
+        lock.withLock { state[keyPath: path] = value }
+    }
+
+    func respond(to request: URLRequest) throws -> (Int, Data) {
+        let path = request.url?.path ?? ""
+        switch path {
+        case "/api/v1/me":
+            return (200, try JSONSerialization.data(withJSONObject: [
+                "user": try JSONSerialization.jsonObject(with: JSONEncoder.api.encode(TestFixtures.user)),
+                "csrfToken": "csrf"
+            ]))
+        case "/api/v1/auth/logout", "/api/v1/account":
+            return (204, Data())
+        case "/api/v2/sync":
+            let body = EventLogV2URLProtocol.bodyData(from: request)
+            return try lock.withLock { try page(for: body) }
+        default:
+            let prefix = "/api/v2/sync/segments/"
+            guard path.hasPrefix(prefix) else { return (404, Data(#"{"error":"not found"}"#.utf8)) }
+            return lock.withLock { segment(String(path.dropFirst(prefix.count))) }
+        }
+    }
+
+    private func segment(_ id: String) -> (Int, Data) {
+        state.nowMs += state.downloadMs
+        guard let body = state.segments[id] else {
+            return (404, Data(#"{"error":"history segment not found"}"#.utf8))
+        }
+        state.downloads.append(id)
+        return (200, body)
+    }
+
+    private func page(for body: Data) throws -> (Int, Data) {
+        let request = try JSONSerialization.jsonObject(with: body) as? [String: Any] ?? [:]
+        state.requests.append(request)
+        if !state.pages.isEmpty {
+            return (200, try JSONSerialization.data(withJSONObject: state.pages.removeFirst()))
+        }
+        if state.refusesMorePages { throw URLError(.networkConnectionLost) }
+        let afterSeq = (request["afterSeq"] as? NSNumber)?.int64Value ?? 0
+        let accepted = (request["push"] as? [[String: Any]] ?? []).enumerated().map { index, event in
+            event.merging(["seq": afterSeq + Int64(index) + 1]) { $1 }
+        }
+        return (200, try JSONSerialization.data(withJSONObject: [
+            "serverTimeMs": state.nowMs, "logEpoch": request["expectedLogEpoch"] ?? 1,
+            "headSeq": afterSeq + Int64(accepted.count), "baseSeq": afterSeq, "hasMore": false, "reset": false,
+            "acks": accepted.map { ["id": $0["id"]!, "status": "accepted", "seq": $0["seq"]!] },
+            "events": accepted
+        ] as [String: Any]))
+    }
+}
+
+/// Sessions in two sealed months and two recent sessions, before and after sealing.
+@MainActor
+private final class SealedAccount {
+    let taskID: String
+    let headSeq: Int64
+    let nowMs: Int64
+    let snapshot: [String: Any]
+    let unsealed: [String: Any]
+    let segments: [String: Data]
+    let coreCall: EventLogSyncEngine.CoreCall
+
+    init() throws {
+        let coreCall = EventLogRuntime.makeCoreCall(try SharedCore.bundled())
+        self.coreCall = coreCall
+        taskID = try Self.canonicalTaskID("Archived work", coreCall)
+        let events = Self.events(taskID)
+        headSeq = Int64(events.count)
+        nowMs = (events.last?["atMs"] as? Int64 ?? 0) + 1_000
+        let sealed = try Self.compact(
+            events, upToSeq: headSeq, sealBeforeMs: startMs + 200 * dayMs, coreCall
+        )
+        snapshot = try #require(sealed["snapshot"] as? [String: Any])
+        unsealed = try #require(
+            try Self.compact(events, upToSeq: headSeq, coreCall)["snapshot"] as? [String: Any]
+        )
+        segments = try (sealed["emittedSegments"] as? [[String: Any]] ?? []).reduce(into: [:]) { segments, emitted in
+            let id = try #require(emitted["segmentId"] as? String)
+            segments[id] = try JSONSerialization.data(withJSONObject: try #require(emitted["segment"]))
+        }
+    }
+
+    func canonicalTaskID(_ title: String) throws -> String { try Self.canonicalTaskID(title, coreCall) }
+
+    /// The tasks of the history that `reduce` returns for the sealed snapshot and `events`.
+    func historyTaskIDs(
+        _ events: [[String: Any]], _ reduce: EventLogSyncEngine.CoreCall
+    ) throws -> Set<String> {
+        let projection = try Self.call("eventLog.reduce.v1", [
+            "snapshot": snapshot, "events": events, "nowMs": nowMs
+        ], reduce)
+        let history = try #require(projection["history"] as? [[String: Any]])
+        return Set(history.compactMap { $0["taskId"] as? String })
+    }
+
+    func compact(
+        _ events: [[String: Any]], upToSeq: Int64, snapshot: [String: Any]
+    ) throws -> [String: Any] {
+        try Self.compact(events, upToSeq: upToSeq, snapshot: snapshot, coreCall)
+    }
+
+    func event(_ seq: Int64, atMs: Int64, _ action: [String: Any]) -> [String: Any] {
+        Self.event(seq, atMs: atMs, action)
+    }
+
+    func page(snapshot: [String: Any]? = nil) -> [String: Any] {
+        emptyPage().merging(["snapshot": snapshot ?? self.snapshot]) { $1 }
+    }
+
+    func emptyPage() -> [String: Any] {
+        [
+            "serverTimeMs": nowMs, "logEpoch": 1, "headSeq": headSeq, "baseSeq": headSeq,
+            "hasMore": false, "reset": false, "acks": [Any](), "events": [Any]()
+        ]
+    }
+
+    func resetPage() -> [String: Any] {
+        emptyPage().merging(["logEpoch": 2, "baseSeq": 0, "headSeq": 0, "reset": true]) { $1 }
+    }
+
+    func divergentPage(_ snapshot: [String: Any]) throws -> [String: Any] {
+        let reduced = try Self.call("eventLog.reduce.v1", [
+            "snapshot": snapshot, "events": [Any](), "nowMs": nowMs, "includeFingerprint": true
+        ], coreCall)
+        let fingerprint = try #require(reduced["fingerprint"] as? String)
+        let scheme = try #require(fingerprint.split(separator: ":").first)
+        return emptyPage().merging(["fingerprint": "\(scheme):\(String(repeating: "0", count: 64))"]) { $1 }
+    }
+
+    /// The snapshot and one of the two events after it.
+    func firstHealingPage() -> [String: Any] {
+        page().merging(["hasMore": true, "headSeq": headSeq + 2, "events": [upsert(headSeq + 1)]]) { $1 }
+    }
+
+    func secondHealingPage() -> [String: Any] {
+        emptyPage().merging([
+            "baseSeq": headSeq, "headSeq": headSeq + 2, "events": [upsert(headSeq + 2)]
+        ]) { $1 }
+    }
+
+    func tampered(_ id: String) throws -> Data {
+        let segment = try JSONSerialization.jsonObject(
+            with: try #require(segments[id]), options: .mutableContainers
+        ) as? NSMutableDictionary
+        let changed = try #require(segment)
+        let session = changed.value(forKeyPath: "evidence.sessions.\(timerIDs[0])") as? NSMutableDictionary
+        try #require(session)["elapsedAtAnchorMs"] = 1
+        return try JSONSerialization.data(withJSONObject: changed)
+    }
+
+    private func upsert(_ seq: Int64) -> [String: Any] {
+        event(seq, atMs: nowMs, ["type": "task.upsert", "taskId": taskID, "title": "Archived work"])
+    }
+
+    private static func events(_ taskID: String) -> [[String: Any]] {
+        let first = event(1, atMs: startMs, ["type": "task.upsert", "taskId": taskID, "title": "Archived work"])
+        return zip(timerIDs, [0, 1, 31, 300, 301] as [Int64]).enumerated().reduce(into: [first]) { events, session in
+            let (index, (timerID, day)) = session
+            let startedMs = startMs + day * dayMs + 1_000
+            events.append(event(Int64(2 + 2 * index), atMs: startedMs, [
+                "type": "timer.start", "timerId": timerID, "phase": "focus",
+                "plannedDurationMs": focusMs, "taskId": taskID
+            ]))
+            events.append(event(Int64(3 + 2 * index), atMs: startedMs + focusMs, [
+                "type": "timer.finish", "timerId": timerID
+            ]))
+        }
+    }
+
+    private static func event(_ seq: Int64, atMs: Int64, _ action: [String: Any]) -> [String: Any] {
+        [
+            "id": "sealed-event-\(seq)", "seq": seq, "deviceId": "peer", "originSeq": seq,
+            "atMs": atMs, "hlcCounter": 0, "action": action
+        ]
+    }
+
+    private static func canonicalTaskID(
+        _ title: String, _ coreCall: EventLogSyncEngine.CoreCall
+    ) throws -> String {
+        try #require(try call("task.identity.v1", ["title": title], coreCall)["id"] as? String)
+    }
+
+    private static func compact(
+        _ events: [[String: Any]], upToSeq: Int64, snapshot: [String: Any]? = nil, sealBeforeMs: Int64? = nil,
+        _ coreCall: EventLogSyncEngine.CoreCall
+    ) throws -> [String: Any] {
+        var input: [String: Any] = [
+            "events": events, "nowMs": (events.last?["atMs"] as? Int64 ?? 0) + 1_000, "compactedUpToSeq": upToSeq
+        ]
+        input["snapshot"] = snapshot
+        input["sealHistoryBeforeMs"] = sealBeforeMs
+        return try call("eventLog.compact.v1", input, coreCall)
+    }
+
+    private static func call(
+        _ operation: String, _ input: [String: Any], _ coreCall: EventLogSyncEngine.CoreCall
+    ) throws -> [String: Any] {
+        let text = String(decoding: try JSONSerialization.data(withJSONObject: input), as: UTF8.self)
+        let output = try JSONSerialization.jsonObject(with: Data(try coreCall(operation, text).utf8))
+        return try #require(output as? [String: Any])
+    }
+}
