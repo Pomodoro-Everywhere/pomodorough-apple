@@ -272,10 +272,15 @@ enum EventLogRuntime {
         coreCall: @escaping EventLogSyncEngine.CoreCall
     ) throws -> EventLogSyncOutcome {
         guard let persisted = state.eventLogState,
-              let page = try JSONSerialization.jsonObject(with: responseData) as? [String: Any] else {
+              var page = try JSONSerialization.jsonObject(with: responseData) as? [String: Any] else {
             throw AppError.invalidResponse
         }
         try validatePage(page, request: request)
+        // A fold over later events stores a session as completed. This device could then no longer
+        // finish its own. A later page folds the same events.
+        if let timer = state.canonicalTimer, timer.status == .running, isOwn(timer, in: state) {
+            page["compactedSeq"] = nil
+        }
         if let staging = HealingStaging.decoded(from: persisted.healingStagingJSON) {
             return try applyHealingSyncResponse(
                 page, persisted: persisted, staging: staging, state: &state, coreCall: coreCall
@@ -477,7 +482,8 @@ enum EventLogRuntime {
 
     /// This device ends its own session itself, with the end signal and the
     /// automatic break. Until it has, the log alone must not show the session
-    /// as over because its time has passed.
+    /// as over because its time has passed. A session that it already showed as
+    /// over was a late automatic break, which nobody has to end.
     static func projectionKeepingOwnSessionOpen(
         _ engine: EventLogSyncEngine,
         owners state: PersistedTimerState,
@@ -486,13 +492,18 @@ enum EventLogRuntime {
         try keepingOwnSessionOpen(decodeProjection(engine.reduce(nowMs: nowMs)), of: engine, owners: state)
     }
 
+    private static func isOwn(_ timer: CanonicalTimer, in state: PersistedTimerState) -> Bool {
+        (state.localTimerOwners[timer.id] ?? timer.startedByDeviceId) == state.deviceId
+    }
+
     private static func keepingOwnSessionOpen(
         _ projection: EventLogReduceProjection,
         of engine: @autoclosure () throws -> EventLogSyncEngine,
         owners state: PersistedTimerState
     ) throws -> EventLogReduceProjection {
         guard let timer = projection.canonicalTimer, timer.status == .completed,
-              (state.localTimerOwners[timer.id] ?? timer.startedByDeviceId) == state.deviceId,
+              isOwn(timer, in: state),
+              !(state.canonicalTimer?.id == timer.id && state.canonicalTimer?.status == .completed),
               let intent = timer.lastIntent, intent.type == .start || intent.type == .resume,
               let intentMs = WireBounds.physicalMilliseconds(for: intent.occurredAt) else { return projection }
         return try decodeProjection(engine().reduce(nowMs: max(intentMs, 1)))
@@ -515,7 +526,22 @@ enum EventLogRuntime {
         )
         state.eventLogState = recorded.log
         installProjection(projection, into: &state)
+        // A break that is already over needs no finish and no alert. Focus comes next.
+        if startedEndedBreak(actions, projection), !state.hasExplicitPhaseSelection {
+            state.settings.selectedPhase = .focus
+            state.selectedPhaseGeneration = TimerSessionController.nextPhaseGeneration(after: state.selectedPhaseGeneration)
+        }
         return projection
+    }
+
+    /// Whether the last action started an automatic break that ran out before it was recorded.
+    private static func startedEndedBreak(
+        _ actions: [(String?, [String: Any])],
+        _ projection: EventLogReduceProjection
+    ) -> Bool {
+        guard let action = actions.last?.1, action["afterTimerId"] != nil,
+              let timer = projection.canonicalTimer, timer.status == .completed else { return false }
+        return action["timerId"] as? String == timer.id
     }
 
     /// The log with `actions` added, and what it shows. Throws if Core does

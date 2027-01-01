@@ -119,11 +119,7 @@ struct SealedHistoryTests {
         let account = device.account
         let model = await device.start(with: account.page())
         let seq = account.headSeq + 1
-        var late = account.event(seq, atMs: startMs + 2_000, [
-            "type": "timer.cancel", "timerId": timerIDs[0], "observedElapsedMs": 1_000
-        ])
-        late["deviceId"] = "late-peer"
-        late["originSeq"] = 1
+        let late = account.lateCancel(timerIDs[0], atMs: startMs + 2_000)
 
         await device.sync(model, account.emptyPage().merging(["headSeq": seq, "events": [late]]) { $1 })
 
@@ -431,6 +427,129 @@ struct SealedHistoryTests {
         #expect(rows?.map(\.timerId) == ["a", "b", "c"])
     }
 
+    @Test func aLateActionOpensOnlyTheMonthsFromItsSessionOn() throws {
+        let account = try SealedAccount()
+        let late = account.lateCancel(timerIDs[2], atMs: startMs + 31 * dayMs + 2_000)
+        let reduction = try SealedReduction(account)
+        defer { reduction.cleanUp() }
+
+        let history = try reduction.history(account.snapshot, [late])
+
+        #expect(try history == reduction.history(account.unsealed, [late]))
+        #expect(history.filter { $0.elapsedMs == 1_000 }.map(\.timerId) == [timerIDs[2]])
+        #expect(reduction.months("eventLog.reduce.v1") == [[], ["2025-02"], []])
+        #expect(reduction.months("eventLog.projectSegments.v1") == [["2025-01"]])
+    }
+
+    /// The February session started before the last January session ended.
+    @Test func aLateActionOpensAnOlderMonthThatItsSessionReaches() throws {
+        let monthEnd = 21 * dayMs + 14 * 3_600_000
+        let account = try SealedAccount(sessionOffsets: [0, monthEnd + 2_400_000, monthEnd + 3_000_000, 300 * dayMs])
+        let late = account.lateCancel(timerIDs[2], atMs: startMs + monthEnd + 3_002_000)
+        let reduction = try SealedReduction(account)
+        defer { reduction.cleanUp() }
+
+        let history = try reduction.history(account.snapshot, [late])
+
+        #expect(reduction.months("eventLog.reduce.v1") == [[], ["2025-02"], ["2025-01", "2025-02"]])
+        #expect(reduction.months("eventLog.projectSegments.v1").isEmpty)
+        #expect(try history == reduction.history(account.unsealed, [late]))
+        #expect(history.contains { $0.timerId == timerIDs[2] && $0.elapsedMs == 1_000 })
+    }
+
+    @Test func aLateActionWaitsWhileItsMonthsDoNotFitInOneRequest() throws {
+        let account = try SealedAccount()
+        let late = account.lateCancel(timerIDs[0], atMs: startMs + 2_000)
+        let reduction = try SealedReduction(account, refusesSegments: true)
+        defer { reduction.cleanUp() }
+
+        #expect(try reduction.history(account.snapshot, [late]) == reduction.history(account.unsealed, []))
+        let outcomes = try #require(reduction.reduce(account.snapshot, [late])["outcomes"] as? [String: [String: Any]])
+        #expect(outcomes[late["id"] as? String ?? ""]?["reason"] as? String == "requires archived history")
+    }
+
+    @Test func aCoreThatAsksForTheSameMonthsAgainIsRefused() throws {
+        let account = try SealedAccount()
+        let late = account.lateCancel(timerIDs[0], atMs: startMs + 2_000)
+        let reduction = try SealedReduction(account, ignoresSegments: true)
+        defer { reduction.cleanUp() }
+
+        #expect(throws: AppError.invalidResponse) { try reduction.reduce(account.snapshot, [late]) }
+        #expect(reduction.months("eventLog.reduce.v1").count == 2)
+    }
+
+    @Test func monthsThatDoNotFitInOneProjectionAreProjectedInParts() throws {
+        let account = try SealedAccount()
+        let reduction = try SealedReduction(account, maxProjectedBytes: 1)
+        defer { reduction.cleanUp() }
+
+        #expect(try reduction.history(account.snapshot, []) == reduction.history(account.unsealed, []))
+        #expect(reduction.months("eventLog.projectSegments.v1") == [["2025-01"], ["2025-02"]])
+    }
+
+    @Test func sealedRowsFollowEveryRenameOfTheirTask() throws {
+        let account = try SealedAccount()
+        let newID = try account.canonicalTaskID("New name")
+        let newestID = try account.canonicalTaskID("Newest name")
+
+        #expect(try sealedTaskIDs(after: [
+            account.nextEvent(1, [
+                "type": "task.rename", "taskId": account.taskID, "newTaskId": newID, "title": "New name"
+            ]),
+            account.nextEvent(2, [
+                "type": "task.rename", "taskId": newID, "newTaskId": newestID, "title": "Newest name"
+            ])
+        ], in: account) == [newID, newestID])
+    }
+
+    @Test func sealedRowsOfAnEditMadeAfterTheRenameFollowTheOldTask() throws {
+        let newID = try SealedAccount().canonicalTaskID("New name")
+        let account = try SealedAccount(renamedTaskID: newID)
+
+        #expect(try sealedTaskIDs(after: [
+            account.nextEvent(1, ["type": "task.upsert", "taskId": account.taskID, "title": "Archived work"]),
+            account.nextEvent(2, ["type": "task.delete", "taskId": account.taskID])
+        ], in: account) == [account.taskID, newID])
+    }
+
+    /// The late focus opens February and uses the old name again, so the January row has it too.
+    @Test func sealedRowsFollowALateFocusThatOpensAnotherMonth() throws {
+        let account = try SealedAccount(renamedTaskID: SealedAccount().canonicalTaskID("New name"))
+        let late = account.lateFocus("late-focus", atMs: startMs + 30 * dayMs)
+        let reduction = try SealedReduction(account)
+        defer { reduction.cleanUp() }
+
+        let history = try reduction.history(account.snapshot, [late])
+
+        #expect(try history == reduction.history(account.unsealed, [late]))
+        #expect(history.last?.taskId == account.taskID)
+        #expect(reduction.months("eventLog.projectSegments.v1") == [["2025-01"]])
+    }
+
+    /// The task of the oldest sealed row after each event, first while the events are pending and
+    /// then once they are in the snapshot. Every step has the rows that an unsealed account has.
+    private func sealedTaskIDs(after events: [[String: Any]], in account: SealedAccount) throws -> [String] {
+        let reduction = try SealedReduction(account)
+        defer { reduction.cleanUp() }
+        let steps = (1...events.count).map { Array(events.prefix($0)) }
+        let pending = try steps.map { step in
+            let history = try reduction.history(account.snapshot, step)
+            #expect(try history == reduction.history(account.unsealed, step), "pending \(step.count)")
+            return try #require(history.last?.taskId)
+        }
+        let compacted = try steps.map { step in
+            let histories = try [account.snapshot, account.unsealed].map { snapshot in
+                let seq = account.headSeq + Int64(step.count)
+                let compacted = try account.compact(step, upToSeq: seq, snapshot: snapshot)
+                return try reduction.history(try #require(compacted["snapshot"] as? [String: Any]), [])
+            }
+            #expect(histories[0] == histories[1], "compacted \(step.count)")
+            return try #require(histories[0].last?.taskId)
+        }
+        #expect(pending == compacted)
+        return pending
+    }
+
     /// An action between the request and the page can find that a stored month is gone.
     @Test func aMonthLostDuringTheRequestAsksForTheNextPage() throws {
         let account = try SealedAccount()
@@ -657,6 +776,67 @@ private final class SealedHistoryServer: @unchecked Sendable {
     }
 }
 
+/// Reductions of an account whose months are stored, with the months that Core got in each call.
+@MainActor
+private final class SealedReduction {
+    private let account: SealedAccount
+    private let sealedHistory: SealedHistory
+    private let refusesSegments: Bool
+    private let ignoresSegments: Bool
+    private var calls: [(operation: String, months: [String])] = []
+
+    init(
+        _ account: SealedAccount, refusesSegments: Bool = false, ignoresSegments: Bool = false,
+        maxProjectedBytes: Int = 4 * 1024 * 1024
+    ) throws {
+        self.account = account
+        self.refusesSegments = refusesSegments
+        self.ignoresSegments = ignoresSegments
+        sealedHistory = SealedHistory(store: HistorySegmentStore(besides: nil), maxProjectedBytes: maxProjectedBytes)
+        try sealedHistory.insert(
+            account.segments, refs: SealedHistory.refs(in: account.snapshot), coreCall: account.coreCall
+        )
+    }
+
+    func cleanUp() { try? sealedHistory.removeAll() }
+
+    func months(_ operation: String) -> [[String]] { calls.filter { $0.operation == operation }.map(\.months) }
+
+    func reduce(_ snapshot: [String: Any], _ events: [[String: Any]]) throws -> [String: Any] {
+        let input = try SealedAccount.text([
+            "snapshot": snapshot, "events": events, "nowMs": account.nowMs + 60_000
+        ])
+        let output = try sealedHistory.completing(call)("eventLog.reduce.v1", input)
+        return try #require(JSONSerialization.jsonObject(with: Data(output.utf8)) as? [String: Any])
+    }
+
+    /// Every row, newest first, as the app shows them.
+    func history(_ snapshot: [String: Any], _ events: [[String: Any]]) throws -> [HistoryItem] {
+        let reduced = try reduce(snapshot, events)
+        let recent = try JSONDecoder.apiResponse([HistoryItem].self, from: JSONSerialization.data(
+            withJSONObject: try #require(reduced["history"] as? [Any])
+        ))
+        let sealedIDs = (reduced["historySegments"] as? [[String: Any]] ?? []).compactMap { $0["segmentId"] as? String }
+        guard !sealedIDs.isEmpty else { return recent.reversed() }
+        var log = PersistedEventLogState.initial(ownerID: nil, deviceID: "device", cutoverRevision: 0)
+        log.snapshotJSON = try SealedAccount.text(snapshot)
+        log.pendingEventsJSON = try SealedAccount.text(
+            Dictionary(uniqueKeysWithValues: events.map { ($0["id"] as? String ?? "", $0) })
+        )
+        return recent.reversed() + (try #require(try sealedHistory.rows(sealedIDs, log: log, coreCall: call)))
+    }
+
+    private func call(_ operation: String, _ input: String) throws -> String {
+        var request = try #require(JSONSerialization.jsonObject(with: Data(input.utf8)) as? [String: Any])
+        let segments = request["segments"] as? [[String: Any]] ?? []
+        calls.append((operation, segments.compactMap { $0["month"] as? String }))
+        guard operation == "eventLog.reduce.v1", !segments.isEmpty else { return try account.coreCall(operation, input) }
+        if refusesSegments { throw SharedCoreError.inputTooLarge(input.utf8.count) }
+        if ignoresSegments { request["segments"] = nil }
+        return try account.coreCall(operation, SealedAccount.text(request))
+    }
+}
+
 /// Sessions in two sealed months and two recent sessions, before and after sealing.
 @MainActor
 private final class SealedAccount {
@@ -667,14 +847,24 @@ private final class SealedAccount {
     let unsealed: [String: Any]
     let segments: [String: Data]
     let coreCall: EventLogSyncEngine.CoreCall
+    private let peerEventCount: Int64
 
-    init() throws {
+    /// With `renamedTaskID`, another device renamed the task before this one recorded its sessions.
+    init(
+        sessionOffsets: [Int64] = [0, 1, 31, 300, 301].map { $0 * dayMs }, renamedTaskID: String? = nil
+    ) throws {
         let coreCall = EventLogRuntime.makeCoreCall(try SharedCore.bundled())
         self.coreCall = coreCall
         taskID = try Self.canonicalTaskID("Archived work", coreCall)
-        let events = Self.events(taskID)
-        headSeq = Int64(events.count)
+        var events = Self.events(taskID, sessionOffsets)
         nowMs = (events.last?["atMs"] as? Int64 ?? 0) + 1_000
+        peerEventCount = Int64(events.count)
+        if let renamedTaskID {
+            events.append(Self.lateEvent(peerEventCount + 1, atMs: startMs + 500, [
+                "type": "task.rename", "taskId": taskID, "newTaskId": renamedTaskID, "title": "New name"
+            ]))
+        }
+        headSeq = Int64(events.count)
         let sealed = try Self.compact(
             events, upToSeq: headSeq, sealBeforeMs: startMs + 200 * dayMs, coreCall
         )
@@ -711,6 +901,25 @@ private final class SealedAccount {
 
     func event(_ seq: Int64, atMs: Int64, _ action: [String: Any]) -> [String: Any] {
         Self.event(seq, atMs: atMs, action)
+    }
+
+    /// An event that follows everything in the account.
+    func nextEvent(_ offset: Int64, _ action: [String: Any]) -> [String: Any] {
+        event(headSeq + offset, atMs: nowMs + offset, action)
+            .merging(["originSeq": peerEventCount + offset]) { $1 }
+    }
+
+    func lateCancel(_ timerID: String, atMs: Int64) -> [String: Any] {
+        Self.lateEvent(headSeq + 1, atMs: atMs, [
+            "type": "timer.cancel", "timerId": timerID, "observedElapsedMs": 1_000
+        ])
+    }
+
+    func lateFocus(_ timerID: String, atMs: Int64) -> [String: Any] {
+        Self.lateEvent(headSeq + 1, atMs: atMs, [
+            "type": "task.startFocus", "timerId": timerID, "taskId": taskID, "title": "Archived work",
+            "plannedDurationMs": focusMs
+        ]).merging(["originSeq": 2]) { $1 }
     }
 
     func page(snapshot: [String: Any]? = nil) -> [String: Any] {
@@ -762,19 +971,25 @@ private final class SealedAccount {
         event(seq, atMs: nowMs, ["type": "task.upsert", "taskId": taskID, "title": "Archived work"])
     }
 
-    private static func events(_ taskID: String) -> [[String: Any]] {
-        let first = event(1, atMs: startMs, ["type": "task.upsert", "taskId": taskID, "title": "Archived work"])
-        return zip(timerIDs, [0, 1, 31, 300, 301] as [Int64]).enumerated().reduce(into: [first]) { events, session in
-            let (index, (timerID, day)) = session
-            let startedMs = startMs + day * dayMs + 1_000
-            events.append(event(Int64(2 + 2 * index), atMs: startedMs, [
+    private static func events(_ taskID: String, _ sessionOffsets: [Int64]) -> [[String: Any]] {
+        var actions: [(atMs: Int64, action: [String: Any])] = [
+            (startMs, ["type": "task.upsert", "taskId": taskID, "title": "Archived work"])
+        ]
+        for (timerID, offset) in zip(timerIDs, sessionOffsets) {
+            let startedMs = startMs + offset + 1_000
+            actions.append((startedMs, [
                 "type": "timer.start", "timerId": timerID, "phase": "focus",
                 "plannedDurationMs": focusMs, "taskId": taskID
             ]))
-            events.append(event(Int64(3 + 2 * index), atMs: startedMs + focusMs, [
-                "type": "timer.finish", "timerId": timerID
-            ]))
+            actions.append((startedMs + focusMs, ["type": "timer.finish", "timerId": timerID]))
         }
+        return actions.sorted { $0.atMs < $1.atMs }.enumerated().map { index, action in
+            event(Int64(index) + 1, atMs: action.atMs, action.action)
+        }
+    }
+
+    private static func lateEvent(_ seq: Int64, atMs: Int64, _ action: [String: Any]) -> [String: Any] {
+        event(seq, atMs: atMs, action).merging(["deviceId": "late-peer", "originSeq": 1]) { $1 }
     }
 
     private static func event(_ seq: Int64, atMs: Int64, _ action: [String: Any]) -> [String: Any] {
@@ -795,7 +1010,7 @@ private final class SealedAccount {
         _ coreCall: EventLogSyncEngine.CoreCall
     ) throws -> [String: Any] {
         var input: [String: Any] = [
-            "events": events, "nowMs": (events.last?["atMs"] as? Int64 ?? 0) + 1_000, "compactedUpToSeq": upToSeq
+            "events": events, "nowMs": (events.compactMap { $0["atMs"] as? Int64 }.max() ?? 0) + 1_000, "compactedUpToSeq": upToSeq
         ]
         input["snapshot"] = snapshot
         input["sealHistoryBeforeMs"] = sealBeforeMs
