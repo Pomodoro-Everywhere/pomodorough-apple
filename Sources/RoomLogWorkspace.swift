@@ -16,7 +16,8 @@ extension IrohRoomWorkspace {
 
     /// Starts the event log of the room. A room of an older version starts
     /// from what it showed last. `completions` and `plans` are the Done marks
-    /// and the day plans of an open room, which its state does not hold.
+    /// and the day plans of an open room, which its state does not hold. The
+    /// newer one of a plan here and a plan in its old records stays.
     mutating func startLog(
         completions: [TaskCompletionEdit] = [], plans: [TaskPlan] = [], core: SharedCore, now: Date
     ) throws {
@@ -27,12 +28,14 @@ extension IrohRoomWorkspace {
             roomState.knownTasks = []
             return try Self.install(emptyLog, into: &roomState, core: core, now: now)
         }
-        try startLog(from: RoomLogSeed(roomState, completions: completions, plans: plans), core: core, now: now)
+        let newest = TaskPlan.newest(of: savedPlans + plans)
+        try startLog(from: RoomLogSeed(roomState, completions: completions, plans: newest), core: core, now: now)
     }
 
     mutating func startLog(from seed: RoomLogSeed, core: SharedCore, now: Date) throws {
         try Self.install(seededLog(from: seed, core: core), into: &roomState, core: core, now: now)
         startsFromSavedState = false
+        savedPlans = []
     }
 
     /// Records actions that the log does not have yet. Throws if Core refuses
@@ -154,6 +157,55 @@ extension PersistedEventLogState {
             ids.formUnion(events.keys)
         }
         return ids
+    }
+}
+
+extension IrohReplicationState {
+    /// A room that an older version created inside another room holds the
+    /// workspace of that other room as the one to return to. The other room
+    /// still has the workspace of this device, unless it has the same mistake
+    /// and is repaired first.
+    mutating func restoreOwnWorkspaces() {
+        let oldestFirst = rooms.indices.sorted { rooms[$0].createdAt < rooms[$1].createdAt }
+        var visited: Set<Int> = []
+        func restore(_ index: Int) {
+            guard visited.insert(index).inserted else { return }
+            let held = rooms[index].returnState
+            // A name is exact, even if the clock moved back between the two rooms.
+            let named = oldestFirst.first { $0 != index && rooms[$0].isNamed(by: held) }
+            let earlier = oldestFirst.prefix { $0 != index }
+            guard let outer = named ?? earlier.last(where: { rooms[$0].hasBoard(of: held) }) else { return }
+            restore(outer)
+            // If this device had the same board, `held` can be its newer workspace.
+            guard !rooms[outer].hasBoard(of: rooms[outer].returnState) else { return }
+            rooms[index].returnState = rooms[outer].returnState
+        }
+        oldestFirst.forEach(restore)
+    }
+}
+
+private extension IrohRoomWorkspace {
+    /// Whether `other` is a workspace that this room showed on its log.
+    func isNamed(by other: PersistedTimerState) -> Bool {
+        other.eventLogState.map { $0.active && $0.ownerID == Self.logOwner(roomID: roomID) } ?? false
+    }
+
+    /// Whether `other` can be a workspace that this room showed before it had
+    /// a log. Only a board that stayed the same can tell.
+    func hasBoard(of other: PersistedTimerState) -> Bool {
+        other.eventLogState == nil
+            && startsFromSavedState && other.cachedUser == returnState.cachedUser
+            && other.revision == 0 && !other.hasPendingOperations
+            && !(other.tasks.isEmpty && other.history.isEmpty)
+            && other.tasks == roomState.tasks && other.history == roomState.history
+            && other.canonicalTimer == roomState.canonicalTimer
+    }
+}
+
+private extension PersistedTimerState {
+    var hasPendingOperations: Bool {
+        !(pendingCommands.isEmpty && pendingTaskOperations.isEmpty && pendingDurationOperations.isEmpty
+            && pendingAutoStartOperations.isEmpty && pendingSelectedTaskOperations.isEmpty)
     }
 }
 
