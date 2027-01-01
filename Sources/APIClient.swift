@@ -208,6 +208,21 @@ actor APIClient: LogoutRevoking, LogoutSessionDetaching {
         )
     }
 
+    /// Reads one sealed month. The bytes are untrusted until Core verifies them.
+    func historySegment(_ id: String) async throws -> Data {
+        var request = URLRequest(url: baseURL.appending(path: "/api/v2/sync/segments/\(id)"))
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("Bearer \(try await validAccessToken())", forHTTPHeaderField: "Authorization")
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw AppError.invalidResponse }
+        guard http.statusCode != 401 else { throw AppError.unauthorized }
+        // A reset of the account removes the month. The next page no longer names it.
+        guard http.statusCode == 200 else {
+            throw AppError.server("History segment request failed (\(http.statusCode)).")
+        }
+        return data
+    }
+
     func reportSyncV2Divergence(deviceID: String, mismatch: EventLogFingerprintMismatch) async {
         guard let token = try? await validAccessToken() else { return }
         await BackgroundSyncCoordinator.reportDivergence(

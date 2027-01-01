@@ -46,6 +46,7 @@ private struct AppModelStartup {
     let accountDeletionJournal: AccountDeletionJournal?
     let timerSessionController: TimerSessionController
     let persistence: AppStatePersistenceCoordinator
+    let sealedHistory: SealedHistory
     let initialState: InitialAppState
     let accountDeletionRecovery: AccountDeletionRecovery
 }
@@ -229,6 +230,7 @@ final class AppModel {
     private let api: APIClient
     private let defaults: UserDefaults
     private let persistence: AppStatePersistenceCoordinator
+    private let sealedHistory: SealedHistory
     private let googleIdentityProvider: any GoogleIdentityProviding
     private let accountDeletionJournal: AccountDeletionJournal?
     private let roomStore: IrohRoomStore
@@ -461,12 +463,12 @@ final class AppModel {
         sharedCoreProvider: @escaping @MainActor () throws -> SharedCore = { try SharedCore.bundled() }
     ) {
         let startup = Self.makeStartup(
-            defaults: defaults, accountDeletionJournal: accountDeletionJournal,
-            durableLocalStore: durableLocalStore, roomStore: roomStore,
-            now: now, uptime: uptime, sharedCoreProvider: sharedCoreProvider)
+            defaults: defaults, accountDeletionJournal: accountDeletionJournal, durableLocalStore: durableLocalStore,
+            roomStore: roomStore, now: now, uptime: uptime, sharedCoreProvider: sharedCoreProvider)
         self.api = api
         self.defaults = defaults
         persistence = startup.persistence
+        sealedHistory = startup.sealedHistory
         self.googleIdentityProvider = googleIdentityProvider
         self.accountDeletionJournal = startup.accountDeletionJournal
         self.roomStore = roomStore
@@ -520,6 +522,7 @@ final class AppModel {
             accountDeletionJournal: journal,
             timerSessionController: timerController,
             persistence: persistence,
+            sealedHistory: SealedHistory(store: HistorySegmentStore(besides: localStore?.fileURL)),
             initialState: loadInitialState(
                 defaults: defaults, roomStore: roomStore, persistence: persistence,
                 now: now, uptime: uptime
@@ -541,7 +544,8 @@ final class AppModel {
         AppModelCoordinators(
             workspaceMutationController: SynchronizedWorkspaceMutationController(
                 timerSessionController: startup.timerSessionController,
-                sharedCoreProvider: sharedCoreProvider
+                sharedCoreProvider: sharedCoreProvider,
+                sealedHistory: startup.sealedHistory
             ),
             accountSessionCoordinator: makeAccountSessionCoordinator(
                 api: api, googleIdentityProvider: googleIdentityProvider, retryDelay: retryDelay,
@@ -615,6 +619,21 @@ final class AppModel {
                 logger.error("resetDefaultDurableStorage \(name, privacy: .public) failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
                 SentryCapture.capture(error, operation: .persistence)
             }
+        }
+        removeSealedHistory(SealedHistory(store: HistorySegmentStore(besides: productionStorageURL("timer-state-v2.json"))))
+    }
+
+    /// The months belong to the account that leaves. Only an account deletion has to retry a failure:
+    /// after a sign-out the next sync removes unused months.
+    @discardableResult
+    private static func removeSealedHistory(_ sealedHistory: SealedHistory) -> Bool {
+        do {
+            try sealedHistory.removeAll()
+            return true
+        } catch {
+            logger.error("removeSealedHistory failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
+            SentryCapture.capture(error, operation: .persistence)
+            return false
         }
     }
 
@@ -2451,6 +2470,7 @@ final class AppModel {
             return false
         }
         backgroundSyncCoordinator.clearRegistrationState()
+        Self.removeSealedHistory(sealedHistory)
         finishSignedOutPublication(
             preservesBootstrapResolution: preservesBootstrapResolution,
             proposal: proposal,
@@ -2736,7 +2756,7 @@ final class AppModel {
         let credentialsCleared = await accountSessionCoordinator.clearTokens()
         timerState = .fresh()
         rebuildOptimisticState()
-        guard persistLocalAccountPurge() else {
+        guard persistLocalAccountPurge(), Self.removeSealedHistory(sealedHistory) else {
             quarantineAccountDeletion()
             errorMessage = String(localized: "Account deletion was confirmed; use Retry account deletion to continue local cleanup.")
             return
@@ -3855,14 +3875,20 @@ final class AppModel {
             guard installIdentityResolved else { return nil }
         }
         let core = try SharedCore.bundled()
-        let coreCall = EventLogRuntime.makeCoreCall(core)
+        let coreCall = sealedHistory.completing(EventLogRuntime.makeCoreCall(core))
         let built = try EventLogRuntime.buildSyncRequestData(state: timerState, coreCall: coreCall)
+        let currentSnapshotJSON = EventLogRuntime.snapshotJSONForSyncRequest(timerState)
         let sampledResponse = try await api.syncV2(body: built.body)
+        let segmentRefs = try SealedHistory.refs(
+            afterPage: sampledResponse.value, currentSnapshotJSON: currentSnapshotJSON
+        )
+        let segments = try await downloadHistorySegments(sealedHistory.missing(from: segmentRefs))
         guard accountSessionCoordinator.ownsCentralizedReplication(
             lease.operation,
             modeGeneration: lease.modeGeneration,
             workspace: centralizedWorkspace
         ) else { return nil }
+        try sealedHistory.insert(segments, refs: segmentRefs, coreCall: coreCall)
         var nextState = timerState
         let outcome = try EventLogRuntime.applySyncResponse(
             sampledResponse.value,
@@ -3887,6 +3913,22 @@ final class AppModel {
         return outcome
     }
 
+    private func downloadHistorySegments(_ ids: [String]) async throws -> [String: Data] {
+        var segments: [String: Data] = [:]
+        for id in ids { segments[id] = try await api.historySegment(id) }
+        return segments
+    }
+
+    /// Runs after the log that no longer refers to a month is stored.
+    private func removeUnusedHistorySegments() {
+        do {
+            try sealedHistory.keepOnly(EventLogRuntime.sealedSegmentIDs(timerState))
+        } catch {
+            Self.logger.error("removeUnusedHistorySegments failed: \(DiagnosticPrivacy.publicSummary(error), privacy: .public)")
+            SentryCapture.capture(error, operation: .persistence)
+        }
+    }
+
     private func commitEventLogSyncState(
         _ state: PersistedTimerState,
         outcome: EventLogSyncOutcome,
@@ -3901,6 +3943,7 @@ final class AppModel {
         guard persistAtomically(previous: previousState, rebuildsOnRollback: false) else {
             throw AppError.invalidResponse
         }
+        removeUnusedHistorySegments()
         reanchorPhysicalClock(from: clockSample)
         installPreparedPublication(publication)
         installEventLogBoardProjection(completions: outcome.taskCompletions, plans: outcome.taskPlans)
@@ -3961,7 +4004,7 @@ final class AppModel {
             let projection = try EventLogRuntime.recordActions(
                 actions,
                 state: &proposed,
-                coreCall: EventLogRuntime.makeCoreCall(core),
+                coreCall: sealedHistory.completing(EventLogRuntime.makeCoreCall(core)),
                 nowMs: nowMs
             )
             let previous = timerState
