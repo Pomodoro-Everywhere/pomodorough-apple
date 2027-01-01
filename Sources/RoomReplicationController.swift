@@ -411,6 +411,7 @@ final class RoomReplicationController {
             roomSecret: secret,
             name: name.isEmpty ? nil : name,
             returnState: workspaceToReturnTo(from: workspace.state),
+            continuing: workspace.state,
             seed: workspace.seed
         )
         mode = .iroh

@@ -515,15 +515,18 @@ struct RoomLogBoardTests {
         #expect(own.pendingTaskOperations.count == 1)
         app.clock.advance(1)
         #expect(await model.addTask("Shared"))
+        #expect(model.selectPhase(.shortBreak, from: .timerControls))
 
         #expect(await model.createIrohRoom(name: "Second"))
 
+        #expect(model.selectedPhase == .shortBreak)
         #expect(Set(model.tasks.map(\.title)) == ["Mine", "Shared"])
         #expect(app.room.store.activeReturnState == own)
         model.requestIrohRoomLeave()
         await model.confirmIrohRoomLeave()?.value
         #expect(model.replicationMode == .offline)
         #expect(model.tasks.map(\.title) == ["Mine"])
+        #expect(model.selectedPhase == .focus)
     }
 
     /// A launch that cannot read the room shows the workspace of this device and leaves the room open in the store.

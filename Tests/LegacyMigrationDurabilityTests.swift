@@ -530,7 +530,9 @@ private struct LegacyMigrationFixture {
     func createRoom(
         in roomStore: IrohRoomStore, secret: Data = Data(0...31), onRecords: Bool = false
     ) throws {
-        let create = onRecords ? roomStore.createRecordRoom : roomStore.createRoom
+        let create = onRecords ? roomStore.createRecordRoom : {
+            try roomStore.createRoom(roomID: $0, roomSecret: $1, name: $2, returnState: $3, seed: $4, now: $5)
+        }
         _ = try create(
             IrohProtocolV1.roomID(for: secret), secret, nil, .fresh(),
             RoomLogSeed(
