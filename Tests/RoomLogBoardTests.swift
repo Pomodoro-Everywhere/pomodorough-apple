@@ -501,6 +501,31 @@ struct RoomLogBoardTests {
         #expect(app.launch().taskBoardDone == [task.id])
     }
 
+    /// A room created while another one is open is not a way back into that other room.
+    @Test @MainActor
+    func leavingARoomCreatedInsideAnotherOneShowsTheWorkspaceOfThisDevice() async throws {
+        let app = try BoardApp()
+        defer { app.cleanUp() }
+        _ = try app.room.store.captureAndSuspendActiveRoom(from: app.room.state)
+        app.defaults.set(ReplicationMode.offline.rawValue, forKey: "replication-mode-v1")
+        let model = app.launch()
+        #expect(await model.addTask("Mine"))
+        #expect(await model.createIrohRoom(name: "First"))
+        let own = try #require(app.room.store.activeReturnState)
+        #expect(own.pendingTaskOperations.count == 1)
+        app.clock.advance(1)
+        #expect(await model.addTask("Shared"))
+
+        #expect(await model.createIrohRoom(name: "Second"))
+
+        #expect(Set(model.tasks.map(\.title)) == ["Mine", "Shared"])
+        #expect(app.room.store.activeReturnState == own)
+        model.requestIrohRoomLeave()
+        await model.confirmIrohRoomLeave()?.value
+        #expect(model.replicationMode == .offline)
+        #expect(model.tasks.map(\.title) == ["Mine"])
+    }
+
     @Test
     func markOfAMigratedTaskIsRecordedOnceWhenTheRoomCloses() throws {
         let room = try LogRoom("device-room-a001")
