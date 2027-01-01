@@ -4513,10 +4513,11 @@ final class AppModel {
     }
 
     func captureIrohDayPlanEdits(_ edits: [TaskPlan]) {
-        guard replicationMode == .iroh else { return }
-        let toCapture = pendingIrohEditsToCapture(including: edits)
-        guard !toCapture.isEmpty else { return }
+        guard replicationMode == .iroh, !edits.isEmpty else { return }
+        // First, because the log drops the pending edits that a newer plan
+        // has replaced. They must not be recorded over it.
         startMissingRoomLog()
+        let toCapture = pendingIrohEditsToCapture(including: edits)
         do {
             try roomStore.captureTaskPlanEdits(toCapture)
             dayPlanState.markIrohEditsCaptured(toCapture)
